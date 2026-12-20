@@ -22,7 +22,7 @@ export function useDelayedLoading(loading: boolean, delayMs = 90): boolean {
 }
 
 // ==========================================
-// FAST FADED KEEDOHUB LOGO PRELOADER
+// CRISP 100% OPACITY KEEDOHUB LOGO PRELOADER
 // ==========================================
 
 export const BrandLogoPreloader: React.FC<{
@@ -50,41 +50,52 @@ export const BrandLogoPreloader: React.FC<{
   }, [delayMs]);
 
   const heightClass = fullHeight
-    ? "min-h-[55vh]"
+    ? "min-h-[50vh]"
     : compact
-    ? "py-8 min-h-[120px]"
-    : "py-14 min-h-[240px]";
+    ? "py-8 min-h-[140px]"
+    : "py-12 min-h-[220px]";
 
-  const svgSizeClass = compact ? "w-11 h-[33px]" : "w-16 h-[48px]";
+  const svgSizeClass = compact ? "w-12 h-[36px]" : "w-16 h-[48px]";
 
   return (
     <div
       role="status"
       aria-label={label}
-      className={`w-full flex flex-col items-center justify-center gap-3 select-none transition-opacity duration-150 ${
+      className={`w-full flex flex-col items-center justify-center gap-3.5 select-none transition-opacity duration-150 ${
         shown ? "opacity-100" : "opacity-0"
       } ${heightClass} ${className}`}
     >
-      <div className={`${svgSizeClass} opacity-100`}>
-        <svg
-          viewBox="110 115 295 220"
-          fill="none"
-          xmlns="http://www.w3.org/2000/svg"
-          className="w-full h-full overflow-visible"
+      <div className="relative flex flex-col items-center gap-3 opacity-100">
+        <div className={`${svgSizeClass} opacity-100`}>
+          <svg
+            viewBox="110 115 295 220"
+            fill="none"
+            xmlns="http://www.w3.org/2000/svg"
+            className="w-full h-full overflow-visible opacity-100"
+            aria-hidden="true"
+          >
+            <path
+              d="M 120 126 H 226 L 126 226 L 226 326 H 120 Z"
+              fill="#FF1E1E"
+            />
+            <path
+              d="M 180 226 L 286 126 V 202 H 346 V 126 H 396 V 326 H 346 V 250 H 286 V 326 Z"
+              className="fill-[var(--bento-text)]"
+            />
+          </svg>
+        </div>
+
+        {/* Obsidian + Signal Red hairline sweep */}
+        <div
           aria-hidden="true"
+          className="relative w-20 h-[2px] rounded-full bg-[var(--bento-border)] overflow-hidden"
         >
-          <path
-            d="M 120 126 H 226 L 126 226 L 226 326 H 120 Z"
-            style={{ fill: "var(--accent-color)" }}
-          />
-          <path
-            d="M 180 226 L 286 126 V 202 H 346 V 126 H 396 V 326 H 346 V 250 H 286 V 326 Z"
-            className="fill-[var(--bento-text)]"
-          />
-        </svg>
+          <div className="absolute inset-y-0 left-0 w-1/2 rounded-full bg-[#FF1E1E] animate-pulse" />
+        </div>
       </div>
+
       <p
-        className="font-['Cormorant_Garamond','Playfair_Display',Georgia,serif] italic font-semibold text-[17px] tracking-[0.08em] text-[var(--bento-text)] opacity-100 leading-none"
+        className="font-['Cormorant_Garamond','Playfair_Display',Georgia,serif] italic font-semibold text-[18px] tracking-[0.1em] text-[var(--bento-text)] opacity-100 leading-none"
         aria-hidden="true"
       >
         Loading...
@@ -129,10 +140,10 @@ export const SkeletonStatusIndicator: React.FC<{
   <div
     role="status"
     aria-label={label}
-    className="flex items-center justify-center py-6 opacity-75"
+    className="flex items-center justify-center py-6 opacity-100"
   >
     {icon ? (
-      <div className="flex items-center gap-2 text-xs font-mono text-[var(--bento-muted)]">
+      <div className="flex items-center gap-2 text-xs font-mono text-[var(--bento-text)]">
         {icon}
         <span>{label}</span>
       </div>

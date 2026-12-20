@@ -157,6 +157,8 @@ describe("Production Intelligence & 30-Day Release Campaign Engine", () => {
         lyrics: {
           fullText: "City lights blur into salt on the glass\nHold the last chord till the midnight ferry passes",
         },
+        coverUrl: "https://cdn.example.test/midnight-harbour-pic-cover.png",
+        audioUrl: "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA",
       },
     });
     assert.equal(relRes.status, 201);
@@ -420,6 +422,8 @@ describe("Production Intelligence & 30-Day Release Campaign Engine", () => {
         artistName: "Sol Mono",
         releaseType: "EP",
         releaseDate: "2027-09-10",
+        coverUrl: "https://cdn.example.test/empty-canvas-cover.png",
+        audioUrl: "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA",
       },
     });
     assert.equal(relRes.status, 201);
@@ -504,6 +508,8 @@ describe("Production Intelligence & 30-Day Release Campaign Engine", () => {
         streamingLink: "https://listen.keedohub.test/harbour-of-gold",
         songStory: "Written late night by the water.",
         lyrics: { fullText: "Salt on the windshield in amber light\nHold the brass chord till the tide rolls past" },
+        coverUrl: "https://cdn.example.test/harbour-gold-cover.png",
+        audioUrl: "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA",
       },
     });
     assert.equal(relRes.status, 201);
@@ -597,7 +603,14 @@ describe("Production Intelligence & 30-Day Release Campaign Engine", () => {
     const noMagickRel = await apiFetch(`/api/workspaces/${artist.workspace.id}/releases`, {
       method: "POST",
       token: artist.token,
-      body: { title: "No Magick", artistName: "Zara Okafor", releaseType: "Single", releaseDate: "2027-10-01" },
+      body: {
+        title: "No Magick",
+        artistName: "Zara Okafor",
+        releaseType: "Single",
+        releaseDate: "2027-10-01",
+        coverUrl: "https://cdn.example.test/no-magick-cover.png",
+        audioUrl: "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA",
+      },
     });
     const noMagickAsm = await apiFetch(
       `/api/admin/production/releases/${noMagickRel.json.release.id}/assemble-campaign`,
@@ -615,7 +628,14 @@ describe("Production Intelligence & 30-Day Release Campaign Engine", () => {
     const failRel = await apiFetch(`/api/workspaces/${artist.workspace.id}/releases`, {
       method: "POST",
       token: artist.token,
-      body: { title: "Storage Fail", artistName: "Zara Okafor", releaseType: "Single", releaseDate: "2027-11-01" },
+      body: {
+        title: "Storage Fail",
+        artistName: "Zara Okafor",
+        releaseType: "Single",
+        releaseDate: "2027-11-01",
+        coverUrl: "https://cdn.example.test/storage-fail-cover.png",
+        audioUrl: "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA",
+      },
     });
     const failAsm = await apiFetch(
       `/api/admin/production/releases/${failRel.json.release.id}/assemble-campaign`,

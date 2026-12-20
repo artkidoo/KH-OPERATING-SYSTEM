@@ -333,7 +333,9 @@ export const CAMPAIGN_TEMPLATES: CampaignDeliverableTemplate[] = [
     },
     primaryDimensions: { width: 1080, height: 1350, aspectRatio: "4:5", label: "1080×1350 Curator Pitch Card + Copy Brief" },
     platformVariants: [
-      { id: "v_dsp_pitch", platform: "Spotify", placement: "Spotify for Artists Pitch Brief", aspectRatio: "4:5", width: 1080, height: 1350, notes: "Includes 500-char curator pitch text ready to paste" },
+      { id: "v_dsp_pitch", platform: "Instagram", placement: "4:5 Editorial Pitch Sheet", aspectRatio: "4:5", width: 1080, height: 1350, notes: "Includes 500-char curator pitch text ready to paste" },
+      { id: "v_dsp_pitch_11", platform: "X", placement: "1:1 Timeline Press Card", aspectRatio: "1:1", width: 1080, height: 1080, notes: "Square curator pitch summary" },
+      { id: "v_dsp_pitch_916", platform: "TikTok", placement: "9:16 Vertical Story Dossier", aspectRatio: "9:16", width: 1080, height: 1920, notes: "Vertical pitch breakdown story" },
     ],
     requiredInputs: ["release.title", "release.artistName", "release.genre"],
     optionalInputs: ["release.tracks", "artistDNA.soundDescription", "release.dspPitch"],
@@ -345,7 +347,7 @@ export const CAMPAIGN_TEMPLATES: CampaignDeliverableTemplate[] = [
       maxCaptionChars: 500,
       hashtagFocus: ["#PlaylistPitch", "#SpotifyForArtists", "#IndieCurators"],
     },
-    exportSpecs: { formats: ["png", "txt", "json"], colorSpace: "sRGB", minWidth: 1080, minHeight: 1350 },
+    exportSpecs: { formats: ["png", "txt", "json"], colorSpace: "sRGB", minWidth: 1080, minHeight: 1080 },
     qcChecklist: [
       "Pitch copy fits 500-char DSP pitch window",
       "No guaranteed playlist placement claims",
@@ -374,9 +376,9 @@ export const CAMPAIGN_TEMPLATES: CampaignDeliverableTemplate[] = [
     },
     primaryDimensions: { width: 1080, height: 1920, aspectRatio: "9:16", label: "1080×1920 Storyboard Keyframe + Shot Script" },
     platformVariants: [
+      { id: "v_tt_reel_45", platform: "Instagram", placement: "4:5 Hook Teaser Card", aspectRatio: "4:5", width: 1080, height: 1350, notes: "Keep profile grid 4:5 crop centered" },
+      { id: "v_tt_reel_11", platform: "X", placement: "1:1 Timeline Hook Tile", aspectRatio: "1:1", width: 1080, height: 1080, notes: "Clean square timeline teaser" },
       { id: "v_tt_reel", platform: "TikTok", placement: "9:16 Vertical Sound Hook", aspectRatio: "9:16", width: 1080, height: 1920, notes: "Lead directly on vocal or beat drop within 1.5s" },
-      { id: "v_ig_reel", platform: "Instagram", placement: "9:16 Reels Cover & Safe Zone", aspectRatio: "9:16", width: 1080, height: 1920, notes: "Keep profile grid 4:5 crop centered" },
-      { id: "v_yt_short", platform: "YouTube", placement: "9:16 YouTube Shorts", aspectRatio: "9:16", width: 1080, height: 1920, notes: "Pin pre-save link in pinned comment" },
     ],
     requiredInputs: ["release.title", "release.artistName"],
     optionalInputs: ["release.lyrics", "release.releaseDate"],
@@ -388,7 +390,7 @@ export const CAMPAIGN_TEMPLATES: CampaignDeliverableTemplate[] = [
       maxCaptionChars: 240,
       hashtagFocus: ["#MusicTeaser", "#Reels", "#TikTokMusic"],
     },
-    exportSpecs: { formats: ["png", "txt", "json"], colorSpace: "sRGB", minWidth: 1080, minHeight: 1920 },
+    exportSpecs: { formats: ["png", "txt", "json"], colorSpace: "sRGB", minWidth: 1080, minHeight: 1080 },
     qcChecklist: [
       "Explicitly labeled as Storyboard & Visual Frame Pack (no false rendered-video claims)",
       "Safe-zone clearance preserves TikTok/Reels overlays",
@@ -426,8 +428,9 @@ export const CAMPAIGN_TEMPLATES: CampaignDeliverableTemplate[] = [
     },
     primaryDimensions: { width: 1080, height: 1920, aspectRatio: "9:16", label: "1080×1920 Countdown Story" },
     platformVariants: [
-      { id: "v_cd_916", platform: "Instagram", placement: "9:16 Story Countdown", aspectRatio: "9:16", width: 1080, height: 1920, notes: "Place IG Countdown sticker below center lockup" },
       { id: "v_cd_45", platform: "Instagram", placement: "4:5 Feed Reminder", aspectRatio: "4:5", width: 1080, height: 1350, notes: "Carousel final slide option" },
+      { id: "v_cd_11", platform: "X", placement: "1:1 Timeline Card", aspectRatio: "1:1", width: 1080, height: 1080, notes: "Square timeline countdown tile" },
+      { id: "v_cd_916", platform: "TikTok", placement: "9:16 Story Countdown", aspectRatio: "9:16", width: 1080, height: 1920, notes: "Place countdown sticker below center lockup" },
     ],
     requiredInputs: ["release.title", "release.artistName", "release.releaseDate"],
     optionalInputs: ["release.preSaveLink"],
@@ -439,7 +442,7 @@ export const CAMPAIGN_TEMPLATES: CampaignDeliverableTemplate[] = [
       maxCaptionChars: 260,
       hashtagFocus: ["#Countdown", "#2DaysLeft", "#NewMusic"],
     },
-    exportSpecs: { formats: ["png", "txt", "json"], colorSpace: "sRGB", minWidth: 1080, minHeight: 1350 },
+    exportSpecs: { formats: ["png", "txt", "json"], colorSpace: "sRGB", minWidth: 1080, minHeight: 1080 },
     qcChecklist: ["Correct T-2 day count aligned with releaseDate"],
     executionMode: "deterministic_render",
     deliveryNature: "visual_png_and_copy",
@@ -465,8 +468,9 @@ export const CAMPAIGN_TEMPLATES: CampaignDeliverableTemplate[] = [
     },
     primaryDimensions: { width: 1080, height: 1920, aspectRatio: "9:16", label: "1080×1920 Release-Eve Story" },
     platformVariants: [
-      { id: "v_eve_916", platform: "Instagram", placement: "9:16 Release-Eve Story", aspectRatio: "9:16", width: 1080, height: 1920, notes: "Post 12–18 hours before local midnight" },
-      { id: "v_eve_tt", platform: "TikTok", placement: "9:16 Story / Countdown Clip", aspectRatio: "9:16", width: 1080, height: 1920, notes: "Pair with 8s audio preview" },
+      { id: "v_eve_45", platform: "Instagram", placement: "4:5 Release-Eve Feed Card", aspectRatio: "4:5", width: 1080, height: 1350, notes: "Release-eve feed alert for Instagram" },
+      { id: "v_eve_11", platform: "X", placement: "1:1 Timeline Card", aspectRatio: "1:1", width: 1080, height: 1080, notes: "Square release-eve timeline card" },
+      { id: "v_eve_916", platform: "TikTok", placement: "9:16 Story / Countdown Clip", aspectRatio: "9:16", width: 1080, height: 1920, notes: "Pair with 8s audio preview" },
     ],
     requiredInputs: ["release.title", "release.artistName", "release.releaseDate"],
     optionalInputs: ["release.smartLinks"],
@@ -1007,6 +1011,59 @@ export const CAMPAIGN_TEMPLATES: CampaignDeliverableTemplate[] = [
     deliveryNature: "visual_png_and_copy",
   },
 ];
+
+export function ensureStandardPlatformVariants(
+  keyPrefix: string,
+  existing: CampaignPlatformVariantSpec[] = []
+): CampaignPlatformVariantSpec[] {
+  const safePrefix = String(keyPrefix || "asset").replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 24);
+  const byRatio = new Map<string, CampaignPlatformVariantSpec>();
+  for (const v of existing) {
+    if (!byRatio.has(v.aspectRatio)) {
+      byRatio.set(v.aspectRatio, v);
+    }
+  }
+  const ig45 = byRatio.get("4:5");
+  const x11 = byRatio.get("1:1");
+  const tt916 = byRatio.get("9:16");
+
+  return [
+    {
+      id: ig45?.id || `std_${safePrefix}_45`,
+      platform: "Instagram",
+      placement: ig45?.placement || "4:5 Feed Portrait Post",
+      aspectRatio: "4:5",
+      width: 1080,
+      height: 1350,
+      notes: ig45?.notes || "Standard Instagram feed & carousel portrait (1080×1350)",
+    },
+    {
+      id: x11?.id || `std_${safePrefix}_11`,
+      platform: "X",
+      placement: x11?.placement || "1:1 Square Timeline Card",
+      aspectRatio: "1:1",
+      width: 1080,
+      height: 1080,
+      notes: x11?.notes || "Standard square feed & timeline format (1080×1080)",
+    },
+    {
+      id: tt916?.id || `std_${safePrefix}_916`,
+      platform: "TikTok",
+      placement: tt916?.placement || "9:16 Vertical Story / Reel Cover",
+      aspectRatio: "9:16",
+      width: 1080,
+      height: 1920,
+      notes: tt916?.notes || "Standard vertical full-screen Reel/TikTok/Story (1080×1920)",
+    },
+  ];
+}
+
+// Standardize every campaign template to support 4:5 (1080×1350), 1:1 (1080×1080), and 9:16 (1080×1920)
+for (const tpl of CAMPAIGN_TEMPLATES) {
+  tpl.platformVariants = ensureStandardPlatformVariants(tpl.key, tpl.platformVariants);
+  tpl.exportSpecs.minWidth = Math.min(tpl.exportSpecs.minWidth, 1080);
+  tpl.exportSpecs.minHeight = Math.min(tpl.exportSpecs.minHeight, 1080);
+}
 
 export function getCampaignTemplateByKey(key: string): CampaignDeliverableTemplate | undefined {
   const direct = CAMPAIGN_TEMPLATES.find((t) => t.key === key || t.id === key);

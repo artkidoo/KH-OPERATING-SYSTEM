@@ -85,6 +85,16 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
 
   const [data, setData] = useState<WorkspaceMembershipResponse | null>(null);
   const [discovery, setDiscovery] = useState<MembershipDiscoverySummary | null>(null);
+  const [evergreenCatalog, setEvergreenCatalog] = useState<{
+    engineApproved: boolean;
+    products: Array<{
+      id: string;
+      title: string;
+      tierAccess: "free" | "pro";
+      accessState?: "locked_admin_approval" | "upgrade_required" | "available";
+      accessReason?: string;
+    }>;
+  } | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -120,12 +130,19 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
     setLoading(true);
     setError(null);
     try {
-      const [res, discRes] = await Promise.all([
+      const [res, discRes, catRes] = await Promise.all([
         api.billing.getWorkspaceMembership(workspaceId),
         api.lifecycle.getMembershipDiscovery(workspaceId).catch(() => null),
+        api.creativeCatalog.get(workspaceId).catch(() => null),
       ]);
       setData(res);
       setDiscovery(discRes?.discovery || null);
+      if (catRes) {
+        setEvergreenCatalog({
+          engineApproved: Boolean(catRes.evergreenAccess?.engineApproved),
+          products: (catRes.products || []).filter((p: any) => p.published !== false),
+        });
+      }
       const preferredCur = activeWorkspace?.settings?.defaultCurrency === "NGN" ? "NGN" : "USD";
       setCurrency((prev) => prev || preferredCur);
 
@@ -835,6 +852,55 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
               <p className="text-xs text-[var(--bento-muted)]">
                 Workspace membership unlocks Creative Brain depth, release storage, monthly Studio briefs, and document exports.
               </p>
+            )}
+            {evergreenCatalog && evergreenCatalog.products.length > 0 && (
+              <div className="border-t border-[var(--bento-border)] pt-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--bento-text)]">
+                      Evergreen Content Engine Entitlements
+                    </h3>
+                    <p className="text-[11px] text-[var(--bento-muted)]">
+                      Synced directly with Admin approval and your current membership tier.
+                    </p>
+                  </div>
+                  <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--bento-muted)]">
+                    {evergreenCatalog.engineApproved
+                      ? "Workspace Approved by Admin"
+                      : "Pending Admin Approval"}
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                  {evergreenCatalog.products.map((prod) => {
+                    const state = prod.accessState || "locked_admin_approval";
+                    const label =
+                      state === "available"
+                        ? "Unlocked"
+                        : state === "upgrade_required"
+                        ? "Upgrade to Pro"
+                        : "Pending Approval";
+                    const tone =
+                      state === "available"
+                        ? "text-emerald-400"
+                        : state === "upgrade_required"
+                        ? "text-amber-400"
+                        : "text-[var(--bento-subtle)]";
+                    return (
+                      <div
+                        key={prod.id}
+                        className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)]/50 p-3 space-y-1"
+                      >
+                        <p className="text-xs font-bold text-[var(--bento-text)] line-clamp-1">
+                          {prod.title}
+                        </p>
+                        <p className={`text-[10px] font-mono font-bold uppercase ${tone}`}>
+                          {prod.tierAccess} · {label}
+                        </p>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
             )}
           </div>
         )}

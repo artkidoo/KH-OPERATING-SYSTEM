@@ -24,10 +24,10 @@ import {
   Tag,
 } from "lucide-react";
 import { AssetGridSkeleton } from "../skeletons/ModuleSkeletons";
+import { isReleaseOwnedAsset } from "../../utils/assetOwnership";
 
 type ViewTab =
   | "all"
-  | "by_release"
   | "by_project"
   | "by_category"
   | "by_request"
@@ -102,12 +102,10 @@ function inferDownloadFilename(asset: any): string {
 
 export function LibraryView({
   onNotify,
-  onOpenVault,
 }: {
   onNotify: (m: string, t?: "success" | "info" | "error") => void;
-  onOpenVault?: () => void;
 }) {
-  const { assets, projects, releases, creativeRequests, saveAsset, updateAsset, isLoading = false } = useWorkspace();
+  const { assets, projects, creativeRequests, saveAsset, updateAsset, isLoading = false } = useWorkspace();
   const { identity } = useMembership();
 
   const handleDownloadAsset = async (asset: any) => {
@@ -147,7 +145,6 @@ export function LibraryView({
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedType, setSelectedType] = useState<string>("all");
   const [selectedFormat, setSelectedFormat] = useState<string>("all");
-  const [selectedReleaseFilter, setSelectedReleaseFilter] = useState<string>("all");
   const [sortOrder, setSortOrder] = useState<"newest" | "oldest">("newest");
   const [busy, setBusy] = useState(false);
   const [selectedAsset, setSelectedAsset] = useState<any | null>(null);
@@ -200,15 +197,11 @@ export function LibraryView({
     );
   };
 
-  // Filter logic
-  const releaseById = new Map(releases.map((r) => [r.id, r]));
+  // Filter logic: strictly non-release delivered creative work & direct uploads
   const filteredAssets = assets
     .filter((a: any) => {
       if (a.archived === true || Boolean(a.supersededByAssetId)) return false;
-      if (a.releaseId && a.category === "cover") {
-        const rel = releaseById.get(a.releaseId);
-        if (rel?.coverAssetId && a.id !== rel.coverAssetId) return false;
-      }
+      if (isReleaseOwnedAsset(a)) return false;
       // Tab filter
       if (activeTab === "approved" && a.status !== "approved") return false;
       if (activeTab === "in_review" && a.status !== "in_review" && a.status !== "review") return false;
@@ -226,24 +219,14 @@ export function LibraryView({
         if (resolveLibraryMediaKind(a) !== selectedFormat) return false;
       }
 
-      // Release filter
-      if (selectedReleaseFilter !== "all") {
-        if (selectedReleaseFilter === "unassigned") {
-          if (a.releaseId) return false;
-        } else if (a.releaseId !== selectedReleaseFilter) {
-          return false;
-        }
-      }
-
       // Search query
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
         const nameMatch = (a.name || a.title || "").toLowerCase().includes(q);
         const tagMatch = (a.tags || []).some((t: string) => t.toLowerCase().includes(q));
         const projMatch = projects.find((p) => p.id === a.projectId)?.title.toLowerCase().includes(q);
-        const relMatch = releases.find((r) => r.id === a.releaseId)?.title.toLowerCase().includes(q);
         const reqMatch = resolveOriginatingRequest(a)?.title?.toLowerCase().includes(q);
-        if (!nameMatch && !tagMatch && !projMatch && !relMatch && !reqMatch) return false;
+        if (!nameMatch && !tagMatch && !projMatch && !reqMatch) return false;
       }
 
       return true;
@@ -323,23 +306,19 @@ export function LibraryView({
 
   const tabs: { key: ViewTab; label: string }[] = [
     { key: "all", label: "All Files" },
-    { key: "by_release", label: "By Release" },
     { key: "final_deliverables", label: "Final / Approved" },
     { key: "in_review", label: "In Review" },
     { key: "by_category", label: "By Category" },
   ];
 
   const groupedSections = (() => {
-    if (!["by_release", "by_project", "by_category", "by_request"].includes(activeTab)) {
+    if (!["by_project", "by_category", "by_request"].includes(activeTab)) {
       return null;
     }
     const buckets: Record<string, any[]> = {};
     filteredAssets.forEach((asset) => {
       let label = "General Workspace";
-      if (activeTab === "by_release") {
-        const rel = releases.find((r) => r.id === asset.releaseId);
-        label = rel ? `${rel.title} (${rel.releaseType || "Release"})` : asset.metadata?.releaseTitle || "General Artist Assets";
-      } else if (activeTab === "by_project") {
+      if (activeTab === "by_project") {
         const proj = projects.find((p) => p.id === asset.projectId);
         label = proj ? proj.title : "Standalone Studio Deliverables";
       } else if (activeTab === "by_category") {
@@ -361,27 +340,17 @@ export function LibraryView({
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
             <span className="text-[10px] font-mono font-bold tracking-[0.18em] text-[var(--accent-pill-text)] uppercase">
-              Source Uploads &amp; Master Files
+              Non-Release Creative Work &amp; Direct Uploads
             </span>
             <h1 className="mt-1 text-xl sm:text-2xl font-bold text-[var(--bento-text)] tracking-tight">
-              File Library
+              Library
             </h1>
             <p className="mt-1 text-xs text-[var(--bento-muted)]">
-              Working source uploads (audio masters, cover files) alongside delivered studio files. Visit Asset Vault for approved campaign packs.
+              Delivered non-release studio work and direct workspace uploads. Release covers, promo packs, and campaign kits live exclusively inside their owning release.
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
-            {onOpenVault && (
-              <button
-                type="button"
-                onClick={onOpenVault}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-3 py-2 text-xs font-semibold text-[var(--bento-text)] hover:border-[var(--accent-border)] cursor-pointer whitespace-nowrap"
-              >
-                <Layers className="w-3.5 h-3.5 text-[var(--accent-pill-text)]" />
-                <span>Asset Vault (Finals)</span>
-              </button>
-            )}
             <button
               onClick={() => fileRef.current?.click()}
               disabled={busy}
@@ -444,22 +413,6 @@ export function LibraryView({
               <option value="document">PDF / Document</option>
             </select>
 
-            {releases.length > 0 && (
-              <select
-                value={selectedReleaseFilter}
-                onChange={(e) => setSelectedReleaseFilter(e.target.value)}
-                className="rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs font-semibold text-[var(--bento-text)] focus:outline-none focus:border-[var(--accent-color)] cursor-pointer"
-              >
-                <option value="all">All Releases</option>
-                {releases.map((rel) => (
-                  <option key={rel.id} value={rel.id}>
-                    {rel.title} ({rel.releaseType})
-                  </option>
-                ))}
-                <option value="unassigned">General Workspace</option>
-              </select>
-            )}
-
             <select
               value={sortOrder}
               onChange={(e) => setSortOrder(e.target.value as "newest" | "oldest")}
@@ -511,7 +464,6 @@ export function LibraryView({
                 <div className="grid gap-2.5 sm:gap-3 grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
                   {groupItems.map((asset) => {
                     const project = projects.find((p) => p.id === asset.projectId);
-                    const linkedRelease = releases.find((r) => r.id === asset.releaseId);
                     const mediaKind = resolveLibraryMediaKind(asset);
                     const deliveredAt = asset.metadata?.deliveredAt || asset.createdAt;
                     return (
@@ -553,7 +505,7 @@ export function LibraryView({
                             {asset.title || asset.name}
                           </h4>
                           <p className="text-[10px] text-[var(--bento-subtle)] truncate mt-0.5">
-                            {linkedRelease ? linkedRelease.title : project ? project.title : asset.category || "Master"}
+                            {project ? project.title : asset.category || "Master"}
                             {deliveredAt ? ` · ${new Date(deliveredAt).toLocaleDateString()}` : ""}
                           </p>
                         </div>
@@ -577,7 +529,6 @@ export function LibraryView({
         <div className="grid gap-2.5 sm:gap-3 grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
           {filteredAssets.map((asset) => {
             const project = projects.find((p) => p.id === asset.projectId);
-            const linkedRelease = releases.find((r) => r.id === asset.releaseId);
             const origReq = resolveOriginatingRequest(asset);
             const mediaKind = resolveLibraryMediaKind(asset);
             const deliveredAt = asset.metadata?.deliveredAt || asset.createdAt;
@@ -625,9 +576,7 @@ export function LibraryView({
                     {asset.title || asset.name}
                   </h4>
                   <p className="text-[10px] text-[var(--bento-subtle)] truncate mt-0.5">
-                    {linkedRelease
-                      ? `Release: ${linkedRelease.title}`
-                      : origReq
+                    {origReq
                       ? `Request: ${origReq.title || origReq.serviceName}`
                       : project
                       ? project.title
@@ -796,11 +745,10 @@ export function LibraryView({
               </div>
               <div className="rounded-xl bg-[var(--bento-bg)] border border-[var(--bento-border)] p-3">
                 <span className="text-[10px] text-[var(--bento-subtle)] uppercase font-bold block">
-                  {selectedAsset.releaseId ? "Release" : "Project"}
+                  Project
                 </span>
                 <span className="text-[var(--bento-text)] font-semibold truncate mt-0.5 block">
-                  {releases.find((r) => r.id === selectedAsset.releaseId)?.title ||
-                    projects.find((p) => p.id === selectedAsset.projectId)?.title ||
+                  {projects.find((p) => p.id === selectedAsset.projectId)?.title ||
                     "Independent"}
                 </span>
               </div>

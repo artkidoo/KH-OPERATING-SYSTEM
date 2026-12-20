@@ -478,6 +478,8 @@ describe("KEEDOHUB PHASE 28 — ILLUSTRATED ARTWORK ENGINE & STUDIO", () => {
         genre: "Alté",
         releaseDate: "2026-10-15",
         songStory: "A midnight canoe drift beneath bioluminescent sky spirits.",
+        coverUrl: "https://cdn.example.test/mangrove-cover.png",
+        audioUrl: "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA",
       },
     });
     assert.equal(relRes.status, 201, `Release create failed: ${relRes.text}`);
@@ -685,6 +687,8 @@ describe("KEEDOHUB PHASE 28 — ILLUSTRATED ARTWORK ENGINE & STUDIO", () => {
         releaseType: "Single",
         genre: "Afro-Pop",
         releaseDate: "2026-11-01",
+        coverUrl: "https://cdn.example.test/solar-drift-28-cover.png",
+        audioUrl: "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA",
       },
     });
     assert.equal(relRes.status, 201, `Release create failed: ${relRes.text}`);

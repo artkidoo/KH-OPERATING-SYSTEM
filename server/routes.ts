@@ -16,6 +16,7 @@ import { validateProductionConfig } from "./config/productionConfig";
 import { getAudioStorageReadiness } from "./audio/audioStorage";
 import { resolveStoredCoverPath } from "./audio/imageInspector";
 import { hydrateCampaignMediaIfMissing } from "./storage/campaignObjectStorage";
+import { validateReleaseDateInput } from "./domain/artistReleaseOS";
 import { VALID_DISTRIBUTION_STATUSES, resolveCanonicalReleaseLinks } from "../src/utils/releaseOperations";
 import { getSystemConnectionsInventory, testConnectionService } from "./integrations/systemInventoryService";
 import {
@@ -65,7 +66,14 @@ import { musicConnectionManager } from "./music/musicConnectionManager";
 import { inspectReleaseDistributionReadiness } from "./distribution/releaseReadinessInspector";
 import { listDistributorRequirementProfiles } from "./distribution/distributorRequirements";
 import { resolveArtworkDirections } from "./ai/illustratedArtworkEngine";
-import { MASTER_SELF_SERVE_TOOLS, resolveArtistCreativeCatalog, sanitizeDirectionsForArtist } from "./domain/artistProductCatalog";
+import {
+  MASTER_SELF_SERVE_TOOLS,
+  evaluateEvergreenProductAccess,
+  isReleaseOwnedAsset,
+  normalizeEvergreenAccess,
+  resolveArtistCreativeCatalog,
+  sanitizeDirectionsForArtist,
+} from "./domain/artistProductCatalog";
 import { generateGroundedArtistBio } from "./ai/artistBioGenerator";
 import {
   CULTURE_CONTENT_TYPES,
@@ -172,7 +180,9 @@ import {
   sanitizeCampaignPackageForArtist,
   updateArtistDeliverableProgress,
   buildCampaignDeliverableTextExport,
+  buildCampaignZipBuffer,
   renderCampaignVariantPngBuffer,
+  type CampaignVariantRenderOverrides,
   updatePromoPackDetails,
   reviewPromoPackPost,
   approveAllPromoPackPosts,
@@ -1633,7 +1643,7 @@ apiRouter.get("/workspaces/:workspaceId/overview", requireAuth, requireWorkspace
   });
 });
 
-// Published Creative Catalog & Services visible to Artist Workspaces (single source of truth from Admin)
+// Published Evergreen Content Engine & Creative Catalog (single source of truth from Admin + per-workspace approval)
 apiRouter.get(
   "/workspaces/:workspaceId/creative-catalog",
   requireAuth,
@@ -1644,38 +1654,27 @@ apiRouter.get(
     const settings = db.getPlatformSettings();
     const entitlements = db.getWorkspaceEntitlements(wsId, true);
     const effectiveTier = entitlements?.effectiveTier || "free";
+    const evergreenAccess = db.getWorkspaceEvergreenAccess(wsId);
 
     const allProducts = resolveArtistCreativeCatalog(settings?.artistCreativeCatalog);
     const products = allProducts
       .filter((item) => item.published !== false)
       .map((item) => {
-        const eligibleForPlan = effectiveTier === "pro" || item.tierAccess === "free";
-        const resolvedAccessType =
-          !eligibleForPlan && item.tierAccess === "pro"
-            ? "paid_product"
-            : item.accessType === "included_in_membership"
-            ? "included_in_membership"
-            : "studio_service";
-        const resolvedActionMode =
-          resolvedAccessType === "paid_product"
-            ? "upgrade"
-            : resolvedAccessType === "included_in_membership"
-            ? "open_tool"
-            : "commission";
-        const accessLabel =
-          resolvedAccessType === "paid_product"
-            ? "Pro Plan"
-            : resolvedAccessType === "included_in_membership"
-            ? "Included Tool"
-            : item.tierAccess === "pro"
-            ? "Included in Pro"
-            : "Studio Service";
+        const evalResult = evaluateEvergreenProductAccess({
+          product: item,
+          evergreenAccess,
+          effectiveTier,
+        });
         return {
           ...item,
-          eligibleForPlan,
-          accessType: resolvedAccessType,
-          actionMode: resolvedActionMode,
-          accessLabel,
+          adminApproved: evalResult.adminApproved,
+          planEligible: evalResult.planEligible,
+          eligibleForPlan: evalResult.eligibleForPlan,
+          accessState: evalResult.accessState,
+          accessReason: evalResult.accessReason,
+          accessType: evalResult.accessType,
+          actionMode: evalResult.actionMode,
+          accessLabel: evalResult.accessLabel,
           destinationSection: item.destinationSection || "promotion-deliverables",
         };
       });
@@ -1686,12 +1685,102 @@ apiRouter.get(
       eligibleForPlan: effectiveTier === "pro" || dir.tierAccess === "free",
     }));
 
+    const availableCount = products.filter((p) => p.accessState === "available").length;
+    const upgradeCount = products.filter((p) => p.accessState === "upgrade_required").length;
+    const lockedCount = products.filter((p) => p.accessState === "locked_admin_approval").length;
+
     res.json({
       success: true,
       effectiveTier,
+      evergreenAccess: {
+        engineApproved: evergreenAccess.engineApproved,
+        approvedProductIds: evergreenAccess.approvedProductIds,
+        revokedProductIds: evergreenAccess.revokedProductIds,
+        updatedAt: evergreenAccess.updatedAt,
+        availableCount,
+        upgradeCount,
+        lockedCount,
+      },
       products,
       selfServeTools: MASTER_SELF_SERVE_TOOLS,
       directions,
+    });
+  }
+);
+
+// Server-verified Evergreen product open/use endpoint (enforces published + Admin approval + membership tier)
+apiRouter.post(
+  "/workspaces/:workspaceId/evergreen/:productId/open",
+  requireAuth,
+  requireWorkspaceAccess,
+  requireWorkspaceIdentity("artist"),
+  (req: AuthenticatedRequest, res: Response) => {
+    const { workspaceId, productId } = req.params;
+    const settings = db.getPlatformSettings();
+    const allProducts = resolveArtistCreativeCatalog(settings?.artistCreativeCatalog);
+    const product = allProducts.find((item) => item.id === productId);
+    if (!product || product.published === false) {
+      return res.status(404).json({
+        error: "Evergreen product is not published or unavailable.",
+        code: "EVERGREEN_PRODUCT_UNAVAILABLE",
+      });
+    }
+    const entitlements = db.getWorkspaceEntitlements(workspaceId, true);
+    const effectiveTier = entitlements?.effectiveTier || "free";
+    const evergreenAccess = db.getWorkspaceEvergreenAccess(workspaceId);
+    const access = evaluateEvergreenProductAccess({
+      product,
+      evergreenAccess,
+      effectiveTier,
+    });
+
+    if (!access.adminApproved) {
+      return res.status(403).json({
+        error: access.accessReason,
+        code: "EVERGREEN_APPROVAL_REQUIRED",
+        accessState: access.accessState,
+      });
+    }
+    if (!access.planEligible) {
+      return res.status(403).json({
+        error: access.accessReason,
+        code: "MEMBERSHIP_UPGRADE_REQUIRED",
+        accessState: access.accessState,
+        requiredTier: product.tierAccess,
+      });
+    }
+
+    const relatedRequests = db
+      .getCreativeRequests(workspaceId)
+      .filter(
+        (r) =>
+          !r.releaseId &&
+          r.status !== "cancelled" &&
+          ((r as any).metadata?.catalogProductId === product.id ||
+            (r.serviceName || "").toLowerCase() === product.title.toLowerCase())
+      )
+      .map((r) => ({
+        id: r.id,
+        title: r.title || r.serviceName,
+        status: r.status,
+        lifecycleStatus: r.lifecycleStatus,
+        createdAt: r.createdAt,
+        updatedAt: r.updatedAt,
+      }));
+
+    return res.json({
+      success: true,
+      product: {
+        ...product,
+        adminApproved: access.adminApproved,
+        planEligible: access.planEligible,
+        accessState: access.accessState,
+        accessReason: access.accessReason,
+        accessType: access.accessType,
+        actionMode: access.actionMode,
+        accessLabel: access.accessLabel,
+      },
+      relatedRequests,
     });
   }
 );
@@ -2068,7 +2157,13 @@ function applyOptionalPagination<T>(
 
 // --- Assets Routes ---
 apiRouter.get("/workspaces/:workspaceId/assets", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
-  const allAssets = db.getAssets(req.params.workspaceId);
+  const scope = typeof req.query.scope === "string" ? req.query.scope.trim().toLowerCase() : "all";
+  let allAssets = db.getAssets(req.params.workspaceId);
+  if (scope === "non_release" || scope === "library") {
+    allAssets = allAssets.filter((a) => !isReleaseOwnedAsset(a));
+  } else if (scope === "release") {
+    allAssets = allAssets.filter((a) => isReleaseOwnedAsset(a));
+  }
   const paged = applyOptionalPagination(allAssets, req.query as Record<string, any>);
   res.json({ assets: paged.items, total: paged.pagination.total, pagination: paged.pagination });
 });
@@ -2339,23 +2434,51 @@ apiRouter.post("/workspaces/:workspaceId/releases", requireAuth, requireWorkspac
     }
   }
 
-  const targetStatus = String(status || "planning").toLowerCase();
-  const requiresCoreAssetsCheck =
-    Boolean(req.body?.requireCoreAssets) ||
-    ["in_production", "in-production", "rollout_active", "ready-to-distribute"].includes(targetStatus);
-  if (requiresCoreAssetsCheck) {
-    const hasCover = Boolean((coverCheck.value && coverCheck.value.trim()) || (typeof coverAssetId === "string" && coverAssetId.trim()));
-    const hasAudio = Boolean((audioCheck.value && audioCheck.value.trim()) || (typeof audioAssetId === "string" && audioAssetId.trim()));
-    const missingAssets: string[] = [];
-    if (!hasCover) missingAssets.push("coverArtwork");
-    if (!hasAudio) missingAssets.push("masterAudio");
-    if (missingAssets.length > 0) {
-      return res.status(400).json({
-        error: "Both Cover Artwork and Master Audio are required to launch this release.",
-        code: "RELEASE_CORE_ASSETS_REQUIRED",
-        missingAssets,
-      });
+  if (releaseDate !== undefined && releaseDate !== null && String(releaseDate).trim() !== "") {
+    const dateValidation = validateReleaseDateInput(releaseDate);
+    if (dateValidation.ok === false && "error" in dateValidation) {
+      return res.status(400).json({ error: dateValidation.error });
     }
+  }
+
+  const normalizedCoverUrl = coverCheck.value ? coverCheck.value.trim() : "";
+  const normalizedCoverAssetId = typeof coverAssetId === "string" ? coverAssetId.trim() : "";
+  const normalizedAudioUrl = audioCheck.value ? audioCheck.value.trim() : "";
+  const normalizedAudioAssetId = typeof audioAssetId === "string" ? audioAssetId.trim() : "";
+
+  const ownedCoverAsset = normalizedCoverAssetId
+    ? db.getAssets(req.params.workspaceId).find((a) => a.id === normalizedCoverAssetId && !a.archived && a.url)
+    : undefined;
+  const ownedAudioAsset = normalizedAudioAssetId
+    ? db.getAssets(req.params.workspaceId).find((a) => a.id === normalizedAudioAssetId && !a.archived && (a.category === "audio" || a.url))
+    : undefined;
+
+  const isNonSvgCoverUrl = (u: string): boolean =>
+    Boolean(u) &&
+    !/^data:image\/svg\+xml/i.test(u) &&
+    !/\.svg(?:[?#]|$)/i.test(u) &&
+    /^(https?:\/\/|\/uploads\/|data:image\/(?:png|jpeg|jpg|webp);base64,)/i.test(u);
+
+  const isValidAudioUrl = (u: string): boolean =>
+    Boolean(u) &&
+    /^(https?:\/\/|\/api\/workspaces\/|data:audio\/(?:wav|x-wav|mpeg|mp3|flac|mp4|aac|m4a);base64,)/i.test(u);
+
+  const hasValidCover =
+    Boolean(ownedCoverAsset && isNonSvgCoverUrl(ownedCoverAsset.url)) ||
+    isNonSvgCoverUrl(normalizedCoverUrl);
+  const hasValidAudio =
+    Boolean(ownedAudioAsset) ||
+    isValidAudioUrl(normalizedAudioUrl);
+
+  const missingAssets: string[] = [];
+  if (!hasValidCover) missingAssets.push("coverArtwork");
+  if (!hasValidAudio) missingAssets.push("masterAudio");
+  if (missingAssets.length > 0) {
+    return res.status(400).json({
+      error: "Both Cover Artwork (PNG/JPG/WEBP) and Master Audio (WAV/MP3/FLAC/M4A/AAC) are required to create a release.",
+      code: "RELEASE_CORE_ASSETS_REQUIRED",
+      missingAssets,
+    });
   }
 
   try {
@@ -2466,6 +2589,416 @@ apiRouter.post("/workspaces/:workspaceId/releases", requireAuth, requireWorkspac
     res.status(400).json({ error: err.message || "Failed to create release" });
   }
 });
+
+// Atomic release creation requiring BOTH validated cover artwork and master audio before any DB write
+apiRouter.post(
+  "/workspaces/:workspaceId/releases/create-with-assets",
+  requireAuth,
+  requireWorkspaceAccess,
+  requireWorkspaceIdentity("artist"),
+  async (req: AuthenticatedRequest, res: Response) => {
+    const { workspaceId } = req.params;
+    if (!canEditWorkspaceContent(req.user!, workspaceId)) {
+      return res.status(403).json({ error: "Forbidden: Insufficient permissions to create releases" });
+    }
+
+    const body = req.body || {};
+    const fieldErrors: Record<string, string> = {};
+    const titleCheck = validateBoundedString(body.title, "Release Title", { required: true, maxLength: 160 });
+    if (!titleCheck.ok) {
+      fieldErrors.title = "Release title is required (max 160 characters).";
+    }
+
+    const workspaceRecord = db.getWorkspaceById(workspaceId);
+    const artistDna = db.getArtistDNA(workspaceId);
+    const resolvedArtistName = String(
+      body.artistName ||
+        artistDna?.stageName ||
+        artistDna?.artistName ||
+        artistDna?.artistIdentity ||
+        workspaceRecord?.name ||
+        ""
+    ).trim();
+    if (!resolvedArtistName) {
+      fieldErrors.artistName = "Artist name is required.";
+    }
+
+    const resolvedGenre = String(
+      body.primaryGenre ||
+        body.genre ||
+        artistDna?.primaryGenre ||
+        artistDna?.genre ||
+        workspaceRecord?.genreOrNiche ||
+        "Afro-Fusion"
+    ).trim();
+    const rawSecondaryGenres = Array.isArray(body.secondaryGenres)
+      ? body.secondaryGenres
+      : Array.isArray(body.subgenres)
+      ? body.subgenres
+      : [];
+    const resolvedSecondaryGenres: string[] = Array.from(
+      new Set<string>(
+        rawSecondaryGenres
+          .map((g: unknown) => String(g || "").trim())
+          .filter((g: string) => Boolean(g) && g.toLowerCase() !== resolvedGenre.toLowerCase())
+      )
+    );
+
+    const streamCheck = validateAssetUrlField(body.streamingLink, "streamingLink");
+    if (!streamCheck.ok) fieldErrors.streamingLink = streamCheck.error;
+    const smartLinkCheck = validateAssetUrlField(body.smartLinkUrl, "smartLinkUrl");
+    if (!smartLinkCheck.ok) fieldErrors.smartLinkUrl = smartLinkCheck.error;
+    const preSaveCheck = validateAssetUrlField(body.preSaveLink, "preSaveLink");
+    if (!preSaveCheck.ok) fieldErrors.preSaveLink = preSaveCheck.error;
+
+    // 1. Validate Cover Artwork (uploaded image OR dropped studio cover asset) BEFORE creating release
+    const coverPayload = body.coverArtwork && typeof body.coverArtwork === "object" ? body.coverArtwork : null;
+    type PreparedUploadCover = {
+      mode: "upload";
+      buffer: Buffer;
+      fileName: string;
+      inspected: ReturnType<typeof inspectCoverImageBuffer>;
+    };
+    type PreparedAssetCover = {
+      mode: "asset";
+      assetId: string;
+      asset: NonNullable<ReturnType<typeof db.getInternalAssetById>>;
+      decodedDataUrlBuffer?: { buffer: Buffer; inspected: ReturnType<typeof inspectCoverImageBuffer> };
+    };
+    let preparedCover: PreparedUploadCover | PreparedAssetCover | null = null;
+
+    if (!coverPayload) {
+      fieldErrors.coverArtwork = "Official Cover Artwork (PNG, JPEG, WEBP, or Dropped Studio Art) is required.";
+    } else if (coverPayload.mode === "asset") {
+      const assetId = String(coverPayload.assetId || "").trim();
+      const existingAsset = assetId ? db.getInternalAssetById(assetId, workspaceId) : undefined;
+      if (!existingAsset || !isEligibleDroppedMusicCoverAsset(existingAsset)) {
+        fieldErrors.coverArtwork = "Selected cover asset is missing or ineligible for a music release.";
+      } else {
+        const claimed = db
+          .getReleases(workspaceId)
+          .some((r) => !r.archived && r.status !== "cancelled" && r.coverAssetId === existingAsset.id);
+        if (claimed) {
+          fieldErrors.coverArtwork = "Selected studio cover artwork is already attached to another release.";
+        } else {
+          let decodedDataUrlBuffer: PreparedAssetCover["decodedDataUrlBuffer"] | undefined;
+          if (typeof existingAsset.url === "string" && existingAsset.url.startsWith("data:image/")) {
+            const m = existingAsset.url.match(/^data:([^;]+);base64,([A-Za-z0-9+/=\s]+)$/);
+            if (m) {
+              const buffer = Buffer.from(m[2].replace(/\s+/g, ""), "base64");
+              const inspected = inspectCoverImageBuffer(buffer, { declaredMime: m[1] });
+              if (inspected.ok && inspected.ext && inspected.mimeType && inspected.width && inspected.height) {
+                decodedDataUrlBuffer = { buffer, inspected };
+              }
+            }
+          }
+          preparedCover = { mode: "asset", assetId, asset: existingAsset, decodedDataUrlBuffer };
+        }
+      }
+    } else {
+      const dataUrl = typeof coverPayload.dataUrl === "string" ? coverPayload.dataUrl : "";
+      const fileName = String(coverPayload.fileName || "cover-artwork").slice(0, 160);
+      const match = dataUrl.match(/^data:([^;]+);base64,([A-Za-z0-9+/=\s]+)$/);
+      if (!match) {
+        fieldErrors.coverArtwork = "Cover artwork must be a valid PNG, JPEG, or WEBP image file.";
+      } else {
+        const buffer = Buffer.from(match[2].replace(/\s+/g, ""), "base64");
+        if (!buffer || buffer.length === 0) {
+          fieldErrors.coverArtwork = "Cover artwork file is empty.";
+        } else {
+          const inspected = inspectCoverImageBuffer(buffer, { declaredMime: match[1] });
+          if (!inspected.ok || !inspected.ext || !inspected.mimeType || !inspected.width || !inspected.height) {
+            fieldErrors.coverArtwork =
+              inspected.technicalErrors[0] || "Cover artwork image failed validation (SVG and corrupt files are not allowed).";
+          } else {
+            preparedCover = { mode: "upload", buffer, fileName, inspected };
+          }
+        }
+      }
+    }
+
+    // 2. Validate Master Audio (>= 1 valid audio file) BEFORE creating release
+    const rawTracks: any[] = Array.isArray(body.masterAudioTracks)
+      ? body.masterAudioTracks
+      : body.masterAudio && typeof body.masterAudio === "object"
+      ? [body.masterAudio]
+      : [];
+
+    const maxMb = db.getPlatformSettings()?.maxUploadSizeMb || 50;
+    const maxBytes = maxMb * 1024 * 1024;
+    const preparedTracks: Array<{
+      buffer: Buffer;
+      metaCheck: Extract<ReturnType<typeof parseAudioUploadMeta>, { ok: true }>;
+      trackTitle: string;
+      trackNumber: number;
+    }> = [];
+    let totalNewAudioBytes = 0;
+
+    if (rawTracks.length === 0) {
+      fieldErrors.masterAudio = "At least one Master Audio file (WAV, MP3, FLAC, M4A, or AAC) is required.";
+    } else {
+      for (let idx = 0; idx < rawTracks.length; idx++) {
+        const item = rawTracks[idx] || {};
+        const fileName = String(item.fileName || "").trim();
+        const declaredMime = String(item.mimeType || "");
+        const rawPayload = String(item.dataBase64 || item.dataUrl || "");
+        const b64 = rawPayload.includes(";base64,") ? rawPayload.split(";base64,")[1] || "" : rawPayload;
+        if (!fileName || !b64) {
+          fieldErrors.masterAudio = `Audio file #${idx + 1} is missing file data or filename.`;
+          break;
+        }
+        const buffer = Buffer.from(b64.replace(/\s+/g, ""), "base64");
+        if (!buffer || buffer.length === 0) {
+          fieldErrors.masterAudio = `Audio file '${fileName}' is empty or unreadable.`;
+          break;
+        }
+        if (buffer.length > maxBytes) {
+          fieldErrors.masterAudio = `'${fileName}' exceeds workspace upload limit of ${maxMb} MB.`;
+          break;
+        }
+        const metaCheck = parseAudioUploadMeta(fileName, declaredMime);
+        if (metaCheck.ok === false) {
+          fieldErrors.masterAudio = metaCheck.error;
+          break;
+        }
+        const magicCheck = validateAudioMagicBytes(buffer, metaCheck.ext);
+        if (magicCheck.ok === false) {
+          fieldErrors.masterAudio = magicCheck.error;
+          break;
+        }
+        totalNewAudioBytes += buffer.length;
+        const derivedTrackTitle = String(
+          item.trackTitle ||
+            metaCheck.safeName.replace(/\.[a-z0-9]{2,5}$/i, "").replace(/[-_]+/g, " ").trim() ||
+            `Track ${idx + 1}`
+        )
+          .trim()
+          .slice(0, 140);
+        preparedTracks.push({
+          buffer,
+          metaCheck,
+          trackTitle: derivedTrackTitle,
+          trackNumber: Number(item.trackNumber) > 0 ? Math.floor(Number(item.trackNumber)) : idx + 1,
+        });
+      }
+    }
+
+    const entitlements = db.getWorkspaceEntitlements(workspaceId, true);
+    if (entitlements && totalNewAudioBytes > 0) {
+      const usage = db.getWorkspaceUsageMetrics(workspaceId);
+      const coverBytes = preparedCover?.mode === "upload" ? preparedCover.buffer.length : 0;
+      if (usage.storageBytesUsed + totalNewAudioBytes + coverBytes > entitlements.limits.storageBytes) {
+        return res.status(403).json({
+          error: `Workspace storage limit (${entitlements.limits.storageMB} MB) would be exceeded on ${entitlements.effectivePlanCode}.`,
+          code: "STORAGE_QUOTA_EXCEEDED",
+        });
+      }
+    }
+
+    if (Object.keys(fieldErrors).length > 0 || !titleCheck.ok || !preparedCover || preparedTracks.length === 0) {
+      const primaryError =
+        fieldErrors.coverArtwork ||
+        fieldErrors.masterAudio ||
+        fieldErrors.title ||
+        fieldErrors.artistName ||
+        "Both Cover Artwork and Master Audio are required before creating a release.";
+      return res.status(400).json({
+        error: primaryError,
+        code: "RELEASE_CORE_ASSETS_REQUIRED",
+        fieldErrors,
+      });
+    }
+
+    // All validation passed — perform release + cover + track persistence cleanly
+    try {
+      const createdRelease = db.createRelease(workspaceId, {
+        title: titleCheck.value,
+        artistName: resolvedArtistName,
+        genre: resolvedGenre || "Afro-Fusion",
+        primaryGenre: resolvedGenre || "Afro-Fusion",
+        secondaryGenres: resolvedSecondaryGenres,
+        subgenres: resolvedSecondaryGenres,
+        releaseType: body.releaseType || "Single",
+        releaseDate: body.releaseDate || new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().split("T")[0],
+        status: "in_production",
+        phases: Array.isArray(body.phases) ? body.phases : [],
+        checklist: Array.isArray(body.checklist) ? body.checklist : [],
+        projectId: typeof body.projectId === "string" ? body.projectId : undefined,
+        featuredArtists: Array.isArray(body.featuredArtists) ? body.featuredArtists : [],
+        producer: typeof body.producer === "string" ? body.producer.trim() : undefined,
+        songwriter: typeof body.songwriter === "string" ? body.songwriter.trim() : undefined,
+        songStory: typeof body.songStory === "string" ? body.songStory.trim() : undefined,
+        creativeNotes: typeof body.creativeNotes === "string" ? body.creativeNotes.trim() : undefined,
+        targetPlatforms: Array.isArray(body.targetPlatforms) ? body.targetPlatforms : [],
+        streamingLink: streamCheck.value || smartLinkCheck.value,
+        smartLinkUrl: smartLinkCheck.value || streamCheck.value,
+        preSaveLink: preSaveCheck.value,
+        preSaveUrl: preSaveCheck.value,
+        upc: typeof body.upc === "string" ? body.upc.trim() : undefined,
+        isrc: typeof body.isrc === "string" ? body.isrc.trim() : undefined,
+      });
+
+      let attachedCoverAsset: any = undefined;
+      if (preparedCover.mode === "upload") {
+        const storedCover = storeCoverImageBuffer({
+          workspaceId,
+          releaseId: createdRelease.id,
+          ext: preparedCover.inspected.ext!,
+          buffer: preparedCover.buffer,
+        });
+        const covRes = db.attachUploadedReleaseCover(
+          workspaceId,
+          createdRelease.id,
+          {
+            name: preparedCover.fileName || storedCover.fileName,
+            category: "cover",
+            assetKind: "cover",
+            url: storedCover.publicPath,
+            size: storedCover.sizeBytes,
+            mimeType: preparedCover.inspected.mimeType!,
+            dimensions: `${preparedCover.inspected.width}x${preparedCover.inspected.height}`,
+            fileExtension: preparedCover.inspected.ext!,
+            sha256: storedCover.sha256,
+            storageKey: storedCover.storageKey,
+            tags: ["cover-artwork", createdRelease.title],
+            metadata: {
+              releaseId: createdRelease.id,
+              releaseTitle: createdRelease.title,
+              uploadedByUserId: req.user!.id,
+            },
+          },
+          {
+            width: preparedCover.inspected.width!,
+            height: preparedCover.inspected.height!,
+            aspectRatio: preparedCover.inspected.aspectRatio!,
+            format: preparedCover.inspected.format || "PNG",
+            mimeType: preparedCover.inspected.mimeType!,
+            sizeBytes: storedCover.sizeBytes,
+            warnings: preparedCover.inspected.warnings,
+            meetsSquareMaster: preparedCover.inspected.meetsSquareMaster,
+            source: "uploaded",
+            updatedAt: new Date().toISOString(),
+          }
+        );
+        attachedCoverAsset = covRes.asset;
+      } else {
+        let overrides: any = undefined;
+        if (preparedCover.decodedDataUrlBuffer) {
+          const { buffer, inspected } = preparedCover.decodedDataUrlBuffer;
+          const storedCover = storeCoverImageBuffer({
+            workspaceId,
+            releaseId: createdRelease.id,
+            ext: inspected.ext!,
+            buffer,
+          });
+          overrides = {
+            storedUrl: storedCover.publicPath,
+            storedStorageKey: storedCover.storageKey,
+            storedSha256: storedCover.sha256,
+            storedSizeBytes: storedCover.sizeBytes,
+            coverMetadata: {
+              width: inspected.width,
+              height: inspected.height,
+              aspectRatio: inspected.aspectRatio,
+              format: inspected.format || "PNG",
+              mimeType: inspected.mimeType,
+              sizeBytes: storedCover.sizeBytes,
+              warnings: inspected.warnings,
+              meetsSquareMaster: inspected.meetsSquareMaster,
+            },
+          };
+        }
+        const covRes = db.attachExistingCoverAssetToRelease(workspaceId, createdRelease.id, preparedCover.assetId, overrides);
+        attachedCoverAsset = covRes.asset;
+      }
+
+      let latestRelease = createdRelease;
+      for (let i = 0; i < preparedTracks.length; i++) {
+        const tr = preparedTracks[i];
+        const storedAudio = storePrivateAudioBuffer({
+          workspaceId,
+          releaseId: createdRelease.id,
+          ext: tr.metaCheck.ext,
+          buffer: tr.buffer,
+        });
+        const trackRes = db.attachReleaseTrackAudio(
+          workspaceId,
+          createdRelease.id,
+          { title: tr.trackTitle, trackNumber: tr.trackNumber },
+          {
+            name: tr.metaCheck.safeName,
+            category: "audio",
+            url: "",
+            size: storedAudio.sizeBytes,
+            mimeType: tr.metaCheck.canonicalMime,
+            fileExtension: tr.metaCheck.ext,
+            sha256: storedAudio.sha256,
+            storageKey: storedAudio.storageKey,
+            formatLabel: tr.metaCheck.formatLabel,
+            tags: ["master-audio", tr.metaCheck.formatLabel, createdRelease.title],
+            metadata: {
+              releaseId: createdRelease.id,
+              releaseTitle: createdRelease.title,
+              uploadedByUserId: req.user!.id,
+            },
+          }
+        );
+        latestRelease = trackRes.release;
+        if (i === 0) {
+          const masterRes = db.attachReleaseMasterAudio(workspaceId, createdRelease.id, {
+            name: tr.metaCheck.safeName,
+            category: "audio",
+            url: "",
+            size: storedAudio.sizeBytes,
+            mimeType: tr.metaCheck.canonicalMime,
+            fileExtension: tr.metaCheck.ext,
+            sha256: storedAudio.sha256,
+            storageKey: storedAudio.storageKey,
+            formatLabel: tr.metaCheck.formatLabel,
+            tags: ["master-audio", tr.metaCheck.formatLabel, createdRelease.title],
+            metadata: {
+              releaseId: createdRelease.id,
+              releaseTitle: createdRelease.title,
+              uploadedByUserId: req.user!.id,
+            },
+          });
+          latestRelease = masterRes.release;
+        }
+      }
+
+      if (body.autoSeedStarterWorkflow !== false) {
+        try {
+          syncReleaseStarterWorkflow(db, workspaceId, createdRelease.id, {
+            includeMilestones: true,
+            includeContent: true,
+          });
+          latestRelease = db.getReleases(workspaceId).find((r) => r.id === createdRelease.id) || latestRelease;
+        } catch {
+          // Non-blocking
+        }
+      }
+
+      db.logActivity(
+        workspaceId,
+        req.user!.id,
+        req.user!.email,
+        "CREATE_RELEASE",
+        "release",
+        latestRelease.id,
+        `Created release '${latestRelease.title}' with cover artwork and ${preparedTracks.length} master track(s)`
+      );
+
+      await db.flushPersistence();
+      return res.status(201).json({
+        release: latestRelease,
+        asset: attachedCoverAsset,
+        tracks: latestRelease.tracks || [],
+      });
+    } catch (err: any) {
+      return res.status(500).json({ error: err?.message || "Failed to create release with assets" });
+    }
+  }
+);
 
 apiRouter.get(
   "/workspaces/:workspaceId/releases/available-covers",
@@ -4171,6 +4704,102 @@ apiRouter.post(
   }
 );
 
+function parseCampaignOverridesFromQuery(query: Record<string, any>): CampaignVariantRenderOverrides {
+  const themeRaw = typeof query.themeMode === "string" ? query.themeMode.trim().toLowerCase() : "";
+  const themeMode =
+    themeRaw === "dna" || themeRaw === "obsidian" || themeRaw === "ivory"
+      ? themeRaw
+      : undefined;
+  const safeHex = (val: unknown) =>
+    typeof val === "string" && /^#[0-9a-fA-F]{6}$/.test(val.trim())
+      ? val.trim().toUpperCase()
+      : undefined;
+  const safeStr = (val: unknown, max: number) =>
+    typeof val === "string" && val.trim().length > 0 ? val.trim().slice(0, max) : undefined;
+  return {
+    themeMode,
+    accentColor: safeHex(query.accentColor),
+    primaryColor: safeHex(query.primaryColor),
+    headline: safeStr(query.headline, 96),
+    releaseDate: safeStr(query.releaseDate, 32),
+    cta: safeStr(query.cta, 36),
+  };
+}
+
+apiRouter.get(
+  "/workspaces/:workspaceId/releases/:releaseId/campaign-kit/export-zip",
+  requireAuth,
+  requireWorkspaceAccess,
+  requireWorkspaceIdentity("artist"),
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { workspaceId, releaseId } = req.params;
+      const release = db.getReleases(workspaceId, { includeArchived: true }).find((r) => r.id === releaseId);
+      if (!release || !release.campaignPackage) {
+        return res.status(404).json({ error: "Delivered campaign kit not found" });
+      }
+      const pkg = release.campaignPackage as any;
+      const allDeliverables: any[] = Array.isArray(pkg.deliverables) ? pkg.deliverables : [];
+      const unlockedDeliverables =
+        pkg.status === "delivered"
+          ? allDeliverables
+          : allDeliverables.filter((d) => d.approvalStatus === "approved");
+      if (unlockedDeliverables.length === 0) {
+        return res.status(409).json({
+          error: "Campaign kit ZIP export becomes available after Founder approval and delivery.",
+        });
+      }
+
+      const stageFilter = typeof req.query.stage === "string" ? req.query.stage.trim().toLowerCase() : "all";
+      const filtered = unlockedDeliverables.filter((d) => {
+        if (!stageFilter || stageFilter === "all") return true;
+        const st = String(d.stage || "").toLowerCase();
+        if (stageFilter === "pre_release") return st.includes("pre");
+        if (stageFilter === "launch") return st.includes("launch") || st.includes("release_day");
+        if (stageFilter === "post_release") return st.includes("post");
+        if (stageFilter === "streaming_motion") {
+          const k = String(d.key || "").toLowerCase();
+          return (
+            k.includes("spotify_canvas") ||
+            k.includes("apple_music_motion") ||
+            k.includes("visualizer") ||
+            k.includes("streaming") ||
+            d.videoStatus === "rendered_mp4"
+          );
+        }
+        return true;
+      });
+      if (filtered.length === 0) {
+        return res.status(404).json({ error: "No campaign deliverables match the selected stage." });
+      }
+
+      const variantRatio =
+        typeof req.query.variantRatio === "string" ? req.query.variantRatio.trim() : undefined;
+      const includeAllFormats =
+        req.query.includeAllFormats === "1" || req.query.includeAllFormats === "true";
+      const overrides = parseCampaignOverridesFromQuery(req.query as Record<string, any>);
+
+      const zipResult = await buildCampaignZipBuffer({
+        release,
+        deliverables: filtered,
+        stageLabel: stageFilter === "all" ? "full_kit" : stageFilter,
+        variantRatio,
+        includeAllFormats,
+        overrides,
+      });
+
+      res.setHeader("Content-Type", "application/zip");
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      res.setHeader("Content-Disposition", `attachment; filename="${zipResult.filename}"`);
+      return res.send(zipResult.buffer);
+    } catch (err: any) {
+      return res.status(err?.statusCode || 500).json({
+        error: err?.message || "Failed to generate campaign kit ZIP archive",
+      });
+    }
+  }
+);
+
 apiRouter.get(
   "/workspaces/:workspaceId/releases/:releaseId/campaign-kit/:deliverableKey/export",
   requireAuth,
@@ -4210,10 +4839,12 @@ apiRouter.get(
       return res.sendFile(diskPath);
     }
     if (format === "png") {
+      const overrides = parseCampaignOverridesFromQuery(req.query as Record<string, any>);
       const variantPng = renderCampaignVariantPngBuffer({
         release,
         deliverable,
         variantId,
+        overrides,
       });
       res.setHeader("Content-Type", "image/png");
       res.setHeader("X-Content-Type-Options", "nosniff");
@@ -4319,25 +4950,12 @@ apiRouter.get(
   requireAuth,
   requireWorkspaceAccess,
   requireWorkspaceIdentity("artist"),
-  (req: AuthenticatedRequest, res: Response) => {
-    const { workspaceId, releaseId } = req.params;
-    const release = db.getReleases(workspaceId, { includeArchived: true }).find((r) => r.id === releaseId);
-    if (!release || !release.campaignPackage) {
-      return res.status(404).json({ error: "Campaign kit not found" });
-    }
-    const pkg = release.campaignPackage as any;
-    const hasUnapprovedPromo = Array.isArray(pkg.promoPack?.posts) && pkg.promoPack.posts.some((p: any) => p.approvalStatus !== "approved");
-    if (pkg.status !== "delivered" && hasUnapprovedPromo) {
-      return res.status(409).json({ error: "Complete 10-post Promo Pack ZIP becomes downloadable after Founder approval and delivery." });
-    }
-    const zipBuf = buildPromoPackZipArchive(pkg);
-    const safePrefix = `${pkg.artistName || "artist"}_${pkg.releaseTitle || release.id}_promo_pack`
-      .toLowerCase()
-      .replace(/[^a-z0-9_-]+/g, "_");
-    res.setHeader("Content-Type", "application/zip");
-    res.setHeader("X-Content-Type-Options", "nosniff");
-    res.setHeader("Content-Disposition", `attachment; filename="${safePrefix}.zip"`);
-    return res.send(zipBuf);
+  (_req: AuthenticatedRequest, res: Response) => {
+    return res.status(410).json({
+      error:
+        "Bulk ZIP downloads have been retired. Please preview, copy, share, or download individual release assets from your release launch room.",
+      code: "ZIP_BUNDLE_REMOVED",
+    });
   }
 );
 
@@ -4828,6 +5446,93 @@ apiRouter.post(
     } catch (err: any) {
       console.error("[Artist Bio Generator Error]", err);
       res.status(500).json({ error: "Failed to generate grounded artist bio draft" });
+    }
+  }
+);
+
+apiRouter.post(
+  "/workspaces/:workspaceId/artist-dna/visual-identity/generate",
+  requireAuth,
+  requireWorkspaceAccess,
+  requireWorkspaceIdentity("artist"),
+  aiRateLimit,
+  async (req: AuthenticatedRequest, res: Response) => {
+    const { workspaceId } = req.params;
+    if (!canEditWorkspaceContent(req.user!, workspaceId)) {
+      return res.status(403).json({ error: "Forbidden: Insufficient permissions to generate Visual Identity" });
+    }
+    const body = req.body || {};
+    const evoCheck = validateBoundedString(body.evolutionNotes, "evolutionNotes", { maxLength: 600 });
+    if (!evoCheck.ok) return res.status(400).json({ error: evoCheck.error });
+    const focusCheck = validateBoundedString(body.focusPrompt, "focusPrompt", { maxLength: 400 });
+    if (!focusCheck.ok) return res.status(400).json({ error: focusCheck.error });
+
+    const refs = Array.isArray(body.references)
+      ? body.references.map((r: unknown) => String(r || "").trim()).filter(Boolean).slice(0, 8)
+      : typeof body.references === "string"
+      ? body.references.split(/[\n,;]+/).map((r: string) => r.trim()).filter(Boolean).slice(0, 8)
+      : [];
+
+    try {
+      const existingDna = db.getArtistDNA(workspaceId);
+      const generated = await CreativeBrainService.generateArtistVisualIdentityDirection({
+        workspaceId,
+        references: refs,
+        evolutionNotes: evoCheck.value,
+        focusPrompt: focusCheck.value,
+        seedOffset: Number.isFinite(Number(body.seedOffset)) ? Number(body.seedOffset) : 0,
+        artistDNAOverride: body.artistDNAOverride && typeof body.artistDNAOverride === "object" ? body.artistDNAOverride : undefined,
+      });
+      return res.json({
+        success: true,
+        visualIdentity: generated.visualIdentity,
+        previousApprovedPreserved: Boolean(existingDna?.visualIdentity?.status === "approved"),
+      });
+    } catch (err: any) {
+      console.error("[Visual Identity Generator Error]", err);
+      return res.status(500).json({ error: err?.message || "Failed to generate Visual Identity direction" });
+    }
+  }
+);
+
+apiRouter.post(
+  "/workspaces/:workspaceId/artist-dna/visual-identity/approve",
+  requireAuth,
+  requireWorkspaceAccess,
+  requireWorkspaceIdentity("artist"),
+  async (req: AuthenticatedRequest, res: Response) => {
+    const { workspaceId } = req.params;
+    if (!canEditWorkspaceContent(req.user!, workspaceId)) {
+      return res.status(403).json({ error: "Forbidden: Insufficient permissions to approve Visual Identity" });
+    }
+    const spec = req.body?.visualIdentity;
+    if (!spec || typeof spec !== "object") {
+      return res.status(400).json({ error: "A visualIdentity direction specification object is required." });
+    }
+    try {
+      const result = CreativeBrainService.approveArtistVisualIdentityDirection({
+        workspaceId,
+        actorName: req.user!.fullName || req.user!.email || "Artist",
+        spec,
+      });
+      db.logActivity(
+        workspaceId,
+        req.user!.id,
+        req.user!.email,
+        "APPROVE_VISUAL_IDENTITY",
+        "artist_dna",
+        workspaceId,
+        `Approved Creative Brain Visual Identity '${result.visualIdentity.directionName}'`
+      );
+      await db.flushPersistence();
+      return res.json({
+        success: true,
+        artistDNA: result.artistDNA,
+        visualIdentity: result.visualIdentity,
+      });
+    } catch (err: any) {
+      console.error("[Visual Identity Approve Error]", err);
+      return res.status(500).json({ error: err?.message || "Failed to approve Visual Identity" });
     }
   }
 );
@@ -6219,7 +6924,7 @@ apiRouter.post("/workspaces/:workspaceId/content-items/generate-opportunity-batc
   });
 });
 
-// --- Artist-Safe Promotion & Deliverables Consolidation Route ---
+// --- Artist-Safe Non-Release Deliverables Route (strictly excludes release-owned kits/assets unless ?releaseId is passed) ---
 apiRouter.get(
   "/workspaces/:workspaceId/promotion-deliverables",
   requireAuth,
@@ -6228,6 +6933,9 @@ apiRouter.get(
   (req: AuthenticatedRequest, res: Response) => {
     const workspaceId = req.params.workspaceId;
     const filterReleaseId = typeof req.query.releaseId === "string" ? req.query.releaseId.trim() : "";
+    const scopeParam = typeof req.query.scope === "string" ? req.query.scope.trim().toLowerCase() : "";
+    const isReleaseScopedQuery = Boolean(filterReleaseId) && scopeParam !== "non_release" && scopeParam !== "evergreen";
+
     const releases = db.getReleases(workspaceId, { includeArchived: true });
     const releaseMap = new Map(releases.map((r) => [r.id, r]));
     const jobs = db.getProductionJobs(workspaceId).map((j) => sanitizeJobForClient(j));
@@ -6263,7 +6971,12 @@ apiRouter.get(
       if (job.requestId) handledRequestIds.add(job.requestId);
       const linkedReq = job.requestId ? requests.find((r) => r.id === job.requestId) : undefined;
       const releaseId = job.releaseId || linkedReq?.releaseId || undefined;
-      if (filterReleaseId && releaseId !== filterReleaseId) continue;
+      // Canonical ownership: never leak release-owned production work into Evergreen / non-release feeds
+      if (isReleaseScopedQuery) {
+        if (releaseId !== filterReleaseId) continue;
+      } else if (releaseId) {
+        continue;
+      }
       const release = releaseId ? releaseMap.get(releaseId) : undefined;
       const jobTitle = job.projectTitle || job.serviceName || linkedReq?.title || "Creative Deliverable";
       const jobReleaseTitle = release?.title || (job as any).releaseTitle || "";
@@ -6300,6 +7013,7 @@ apiRouter.get(
             jobId: job.id,
             deliverableId: d.id,
             requestId: job.requestId,
+            catalogProductId: (linkedReq as any)?.metadata?.catalogProductId || undefined,
             versionNumber: latestVer?.versionNumber,
             previewUrl:
               latestVer
@@ -6332,6 +7046,7 @@ apiRouter.get(
           releaseTitle: jobReleaseTitle,
           jobId: job.id,
           requestId: job.requestId,
+          catalogProductId: (linkedReq as any)?.metadata?.catalogProductId || undefined,
           canReview: false,
           artistNotes: job.clientVisibleNotes || linkedReq?.clientVisibleNotes || linkedReq?.briefDetails || undefined,
           updatedAt: job.updatedAt || job.createdAt,
@@ -6341,7 +7056,11 @@ apiRouter.get(
 
     for (const reqItem of requests) {
       if (handledRequestIds.has(reqItem.id) || reqItem.status === "cancelled") continue;
-      if (filterReleaseId && reqItem.releaseId !== filterReleaseId) continue;
+      if (isReleaseScopedQuery) {
+        if (reqItem.releaseId !== filterReleaseId) continue;
+      } else if (reqItem.releaseId) {
+        continue;
+      }
       const release = reqItem.releaseId ? releaseMap.get(reqItem.releaseId) : undefined;
       const mappedStatus =
         reqItem.status === "review"
@@ -6362,18 +7081,23 @@ apiRouter.get(
         releaseId: reqItem.releaseId,
         releaseTitle: release?.title || "",
         requestId: reqItem.id,
+        catalogProductId: (reqItem as any)?.metadata?.catalogProductId || undefined,
         canReview: false,
         artistNotes: reqItem.clientVisibleNotes || reqItem.briefDetails || reqItem.description || undefined,
         updatedAt: reqItem.updatedAt || reqItem.createdAt,
       });
     }
 
-    // Approved/ready/scheduled/published promotional items prepared for the artist (never expose internal drafts/ideas)
+    // Approved/ready/scheduled/published non-release promotional items (exclude release-scoped items unless queried directly for that release)
     for (const ci of contentItems) {
       if (ci.status === "archived" || ci.status === "idea" || ci.status === "draft" || ci.status === "drafted") {
         continue;
       }
-      if (filterReleaseId && ci.releaseId !== filterReleaseId) continue;
+      if (isReleaseScopedQuery) {
+        if (ci.releaseId !== filterReleaseId) continue;
+      } else if (ci.releaseId) {
+        continue;
+      }
       const release = ci.releaseId ? releaseMap.get(ci.releaseId) : undefined;
       const mappedStatus =
         ci.status === "published"
@@ -6402,22 +7126,20 @@ apiRouter.get(
       });
     }
 
-    // Delivered / library assets linked to releases or studio deliverables (exclude archived/superseded/duplicates)
+    // Strictly non-release delivered assets when not querying a single release
     for (const asset of assets) {
       if ((asset as any).archived === true || (asset as any).supersededByAssetId) continue;
       if (seenAssetIds.has(asset.id)) continue;
       if (asset.category === "audio") continue;
       const relId = asset.releaseId || asset.metadata?.releaseId;
-      if (filterReleaseId && relId !== filterReleaseId) continue;
-      const release = relId ? releaseMap.get(relId) : undefined;
-      if (release?.coverAssetId && asset.category === "cover" && asset.id !== release.coverAssetId) {
+      if (isReleaseScopedQuery) {
+        if (relId !== filterReleaseId) continue;
+      } else if (isReleaseOwnedAsset(asset)) {
         continue;
       }
+      const release = relId ? releaseMap.get(relId) : undefined;
       const normUrl = normalizeUrl(asset.url);
       if (normUrl && seenUrls.has(`${relId || "ws"}::${normUrl}`)) {
-        continue;
-      }
-      if (!release && asset.category !== "cover" && asset.category !== "artwork" && asset.metadata?.source !== "artist_artwork_studio") {
         continue;
       }
       if (normUrl) seenUrls.add(`${relId || "ws"}::${normUrl}`);
@@ -6438,82 +7160,89 @@ apiRouter.get(
       });
     }
 
-    // Campaign Kit deliverables (unlocked per approved deliverable or on full package delivery)
-    for (const rel of releases) {
-      if (filterReleaseId && rel.id !== filterReleaseId) continue;
-      const pkg = rel.campaignPackage as any;
-      if (!pkg || !Array.isArray(pkg.deliverables)) continue;
-      const isDelivered = pkg.status === "delivered";
-      for (const deliv of pkg.deliverables) {
-        if (!isDelivered && deliv.approvalStatus !== "approved") continue;
-        items.push({
-          id: `campkit:${rel.id}:${deliv.key}`,
-          sourceType: "campaign_kit_deliverable",
-          title: `${deliv.offsetLabel} · ${deliv.title}`,
-          category: `${deliv.stageLabel} · ${deliv.category}`,
-          format: deliv.primaryDimensions?.label || "",
-          specs: deliv.provenanceLabel,
-          statusKey: deliv.artistStatus === "posted" ? "completed" : "ready_to_download",
-          statusLabel:
-            deliv.artistStatus === "posted"
-              ? "Posted"
-              : isDelivered
-              ? "Ready in Campaign Kit"
-              : "Approved / Ready to Download",
-          releaseId: rel.id,
-          releaseTitle: rel.title,
-          platform: deliv.platformVariants?.[0]?.platform || "Instagram",
-          scheduledDate: deliv.scheduledDate,
-          hook: deliv.headline,
-          copy: deliv.caption,
-          cta: deliv.cta,
-          hashtags: deliv.hashtags,
-          smartLinkUrl: deliv.smartLinkUrl,
-          previewUrl: deliv.visualPreviewUrl,
-          downloadUrl: `/api/workspaces/${encodeURIComponent(workspaceId)}/releases/${encodeURIComponent(rel.id)}/campaign-kit/${encodeURIComponent(deliv.key)}/export?format=png`,
-          storyboard: deliv.storyboard,
-          deliverableKey: deliv.key,
-          artistStatus: deliv.artistStatus,
-          deliveryNature: deliv.deliveryNature,
-          canReview: false,
-          updatedAt: deliv.artistUpdatedAt || deliv.reviewedAt || pkg.deliveredAt || pkg.updatedAt,
-        });
+    // Campaign Kit deliverables & promo packs are STRICTLY owned by their release.
+    // Never include them in the general Evergreen / non-release response.
+    if (isReleaseScopedQuery) {
+      const targetRel = releaseMap.get(filterReleaseId);
+      const pkg = targetRel?.campaignPackage as any;
+      if (targetRel && pkg && Array.isArray(pkg.deliverables)) {
+        const isDelivered = pkg.status === "delivered";
+        for (const deliv of pkg.deliverables) {
+          if (!isDelivered && deliv.approvalStatus !== "approved") continue;
+          items.push({
+            id: `campkit:${targetRel.id}:${deliv.key}`,
+            sourceType: "campaign_kit_deliverable",
+            title: `${deliv.offsetLabel} · ${deliv.title}`,
+            category: `${deliv.stageLabel} · ${deliv.category}`,
+            format: deliv.primaryDimensions?.label || "",
+            specs: deliv.provenanceLabel,
+            statusKey: deliv.artistStatus === "posted" ? "completed" : "ready_to_download",
+            statusLabel:
+              deliv.artistStatus === "posted"
+                ? "Posted"
+                : isDelivered
+                ? "Ready in Campaign Kit"
+                : "Approved / Ready to Download",
+            releaseId: targetRel.id,
+            releaseTitle: targetRel.title,
+            platform: deliv.platformVariants?.[0]?.platform || "Instagram",
+            scheduledDate: deliv.scheduledDate,
+            hook: deliv.headline,
+            copy: deliv.caption,
+            cta: deliv.cta,
+            hashtags: deliv.hashtags,
+            smartLinkUrl: deliv.smartLinkUrl,
+            previewUrl: deliv.visualPreviewUrl,
+            downloadUrl: `/api/workspaces/${encodeURIComponent(workspaceId)}/releases/${encodeURIComponent(targetRel.id)}/campaign-kit/${encodeURIComponent(deliv.key)}/export?format=png`,
+            storyboard: deliv.storyboard,
+            deliverableKey: deliv.key,
+            artistStatus: deliv.artistStatus,
+            deliveryNature: deliv.deliveryNature,
+            canReview: false,
+            updatedAt: deliv.artistUpdatedAt || deliv.reviewedAt || pkg.deliveredAt || pkg.updatedAt,
+          });
+        }
       }
     }
 
     items.sort((a, b) => String(b.updatedAt || "").localeCompare(String(a.updatedAt || "")));
 
-    const promoPacks = releases
-      .filter((rel) => !filterReleaseId || rel.id === filterReleaseId)
-      .filter((rel) => {
-        const pkg = rel.campaignPackage as any;
-        if (!pkg?.promoPack) return false;
-        return (
-          pkg.status === "delivered" ||
-          (Array.isArray(pkg.promoPack.posts) &&
-            pkg.promoPack.posts.some((p: any) => p.approvalStatus === "approved"))
-        );
-      })
-      .map((rel) => {
-        const sanitized = sanitizeCampaignPackageForArtist(rel.campaignPackage as any);
-        return sanitized?.promoPack && (sanitized.promoPack.posts?.length || 0) > 0
-          ? {
-              releaseId: rel.id,
-              releaseTitle: rel.title,
-              artistName: sanitized.artistName,
-              releaseDate: rel.releaseDate,
-              deliveredAt: sanitized.deliveredAt,
-              ...sanitized.promoPack,
-            }
-          : null;
-      })
-      .filter(Boolean);
+    const promoPacks = isReleaseScopedQuery
+      ? releases
+          .filter((rel) => rel.id === filterReleaseId)
+          .filter((rel) => {
+            const pkg = rel.campaignPackage as any;
+            if (!pkg?.promoPack) return false;
+            return (
+              pkg.status === "delivered" ||
+              (Array.isArray(pkg.promoPack.posts) &&
+                pkg.promoPack.posts.some((p: any) => p.approvalStatus === "approved"))
+            );
+          })
+          .map((rel) => {
+            const sanitized = sanitizeCampaignPackageForArtist(rel.campaignPackage as any);
+            return sanitized?.promoPack && (sanitized.promoPack.posts?.length || 0) > 0
+              ? {
+                  releaseId: rel.id,
+                  releaseTitle: rel.title,
+                  artistName: sanitized.artistName,
+                  releaseDate: rel.releaseDate,
+                  deliveredAt: sanitized.deliveredAt,
+                  ...sanitized.promoPack,
+                }
+              : null;
+          })
+          .filter(Boolean)
+      : [];
 
     res.json({
       success: true,
+      scope: isReleaseScopedQuery ? "release" : "non_release",
       items,
       promoPacks,
-      releases: releases.filter((r) => !r.archived).map((r) => ({ id: r.id, title: r.title })),
+      releases: isReleaseScopedQuery
+        ? releases.filter((r) => !r.archived).map((r) => ({ id: r.id, title: r.title }))
+        : [],
     });
   }
 );
@@ -7317,6 +8046,60 @@ apiRouter.post("/workspaces/:workspaceId/creative-requests", requireAuth, requir
   }
 
   const ws = db.getWorkspaceById(req.params.workspaceId);
+
+  // Server-side Evergreen Content Engine access enforcement (Admin approval + plan tier)
+  const reqCatalogProductId =
+    typeof req.body?.metadata?.catalogProductId === "string" && req.body.metadata.catalogProductId.trim()
+      ? req.body.metadata.catalogProductId.trim()
+      : undefined;
+  const isEvergreenRequest =
+    req.body?.metadata?.evergreenEngine === true ||
+    Boolean(reqCatalogProductId && reqCatalogProductId.startsWith("evergreen-"));
+  if (isEvergreenRequest || reqCatalogProductId) {
+    const resolvedCatalog = resolveArtistCreativeCatalog(db.getPlatformSettings()?.artistCreativeCatalog);
+    const catalogItem = reqCatalogProductId
+      ? resolvedCatalog.find((c) => c.id === reqCatalogProductId)
+      : resolvedCatalog.find(
+          (c) =>
+            c.title.toLowerCase() === String(labelCheck.value || "").toLowerCase() ||
+            c.serviceName.toLowerCase() === String(labelCheck.value || "").toLowerCase()
+        );
+    if (isEvergreenRequest && (!catalogItem || catalogItem.published === false)) {
+      return res.status(404).json({
+        error: "This Evergreen Content Engine product is not published or unavailable.",
+        code: "EVERGREEN_PRODUCT_UNAVAILABLE",
+      });
+    }
+    if (catalogItem) {
+      if (catalogItem.published === false) {
+        return res.status(404).json({
+          error: "This Evergreen Content Engine product is not published or unavailable.",
+          code: "EVERGREEN_PRODUCT_UNAVAILABLE",
+        });
+      }
+      const ent = db.getWorkspaceEntitlements(req.params.workspaceId, true);
+      const effectiveTier = ent?.effectiveTier || "free";
+      const access = evaluateEvergreenProductAccess({
+        product: catalogItem,
+        evergreenAccess: db.getWorkspaceEvergreenAccess(req.params.workspaceId),
+        effectiveTier,
+      });
+      if (!access.adminApproved) {
+        return res.status(403).json({
+          error: access.accessReason,
+          code: "EVERGREEN_APPROVAL_REQUIRED",
+        });
+      }
+      if (!access.planEligible) {
+        return res.status(403).json({
+          error: access.accessReason,
+          code: "MEMBERSHIP_UPGRADE_REQUIRED",
+          requiredTier: catalogItem.tierAccess,
+        });
+      }
+    }
+  }
+
   let resolvedReleaseAssetKey = releaseAssetKey;
   if (releaseId) {
     if (ws && ws.identityType !== "artist") {
@@ -7516,6 +8299,29 @@ apiRouter.post("/workspaces/:workspaceId/creative-requests", requireAuth, requir
       ...grounded.metadata,
       ...(resolvedOpportunityKey ? { brandOpportunityKey: resolvedOpportunityKey } : {}),
     };
+  } else if (ws?.identityType === "artist") {
+    const artistDna = db.getArtistDNA(req.params.workspaceId);
+    const vi = artistDna?.visualIdentity || artistDna?.preferences?.visualIdentity;
+    if (vi && typeof vi === "object" && (isEvergreenRequest || !releaseId || req.body?.serviceId?.includes("artwork"))) {
+      const paletteLine = vi.colorPalette
+        ? `${vi.colorPalette.primary} / ${vi.colorPalette.secondary} / ${vi.colorPalette.accent}`
+        : "";
+      finalMetadata = {
+        ...(finalMetadata || {}),
+        visualIdentityApplied: {
+          directionName: vi.directionName,
+          status: vi.status,
+          visualMood: vi.visualMood,
+          colorPalette: vi.colorPalette,
+          typographyDirection: vi.typographyDirection,
+          imageryRules: vi.imageryRules,
+          avoidRules: vi.avoidRules,
+        },
+      };
+      if (!finalBrief.includes("Visual Identity Direction:")) {
+        finalBrief = `${finalBrief}\n\nVisual Identity Direction: ${vi.directionName || vi.visualMood || ""}${paletteLine ? ` · Palette (${paletteLine})` : ""}${vi.typographyDirection?.headingFont ? ` · Typography (${vi.typographyDirection.headingFont} / ${vi.typographyDirection.bodyFont})` : ""}${Array.isArray(vi.imageryRules) && vi.imageryRules.length ? ` · Rules: ${vi.imageryRules.slice(0, 2).join("; ")}` : ""}`;
+      }
+    }
   }
 
   const entitlements = db.getWorkspaceEntitlements(req.params.workspaceId, true);
@@ -10249,6 +11055,54 @@ apiRouter.post("/workspaces/:workspaceId/studio/requests", requireAuth, requireW
   }
 
   const wsForStudioReq = db.getWorkspaceById(req.params.workspaceId);
+  const studioCatalogProductId =
+    typeof req.body?.catalogProductId === "string" && req.body.catalogProductId.trim()
+      ? req.body.catalogProductId.trim()
+      : typeof req.body?.metadata?.catalogProductId === "string" && req.body.metadata.catalogProductId.trim()
+      ? req.body.metadata.catalogProductId.trim()
+      : undefined;
+  const isStudioEvergreen =
+    req.body?.metadata?.evergreenEngine === true ||
+    Boolean(studioCatalogProductId && studioCatalogProductId.startsWith("evergreen-"));
+  if (isStudioEvergreen || studioCatalogProductId) {
+    const resolvedCatalog = resolveArtistCreativeCatalog(db.getPlatformSettings()?.artistCreativeCatalog);
+    const catalogItem = studioCatalogProductId
+      ? resolvedCatalog.find((c) => c.id === studioCatalogProductId)
+      : undefined;
+    if (isStudioEvergreen && (!catalogItem || catalogItem.published === false)) {
+      return res.status(404).json({
+        error: "This Evergreen Content Engine product is not published or unavailable.",
+        code: "EVERGREEN_PRODUCT_UNAVAILABLE",
+      });
+    }
+    if (catalogItem) {
+      if (catalogItem.published === false) {
+        return res.status(404).json({
+          error: "This Evergreen Content Engine product is not published or unavailable.",
+          code: "EVERGREEN_PRODUCT_UNAVAILABLE",
+        });
+      }
+      const ent = db.getWorkspaceEntitlements(req.params.workspaceId, true);
+      const access = evaluateEvergreenProductAccess({
+        product: catalogItem,
+        evergreenAccess: db.getWorkspaceEvergreenAccess(req.params.workspaceId),
+        effectiveTier: ent?.effectiveTier || "free",
+      });
+      if (!access.adminApproved) {
+        return res.status(403).json({
+          error: access.accessReason,
+          code: "EVERGREEN_APPROVAL_REQUIRED",
+        });
+      }
+      if (!access.planEligible) {
+        return res.status(403).json({
+          error: access.accessReason,
+          code: "MEMBERSHIP_UPGRADE_REQUIRED",
+          requiredTier: catalogItem.tierAccess,
+        });
+      }
+    }
+  }
   let resolvedStudioReleaseAssetKey = releaseAssetKey;
   if (releaseId) {
     if (wsForStudioReq && wsForStudioReq.identityType !== "artist") {
@@ -10322,6 +11176,26 @@ apiRouter.post("/workspaces/:workspaceId/studio/requests", requireAuth, requireW
     }
   }
 
+  let studioBrief = brief && typeof brief === "object" ? { ...brief } : {};
+  if (wsForStudioReq?.identityType === "artist") {
+    const artistDna = db.getArtistDNA(req.params.workspaceId);
+    const vi = artistDna?.visualIdentity || artistDna?.preferences?.visualIdentity;
+    if (vi && typeof vi === "object" && (isStudioEvergreen || !releaseId || String(serviceId || "").includes("cover") || String(serviceId || "").includes("artwork"))) {
+      studioBrief = {
+        ...studioBrief,
+        visualIdentityApplied: {
+          directionName: vi.directionName,
+          status: vi.status,
+          visualMood: vi.visualMood,
+          colorPalette: vi.colorPalette,
+          typographyDirection: vi.typographyDirection,
+          imageryRules: vi.imageryRules,
+          avoidRules: vi.avoidRules,
+        },
+      };
+    }
+  }
+
   const newRequest = db.createStudioRequest(req.params.workspaceId, {
     userId: req.user!.id,
     serviceId,
@@ -10333,7 +11207,7 @@ apiRouter.post("/workspaces/:workspaceId/studio/requests", requireAuth, requireW
     ...(validatedStudioSourceAudioId ? { sourceAudioAssetId: validatedStudioSourceAudioId } as any : {}),
     campaignId,
     campaignTitle,
-    brief,
+    brief: studioBrief,
     status: "REQUEST",
   });
 

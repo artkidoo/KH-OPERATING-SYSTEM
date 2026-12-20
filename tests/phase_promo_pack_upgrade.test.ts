@@ -239,6 +239,7 @@ describe("10-Post Premium Artist Promo Pack Upgrade", () => {
         releaseDate: "2026-07-17",
         genre: "Alt-R&B / Electronic Soul",
         coverUrl: coverUpload.publicPath,
+        audioUrl: "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA",
         description: "Recorded at 3AM on vintage tape machines in East London.",
         lyrics: "Static in the skyline, tuning into clarity.\nHold the frequency till morning breaks.",
       },
@@ -356,7 +357,8 @@ describe("10-Post Premium Artist Promo Pack Upgrade", () => {
       `/api/workspaces/${artist.workspace.id}/releases/${releaseId}/promo-pack/download-all`,
       { token: artist.token }
     );
-    assert.equal(artistPreZip.status, 409);
+    assert.equal(artistPreZip.status, 410);
+    assert.equal(artistPreZip.json.code, "ZIP_BUNDLE_REMOVED");
 
     const artistPreSheet = await apiFetch(
       `/api/workspaces/${artist.workspace.id}/releases/${releaseId}/promo-pack/contact-sheet`,
@@ -468,14 +470,23 @@ describe("10-Post Premium Artist Promo Pack Upgrade", () => {
     );
     assert.equal(deliverRes.json.campaignPackage.promoPack.promoPackAssetIds.length, 10);
 
-    // 7. Artist can now inspect, download individual 1080x1080 PNG, contact sheet, and complete ZIP
-    const artistList = await apiFetch(
+    // 7. Artist inspects release-owned promo pack inside the owning release; non-release Evergreen endpoint excludes it
+    const artistNonReleaseList = await apiFetch(
       `/api/workspaces/${artist.workspace.id}/promotion-deliverables`,
       { token: artist.token }
     );
-    assert.equal(artistList.status, 200);
-    assert.equal(artistList.json.promoPacks.length, 1);
-    assert.equal(artistList.json.promoPacks[0].posts.length, 10);
+    assert.equal(artistNonReleaseList.status, 200);
+    assert.equal(artistNonReleaseList.json.scope, "non_release");
+    assert.equal(artistNonReleaseList.json.promoPacks.length, 0);
+    assert.equal(artistNonReleaseList.json.releases.length, 0);
+
+    const artistReleaseList = await apiFetch(
+      `/api/workspaces/${artist.workspace.id}/promotion-deliverables?releaseId=${encodeURIComponent(releaseId)}`,
+      { token: artist.token }
+    );
+    assert.equal(artistReleaseList.status, 200);
+    assert.equal(artistReleaseList.json.promoPacks.length, 1);
+    assert.equal(artistReleaseList.json.promoPacks[0].posts.length, 10);
 
     const artistPostPng = await apiFetch(
       `/api/workspaces/${artist.workspace.id}/releases/${releaseId}/promo-pack/promo_05_out_now/export`,
@@ -484,21 +495,12 @@ describe("10-Post Premium Artist Promo Pack Upgrade", () => {
     assert.equal(artistPostPng.status, 200);
     assert.deepEqual(readPngDimensions(artistPostPng.buf), { width: 1080, height: 1080 });
 
+    // Artist bulk ZIP download is intentionally retired in favor of individual downloads
     const artistZip = await apiFetch(
       `/api/workspaces/${artist.workspace.id}/releases/${releaseId}/promo-pack/download-all`,
       { token: artist.token }
     );
-    assert.equal(artistZip.status, 200);
-    assert.equal(artistZip.buf.subarray(0, 4).toString("hex"), "504b0304");
-
-    // Verify ZIP entries contain all 10 PNGs + contact sheet + README
-    const zipPath = path.join(tempDir, "artist_pack.zip");
-    fs.writeFileSync(zipPath, artistZip.buf);
-    const zipList = execFileSync("unzip", ["-Z1", zipPath], { encoding: "utf-8" });
-    for (const key of expectedKeys) {
-      assert.ok(zipList.includes(key), `ZIP missing entry for ${key}`);
-    }
-    assert.ok(zipList.includes("00_contact_sheet.png"));
-    assert.ok(zipList.includes("README_AND_SPECS.txt"));
+    assert.equal(artistZip.status, 410);
+    assert.equal(artistZip.json.code, "ZIP_BUNDLE_REMOVED");
   });
 });

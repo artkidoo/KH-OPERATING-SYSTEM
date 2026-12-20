@@ -405,6 +405,8 @@ describe("Phase 15 — Central Document Governance, Art-Directed System & Approv
         artistName: "Seeded Test Artist",
         releaseType: "Single",
         releaseDate: "2027-10-15",
+        coverUrl: "https://cdn.example.test/autumn-cover.png",
+        audioUrl: "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA",
       },
     });
     assert.equal(relRes.status, 201);

@@ -160,6 +160,8 @@ describe("Wave 3 — Verified Opportunities, UTM Attribution, Collab Opt-In, Fre
         releaseType: "Single",
         genre: "Afrobeats",
         status: "released",
+        coverUrl: "https://cdn.example.test/wave3-golden-cover.png",
+        audioUrl: "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA",
       },
     });
     assert.equal(proRel.status, 201);

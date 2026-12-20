@@ -8,6 +8,8 @@ import type { MyWorkSubTab } from "./MyWorkView";
 import { WorkspaceSectionSkeleton } from "../skeletons/ModuleSkeletons";
 import { WorkspaceVectorScene } from "./WorkspaceVectorScene";
 import { lazyWithRetry } from "../../utils/lazyWithRetry";
+import { isReleaseOwnedAsset } from "../../utils/assetOwnership";
+import { AttentionBeacon } from "./AttentionBeacon";
 
 const CreativeDepartmentView = lazyWithRetry(() =>
   import("./CreativeDepartmentView").then((m) => ({ default: m.CreativeDepartmentView }))
@@ -270,6 +272,9 @@ export function WorkspaceShell({
   const openRequestsCount = creativeRequests.filter(
     (r: any) => !["DELIVERED", "COMPLETED", "CANCELLED"].includes(String(r.lifecycleStatus || r.status || "").toUpperCase())
   ).length;
+  const libraryAssetsCount = assets.filter(
+    (a: any) => a.archived !== true && !a.supersededByAssetId && !isReleaseOwnedAsset(a)
+  ).length;
 
   if (!activeWorkspace) {
     const isAdminAccount =
@@ -364,7 +369,13 @@ export function WorkspaceShell({
                       }`}
                     >
                       {ICONS[n.key] || null}
-                      <span className="truncate">{n.label}</span>
+                      <span className="truncate flex-1 text-left">{n.label}</span>
+                      {n.key === "my-work" && openRequestsCount > 0 && (
+                        <AttentionBeacon
+                          tone={isSelected ? "emerald" : "red"}
+                          size="xs"
+                        />
+                      )}
                     </button>
                   );
                 })}
@@ -574,7 +585,7 @@ export function WorkspaceShell({
             </div>
 
             <p className="text-xs leading-relaxed text-[var(--bento-muted)]">
-              Commission cover artwork, social promo packs, lyric visuals, and press kits linked directly to your releases.
+              Submit studio briefs, review proofs, and track non-release creative work. Release kits stay inside each release.
             </p>
 
             {/* Clean Unboxed Numeric Totals */}
@@ -588,8 +599,8 @@ export function WorkspaceShell({
                 <p className="text-[10px] text-[var(--bento-subtle)]">Requests</p>
               </div>
               <div>
-                <p className="text-sm font-bold text-[var(--bento-text)]">{assets.length}</p>
-                <p className="text-[10px] text-[var(--bento-subtle)]">Assets</p>
+                <p className="text-sm font-bold text-[var(--bento-text)]">{libraryAssetsCount}</p>
+                <p className="text-[10px] text-[var(--bento-subtle)]">Library</p>
               </div>
             </div>
 
@@ -638,7 +649,14 @@ export function WorkspaceShell({
                     : "text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
                 }`}
               >
-                {ICONS[n.key] || null}
+                <span className="relative inline-flex">
+                  {ICONS[n.key] || null}
+                  {n.key === "my-work" && openRequestsCount > 0 && (
+                    <span className="absolute -top-0.5 -right-1">
+                      <AttentionBeacon tone="red" size="xs" />
+                    </span>
+                  )}
+                </span>
                 <span className="text-[10px] leading-none">{shortLabel}</span>
               </button>
             );

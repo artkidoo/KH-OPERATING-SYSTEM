@@ -72,10 +72,20 @@ function countReleaseTracks(r: ReleaseRecord): number {
 }
 
 function countReleaseSmartLinks(r: ReleaseRecord): number {
-  const mapCount = Object.values(r.smartLinks || {}).filter(
-    (v) => typeof v === "string" && v.trim().length > 0
-  ).length;
-  return mapCount + (r.publicEnabled ? 1 : 0) + (r.streamingLink ? 1 : 0) + (r.preSaveLink ? 1 : 0);
+  const uniqueUrls = new Set<string>();
+  const addUrl = (raw: unknown) => {
+    if (typeof raw === "string" && raw.trim().length > 0) {
+      uniqueUrls.add(raw.trim());
+    }
+  };
+  for (const v of Object.values(r.smartLinks || {})) {
+    addUrl(v);
+  }
+  addUrl(r.streamingLink);
+  addUrl(r.smartLinkUrl);
+  addUrl(r.preSaveLink);
+  addUrl(r.preSaveUrl);
+  return uniqueUrls.size + (r.publicEnabled ? 1 : 0);
 }
 
 function hasReleaseOutcomesEntered(r: ReleaseRecord): boolean {

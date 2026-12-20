@@ -3,7 +3,21 @@ export type ArtistCatalogAccessType =
   | "paid_product"
   | "studio_service";
 
-export type ArtistCatalogActionMode = "open_tool" | "upgrade" | "commission";
+export type ArtistCatalogActionMode = "open_tool" | "upgrade" | "commission" | "locked";
+
+export type EvergreenAccessState =
+  | "available"
+  | "upgrade_required"
+  | "locked_admin_approval";
+
+export interface EvergreenAccessConfig {
+  engineApproved: boolean;
+  approvedProductIds: string[];
+  revokedProductIds: string[];
+  notes?: string;
+  updatedAt?: string;
+  updatedBy?: string;
+}
 
 export interface ArtistCreativeProductItem {
   id: string;
@@ -305,3 +319,135 @@ export function sanitizeDirectionsForArtist(directions: any[]) {
       sortOrder: typeof d.sortOrder === "number" ? d.sortOrder : 99,
     }));
 }
+
+export function normalizeEvergreenAccess(raw: any): EvergreenAccessConfig {
+  const src = raw && typeof raw === "object" ? raw : {};
+  const uniqStrings = (arr: any): string[] =>
+    Array.isArray(arr)
+      ? Array.from(
+          new Set(
+            arr
+              .map((v) => (typeof v === "string" ? v.trim() : ""))
+              .filter(Boolean)
+          )
+        )
+      : [];
+  return {
+    engineApproved: src.engineApproved === true,
+    approvedProductIds: uniqStrings(src.approvedProductIds),
+    revokedProductIds: uniqStrings(src.revokedProductIds),
+    ...(typeof src.notes === "string" && src.notes.trim()
+      ? { notes: src.notes.trim().slice(0, 500) }
+      : {}),
+    ...(typeof src.updatedAt === "string" && src.updatedAt.trim()
+      ? { updatedAt: src.updatedAt }
+      : {}),
+    ...(typeof src.updatedBy === "string" && src.updatedBy.trim()
+      ? { updatedBy: src.updatedBy }
+      : {}),
+  };
+}
+
+export function evaluateEvergreenProductAccess(params: {
+  product: ArtistCreativeProductItem;
+  evergreenAccess?: Partial<EvergreenAccessConfig> | null;
+  effectiveTier: "free" | "pro";
+}): {
+  adminApproved: boolean;
+  planEligible: boolean;
+  eligibleForPlan: boolean;
+  accessState: EvergreenAccessState;
+  accessReason: string;
+  accessType: ArtistCatalogAccessType;
+  actionMode: ArtistCatalogActionMode;
+  accessLabel: string;
+} {
+  const access = normalizeEvergreenAccess(params.evergreenAccess);
+  const { product, effectiveTier } = params;
+  const isRevoked = access.revokedProductIds.includes(product.id);
+  const isExplicitlyApproved = access.approvedProductIds.includes(product.id);
+  const adminApproved = !isRevoked && (access.engineApproved || isExplicitlyApproved);
+  const planEligible = effectiveTier === "pro" || product.tierAccess === "free";
+
+  if (!adminApproved) {
+    return {
+      adminApproved: false,
+      planEligible,
+      eligibleForPlan: planEligible,
+      accessState: "locked_admin_approval",
+      accessReason: isRevoked
+        ? "This Evergreen Content Engine item is currently disabled for your workspace."
+        : "Evergreen Content Engine access has not yet been enabled for this workspace by KeedoHub Admin.",
+      accessType: product.accessType === "included_in_membership" ? "included_in_membership" : "studio_service",
+      actionMode: "locked",
+      accessLabel: "Pending Admin Approval",
+    };
+  }
+
+  if (!planEligible) {
+    return {
+      adminApproved: true,
+      planEligible: false,
+      eligibleForPlan: false,
+      accessState: "upgrade_required",
+      accessReason: "Approved for your workspace. Upgrade to Pro to unlock this Evergreen Content Engine product.",
+      accessType: "paid_product",
+      actionMode: "upgrade",
+      accessLabel: "Upgrade to Pro",
+    };
+  }
+
+  const resolvedAccessType: ArtistCatalogAccessType =
+    product.accessType === "included_in_membership"
+      ? "included_in_membership"
+      : "studio_service";
+
+  return {
+    adminApproved: true,
+    planEligible: true,
+    eligibleForPlan: true,
+    accessState: "available",
+    accessReason:
+      resolvedAccessType === "included_in_membership"
+        ? "Enabled for your workspace and included in your current plan."
+        : "Enabled for your workspace and eligible on your plan. Open directly or commission studio fulfillment.",
+    accessType: resolvedAccessType,
+    actionMode: resolvedAccessType === "included_in_membership" ? "open_tool" : "commission",
+    accessLabel:
+      resolvedAccessType === "included_in_membership"
+        ? "Included & Unlocked"
+        : product.tierAccess === "pro"
+        ? "Unlocked on Pro"
+        : "Unlocked · Studio Service",
+  };
+}
+
+/**
+ * Canonical ownership predicate: returns true if an asset record belongs
+ * exclusively to a music release (and must NOT appear in non-release Library
+ * or Evergreen Content Engine galleries).
+ */
+export function isReleaseOwnedAsset(asset: any): boolean {
+  if (!asset || typeof asset !== "object") return false;
+  if (typeof asset.releaseId === "string" && asset.releaseId.trim().length > 0) {
+    return true;
+  }
+  const meta = asset.metadata && typeof asset.metadata === "object" ? asset.metadata : {};
+  if (typeof meta.releaseId === "string" && meta.releaseId.trim().length > 0) {
+    return true;
+  }
+  if (asset.category === "cover") return true;
+  const source = String(meta.source || "").toLowerCase();
+  if (
+    source === "release_campaign_kit" ||
+    source === "release_promo_pack" ||
+    source === "release_upload" ||
+    source === "release_cover" ||
+    source === "release_audio"
+  ) {
+    return true;
+  }
+  if (meta.campaignDeliverableKey || meta.promoPostKey) return true;
+  return false;
+}
+

@@ -243,6 +243,8 @@ describe("KEEDOHUB PHASE 26.1 — ARTIST OS RECONSTRUCTION", () => {
         releaseType: "EP",
         releaseDate: "2027-08-15",
         genre: "Neo-Soul",
+        coverUrl: "https://cdn.example.test/p261-midnight-cover.png",
+        audioUrl: "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA",
       },
     });
     assert.equal(relRes.status, 201);
@@ -358,6 +360,8 @@ describe("KEEDOHUB PHASE 26.1 — ARTIST OS RECONSTRUCTION", () => {
         artistName: "Tobi Sol",
         releaseType: "Single",
         releaseDate: "2027-09-01",
+        coverUrl: "https://cdn.example.test/p261-glass-cover.png",
+        audioUrl: "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA",
       },
     });
     assert.equal(r1.status, 201);
@@ -403,6 +407,8 @@ describe("KEEDOHUB PHASE 26.1 — ARTIST OS RECONSTRUCTION", () => {
         artistName: "Tobi Sol",
         releaseType: "Single",
         releaseDate: "2027-10-01",
+        coverUrl: "https://cdn.example.test/p261-crimson-cover.png",
+        audioUrl: "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA",
       },
     });
     assert.equal(r2.status, 201);
@@ -465,6 +471,8 @@ describe("KEEDOHUB PHASE 26.1 — ARTIST OS RECONSTRUCTION", () => {
         releaseType: "Single",
         status: "draft",
         releaseDate: "2027-11-01",
+        coverUrl: "https://cdn.example.test/p261-scratch-cover.png",
+        audioUrl: "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA",
       },
     });
     assert.equal(draftRes.status, 201);
@@ -485,6 +493,8 @@ describe("KEEDOHUB PHASE 26.1 — ARTIST OS RECONSTRUCTION", () => {
         artistName: "Amina Dusk",
         releaseType: "Single",
         releaseDate: "2027-12-01",
+        coverUrl: "https://cdn.example.test/p261-silver-cover.png",
+        audioUrl: "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA",
       },
     });
     assert.equal(activeRel.status, 201);
@@ -614,6 +624,8 @@ describe("KEEDOHUB PHASE 26.1 — ARTIST OS RECONSTRUCTION", () => {
         artistName: "Seyi Vibe",
         releaseType: "Single",
         releaseDate: "2027-11-20",
+        coverUrl: "https://cdn.example.test/p261-nocturne-cover.png",
+        audioUrl: "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA",
       },
     });
     assert.equal(relRes.status, 201);

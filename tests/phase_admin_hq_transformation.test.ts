@@ -192,6 +192,8 @@ describe("KEEDOHUB — ADMIN HQ TRANSFORMATION REGRESSION SUITE", () => {
         releaseType: "EP",
         genre: "Afro-Soul",
         releaseDate: "2026-11-20",
+        coverUrl: "https://cdn.example.test/obsidian-horizon-cover.png",
+        audioUrl: "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA",
       },
     });
     assert.equal(relRes.status, 201);

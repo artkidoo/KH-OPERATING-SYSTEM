@@ -221,6 +221,16 @@ export function createApiApp() {
     return next();
   });
 
+  // Scoped large JSON parser for atomic new release creation carrying master audio + cover artwork
+  const ATOMIC_RELEASE_CREATE_ROUTE = /^\/api\/workspaces\/[^/]+\/releases\/create-with-assets\/?$/;
+  const atomicReleaseCreateParser = express.json({ limit: "85mb", verify: captureRawBody });
+  app.use(ATOMIC_RELEASE_CREATE_ROUTE, (req: Request, res: Response, next: NextFunction) => {
+    if (req.method === "POST") {
+      return atomicReleaseCreateParser(req, res, next);
+    }
+    return next();
+  });
+
   // Scoped higher limit solely for media/asset upload & delivery endpoints
   const largeMediaJsonParser = express.json({ limit: "35mb", verify: captureRawBody });
   app.use(LARGE_MEDIA_ROUTES, (req: Request, res: Response, next: NextFunction) => {

@@ -3,21 +3,14 @@ import { useWorkspace } from "../../context/WorkspaceContext";
 import { useAuth } from "../../context/AuthContext";
 import { api } from "../../services/api";
 import {
-  dedupePromotionDeliverables,
   resolveCanonicalReleaseCover,
 } from "../../utils/canonicalCover";
 import {
   ArrowRight,
   Calendar,
-  Compass,
   Disc3,
-  Download,
-  ExternalLink,
   Fingerprint,
-  FolderKanban,
-  Lock,
   Plus,
-  X,
 } from "lucide-react";
 
 import type {
@@ -25,43 +18,15 @@ import type {
   ArtistReleasePlan,
   Release,
 } from "../../types";
-import { BundlePackThumbnail, resolveBundleTone } from "./BundlePackThumbnail";
 import { BrandLogoPreloader } from "../skeletons/ModuleSkeletons";
 import { computeFactualReleaseReadiness } from "../../utils/releaseOperations";
+import { AttentionBeacon } from "./AttentionBeacon";
 
 type CatalogProductItem = {
   id: string;
   title: string;
-  category: "release_artwork" | "motion_visual" | "social_promo" | "press_media";
-  deliverableFormat: string;
-  tierAccess: "free" | "pro";
-  estimatedTurnaround: string;
-  description: string;
   published: boolean;
-  recommendedStage: string;
-  requestType: string;
-  serviceName: string;
-  linkedReleaseTab?: string;
-  eligibleForPlan: boolean;
-  accessType?: "included_in_membership" | "paid_product" | "studio_service";
-  actionMode?: "open_tool" | "upgrade" | "commission";
-  accessLabel?: string;
-  destinationSection?: string;
-};
-
-type VaultDeliverableSummary = {
-  id: string;
-  sourceType: string;
-  title: string;
-  category: string;
-  format?: string;
-  statusKey: string;
-  statusLabel: string;
-  releaseId?: string;
-  releaseTitle?: string;
-  previewUrl?: string;
-  downloadUrl?: string;
-  updatedAt?: string;
+  accessState?: "locked_admin_approval" | "upgrade_required" | "available";
 };
 
 function formatShortDate(raw?: string): string {
@@ -116,8 +81,6 @@ export function ArtistHome({
     setActiveReleaseId,
     setWorkspaceNavIntent,
     setArtworkLaunchIntent,
-    submitStudioRequest,
-    refreshWorkspace,
   } = useWorkspace();
   const { activeWorkspace, user, openOnboarding, isDemo } = useAuth();
 
@@ -127,15 +90,11 @@ export function ArtistHome({
   const [featuredReleaseId, setFeaturedReleaseId] = useState<string>("");
   const [activePlan, setActivePlan] = useState<ArtistReleasePlan | null>(null);
   const [catalogProducts, setCatalogProducts] = useState<CatalogProductItem[]>([]);
-  const [vaultItems, setVaultItems] = useState<VaultDeliverableSummary[]>([]);
   const [opportunities, setOpportunities] = useState<ArtistOpportunityItem[]>([]);
   const [onboardingIncomplete, setOnboardingIncomplete] = useState(false);
 
   const [initialLoading, setInitialLoading] = useState(true);
   const [featuredCoverError, setFeaturedCoverError] = useState(false);
-  const [evergreenBriefProd, setEvergreenBriefProd] = useState<CatalogProductItem | null>(null);
-  const [evergreenBriefNotes, setEvergreenBriefNotes] = useState("");
-  const [evergreenSubmitting, setEvergreenSubmitting] = useState(false);
 
   const activeReleases = useMemo(
     () => releases.filter((r) => !r.archived && r.status !== "cancelled" && r.status !== "archived"),
@@ -154,10 +113,9 @@ export function ArtistHome({
     if (!activeWorkspace?.id) return;
     setInitialLoading(true);
     try {
-      const [dna, catRes, vaultRes, oppRes, lifecycleRes, planRes] = await Promise.all([
+      const [dna, catRes, oppRes, lifecycleRes, planRes] = await Promise.all([
         loadArtistDNA().catch(() => null),
         api.creativeCatalog.get(activeWorkspace.id).catch(() => null),
-        api.promotionDeliverables.list(activeWorkspace.id).catch(() => null),
         api.opportunities.list(activeWorkspace.id, { type: "all" }).catch(() => null),
         api.lifecycle.getSummary(activeWorkspace.id).catch(() => null),
         currentRelease?.id
@@ -169,11 +127,10 @@ export function ArtistHome({
       setCatalogProducts(
         (catRes?.products || []).filter((p) => p.published !== false) as CatalogProductItem[]
       );
-      setVaultItems(dedupePromotionDeliverables((vaultRes?.items || []) as VaultDeliverableSummary[]));
       setOpportunities(
         (oppRes?.opportunities || [])
           .filter((o) => o.status === "published" && o.applicationState?.status !== "archived")
-          .slice(0, 3)
+          .slice(0, 1)
       );
       setOnboardingIncomplete(
         !isDemo && Boolean(lifecycleRes?.summary) && !lifecycleRes!.summary.onboarding.completed
@@ -292,118 +249,10 @@ export function ArtistHome({
     };
   }, [currentRelease, coverStatus, featuredCoverResolution.canonicalUrl, handleNavigateTarget]);
 
-  const deliveredVaultItems = useMemo(
-    () =>
-      vaultItems.filter(
-        (v) =>
-          v.statusKey === "ready_to_download" ||
-          v.statusKey === "approved" ||
-          v.statusKey === "completed"
-      ),
-    [vaultItems]
-  );
-
   const activeProjectsList = useMemo(
     () => projects.filter((p) => p.status !== "completed").slice(0, 3),
     [projects]
   );
-
-  const openEvergreenBrief = (prod: CatalogProductItem) => {
-    setEvergreenBriefProd(prod);
-    setEvergreenBriefNotes(
-      [
-        `Artist: ${displayName}${genreLabel ? ` (${genreLabel})` : ""}`,
-        `Evergreen Content Format: ${prod.title}`,
-        `Deliverable Specs: ${prod.deliverableFormat}`,
-        artistDNA?.bio ? `Artist Context: ${artistDNA.bio.slice(0, 160)}` : "",
-      ]
-        .filter(Boolean)
-        .join("\n")
-    );
-  };
-
-  const handleSubmitEvergreenBrief = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!evergreenBriefProd) return;
-    setEvergreenSubmitting(true);
-    try {
-      await submitStudioRequest({
-        title: `${evergreenBriefProd.title} — ${displayName}`,
-        serviceName: evergreenBriefProd.serviceName || evergreenBriefProd.title,
-        requestType: evergreenBriefProd.requestType || "promo_deliverable",
-        briefDetails: evergreenBriefNotes.trim() || evergreenBriefProd.description,
-        priority: "medium",
-        metadata: {
-          catalogProductId: evergreenBriefProd.id,
-          evergreenEngine: true,
-        },
-      } as never);
-      onNotify(`Requested "${evergreenBriefProd.title}" from KeedoHub Studio.`, "success");
-      setEvergreenBriefProd(null);
-      setEvergreenBriefNotes("");
-      await refreshWorkspace();
-      await loadHomeData();
-    } catch (err: any) {
-      onNotify(err?.message || "Unable to submit Evergreen Content request", "error");
-    } finally {
-      setEvergreenSubmitting(false);
-    }
-  };
-
-  const resolveProductUiState = (prod: CatalogProductItem) => {
-    const prodTitleNorm = prod.title.trim().toLowerCase();
-    const prodReqNorm = prod.requestType.trim().toLowerCase();
-    const matchedDelivery = deliveredVaultItems.find((d) => {
-      const dTitle = String(d.title || "").trim().toLowerCase();
-      const dCat = String(d.category || "").trim().toLowerCase();
-      return (
-        (prodReqNorm && dCat === prodReqNorm) ||
-        (prodTitleNorm.length >= 8 && (dTitle === prodTitleNorm || dTitle.includes(prodTitleNorm)))
-      );
-    });
-
-    if (matchedDelivery) {
-      return {
-        badge: "Ready",
-        badgeTone: "bg-emerald-500/15 text-emerald-400 border-emerald-500/35",
-        ctaLabel: "Open in Vault",
-        onAction: () => handleNavigateTarget("promotion-deliverables"),
-      };
-    }
-
-    if (prod.accessType === "paid_product" || (!prod.eligibleForPlan && prod.tierAccess === "pro")) {
-      return {
-        badge: "Pro",
-        badgeTone: "bg-amber-500/15 text-amber-300 border-amber-500/35",
-        ctaLabel: "Upgrade to Pro",
-        onAction: () => handleNavigateTarget("membership"),
-      };
-    }
-
-    if (prod.accessType === "included_in_membership" || prod.actionMode === "open_tool") {
-      return {
-        badge: "Included",
-        badgeTone: "bg-emerald-500/15 text-emerald-400 border-emerald-500/35",
-        ctaLabel: prod.destinationSection === "documents" ? "Open Documents" : "Open Tool",
-        onAction: () => {
-          if (prod.destinationSection === "documents") {
-            handleNavigateTarget("documents");
-          } else if (prod.destinationSection === "opportunities") {
-            handleNavigateTarget("opportunities");
-          } else {
-            handleNavigateTarget("promotion-deliverables");
-          }
-        },
-      };
-    }
-
-    return {
-      badge: prod.tierAccess === "pro" ? "Pro Studio" : "Evergreen",
-      badgeTone: "bg-[var(--bento-elevated)] text-[var(--bento-muted)] border-[var(--bento-border)]",
-      ctaLabel: "Request Package",
-      onAction: () => openEvergreenBrief(prod),
-    };
-  };
 
   return (
     <div className="workspace-page max-w-6xl mx-auto space-y-6">
@@ -423,8 +272,7 @@ export function ArtistHome({
             {displayName}
           </h1>
           <p className="text-xs text-[var(--bento-muted)] tabular-nums">
-            {activeReleases.length} active release{activeReleases.length === 1 ? "" : "s"} ·{" "}
-            {deliveredVaultItems.length} delivered asset{deliveredVaultItems.length === 1 ? "" : "s"}
+            {activeReleases.length} active release{activeReleases.length === 1 ? "" : "s"}
           </p>
         </div>
 
@@ -433,9 +281,10 @@ export function ArtistHome({
             <button
               type="button"
               onClick={() => handleNavigateTarget("__open_onboarding__")}
-              className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs font-bold text-amber-400 cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs font-bold text-amber-400 cursor-pointer whitespace-nowrap"
             >
-              Finish Setup
+              <AttentionBeacon tone="amber" size="xs" />
+              <span>Finish Setup</span>
             </button>
           )}
           <button
@@ -612,6 +461,9 @@ export function ArtistHome({
                   onClick={featuredPrimaryAction.onClick}
                   className="inline-flex items-center justify-center gap-2 rounded-xl bg-theme-accent px-5 py-2.5 min-h-[44px] text-xs font-bold text-white cursor-pointer whitespace-nowrap flex-1 sm:flex-initial"
                 >
+                  {(coverStatus === "awaiting_review" || !featuredCoverResolution.canonicalUrl) && (
+                    <AttentionBeacon tone="amber" size="xs" />
+                  )}
                   <span>{featuredPrimaryAction.label}</span>
                   <ArrowRight className="w-3.5 h-3.5 shrink-0" />
                 </button>
@@ -674,261 +526,131 @@ export function ArtistHome({
         )}
       </section>
 
-      {/* 3. EVERGREEN CONTENT ENGINE (YEAR-ROUND CREATIVE OUTSIDE RELEASES) */}
-      {catalogProducts.length > 0 && (
-        <section aria-label="Evergreen Content Engine" className="space-y-3.5">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <div>
-              <h2 className="font-['Space_Grotesk'] text-base sm:text-lg font-bold text-[var(--bento-text)]">
-                Evergreen Content Engine
-              </h2>
-              <p className="text-xs text-[var(--bento-muted)]">
-                Year-round visual series, live kits, catalog revival, and storefront packs that work between release cycles.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => handleNavigateTarget("promotion-deliverables")}
-              className="inline-flex items-center gap-1 text-xs font-bold text-[var(--accent-pill-text)] hover:underline cursor-pointer whitespace-nowrap shrink-0 self-start sm:self-auto"
-            >
-              <span>Studio Asset Vault</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </button>
+      {/* 3. FOCUSED COMMAND STRIP (Attention, Evergreen Summary & Opportunity Highlight) */}
+      <section aria-label="Workspace Command Center" className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        {/* Card A: Evergreen Content Engine Shortcut (No duplicate 8-card grid!) */}
+        <div className="bento-card p-5 flex flex-col justify-between gap-4">
+          <div className="space-y-1.5">
+            <p className="font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-[var(--accent-pill-text)]">
+              Creative Dept
+            </p>
+            <h2 className="font-['Space_Grotesk'] text-base font-bold text-[var(--bento-text)]">
+              Evergreen Content Engine
+            </h2>
+            <p className="text-xs text-[var(--bento-muted)] leading-relaxed">
+              {catalogProducts.length === 0
+                ? "Year-round visual series and catalog systems managed by KeedoHub."
+                : (() => {
+                    const unlocked = catalogProducts.filter((p) => (p as any).accessState === "available").length;
+                    const upgrade = catalogProducts.filter((p) => (p as any).accessState === "upgrade_required").length;
+                    if (unlocked > 0) return `${unlocked} year-round system${unlocked === 1 ? "" : "s"} unlocked for your workspace.`;
+                    if (upgrade > 0) return `Approved — ${upgrade} system${upgrade === 1 ? "" : "s"} available with Pro.`;
+                    return "Locked until enabled for this workspace by KeedoHub Admin.";
+                  })()}
+            </p>
           </div>
-
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
-            {catalogProducts.slice(0, 8).map((prod) => {
-              const ui = resolveProductUiState(prod);
-              return (
-                <div
-                  key={prod.id}
-                  className="bento-card p-2.5 sm:p-3.5 flex flex-col justify-between gap-2 sm:gap-3 min-w-0"
-                >
-                  <div className="space-y-2 sm:space-y-2.5 min-w-0">
-                    <BundlePackThumbnail
-                      title={prod.title}
-                      subtitle={prod.deliverableFormat}
-                      badgeText={prod.category.replace(/_/g, " ")}
-                      countLabel={ui.badge}
-                      tone={resolveBundleTone(prod.category)}
-                      compact
-                    />
-                    <div className="space-y-1">
-                      <div className="flex items-center justify-between gap-1.5">
-                        <span className="font-mono text-[9px] sm:text-[10px] text-[var(--bento-subtle)] truncate">
-                          {prod.estimatedTurnaround}
-                        </span>
-                        <span
-                          className={`rounded px-1.5 py-0.5 text-[9px] font-mono font-bold uppercase border shrink-0 whitespace-nowrap ${ui.badgeTone}`}
-                        >
-                          {ui.badge}
-                        </span>
-                      </div>
-                      <p className="text-[10px] sm:text-[11px] text-[var(--bento-muted)] line-clamp-2 leading-relaxed">
-                        {prod.description}
-                      </p>
-                    </div>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={ui.onAction}
-                    className="w-full inline-flex items-center justify-center gap-1 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] hover:border-[var(--accent-border)] px-2 sm:px-3 py-2 min-h-[40px] text-[10px] sm:text-[11px] font-bold text-[var(--bento-text)] cursor-pointer whitespace-nowrap"
-                  >
-                    {ui.badge === "Pro" && <Lock className="w-3 h-3 shrink-0" />}
-                    <span className="truncate">{ui.ctaLabel}</span>
-                  </button>
-                </div>
-              );
-            })}
-          </div>
-        </section>
-      )}
-
-      {/* 4. ACTIVE PROJECTS, DELIVERED WORK & OPPORTUNITIES (rendered strictly when populated) */}
-      {(activeProjectsList.length > 0 || deliveredVaultItems.length > 0 || opportunities.length > 0) && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-          {(activeProjectsList.length > 0 || deliveredVaultItems.length > 0) && (
-            <section className="bento-card p-5 space-y-3">
-              <div className="flex items-center justify-between gap-2 border-b border-[var(--bento-border)] pb-2.5">
-                <div className="flex items-center gap-2">
-                  <FolderKanban className="w-4 h-4 text-[var(--accent-pill-text)]" />
-                  <h2 className="text-sm font-bold text-[var(--bento-text)]">
-                    Projects &amp; Delivered Work
-                  </h2>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => handleNavigateTarget("my-work")}
-                  className="text-xs font-semibold text-[var(--accent-pill-text)] hover:underline cursor-pointer whitespace-nowrap"
-                >
-                  Open My Work
-                </button>
-              </div>
-
-              <div className="divide-y divide-[var(--bento-border)]">
-                {deliveredVaultItems.slice(0, 3).map((item) => (
-                  <div
-                    key={item.id}
-                    className="py-2.5 first:pt-0.5 last:pb-0.5 flex items-center justify-between gap-3"
-                  >
-                    <div className="min-w-0">
-                      <p className="text-xs font-bold text-[var(--bento-text)] truncate">{item.title}</p>
-                      <p className="text-[11px] font-mono uppercase text-[var(--bento-subtle)] truncate">
-                        {item.category} · {item.statusLabel}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => handleNavigateTarget("promotion-deliverables")}
-                      className="inline-flex items-center gap-1 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] px-2.5 py-1.5 text-[11px] font-bold text-[var(--bento-text)] cursor-pointer shrink-0 whitespace-nowrap"
-                    >
-                      <Download className="w-3 h-3" />
-                      <span>Open</span>
-                    </button>
-                  </div>
-                ))}
-                {activeProjectsList.slice(0, 3).map((proj) => (
-                  <div
-                    key={proj.id}
-                    className="py-2.5 first:pt-0.5 last:pb-0.5 flex items-center justify-between gap-3"
-                  >
-                    <div className="min-w-0">
-                      <p className="text-xs font-bold text-[var(--bento-text)] truncate">{proj.title}</p>
-                      <p className="text-[11px] font-mono uppercase text-[var(--bento-subtle)] truncate">
-                        Project · {proj.status}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => handleNavigateTarget("projects")}
-                      className="inline-flex items-center gap-1 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] px-2.5 py-1.5 text-[11px] font-bold text-[var(--bento-text)] cursor-pointer shrink-0 whitespace-nowrap"
-                    >
-                      <span>View</span>
-                      <ExternalLink className="w-3 h-3" />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            </section>
-          )}
-
-          {opportunities.length > 0 && (
-            <section className="bento-card p-5 space-y-3">
-              <div className="flex items-center justify-between gap-2 border-b border-[var(--bento-border)] pb-2.5">
-                <div className="flex items-center gap-2">
-                  <Compass className="w-4 h-4 text-[var(--accent-pill-text)]" />
-                  <h2 className="text-sm font-bold text-[var(--bento-text)]">
-                    Published Opportunities
-                  </h2>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => handleNavigateTarget("opportunities")}
-                  className="text-xs font-semibold text-[var(--accent-pill-text)] hover:underline cursor-pointer whitespace-nowrap"
-                >
-                  All Opportunities
-                </button>
-              </div>
-              <div className="divide-y divide-[var(--bento-border)]">
-                {opportunities.map((opp) => (
-                  <div
-                    key={opp.id}
-                    className="py-2.5 first:pt-0.5 last:pb-0.5 flex items-center justify-between gap-3"
-                  >
-                    <div className="min-w-0">
-                      <p className="text-xs font-bold text-[var(--bento-text)] truncate">{opp.title}</p>
-                      <p className="text-[11px] text-[var(--bento-muted)] truncate">
-                        {opp.organizer}
-                        {opp.deadline ? ` · Due ${formatShortDate(opp.deadline)}` : ""}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => handleNavigateTarget("opportunities")}
-                      className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] px-2.5 py-1.5 text-[11px] font-bold text-[var(--bento-text)] cursor-pointer shrink-0 whitespace-nowrap"
-                    >
-                      View
-                    </button>
-                  </div>
-                ))}
-              </div>
-            </section>
-          )}
+          <button
+            type="button"
+            onClick={() => handleNavigateTarget("promotion-deliverables")}
+            className="w-full inline-flex items-center justify-between rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] hover:border-[var(--accent-border)] px-3.5 py-2.5 text-xs font-bold text-[var(--bento-text)] cursor-pointer transition-colors"
+          >
+            <span>Open Content Engine</span>
+            <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+          </button>
         </div>
-      )}
 
-      {/* Fast Faded Logo Preloader for Cold Hydrate */}
+        {/* Card B: Active Work & Approvals Shortcut (No duplicate asset lists!) */}
+        <div className="bento-card p-5 flex flex-col justify-between gap-4">
+          <div className="space-y-1.5">
+            <p className="font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-[var(--accent-pill-text)]">
+              My Work
+            </p>
+            <h2 className="font-['Space_Grotesk'] text-base font-bold text-[var(--bento-text)]">
+              Work Desk &amp; Approvals
+            </h2>
+            <p className="text-xs text-[var(--bento-muted)] leading-relaxed">
+              {activeProjectsList.length > 0
+                ? `${activeProjectsList.length} active project${activeProjectsList.length === 1 ? "" : "s"} in motion. Review studio proofs and non-release deliverables.`
+                : "Track studio requests, proofs, feedback, and non-release delivered assets in one place."}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => handleNavigateTarget("my-work")}
+            className="w-full inline-flex items-center justify-between rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] hover:border-[var(--accent-border)] px-3.5 py-2.5 text-xs font-bold text-[var(--bento-text)] cursor-pointer transition-colors"
+          >
+            <span>Open Work Desk</span>
+            <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+          </button>
+        </div>
+
+        {/* Card C: Single Relevant Opportunity Highlight (Canonical home stays in Creative Dept) */}
+        <div className="bento-card p-5 flex flex-col justify-between gap-4">
+          <div className="space-y-1.5">
+            <p className="font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-[var(--accent-pill-text)]">
+              Opportunity Highlight
+            </p>
+            {opportunities[0] ? (
+              <>
+                <h2 className="font-['Space_Grotesk'] text-base font-bold text-[var(--bento-text)] line-clamp-1">
+                  {opportunities[0].title}
+                </h2>
+                <p className="text-xs text-[var(--bento-muted)] truncate">
+                  {opportunities[0].organizer}
+                  {opportunities[0].deadline ? ` · Due ${formatShortDate(opportunities[0].deadline)}` : ""}
+                </p>
+              </>
+            ) : (
+              <>
+                <h2 className="font-['Space_Grotesk'] text-base font-bold text-[var(--bento-text)]">
+                  Opportunities
+                </h2>
+                <p className="text-xs text-[var(--bento-muted)] leading-relaxed">
+                  Browse open showcases, sync briefs, editorial fellowships, and grant calls.
+                </p>
+              </>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => handleNavigateTarget("opportunities")}
+            className="w-full inline-flex items-center justify-between rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] hover:border-[var(--accent-border)] px-3.5 py-2.5 text-xs font-bold text-[var(--bento-text)] cursor-pointer transition-colors"
+          >
+            <span>Explore Opportunities</span>
+            <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+          </button>
+        </div>
+      </section>
+
+      {/* 4. QUICK DESTINATION SHORTCUTS */}
+      <section aria-label="Workspace Shortcuts" className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+        {[
+          { label: "Releases", sub: `${activeReleases.length} active`, target: "releases" },
+          { label: "Library", sub: "Non-release files", target: "library" },
+          { label: "Documents", sub: "Contracts & press", target: "documents" },
+          { label: "Membership", sub: "Plan & access", target: "membership" },
+        ].map((item) => (
+          <button
+            key={item.target}
+            type="button"
+            onClick={() => handleNavigateTarget(item.target)}
+            className="bento-card p-3.5 text-left hover:border-[var(--accent-border)] transition-colors cursor-pointer space-y-0.5"
+          >
+            <p className="text-xs font-bold text-[var(--bento-text)] flex items-center justify-between">
+              <span>{item.label}</span>
+              <ArrowRight className="w-3 h-3 text-[var(--bento-subtle)]" />
+            </p>
+            <p className="font-mono text-[10px] text-[var(--bento-subtle)]">{item.sub}</p>
+          </button>
+        ))}
+      </section>
+
+      {/* Fast Logo Preloader for Cold Hydrate */}
       {initialLoading && !currentRelease && catalogProducts.length === 0 && (
         <BrandLogoPreloader compact label="Loading Artist Home" delayMs={80} />
-      )}
-
-      {/* Evergreen Content Engine Request Modal */}
-      {evergreenBriefProd && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label={`Request ${evergreenBriefProd.title}`}
-          className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
-        >
-          <form
-            onSubmit={handleSubmitEvergreenBrief}
-            className="w-full max-w-lg rounded-3xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-6 space-y-4 shadow-2xl"
-          >
-            <div className="flex items-start justify-between gap-3 border-b border-[var(--bento-border)] pb-3">
-              <div>
-                <p className="font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--accent-pill-text)]">
-                  Evergreen Content Engine · {evergreenBriefProd.estimatedTurnaround}
-                </p>
-                <h2 className="font-['Space_Grotesk'] text-lg font-bold text-[var(--bento-text)]">
-                  {evergreenBriefProd.title}
-                </h2>
-                <p className="text-xs text-[var(--bento-muted)] mt-0.5">
-                  Prefilled from your Artist DNA so you can commission ongoing creative outside release weeks.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setEvergreenBriefProd(null)}
-                aria-label="Close modal"
-                className="p-1.5 rounded-lg text-[var(--bento-muted)] hover:text-[var(--bento-text)] cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="space-y-1.5">
-              <label className="block text-[11px] font-bold text-[var(--bento-text)]">
-                Creative Brief &amp; Channel Notes
-              </label>
-              <textarea
-                rows={4}
-                value={evergreenBriefNotes}
-                onChange={(e) => setEvergreenBriefNotes(e.target.value)}
-                className="w-full rounded-xl border border-[var(--bento-border)] bg-[var(--bento-input)] p-3 text-xs text-[var(--bento-text)]"
-              />
-            </div>
-
-            <div className="flex justify-end gap-2 pt-2 border-t border-[var(--bento-border)]">
-              <button
-                type="button"
-                onClick={() => setEvergreenBriefProd(null)}
-                className="rounded-xl border border-[var(--bento-border)] px-4 py-2 text-xs font-semibold text-[var(--bento-muted)] cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={evergreenSubmitting}
-                className="bg-theme-accent rounded-xl px-5 py-2 text-xs font-bold text-white cursor-pointer disabled:opacity-50"
-              >
-                {evergreenSubmitting ? "Submitting..." : "Submit Studio Request"}
-              </button>
-            </div>
-          </form>
-        </div>
       )}
     </div>
   );
 }
 export default ArtistHome;
+

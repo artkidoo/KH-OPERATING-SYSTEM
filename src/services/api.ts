@@ -4,6 +4,8 @@ import {
   Project,
   Asset,
   Release,
+  ArtistDNA,
+  ArtistVisualIdentitySpec,
   ReleaseCampaignPackage,
   AdminProductionCampaignEntry,
   PromoPackDetails,
@@ -1022,8 +1024,12 @@ export const api = {
   },
 
   assets: {
-    list: async (workspaceId: string) => {
-      return request<{ assets: Asset[] }>(`/api/workspaces/${workspaceId}/assets`);
+    list: async (workspaceId: string, options?: { scope?: "all" | "non_release" | "release" }) => {
+      const qs =
+        options?.scope && options.scope !== "all"
+          ? `?scope=${encodeURIComponent(options.scope)}`
+          : "";
+      return request<{ assets: Asset[] }>(`/api/workspaces/${workspaceId}/assets${qs}`);
     },
 
     create: async (workspaceId: string, asset: Partial<Asset>) => {
@@ -1057,6 +1063,85 @@ export const api = {
       return request<{ release: Release }>(`/api/workspaces/${workspaceId}/releases`, {
         method: "POST",
         body: JSON.stringify(release),
+      });
+    },
+
+    createWithAssets: (
+      workspaceId: string,
+      payload: {
+        title: string;
+        artistName: string;
+        releaseType: string;
+        releaseDate: string;
+        primaryGenre?: string;
+        genre?: string;
+        secondaryGenres?: string[];
+        featuredArtists?: string[];
+        producer?: string;
+        songwriter?: string;
+        songStory?: string;
+        creativeNotes?: string;
+        targetPlatforms?: string[];
+        streamingLink?: string;
+        smartLinkUrl?: string;
+        preSaveLink?: string;
+        upc?: string;
+        isrc?: string;
+        projectId?: string;
+        autoSeedStarterWorkflow?: boolean;
+        coverArtwork:
+          | { mode: "upload"; dataUrl: string; fileName: string }
+          | { mode: "asset"; assetId: string };
+        masterAudioTracks: Array<{
+          fileName: string;
+          mimeType: string;
+          dataUrl: string;
+          trackTitle?: string;
+          trackNumber?: number;
+        }>;
+      },
+      options?: { onProgress?: (percent: number) => void }
+    ): Promise<{ release: Release; asset: Asset; tracks: any[] }> => {
+      return new Promise((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        const url = `/api/workspaces/${encodeURIComponent(workspaceId)}/releases/create-with-assets`;
+        xhr.open("POST", url, true);
+        const token = getStoredToken();
+        if (token) {
+          xhr.setRequestHeader("Authorization", `Bearer ${token}`);
+        }
+        xhr.setRequestHeader("Content-Type", "application/json");
+
+        xhr.upload.onprogress = (evt) => {
+          if (evt.lengthComputable && options?.onProgress) {
+            options.onProgress(Math.min(95, Math.round((evt.loaded / evt.total) * 100)));
+          }
+        };
+
+        xhr.onload = () => {
+          let parsed: any = null;
+          try {
+            parsed = xhr.responseText ? JSON.parse(xhr.responseText) : null;
+          } catch {
+            parsed = null;
+          }
+          if (xhr.status === 401) {
+            setStoredToken(null);
+            window.dispatchEvent(new CustomEvent(AUTH_EXPIRED_EVENT));
+          }
+          if (xhr.status >= 200 && xhr.status < 300) {
+            options?.onProgress?.(100);
+            resolve(parsed);
+          } else {
+            const err: any = new Error(parsed?.error || `Failed to create release (HTTP ${xhr.status})`);
+            err.code = parsed?.code;
+            err.fieldErrors = parsed?.fieldErrors;
+            reject(err);
+          }
+        };
+
+        xhr.onerror = () => reject(new Error("Network error while uploading release audio and artwork"));
+        xhr.send(JSON.stringify(payload));
       });
     },
 
@@ -1430,10 +1515,24 @@ export const api = {
       releaseId: string,
       deliverableKey: string,
       format: "txt" | "json" | "png" | "mp4" = "txt",
-      variantId?: string
+      variantId?: string,
+      overrides?: {
+        themeMode?: "dna" | "obsidian" | "ivory";
+        accentColor?: string;
+        primaryColor?: string;
+        headline?: string;
+        releaseDate?: string;
+        cta?: string;
+      }
     ) => {
       const qs = new URLSearchParams({ format });
       if (variantId) qs.set("variantId", variantId);
+      if (overrides?.themeMode) qs.set("themeMode", overrides.themeMode);
+      if (overrides?.accentColor) qs.set("accentColor", overrides.accentColor);
+      if (overrides?.primaryColor) qs.set("primaryColor", overrides.primaryColor);
+      if (overrides?.headline) qs.set("headline", overrides.headline);
+      if (overrides?.releaseDate) qs.set("releaseDate", overrides.releaseDate);
+      if (overrides?.cta) qs.set("cta", overrides.cta);
       return `/api/workspaces/${encodeURIComponent(workspaceId)}/releases/${encodeURIComponent(releaseId)}/campaign-kit/${encodeURIComponent(deliverableKey)}/export?${qs.toString()}`;
     },
 
@@ -1442,13 +1541,61 @@ export const api = {
       releaseId: string,
       deliverableKey: string,
       format: "txt" | "json" | "png" | "mp4" = "txt",
-      variantId?: string
+      variantId?: string,
+      overrides?: {
+        themeMode?: "dna" | "obsidian" | "ivory";
+        accentColor?: string;
+        primaryColor?: string;
+        headline?: string;
+        releaseDate?: string;
+        cta?: string;
+      }
     ) => {
       const qs = new URLSearchParams({ format });
       if (variantId) qs.set("variantId", variantId);
+      if (overrides?.themeMode) qs.set("themeMode", overrides.themeMode);
+      if (overrides?.accentColor) qs.set("accentColor", overrides.accentColor);
+      if (overrides?.primaryColor) qs.set("primaryColor", overrides.primaryColor);
+      if (overrides?.headline) qs.set("headline", overrides.headline);
+      if (overrides?.releaseDate) qs.set("releaseDate", overrides.releaseDate);
+      if (overrides?.cta) qs.set("cta", overrides.cta);
       const url = `/api/workspaces/${encodeURIComponent(workspaceId)}/releases/${encodeURIComponent(releaseId)}/campaign-kit/${encodeURIComponent(deliverableKey)}/export?${qs.toString()}`;
       const ext = format === "png" ? "png" : format === "json" ? "json" : format === "mp4" ? "mp4" : "txt";
-      await downloadAuthorizedFile(url, `${releaseId}_${deliverableKey}.${ext}`);
+      const filename = variantId ? `${releaseId}_${deliverableKey}_${variantId}.${ext}` : `${releaseId}_${deliverableKey}.${ext}`;
+      await downloadAuthorizedFile(url, filename);
+    },
+
+    downloadCampaignZipExport: async (
+      workspaceId: string,
+      releaseId: string,
+      opts?: {
+        stage?: string;
+        variantRatio?: string;
+        includeAllFormats?: boolean;
+        overrides?: {
+          themeMode?: "dna" | "obsidian" | "ivory";
+          accentColor?: string;
+          primaryColor?: string;
+          headline?: string;
+          releaseDate?: string;
+          cta?: string;
+        };
+      }
+    ) => {
+      const qs = new URLSearchParams();
+      if (opts?.stage && opts.stage !== "all") qs.set("stage", opts.stage);
+      if (opts?.variantRatio) qs.set("variantRatio", opts.variantRatio);
+      if (opts?.includeAllFormats) qs.set("includeAllFormats", "1");
+      if (opts?.overrides?.themeMode) qs.set("themeMode", opts.overrides.themeMode);
+      if (opts?.overrides?.accentColor) qs.set("accentColor", opts.overrides.accentColor);
+      if (opts?.overrides?.primaryColor) qs.set("primaryColor", opts.overrides.primaryColor);
+      if (opts?.overrides?.headline) qs.set("headline", opts.overrides.headline);
+      if (opts?.overrides?.releaseDate) qs.set("releaseDate", opts.overrides.releaseDate);
+      if (opts?.overrides?.cta) qs.set("cta", opts.overrides.cta);
+      const queryStr = qs.toString();
+      const url = `/api/workspaces/${encodeURIComponent(workspaceId)}/releases/${encodeURIComponent(releaseId)}/campaign-kit/export-zip${queryStr ? `?${queryStr}` : ""}`;
+      const stageSuffix = opts?.stage && opts.stage !== "all" ? opts.stage : "full_kit";
+      await downloadAuthorizedFile(url, `${releaseId}_campaign_${stageSuffix}.zip`);
     },
 
     updatePromoPackDetails: async (
@@ -1468,11 +1615,6 @@ export const api = {
     downloadPromoPackContactSheet: async (workspaceId: string, releaseId: string) => {
       const url = `/api/workspaces/${encodeURIComponent(workspaceId)}/releases/${encodeURIComponent(releaseId)}/promo-pack/contact-sheet`;
       await downloadAuthorizedFile(url, `${releaseId}_promo_pack_contact_sheet.png`);
-    },
-
-    downloadPromoPackZip: async (workspaceId: string, releaseId: string) => {
-      const url = `/api/workspaces/${encodeURIComponent(workspaceId)}/releases/${encodeURIComponent(releaseId)}/promo-pack/download-all`;
-      await downloadAuthorizedFile(url, `${releaseId}_10_post_promo_pack.zip`);
     },
 
     downloadPromoPackPostPng: async (
@@ -1682,6 +1824,51 @@ export const api = {
         body: JSON.stringify(payload),
       });
     },
+    generateVisualIdentity: async (
+      workspaceId: string,
+      payload: {
+        references?: string[] | string;
+        evolutionNotes?: string;
+        focusPrompt?: string;
+        seedOffset?: number;
+        artistDNAOverride?: {
+          artistName?: string;
+          stageName?: string;
+          primaryGenre?: string;
+          genre?: string;
+          secondaryGenres?: string[];
+          soundDescription?: string;
+          bio?: string;
+          story?: string;
+          location?: string;
+          goals?: string;
+          thingsToAvoid?: string[];
+          visualMood?: string;
+        };
+      }
+    ) => {
+      return request<{
+        success: boolean;
+        visualIdentity: ArtistVisualIdentitySpec;
+        previousApprovedPreserved?: boolean;
+      }>(`/api/workspaces/${encodeURIComponent(workspaceId)}/artist-dna/visual-identity/generate`, {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+    },
+    approveVisualIdentity: async (
+      workspaceId: string,
+      visualIdentity: ArtistVisualIdentitySpec
+    ) => {
+      return request<{
+        success: boolean;
+        artistDNA: ArtistDNA;
+        visualIdentity: ArtistVisualIdentitySpec;
+      }>(`/api/workspaces/${encodeURIComponent(workspaceId)}/artist-dna/visual-identity/approve`, {
+        method: "POST",
+        body: JSON.stringify({ visualIdentity }),
+      });
+    },
   },
 
   creativeCatalog: {
@@ -1689,6 +1876,15 @@ export const api = {
       return request<{
         success: boolean;
         effectiveTier: "free" | "pro";
+        evergreenAccess?: {
+          engineApproved: boolean;
+          approvedProductIds: string[];
+          revokedProductIds: string[];
+          updatedAt?: string;
+          availableCount: number;
+          upgradeCount: number;
+          lockedCount: number;
+        };
         products: Array<{
           id: string;
           title: string;
@@ -1702,9 +1898,13 @@ export const api = {
           requestType: string;
           serviceName: string;
           linkedReleaseTab?: string;
+          adminApproved?: boolean;
+          planEligible?: boolean;
           eligibleForPlan: boolean;
+          accessState?: "available" | "upgrade_required" | "locked_admin_approval";
+          accessReason?: string;
           accessType?: "included_in_membership" | "paid_product" | "studio_service";
-          actionMode?: "open_tool" | "upgrade" | "commission";
+          actionMode?: "open_tool" | "upgrade" | "commission" | "locked";
           accessLabel?: string;
           destinationSection?: string;
         }>;
@@ -1730,6 +1930,37 @@ export const api = {
           eligibleForPlan: boolean;
         }>;
       }>(`/api/workspaces/${encodeURIComponent(workspaceId)}/creative-catalog`);
+    },
+
+    openEvergreenProduct: async (workspaceId: string, productId: string) => {
+      return request<{
+        success: boolean;
+        product: {
+          id: string;
+          title: string;
+          category: "release_artwork" | "motion_visual" | "social_promo" | "press_media";
+          deliverableFormat: string;
+          tierAccess: "free" | "pro";
+          estimatedTurnaround: string;
+          description: string;
+          accessState: "available";
+          accessLabel: string;
+          accessReason: string;
+          accessType: "included_in_membership" | "paid_product" | "studio_service";
+          actionMode: "open_tool" | "commission";
+        };
+        relatedRequests: Array<{
+          id: string;
+          title: string;
+          status: string;
+          lifecycleStatus?: string;
+          createdAt: string;
+          updatedAt: string;
+        }>;
+      }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/evergreen/${encodeURIComponent(productId)}/open`,
+        { method: "POST" }
+      );
     },
   },
 
@@ -5696,11 +5927,46 @@ export const api = {
           name: string;
           artistName: string;
           genre: string;
+          effectiveTier?: "free" | "pro";
+          evergreenAccess?: {
+            engineApproved: boolean;
+            approvedProductIds: string[];
+            revokedProductIds: string[];
+            notes?: string;
+            updatedAt?: string;
+            updatedBy?: string;
+          };
           releaseCount: number;
           projectCount: number;
           releases: Array<{ id: string; title: string; releaseType: string; releaseDate: string; status: string; coverUrl?: string }>;
         }>;
       }>("/api/admin/artwork-studio/workspaces");
+    },
+
+    updateWorkspaceEvergreenAccess: async (
+      workspaceId: string,
+      payload: {
+        engineApproved?: boolean;
+        approvedProductIds?: string[];
+        revokedProductIds?: string[];
+        notes?: string;
+      }
+    ) => {
+      return request<{
+        success: boolean;
+        workspaceId: string;
+        evergreenAccess: {
+          engineApproved: boolean;
+          approvedProductIds: string[];
+          revokedProductIds: string[];
+          notes?: string;
+          updatedAt?: string;
+          updatedBy?: string;
+        };
+      }>(`/api/admin/artwork-studio/workspaces/${encodeURIComponent(workspaceId)}/evergreen-access`, {
+        method: "PUT",
+        body: JSON.stringify(payload),
+      });
     },
 
     getWorkspaceOverview: async (workspaceId: string) => {
@@ -5906,6 +6172,7 @@ export const api = {
           jobId?: string;
           deliverableId?: string;
           requestId?: string;
+          catalogProductId?: string;
           versionNumber?: number;
           previewUrl?: string;
           downloadUrl?: string;

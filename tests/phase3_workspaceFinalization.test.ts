@@ -152,6 +152,8 @@ describe("PHASE 3 — WORKSPACE FINALIZATION, DOCUMENTS, MEMBERSHIP, RBAC & KH C
         releaseDate: "2026-08-14",
         status: "planning",
         songStory: "Written on a humid night walk along the harbourfront.",
+        coverUrl: "https://cdn.example.test/midnight-harbour-cover.png",
+        audioUrl: "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA",
       },
     });
     assert.equal(createDraft.status, 201);

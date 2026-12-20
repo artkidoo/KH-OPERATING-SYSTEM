@@ -231,8 +231,8 @@ describe("KeedoHub Artist OS Transformation — Release Assets, Admin Catalog Sy
     });
     assert.equal(dnaRes.status, 200);
 
-    // 2a. Draft ("planning") release succeeds without cover/audio and prefills artistName + genre from Artist DNA
-    const draftRes = await apiFetch(`/api/workspaces/${wsId}/releases`, {
+    // 2a. Direct POST /releases without cover & audio MUST be rejected (no legacy bypass)
+    const bareCreateRes = await apiFetch(`/api/workspaces/${wsId}/releases`, {
       method: "POST",
       token: artist.token,
       body: {
@@ -241,11 +241,20 @@ describe("KeedoHub Artist OS Transformation — Release Assets, Admin Catalog Sy
         releaseDate: "2027-11-10",
       },
     });
-    assert.equal(draftRes.status, 201);
-    assert.equal(draftRes.json.release.status, "planning");
-    assert.equal(draftRes.json.release.artistName, "Tobi Vance");
-    assert.equal(draftRes.json.release.genre, "Afro-Soul");
-    const draftReleaseId = draftRes.json.release.id;
+    assert.equal(bareCreateRes.status, 400);
+    assert.equal(bareCreateRes.json.code, "RELEASE_CORE_ASSETS_REQUIRED");
+    assert.deepEqual(bareCreateRes.json.missingAssets, ["coverArtwork", "masterAudio"]);
+
+    // Preserve historical pre-gate planning draft in DB, prefilling DNA on read/update
+    const historicalDraft = db.createRelease(wsId, {
+      title: "Midnight Lagos",
+      artistName: artist.token ? "Tobi Vance" : "Tobi Vance",
+      genre: "Afro-Soul",
+      releaseType: "Single",
+      releaseDate: "2027-11-10",
+      status: "planning",
+    });
+    const draftReleaseId = historicalDraft.id;
 
     // 2b. Activating launch/production directly without cover & audio fails with 400 RELEASE_CORE_ASSETS_REQUIRED
     const blockedCreateRes = await apiFetch(`/api/workspaces/${wsId}/releases`, {
@@ -342,6 +351,8 @@ describe("KeedoHub Artist OS Transformation — Release Assets, Admin Catalog Sy
         title: "Northern Glass",
         releaseType: "EP",
         releaseDate: "2027-09-20",
+        coverUrl: "https://cdn.example.com/northern-glass.png",
+        audioUrl: "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA",
       },
     });
 

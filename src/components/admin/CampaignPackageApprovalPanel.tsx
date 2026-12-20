@@ -626,15 +626,6 @@ export function CampaignPackageApprovalPanel({
                   <button
                     type="button"
                     disabled={assemblingId === selectedEntry.releaseId}
-                    onClick={() => void handleAssemble(selectedEntry.releaseId, true, Date.now())}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-xs font-bold text-amber-200 hover:bg-amber-500/20 cursor-pointer disabled:opacity-50"
-                  >
-                    <Sparkles className="w-3.5 h-3.5" />
-                    <span>Remix Vibe</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={assemblingId === selectedEntry.releaseId}
                     onClick={() => void handleAssemble(selectedEntry.releaseId, true)}
                     className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-900 px-3 py-2 text-xs font-bold text-zinc-200 hover:bg-zinc-800 cursor-pointer disabled:opacity-50"
                   >

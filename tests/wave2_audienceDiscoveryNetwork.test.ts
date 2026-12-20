@@ -158,6 +158,8 @@ describe("Wave 2 — Audience Hub, Fan CRM, Discovery Network & Verified Curator
         releaseType: "EP",
         genre: "Alté",
         status: "scheduled",
+        coverUrl: "https://cdn.example.test/wave2-palm-cover.png",
+        audioUrl: "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA",
       },
     });
     assert.equal(pubRel.status, 201);
@@ -176,6 +178,8 @@ describe("Wave 2 — Audience Hub, Fan CRM, Discovery Network & Verified Curator
         artistName: "Nadia Wave",
         releaseType: "Single",
         status: "draft",
+        coverUrl: "https://cdn.example.test/wave2-secret-cover.png",
+        audioUrl: "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA",
       },
     });
     assert.equal(privRel.status, 201);

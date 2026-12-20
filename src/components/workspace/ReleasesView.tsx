@@ -25,6 +25,8 @@ import {
   Check,
   Image as ImageIcon,
   MoreHorizontal,
+  X,
+  Trash2,
 } from "lucide-react";
 import {
   ArtistReleasePlan,
@@ -43,6 +45,7 @@ import { BundlePackThumbnail } from "./BundlePackThumbnail";
 import { resolveCanonicalReleaseCover } from "../../utils/canonicalCover";
 import { GenreSelector } from "./GenreSelector";
 import { computeFactualReleaseReadiness } from "../../utils/releaseOperations";
+import { AttentionBeacon } from "./AttentionBeacon";
 
 type ReleaseStatusFilter = "all" | "draft" | "upcoming" | "active" | "released" | "archived";
 
@@ -284,7 +287,6 @@ export function ReleasesView({
     setActiveReleaseId,
     workspaceNavIntent,
     isLoading: isLoadingWorkspace,
-    createRelease,
     updateRelease,
     rescheduleRelease,
     deleteRelease,
@@ -382,7 +384,7 @@ export function ReleasesView({
   const [newLyrics, setNewLyrics] = useState("");
   const [newSongStory, setNewSongStory] = useState("");
   const [newCreativeNotes, setNewCreativeNotes] = useState("");
-  const [newCoverMode, setNewCoverMode] = useState<"upload" | "dropped" | "request">("upload");
+  const [newCoverMode, setNewCoverMode] = useState<"upload" | "dropped">("upload");
   const [newCoverFile, setNewCoverFile] = useState<File | null>(null);
   const [newCoverPreviewUrl, setNewCoverPreviewUrl] = useState<string | null>(null);
   const [availableDroppedCovers, setAvailableDroppedCovers] = useState<
@@ -401,14 +403,20 @@ export function ReleasesView({
   >([]);
   const [loadingDroppedCovers, setLoadingDroppedCovers] = useState(false);
   const [selectedDroppedCoverId, setSelectedDroppedCoverId] = useState<string | null>(null);
-  const [newCoverRequestNotes, setNewCoverRequestNotes] = useState("");
   const [showDetailDroppedCoverPicker, setShowDetailDroppedCoverPicker] = useState(false);
   const [attachingDroppedCoverId, setAttachingDroppedCoverId] = useState<string | null>(null);
   const [requestingDetailCover, setRequestingDetailCover] = useState(false);
   const [newAudioFiles, setNewAudioFiles] = useState<File[]>([]);
+  const [newAudioPreviews, setNewAudioPreviews] = useState<Array<{ name: string; size: number; url: string }>>([]);
   const [newReleaseValidationError, setNewReleaseValidationError] = useState<string | null>(null);
+  const [newReleaseFieldErrors, setNewReleaseFieldErrors] = useState<{
+    title?: string;
+    coverArtwork?: string;
+    masterAudio?: string;
+  }>({});
   const [newAutoSeedStarterWorkflow, setNewAutoSeedStarterWorkflow] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
 
   const loadAvailableDroppedCovers = useCallback(
     async (releaseId?: string) => {
@@ -454,11 +462,29 @@ export function ReleasesView({
   }, [newCoverFile]);
 
   useEffect(() => {
+    if (newAudioFiles.length === 0) {
+      setNewAudioPreviews([]);
+      return;
+    }
+    const previews = newAudioFiles.map((file) => ({
+      name: file.name,
+      size: file.size,
+      url: URL.createObjectURL(file),
+    }));
+    setNewAudioPreviews(previews);
+    return () => {
+      previews.forEach((p) => URL.revokeObjectURL(p.url));
+    };
+  }, [newAudioFiles]);
+
+  useEffect(() => {
     if (!isNewReleaseModalOpen) {
       setNewArtist(dnaArtistName);
       setNewGenre(dnaGenre);
       setNewSecondaryGenres(dnaSecondaryGenres);
       setNewReleaseValidationError(null);
+      setNewReleaseFieldErrors({});
+      setUploadProgress(null);
       return;
     }
     void loadAvailableDroppedCovers();
@@ -874,130 +900,125 @@ export function ReleasesView({
     }
   };
 
-  // --- New Release Handler (Upload cover, pick dropped cover, or request Studio cover & wait) ---
-  const handleCreateRelease = async (e?: React.FormEvent, asDraft = false) => {
+  const readFileAsDataUrl = (file: File): Promise<string> =>
+    new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (typeof reader.result === "string") resolve(reader.result);
+        else reject(new Error(`Unable to read "${file.name}"`));
+      };
+      reader.onerror = () => reject(new Error(`Unable to read "${file.name}"`));
+      reader.readAsDataURL(file);
+    });
+
+  // --- New Release Handler (Atomic: REQUIRES both Cover Artwork and Master Audio) ---
+  const handleCreateRelease = async (e?: React.FormEvent) => {
     e?.preventDefault();
     setNewReleaseValidationError(null);
+    const fieldErrs: { title?: string; coverArtwork?: string; masterAudio?: string } = {};
+
     if (!newTitle.trim()) {
-      setNewReleaseValidationError("Please enter a release title.");
-      onNotify("Please enter a release title", "error");
+      fieldErrs.title = "Release title is required.";
+    }
+    if (newCoverMode === "upload") {
+      if (!newCoverFile) {
+        fieldErrs.coverArtwork = "Upload a PNG, JPG, or WEBP cover artwork image.";
+      } else {
+        const lower = newCoverFile.name.toLowerCase();
+        if (lower.endsWith(".svg") || newCoverFile.type === "image/svg+xml") {
+          fieldErrs.coverArtwork = "SVG images are not supported for cover artwork. Upload PNG, JPG, or WEBP.";
+        }
+      }
+    } else if (!selectedDroppedCoverId) {
+      fieldErrs.coverArtwork = "Select an eligible Dropped Studio Cover Artwork or switch to Upload Cover.";
+    }
+
+    if (newAudioFiles.length === 0) {
+      fieldErrs.masterAudio = "Attach at least one valid master audio file (.wav, .mp3, .flac, .m4a, .aac).";
+    } else {
+      for (const f of newAudioFiles) {
+        const err = validateClientAudioFile(f);
+        if (err) {
+          fieldErrs.masterAudio = err;
+          break;
+        }
+      }
+    }
+
+    if (Object.keys(fieldErrs).length > 0) {
+      setNewReleaseFieldErrors(fieldErrs);
+      const summary = [fieldErrs.title, fieldErrs.coverArtwork, fieldErrs.masterAudio].filter(Boolean).join(" ");
+      setNewReleaseValidationError(summary);
+      onNotify(summary, "error");
       return;
     }
 
-    const requestingStudioCover = !asDraft && newCoverMode === "request";
-
-    if (!asDraft && !requestingStudioCover) {
-      const missing: string[] = [];
-      if (newCoverMode === "upload" && !newCoverFile) {
-        missing.push("Cover Artwork (PNG, JPEG, or WEBP)");
-      } else if (newCoverMode === "dropped" && !selectedDroppedCoverId) {
-        missing.push("an available Dropped Music Cover Art");
-      }
-      if (newAudioFiles.length === 0) missing.push("at least one Master Audio track");
-      if (missing.length > 0) {
-        const msg = `To launch immediately, please attach ${missing.join(" and ")}. You can also request Studio Cover Art or save as a draft.`;
-        setNewReleaseValidationError(msg);
-        onNotify(msg, "error");
-        return;
-      }
+    if (!activeWorkspace?.id) {
+      setNewReleaseValidationError("Select an artist workspace before creating a release.");
+      return;
     }
 
+    setNewReleaseFieldErrors({});
     setIsSubmitting(true);
+    setUploadProgress(5);
     try {
       const targetDate =
         newReleaseDate || new Date(Date.now() + 30 * 86400000).toISOString().split("T")[0];
       const resolvedPrimaryGenre = newGenre.trim() || dnaGenre || "Afro-Fusion";
-      const created = await createRelease({
-        title: newTitle.trim(),
-        artistName: newArtist.trim() || dnaArtistName || "Artist",
-        releaseType: newReleaseType,
-        releaseDate: targetDate,
-        genre: resolvedPrimaryGenre,
-        primaryGenre: resolvedPrimaryGenre,
-        secondaryGenres: newSecondaryGenres,
-        subgenres: newSecondaryGenres,
-        status: "planning",
-        coverStatus: "not_requested",
-        featuredArtists: newFeaturedArtists
-          .split(",")
-          .map((s) => s.trim())
-          .filter(Boolean),
-        songStory: newSongStory.trim(),
-        creativeNotes:
-          [newCreativeNotes.trim(), newCoverRequestNotes.trim()].filter(Boolean).join("\n\n") || "",
-        lyrics: { fullText: newLyrics.trim() },
-        assetKitStatus: {},
-        autoSeedStarterWorkflow: newAutoSeedStarterWorkflow,
-      } as any);
 
-      let coverReady = false;
-      let coverRequested = false;
-      let uploadedTracks = 0;
+      const coverArtworkPayload =
+        newCoverMode === "upload" && newCoverFile
+          ? {
+              mode: "upload" as const,
+              fileName: newCoverFile.name,
+              dataUrl: await readFileAsDataUrl(newCoverFile),
+            }
+          : {
+              mode: "asset" as const,
+              assetId: selectedDroppedCoverId!,
+            };
 
-      if (created?.id && activeWorkspace?.id) {
-        if (newCoverMode === "upload" && newCoverFile) {
-          await api.releases.uploadCover(activeWorkspace.id, created.id, newCoverFile);
-          coverReady = true;
-        } else if (newCoverMode === "dropped" && selectedDroppedCoverId) {
-          await api.releases.attachCoverFromAsset(
-            activeWorkspace.id,
-            created.id,
-            selectedDroppedCoverId
-          );
-          coverReady = true;
-        } else if (requestingStudioCover) {
-          const briefLines = [
-            `Cover Artwork brief for "${newTitle.trim()}" (${newReleaseType}) by ${newArtist.trim() || dnaArtistName || "Artist"}`,
-            `Genre: ${newGenre.trim() || dnaGenre || "Independent"}`,
-            newSongStory.trim() ? `Song Story: ${newSongStory.trim()}` : null,
-            newCoverRequestNotes.trim()
-              ? `Cover Visual Direction: ${newCoverRequestNotes.trim()}`
-              : "Cover Visual Direction: Craft a 3000x3000px music cover matching Artist DNA and song story.",
-          ].filter(Boolean);
+      setUploadProgress(15);
+      const masterAudioTracks = await Promise.all(
+        newAudioFiles.map(async (f, index) => ({
+          fileName: f.name,
+          mimeType: f.type || "audio/mpeg",
+          dataUrl: await readFileAsDataUrl(f),
+          trackTitle: f.name.replace(/\.[^/.]+$/, "").replace(/[-_]+/g, " ").trim() || `Track ${index + 1}`,
+          trackNumber: index + 1,
+        }))
+      );
 
-          await submitStudioRequest({
-            title: `Cover Artwork: ${newTitle.trim()}`,
-            serviceId: "cover_artwork",
-            serviceName: "Cover Artwork",
-            requestType: "cover_artwork",
-            releaseId: created.id,
-            releaseAssetKey: "cover_artwork",
-            assignedStudio: "artwork",
-            deadline: targetDate,
-            briefDetails: briefLines.join("\n"),
-            priority: "high",
-            metadata: {
-              releaseId: created.id,
-              releaseTitle: newTitle.trim(),
-              releaseAssetKey: "cover_artwork",
-              artworkPurpose: "cover_artwork",
-            },
-          } as any);
-          coverRequested = true;
+      const res = await api.releases.createWithAssets(
+        activeWorkspace.id,
+        {
+          title: newTitle.trim(),
+          artistName: newArtist.trim() || dnaArtistName || "Artist",
+          releaseType: newReleaseType,
+          releaseDate: targetDate,
+          genre: resolvedPrimaryGenre,
+          primaryGenre: resolvedPrimaryGenre,
+          secondaryGenres: newSecondaryGenres,
+          featuredArtists: newFeaturedArtists
+            .split(",")
+            .map((s) => s.trim())
+            .filter(Boolean),
+          songStory: newSongStory.trim(),
+          creativeNotes: newCreativeNotes.trim(),
+          autoSeedStarterWorkflow: newAutoSeedStarterWorkflow,
+          coverArtwork: coverArtworkPayload,
+          masterAudioTracks,
+        },
+        {
+          onProgress: (pct) => {
+            setUploadProgress(Math.max(20, pct));
+          },
         }
+      );
 
-        for (const f of newAudioFiles) {
-          await api.releases.uploadTrack(activeWorkspace.id, created.id, f, {
-            trackTitle: f.name.replace(/\.[^/.]+$/, ""),
-          });
-          uploadedTracks++;
-        }
-
-        if (!asDraft && coverReady && uploadedTracks > 0) {
-          await updateRelease(created.id, {
-            status: "in_production",
-            requireCoreAssets: true,
-          } as any);
-        }
-        await refreshWorkspace();
-      }
-
+      await Promise.all([refreshWorkspace(), loadAllReleases()]);
       onNotify(
-        coverRequested
-          ? `Release "${newTitle.trim()}" created & paused waiting for Cover Artwork from Studio.`
-          : asDraft
-          ? `Draft "${newTitle.trim()}" saved.`
-          : `Release "${newTitle.trim()}" created with Cover Artwork and ${uploadedTracks} Master Track${uploadedTracks > 1 ? "s" : ""}.`,
+        `Release "${res.release.title}" created with cover artwork and ${masterAudioTracks.length} master track${masterAudioTracks.length > 1 ? "s" : ""}.`,
         "success"
       );
 
@@ -1013,22 +1034,27 @@ export function ReleasesView({
       setNewCoverMode("upload");
       setNewCoverFile(null);
       setSelectedDroppedCoverId(null);
-      setNewCoverRequestNotes("");
       setNewAudioFiles([]);
       setNewReleaseValidationError(null);
+      setNewReleaseFieldErrors({});
       setNewAutoSeedStarterWorkflow(true);
-      await loadAllReleases();
-      if (created?.id) {
-        setSelectedReleaseId(created.id);
-        setActiveReleaseId(created.id);
+      setUploadProgress(null);
+
+      if (res.release?.id) {
+        setSelectedReleaseId(res.release.id);
+        setActiveReleaseId(res.release.id);
         setViewMode("detail");
       }
     } catch (err: any) {
       const msg = err?.message || "Failed to create release";
+      if (err?.fieldErrors) {
+        setNewReleaseFieldErrors(err.fieldErrors);
+      }
       setNewReleaseValidationError(msg);
       onNotify(msg, "error");
     } finally {
       setIsSubmitting(false);
+      setUploadProgress(null);
     }
   };
 
@@ -1375,99 +1401,102 @@ export function ReleasesView({
               </button>
             </div>
           ) : (
-            <div className="grid grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-5">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-stretch">
               {filteredReleases.map((release) => {
                 const lifecycle = getLifecycleInfo(release);
                 const cardCoverUrl = resolveCanonicalReleaseCover({ release, assets }).canonicalUrl;
+                const factual = computeFactualReleaseReadiness(release, assets);
+                const hasCover = Boolean(cardCoverUrl);
                 const tracksCount = Array.isArray(release.tracks)
                   ? release.tracks.length
                   : release.masterAudioAssetId || release.audioAssetId
                   ? 1
                   : 0;
+                const nextActionLabel = !hasCover
+                  ? "Next: Attach cover art"
+                  : tracksCount === 0
+                  ? "Next: Upload master audio"
+                  : factual.distribution.status === "Not Connected"
+                  ? "Next: Connect streaming links"
+                  : factual.campaign.status === "Not Started"
+                  ? "Next: Review release rollout"
+                  : `Campaign: ${factual.campaign.status}`;
+                const statusColor =
+                  lifecycle.label.toLowerCase().includes("released") ||
+                  lifecycle.label.toLowerCase().includes("live") ||
+                  lifecycle.label.toLowerCase().includes("ready")
+                    ? "text-emerald-400"
+                    : lifecycle.label.toLowerCase().includes("progress") ||
+                      lifecycle.label.toLowerCase().includes("review")
+                    ? "text-amber-400"
+                    : "text-[var(--bento-muted)]";
+
                 return (
                   <article
                     key={release.id}
-                    className="group rounded-2xl sm:rounded-3xl border border-[var(--bento-border)] bg-[var(--bento-card)] hover:border-[var(--accent-border)] transition-all overflow-hidden flex flex-col justify-between shadow-sm min-w-0"
+                    className="group h-full rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] hover:border-[var(--accent-border)] transition-colors overflow-hidden flex flex-col justify-between min-w-0 p-4 gap-3.5"
                   >
-                    <div className="flex flex-col items-stretch">
-                      <div className="relative w-full aspect-square bg-[#23232A] border-b border-[var(--bento-border)] overflow-hidden shrink-0">
+                    <div className="flex items-center gap-3.5 min-w-0">
+                      <button
+                        type="button"
+                        onClick={() => openReleaseDetail(release)}
+                        aria-label={`Open ${release.title}`}
+                        className="w-20 h-20 rounded-xl bg-[var(--bento-elevated)] border border-[var(--bento-border)] overflow-hidden shrink-0 cursor-pointer"
+                      >
                         <ProgressiveArtworkImage
                           src={cardCoverUrl}
                           alt={release.title}
                           fallback={
-                            <div className="flex flex-col items-center justify-center gap-1.5 p-3 sm:p-6 text-center text-zinc-400">
-                              <Disc3 className="w-7 h-7 sm:w-10 sm:h-10 opacity-75" />
-                              <span className="font-mono text-[9px] sm:text-[10px] uppercase tracking-widest">
-                                Artwork Pending
+                            <div className="w-full h-full flex flex-col items-center justify-center gap-1 p-2 text-center text-[var(--bento-subtle)]">
+                              <Disc3 className="w-6 h-6 opacity-75" />
+                              <span className="font-mono text-[8px] uppercase tracking-wider">
+                                No Cover
                               </span>
                             </div>
                           }
                         />
-                        <span
-                          className={`inline-block absolute top-2 right-2 sm:top-3 sm:right-3 rounded-lg border px-1.5 sm:px-2 py-0.5 font-mono text-[9px] sm:text-[10px] font-bold uppercase backdrop-blur-md ${lifecycle.cls}`}
-                        >
-                          {lifecycle.label}
-                        </span>
-                        <span className="inline-block absolute bottom-2 left-2 sm:bottom-3 sm:left-3 rounded-lg border border-white/15 bg-black/70 px-2 sm:px-2.5 py-0.5 sm:py-1 font-mono text-[9px] sm:text-[10px] font-bold uppercase text-white">
-                          {release.releaseType || "Single"}
-                        </span>
-                      </div>
-
-                      <div className="flex-1 min-w-0 p-2.5 sm:p-5 flex flex-col justify-between gap-2 sm:gap-3">
-                        <div className="space-y-0.5 sm:space-y-1">
-                          <h3 className="font-['Space_Grotesk'] text-sm sm:text-lg font-bold text-[var(--bento-text)] truncate">
-                            {release.title}
-                          </h3>
-                          <p className="text-[11px] sm:text-xs font-medium text-[var(--bento-muted)] truncate">
-                            {release.artistName}
-                            {release.featuredArtists?.length
-                              ? ` ft. ${release.featuredArtists.join(", ")}`
-                              : ""}
-                          </p>
-                        </div>
-
-                        <div className="flex items-center justify-between gap-1 text-[10px] sm:text-[11px] text-[var(--bento-subtle)] font-mono">
-                          <span className="inline-flex items-center gap-1 truncate">
-                            <Calendar className="w-3 h-3 shrink-0" />
-                            <span className="truncate">{release.releaseDate || "Date TBA"}</span>
-                          </span>
-                          <span className="shrink-0">
-                            {tracksCount} track{tracksCount === 1 ? "" : "s"}
-                          </span>
-                        </div>
-
-                        {(() => {
-                          const factual = computeFactualReleaseReadiness(release, assets);
-                          return (
-                            <div className="grid grid-cols-1 gap-1 pt-1 text-[10px] sm:text-[11px]">
-                              <div className="flex items-center justify-between gap-2">
-                                <span className="text-[var(--bento-subtle)]">Prep</span>
-                                <span className="font-mono font-semibold text-[var(--bento-text)] truncate">{factual.preparation.status}</span>
-                              </div>
-                              <div className="flex items-center justify-between gap-2">
-                                <span className="text-[var(--bento-subtle)]">Distribution</span>
-                                <span className="font-mono font-semibold text-[var(--bento-text)] truncate">{factual.distribution.status}</span>
-                              </div>
-                              <div className="flex items-center justify-between gap-2">
-                                <span className="text-[var(--bento-subtle)]">Campaign</span>
-                                <span className="font-mono font-semibold text-[var(--bento-text)] truncate">{factual.campaign.status}</span>
-                              </div>
-                            </div>
-                          );
-                        })()}
-                      </div>
-                    </div>
-
-                    <div className="px-2.5 pb-2.5 sm:px-5 sm:pb-5 pt-0">
-                      <button
-                        type="button"
-                        onClick={() => openReleaseDetail(release)}
-                        className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-theme-accent px-3 sm:px-4 py-2 sm:py-2.5 min-h-[40px] text-[11px] sm:text-xs font-bold text-white cursor-pointer whitespace-nowrap"
-                      >
-                        <span>Open Release</span>
-                        <ArrowRight className="w-3.5 h-3.5 shrink-0" />
                       </button>
+
+                      <div className="flex-1 min-w-0 space-y-1">
+                        <div className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.12em]">
+                          <span className="font-bold text-[var(--accent-pill-text)] truncate">
+                            {release.releaseType || "Single"}
+                          </span>
+                          <span className="text-[var(--bento-subtle)]" aria-hidden="true">·</span>
+                          <span className={`inline-flex items-center gap-1.5 font-bold shrink-0 ${statusColor}`}>
+                            {/review|awaiting|needs|postponed/i.test(lifecycle.label) && (
+                              <AttentionBeacon tone="amber" size="xs" />
+                            )}
+                            {/progress/i.test(lifecycle.label) && (
+                              <AttentionBeacon tone="sky" size="xs" />
+                            )}
+                            <span>{lifecycle.label}</span>
+                          </span>
+                        </div>
+
+                        <h3 className="font-['Space_Grotesk'] text-base sm:text-lg font-bold text-[var(--bento-text)] leading-tight truncate">
+                          {release.title}
+                        </h3>
+
+                        <p className="font-mono text-[11px] text-[var(--bento-subtle)] flex items-center gap-1.5 tabular-nums truncate">
+                          <Calendar className="w-3 h-3 shrink-0" />
+                          <span>{release.releaseDate || "Date TBA"}</span>
+                        </p>
+
+                        <p className="text-[11px] text-[var(--bento-muted)] truncate">
+                          {nextActionLabel}
+                        </p>
+                      </div>
                     </div>
+
+                    <button
+                      type="button"
+                      onClick={() => openReleaseDetail(release)}
+                      className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-theme-accent px-4 py-2.5 min-h-[40px] text-xs font-bold text-white cursor-pointer whitespace-nowrap hover:brightness-110 transition-all"
+                    >
+                      <span>Open Release</span>
+                      <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+                    </button>
                   </article>
                 );
               })}
@@ -1674,8 +1703,21 @@ export function ReleasesView({
                         {selectedRelease.genre || "Independent"}
                       </span>
                     </div>
-                    <span className="font-bold text-[var(--bento-text)] shrink-0">
-                      {getLifecycleInfo(selectedRelease).label}
+                    <span className="inline-flex items-center gap-1.5 font-bold text-[var(--bento-text)] shrink-0">
+                      {(() => {
+                        const lbl = getLifecycleInfo(selectedRelease).label;
+                        if (/review|awaiting|needs|postponed/i.test(lbl)) {
+                          return <AttentionBeacon tone="amber" size="xs" />;
+                        }
+                        if (/progress/i.test(lbl)) {
+                          return <AttentionBeacon tone="sky" size="xs" />;
+                        }
+                        if (/released|ready|live/i.test(lbl)) {
+                          return <AttentionBeacon tone="emerald" size="xs" ping={false} />;
+                        }
+                        return null;
+                      })()}
+                      <span>{getLifecycleInfo(selectedRelease).label}</span>
                     </span>
                   </div>
 
@@ -2127,8 +2169,11 @@ export function ReleasesView({
                 <div className="bento-card p-5 space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
-                      <p className="text-[10px] font-mono uppercase tracking-[0.16em] text-[var(--accent-pill-text)] font-bold">
-                        Proof Review &amp; Archive
+                      <p className="text-[10px] font-mono uppercase tracking-[0.16em] text-[var(--accent-pill-text)] font-bold inline-flex items-center gap-1.5">
+                        {coverMilestoneStatus === "awaiting_review" && (
+                          <AttentionBeacon tone="amber" size="xs" />
+                        )}
+                        <span>Proof Review &amp; Archive</span>
                       </p>
                       <h3 className="text-sm font-bold text-[var(--bento-text)]">
                         {coverMilestoneStatus === "awaiting_review"
@@ -2461,7 +2506,7 @@ export function ReleasesView({
         </div>
       )}
 
-      {/* New Release Modal */}
+      {/* New Release Modal (Atomic: Both Cover Artwork & Master Audio Required) */}
       {isNewReleaseModalOpen && (
         <div
           role="dialog"
@@ -2470,6 +2515,7 @@ export function ReleasesView({
           className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
         >
           <form
+            noValidate
             onSubmit={handleCreateRelease}
             className="w-full max-w-xl max-h-[90vh] overflow-y-auto rounded-3xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-6 space-y-4 shadow-2xl"
           >
@@ -2481,13 +2527,18 @@ export function ReleasesView({
                 <h2 className="font-['Space_Grotesk'] text-lg font-bold text-[var(--bento-text)]">
                   Create Release
                 </h2>
+                <p className="text-[11px] text-[var(--bento-muted)]">
+                  Attach both official cover artwork and master audio to launch your release workspace.
+                </p>
               </div>
               <button
                 type="button"
+                disabled={isSubmitting}
                 onClick={() => setIsNewReleaseModalOpen(false)}
-                className="text-xs text-[var(--bento-muted)] hover:text-[var(--bento-text)] cursor-pointer"
+                aria-label="Close Create Release dialog"
+                className="p-1.5 rounded-lg text-[var(--bento-muted)] hover:text-[var(--bento-text)] cursor-pointer disabled:opacity-40"
               >
-                Close
+                <X className="w-4 h-4" />
               </button>
             </div>
 
@@ -2498,12 +2549,20 @@ export function ReleasesView({
                 </label>
                 <input
                   type="text"
-                  required
                   value={newTitle}
-                  onChange={(e) => setNewTitle(e.target.value)}
+                  onChange={(e) => {
+                    setNewTitle(e.target.value);
+                    setNewReleaseFieldErrors((p) => ({ ...p, title: undefined }));
+                    setNewReleaseValidationError(null);
+                  }}
                   placeholder="e.g. Midnight Signal"
-                  className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)]"
+                  className={`w-full rounded-xl bg-[var(--bento-input)] border px-3 py-2 text-xs text-[var(--bento-text)] ${
+                    newReleaseFieldErrors.title ? "border-rose-500" : "border-[var(--bento-border)]"
+                  }`}
                 />
+                {newReleaseFieldErrors.title && (
+                  <p className="mt-1 text-[10px] text-rose-400">{newReleaseFieldErrors.title}</p>
+                )}
               </div>
               <div>
                 <label className="block text-[11px] font-bold text-[var(--bento-text)] mb-1">
@@ -2550,7 +2609,7 @@ export function ReleasesView({
                   className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)]"
                 />
               </div>
-              <div>
+              <div className="sm:col-span-2">
                 <label className="block text-[11px] font-bold text-[var(--bento-text)] mb-1">
                   Featured Artists (Comma-separated)
                 </label>
@@ -2590,10 +2649,17 @@ export function ReleasesView({
             </div>
 
             <div className="space-y-3 pt-1">
-              <div className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3.5 space-y-3">
+              {/* MANDATORY COVER ARTWORK */}
+              <div
+                className={`rounded-2xl border bg-[var(--bento-bg)] p-3.5 space-y-3 ${
+                  newReleaseFieldErrors.coverArtwork
+                    ? "border-rose-500/70"
+                    : "border-[var(--bento-border)]"
+                }`}
+              >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <label className="text-[11px] font-bold text-[var(--bento-text)]">
-                    Cover Artwork {newCoverMode === "request" ? "(Studio Request)" : "*"}
+                    Cover Artwork *
                   </label>
                   <div className="inline-flex flex-wrap gap-1 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-0.5">
                     {(
@@ -2603,7 +2669,6 @@ export function ReleasesView({
                           id: "dropped",
                           label: `Dropped Art${availableDroppedCovers.length ? ` (${availableDroppedCovers.length})` : ""}`,
                         },
-                        { id: "request", label: "Request Studio Cover" },
                       ] as const
                     ).map((mode) => (
                       <button
@@ -2611,6 +2676,7 @@ export function ReleasesView({
                         type="button"
                         onClick={() => {
                           setNewCoverMode(mode.id);
+                          setNewReleaseFieldErrors((p) => ({ ...p, coverArtwork: undefined }));
                           setNewReleaseValidationError(null);
                         }}
                         className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition-colors cursor-pointer ${
@@ -2636,18 +2702,36 @@ export function ReleasesView({
                         <img
                           src={newCoverPreviewUrl}
                           alt="Cover preview"
-                          className="w-12 h-12 rounded-lg object-cover border border-[var(--bento-border)] shrink-0"
+                          className="w-14 h-14 rounded-lg object-cover border border-[var(--bento-border)] shrink-0"
                         />
                       )}
-                      <input
-                        type="file"
-                        accept="image/png,image/jpeg,image/webp"
-                        onChange={(e) => {
-                          setNewCoverFile(e.target.files?.[0] || null);
-                          setNewReleaseValidationError(null);
-                        }}
-                        className="block w-full text-[11px] text-[var(--bento-muted)]"
-                      />
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <input
+                          type="file"
+                          aria-label="Cover artwork image file"
+                          accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0] || null;
+                            if (f && (f.name.toLowerCase().endsWith(".svg") || f.type === "image/svg+xml")) {
+                              setNewCoverFile(null);
+                              setNewReleaseFieldErrors((p) => ({
+                                ...p,
+                                coverArtwork: "SVG files cannot be used as release cover artwork. Select a PNG, JPG, or WEBP image.",
+                              }));
+                              return;
+                            }
+                            setNewCoverFile(f);
+                            setNewReleaseFieldErrors((p) => ({ ...p, coverArtwork: undefined }));
+                            setNewReleaseValidationError(null);
+                          }}
+                          className="block w-full text-[11px] text-[var(--bento-muted)]"
+                        />
+                        {newCoverFile && (
+                          <p className="text-[10px] font-mono text-emerald-400 truncate">
+                            {newCoverFile.name} · {formatAudioBytes(newCoverFile.size)}
+                          </p>
+                        )}
+                      </div>
                     </div>
                   </div>
                 )}
@@ -2655,7 +2739,7 @@ export function ReleasesView({
                 {newCoverMode === "dropped" && (
                   <div className="space-y-2">
                     <p className="text-[11px] text-[var(--bento-muted)]">
-                      Select available music cover art dropped from Artwork Studio. Promo graphics and non-cover visuals are filtered out.
+                      Select available music cover art generated inside Artwork Studio.
                     </p>
                     {loadingDroppedCovers ? (
                       <p className="text-[11px] text-[var(--bento-subtle)] py-2">
@@ -2665,24 +2749,15 @@ export function ReleasesView({
                       <div className="rounded-xl border border-dashed border-[var(--bento-border)] bg-[var(--bento-card)] p-4 text-center space-y-2">
                         <ImageIcon className="w-6 h-6 mx-auto text-[var(--bento-subtle)] opacity-80" />
                         <p className="text-[11px] text-[var(--bento-muted)]">
-                          No unused music cover art has been dropped to your workspace yet.
+                          No unused studio cover art is available yet. Switch to Upload Cover to attach your PNG, JPG, or WEBP file.
                         </p>
-                        <div className="flex flex-wrap items-center justify-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => setNewCoverMode("upload")}
-                            className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-2.5 py-1 text-[11px] font-semibold text-[var(--bento-text)] cursor-pointer"
-                          >
-                            Upload File Instead
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setNewCoverMode("request")}
-                            className="rounded-lg bg-theme-accent px-2.5 py-1 text-[11px] font-bold text-white cursor-pointer"
-                          >
-                            Request Cover Art
-                          </button>
-                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setNewCoverMode("upload")}
+                          className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-3 py-1.5 text-[11px] font-semibold text-[var(--bento-text)] cursor-pointer"
+                        >
+                          Upload Cover File
+                        </button>
                       </div>
                     ) : (
                       <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 max-h-52 overflow-y-auto pr-0.5">
@@ -2694,6 +2769,7 @@ export function ReleasesView({
                               type="button"
                               onClick={() => {
                                 setSelectedDroppedCoverId(selected ? null : cov.id);
+                                setNewReleaseFieldErrors((p) => ({ ...p, coverArtwork: undefined }));
                                 setNewReleaseValidationError(null);
                               }}
                               className={`text-left rounded-xl border p-1.5 space-y-1.5 transition-all cursor-pointer ${
@@ -2728,65 +2804,104 @@ export function ReleasesView({
                   </div>
                 )}
 
-                {newCoverMode === "request" && (
-                  <div className="space-y-2.5">
-                    <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2.5 flex items-start gap-2.5">
-                      <Sparkles className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
-                      <div className="space-y-0.5 text-[11px]">
-                        <p className="font-bold text-amber-200">
-                          Release will pause and wait for your cover to drop
-                        </p>
-                        <p className="text-amber-100/80 leading-relaxed">
-                          We will save your release details, attach any audio you add below, and queue a Cover Artwork brief for Artwork Studio. Rollout campaigns begin automatically once your cover drops.
-                        </p>
-                      </div>
-                    </div>
-                    <div>
-                      <label className="block text-[10px] font-bold text-[var(--bento-muted)] mb-1">
-                        Cover Visual Direction Notes (Optional)
-                      </label>
-                      <textarea
-                        rows={2}
-                        value={newCoverRequestNotes}
-                        onChange={(e) => setNewCoverRequestNotes(e.target.value)}
-                        placeholder="Describe colors, typography mood, portrait vs illustration, or leave blank to pull from your Song Story & Artist DNA..."
-                        className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] p-2.5 text-xs text-[var(--bento-text)]"
-                      />
-                    </div>
-                  </div>
+                {newReleaseFieldErrors.coverArtwork && (
+                  <p className="text-[11px] text-rose-400 font-medium">
+                    {newReleaseFieldErrors.coverArtwork}
+                  </p>
                 )}
               </div>
 
-              <div className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3.5 space-y-2">
+              {/* MANDATORY MASTER AUDIO */}
+              <div
+                className={`rounded-2xl border bg-[var(--bento-bg)] p-3.5 space-y-2.5 ${
+                  newReleaseFieldErrors.masterAudio
+                    ? "border-rose-500/70"
+                    : "border-[var(--bento-border)]"
+                }`}
+              >
                 <div className="flex items-center justify-between gap-2">
                   <label className="text-[11px] font-bold text-[var(--bento-text)]">
-                    Master Audio Track(s){newCoverMode === "request" ? " (Optional while waiting)" : " *"}
+                    Master Audio Track(s) *
                   </label>
                   <span className="font-mono text-[10px] text-[var(--bento-subtle)]">
-                    WAV / MP3 / FLAC
+                    WAV / MP3 / FLAC / M4A / AAC
                   </span>
                 </div>
                 <input
                   type="file"
+                  aria-label="Master audio track files"
                   multiple
-                  accept=".mp3,.wav,.flac,.m4a,.aac"
+                  accept=".mp3,.wav,.flac,.m4a,.aac,audio/mpeg,audio/wav,audio/flac,audio/mp4,audio/aac"
                   onChange={(e) => {
-                    setNewAudioFiles(Array.from(e.target.files || []));
+                    const files = Array.from(e.target.files || []);
+                    setNewAudioFiles(files);
+                    setNewReleaseFieldErrors((p) => ({ ...p, masterAudio: undefined }));
                     setNewReleaseValidationError(null);
                   }}
                   className="block w-full text-[11px] text-[var(--bento-muted)]"
                 />
-                {newAudioFiles.length > 0 && (
-                  <p className="text-[10px] font-mono text-emerald-400">
-                    {newAudioFiles.length} track{newAudioFiles.length > 1 ? "s" : ""} selected
+                {newAudioPreviews.length > 0 && (
+                  <div className="space-y-2 pt-1">
+                    {newAudioPreviews.map((track, idx) => (
+                      <div
+                        key={`${track.name}-${idx}`}
+                        className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-2.5 space-y-1.5"
+                      >
+                        <div className="flex items-center justify-between gap-2 text-[11px]">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <FileAudio className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                            <span className="font-semibold text-[var(--bento-text)] truncate">
+                              {track.name}
+                            </span>
+                            <span className="font-mono text-[10px] text-[var(--bento-subtle)] shrink-0">
+                              {formatAudioBytes(track.size)}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setNewAudioFiles((prev) => prev.filter((_, i) => i !== idx))
+                            }
+                            aria-label={`Remove ${track.name}`}
+                            className="p-1 text-[var(--bento-muted)] hover:text-rose-400 cursor-pointer shrink-0"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                        <audio controls preload="metadata" src={track.url} className="w-full h-8" />
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {newReleaseFieldErrors.masterAudio && (
+                  <p className="text-[11px] text-rose-400 font-medium">
+                    {newReleaseFieldErrors.masterAudio}
                   </p>
                 )}
               </div>
             </div>
 
             {newReleaseValidationError && (
-              <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-200">
+              <div
+                role="alert"
+                className="rounded-xl border border-rose-500/45 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-200"
+              >
                 {newReleaseValidationError}
+              </div>
+            )}
+
+            {uploadProgress !== null && (
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-[10px] font-mono text-[var(--bento-muted)]">
+                  <span>Uploading cover artwork &amp; master audio...</span>
+                  <span className="tabular-nums">{uploadProgress}%</span>
+                </div>
+                <div className="h-1.5 w-full rounded-full bg-[var(--bento-elevated)] overflow-hidden">
+                  <div
+                    className="h-full bg-[#FF1E1E] transition-all duration-150"
+                    style={{ width: `${uploadProgress}%` }}
+                  />
+                </div>
               </div>
             )}
 
@@ -2799,35 +2914,22 @@ export function ReleasesView({
               <span>Create date-anchored starter rollout tasks automatically</span>
             </label>
 
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--bento-border)]">
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-[var(--bento-border)]">
               <button
                 type="button"
                 disabled={isSubmitting}
-                onClick={() => void handleCreateRelease(undefined, true)}
-                className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-3.5 py-2 text-xs font-semibold text-[var(--bento-text)] cursor-pointer disabled:opacity-50"
+                onClick={() => setIsNewReleaseModalOpen(false)}
+                className="rounded-xl border border-[var(--bento-border)] px-4 py-2 text-xs font-semibold text-[var(--bento-muted)] cursor-pointer disabled:opacity-40"
               >
-                Save as Draft
+                Cancel
               </button>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setIsNewReleaseModalOpen(false)}
-                  className="rounded-xl border border-[var(--bento-border)] px-4 py-2 text-xs font-semibold text-[var(--bento-muted)] cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={isSubmitting}
-                  className="bg-theme-accent rounded-xl px-5 py-2 text-xs font-bold text-white cursor-pointer disabled:opacity-50"
-                >
-                  {isSubmitting
-                    ? "Creating..."
-                    : newCoverMode === "request"
-                    ? "Create Release & Request Cover"
-                    : "Create & Launch Release"}
-                </button>
-              </div>
+              <button
+                type="submit"
+                disabled={isSubmitting}
+                className="bg-theme-accent rounded-xl px-5 py-2 text-xs font-bold text-white cursor-pointer disabled:opacity-50"
+              >
+                {isSubmitting ? "Creating & Uploading..." : "Create & Launch Release"}
+              </button>
             </div>
           </form>
         </div>

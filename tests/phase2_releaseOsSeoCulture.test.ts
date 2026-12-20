@@ -155,6 +155,8 @@ describe("PHASE 2 — EXPANDED ROLLOUT PACKS, NON-BLOCKING UNLOCK, DSP LINKS & S
         genre: "Afro-Soul",
         releaseDate: "2027-07-09",
         songStory: "Written during power outages with a Fender Rhodes and handheld recorder.",
+        coverUrl: "https://cdn.example.test/lantern-harbor-cover.png",
+        audioUrl: "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA",
       },
     });
     assert.equal(rel.status, 201);
@@ -195,6 +197,8 @@ describe("PHASE 2 — EXPANDED ROLLOUT PACKS, NON-BLOCKING UNLOCK, DSP LINKS & S
         releaseType: "Single",
         genre: "Alt-R&B",
         releaseDate: "2027-08-06",
+        coverUrl: "https://cdn.example.test/velvet-causeway-cover.png",
+        audioUrl: "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA",
       },
     });
     assert.equal(rel.status, 201);
@@ -389,6 +393,8 @@ describe("PHASE 2 — EXPANDED ROLLOUT PACKS, NON-BLOCKING UNLOCK, DSP LINKS & S
         releaseType: "Single",
         genre: "Afrobeats",
         releaseDate: "2027-09-17",
+        coverUrl: "https://cdn.example.test/glass-echoes-cover.png",
+        audioUrl: "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA",
       },
     });
     assert.equal(created.status, 201);
@@ -514,6 +520,7 @@ describe("PHASE 2 — EXPANDED ROLLOUT PACKS, NON-BLOCKING UNLOCK, DSP LINKS & S
         secondaryGenres: ["Neo-Soul"],
         releaseDate: "2026-11-12",
         coverUrl: "/uploads/covers/sample-cover.png",
+        audioUrl: "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA",
       },
     });
     assert.equal(createRel.status, 201, createRel.text);

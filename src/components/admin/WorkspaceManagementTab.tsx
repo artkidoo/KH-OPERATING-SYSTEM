@@ -690,6 +690,73 @@ export const WorkspaceManagementTab: React.FC<WorkspaceManagementTabProps> = ({
                   </div>
                 )}
 
+                {/* Evergreen Content Engine Admin Approval Toggle */}
+                {selectedWs.workspace?.identityType !== "brand" && selectedWs.workspace?.id && (
+                  <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)]/25 p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="min-w-0">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--bento-muted)] block">
+                        Evergreen Content Engine Access
+                      </span>
+                      <span className="text-[var(--bento-text)] font-semibold">
+                        {selectedWs.workspace?.settings?.evergreenAccess?.engineApproved
+                          ? "Enabled for this workspace"
+                          : "Locked — Pending Admin Approval"}
+                      </span>
+                    </div>
+                    {canModifyWorkspaces && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            const current = Boolean(
+                              selectedWs.workspace?.settings?.evergreenAccess?.engineApproved
+                            );
+                            const res = await api.adminArtworkStudio.updateWorkspaceEvergreenAccess(
+                              selectedWs.workspace.id,
+                              { engineApproved: !current }
+                            );
+                            setSelectedWs((prev: any) =>
+                              prev
+                                ? {
+                                    ...prev,
+                                    workspace: {
+                                      ...prev.workspace,
+                                      settings: {
+                                        ...(prev.workspace?.settings || {}),
+                                        evergreenAccess: res.evergreenAccess,
+                                      },
+                                    },
+                                  }
+                                : prev
+                            );
+                            setNotification({
+                              type: "success",
+                              message: `Evergreen Content Engine ${
+                                !current ? "enabled" : "locked"
+                              } for "${selectedWs.workspace.name}".`,
+                            });
+                            void fetchWorkspaces();
+                          } catch (err: any) {
+                            setNotification({
+                              type: "error",
+                              message: err?.message || "Failed to update Evergreen access",
+                            });
+                          }
+                        }}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer ${
+                          selectedWs.workspace?.settings?.evergreenAccess?.engineApproved
+                            ? "bg-amber-500/15 text-amber-400 hover:bg-amber-500/25"
+                            : "bg-emerald-500/15 text-emerald-400 hover:bg-emerald-500/25"
+                        }`}
+                      >
+                        {selectedWs.workspace?.settings?.evergreenAccess?.engineApproved
+                          ? "Lock Engine"
+                          : "Approve Engine"}
+                      </button>
+                    )}
+                  </div>
+                )}
+
                 {/* Owner & Team Roster */}
                 <div className="space-y-2">
                   <h4 className="text-xs font-bold uppercase tracking-wider text-[var(--bento-muted)]">

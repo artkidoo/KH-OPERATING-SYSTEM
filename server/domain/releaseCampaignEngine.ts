@@ -3,6 +3,7 @@ import fs from "fs";
 import { execFile, spawnSync } from "child_process";
 import { promisify } from "util";
 import zlib from "zlib";
+import JSZip from "jszip";
 import {
   ArtistDNARecord,
   AssetRecord,
@@ -22,7 +23,7 @@ import {
 import {
   resolvePrivateArtworkPath,
 } from "../audio/artworkStudioStorage.js";
-import { renderVideoDeliverableMp4, isFfmpegAvailable } from "../audio/videoRenderer.js";
+import { renderVideoDeliverableMp4, renderVideoDeliverableMp4Async, isFfmpegAvailable } from "../audio/videoRenderer.js";
 import { resolveConfinedAudioPath } from "../audio/audioStorage.js";
 import { addDaysToIsoDate } from "./artistReleaseOS.js";
 import { evaluateBriefDirection } from "../ai/creativeIntelligenceService.js";
@@ -45,6 +46,7 @@ import {
   PromoPackDetails,
   PromoPackPostKey,
   PromoPackPostTemplate,
+  ensureStandardPlatformVariants,
   getCampaignTemplateByKey,
   getPromoPackTemplateByKey,
 } from "./campaignTemplates.js";
@@ -63,6 +65,26 @@ import {
 import { promoteCampaignMediaRetention } from "../storage/campaignObjectStorage.js";
 
 const execFileAsync = promisify(execFile);
+
+async function mapWithConcurrency<T, R>(
+  items: readonly T[],
+  limit: number,
+  worker: (item: T, index: number) => Promise<R>
+): Promise<R[]> {
+  if (items.length === 0) return [];
+  const results = new Array<R>(items.length);
+  let cursor = 0;
+  const workerCount = Math.max(1, Math.min(limit, items.length));
+  const runners = Array.from({ length: workerCount }, async () => {
+    while (true) {
+      const idx = cursor++;
+      if (idx >= items.length) return;
+      results[idx] = await worker(items[idx], idx);
+    }
+  });
+  await Promise.all(runners);
+  return results;
+}
 
 export type CampaignDeliverableApprovalStatus =
   | "pending_approval"
@@ -355,12 +377,64 @@ function inspectLocalRasterImage(fullPath: string | null): string | null {
   }
 }
 
-function resolveVerifiedCoverPath(coverUrl?: string | null): string | null {
-  if (!coverUrl || typeof coverUrl !== "string") return null;
-  const trimmed = coverUrl.trim();
-  if (!trimmed.startsWith("/uploads/covers/")) return null;
-  const fileName = trimmed.slice("/uploads/covers/".length);
-  return inspectLocalRasterImage(resolveStoredCoverPath(fileName));
+function resolveVerifiedCoverPath(
+  coverUrl?: string | null,
+  releaseOrWorkspaceId?: ReleaseRecord | string | null
+): string | null {
+  if (coverUrl && typeof coverUrl === "string") {
+    const trimmed = coverUrl.trim();
+    if (trimmed.startsWith("/uploads/covers/")) {
+      const fileName = trimmed.slice("/uploads/covers/".length);
+      const inspected = inspectLocalRasterImage(resolveStoredCoverPath(fileName));
+      if (inspected) return inspected;
+    } else if (/^[a-zA-Z0-9_\-\.]+\.(png|jpe?g|webp)$/i.test(trimmed)) {
+      const inspected = inspectLocalRasterImage(resolveStoredCoverPath(trimmed));
+      if (inspected) return inspected;
+    }
+  }
+
+  if (releaseOrWorkspaceId) {
+    const wsId =
+      typeof releaseOrWorkspaceId === "string"
+        ? releaseOrWorkspaceId
+        : releaseOrWorkspaceId.workspaceId;
+    const coverAssetId =
+      typeof releaseOrWorkspaceId === "object"
+        ? releaseOrWorkspaceId?.coverAssetId
+        : undefined;
+    if (wsId) {
+      const assets = db.getAssets(wsId);
+      if (coverAssetId) {
+        const found = assets.find((a) => a.id === coverAssetId);
+        if (found) {
+          if (found.storageKey) {
+            const inspected = inspectLocalRasterImage(resolveStoredCoverPath(found.storageKey));
+            if (inspected) return inspected;
+          }
+          if (found.url?.startsWith("/uploads/covers/")) {
+            const fileName = found.url.slice("/uploads/covers/".length);
+            const inspected = inspectLocalRasterImage(resolveStoredCoverPath(fileName));
+            if (inspected) return inspected;
+          }
+        }
+      }
+      if (coverUrl) {
+        const match = assets.find((a) => a.id === coverUrl || a.url === coverUrl);
+        if (match) {
+          if (match.storageKey) {
+            const inspected = inspectLocalRasterImage(resolveStoredCoverPath(match.storageKey));
+            if (inspected) return inspected;
+          }
+          if (match.url?.startsWith("/uploads/covers/")) {
+            const fileName = match.url.slice("/uploads/covers/".length);
+            const inspected = inspectLocalRasterImage(resolveStoredCoverPath(fileName));
+            if (inspected) return inspected;
+          }
+        }
+      }
+    }
+  }
+  return null;
 }
 
 function resolveVerifiedArtistPhotoPath(
@@ -512,6 +586,51 @@ function hexLuminance(hex: string): number {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
+type CampaignThemeMode = "dna" | "obsidian" | "ivory";
+
+export interface CampaignVariantRenderOverrides {
+  themeMode?: CampaignThemeMode;
+  accentColor?: string;
+  primaryColor?: string;
+  headline?: string;
+  releaseDate?: string;
+  cta?: string;
+}
+
+function parseRgb(hex: string): [number, number, number] {
+  const clean = normalizeHexColor(hex, "#080808").slice(1);
+  return [
+    parseInt(clean.slice(0, 2), 16),
+    parseInt(clean.slice(2, 4), 16),
+    parseInt(clean.slice(4, 6), 16),
+  ];
+}
+
+function isHexLightColor(hex: string): boolean {
+  const [r, g, b] = parseRgb(hex);
+  const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+  return lum > 0.58;
+}
+
+function shiftHexColor(hex: string, delta: number): string {
+  const [r, g, b] = parseRgb(hex);
+  const clamp = (v: number) => Math.max(0, Math.min(255, Math.round(v)));
+  const nr = clamp(r + delta).toString(16).padStart(2, "0");
+  const ng = clamp(g + delta).toString(16).padStart(2, "0");
+  const nb = clamp(b + delta).toString(16).padStart(2, "0");
+  return `#${nr}${ng}${nb}`.toUpperCase();
+}
+
+function contrastTextOnHex(hex: string): string {
+  return isHexLightColor(hex) ? "#0B0B0D" : "#FFFFFF";
+}
+
+function safeOptionalHex(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  return /^#[0-9a-fA-F]{6}$/.test(trimmed) ? trimmed.toUpperCase() : undefined;
+}
+
 type ArtboardRenderInput = {
   width: number;
   height: number;
@@ -532,7 +651,864 @@ type ArtboardRenderInput = {
   deliveryNature: CampaignDeliveryNature;
   coverPath?: string | null;
   styleSignature?: ArtistStyleSignature;
+  themeMode?: CampaignThemeMode;
+  ctaText?: string;
 };
+
+function resolveVectorPalette(input: ArtboardRenderInput) {
+  const mode: CampaignThemeMode = input.themeMode || "dna";
+  const accent = safeOptionalHex(input.accentColor) || "#FF1E1E";
+  const accentInk = contrastTextOnHex(accent);
+
+  if (mode === "obsidian") {
+    return {
+      isLight: false,
+      canvas: "#080808",
+      frame: "#0B0B0B",
+      card: "#111115",
+      cardAlt: "#0D0D11",
+      border: "#252525",
+      borderSubtle: "#1D1D24",
+      grid: "#151519",
+      tick: "#3A3A3A",
+      ink: "#F1EEE7",
+      muted: "#A1A1AA",
+      dim: "#71717A",
+      accent,
+      accentInk,
+      vinylBg: "#141417",
+      vinylRing: "#2A2A32",
+      bar1: "#252525",
+      bar2: "#383840",
+      bar3: "#5A5A64",
+      coverBorder: "#F1EEE7",
+      nodeIdle: "#171717",
+    };
+  }
+
+  if (mode === "ivory") {
+    return {
+      isLight: true,
+      canvas: "#F5F0E6",
+      frame: "#FAF7F1",
+      card: "#FFFFFF",
+      cardAlt: "#F1ECE2",
+      border: "#D4CCC0",
+      borderSubtle: "#E4DDD2",
+      grid: "#EAE4D9",
+      tick: "#8C857A",
+      ink: "#121216",
+      muted: "#57534E",
+      dim: "#78716C",
+      accent,
+      accentInk,
+      vinylBg: "#18181B",
+      vinylRing: "#3F3F46",
+      bar1: "#D6CFC3",
+      bar2: "#B3ABA0",
+      bar3: "#7A736A",
+      coverBorder: "#18181B",
+      nodeIdle: "#FAF7F1",
+    };
+  }
+
+  // "dna" — Honor artist's approved Visual Identity / DNA primary + secondary + accent palette
+  const rawPrimary = safeOptionalHex(input.primaryColor) || safeOptionalHex(input.styleSignature?.primaryHex) || "#0E0E14";
+  const isLight = isHexLightColor(rawPrimary);
+  if (isLight) {
+    return {
+      isLight: true,
+      canvas: rawPrimary,
+      frame: shiftHexColor(rawPrimary, 6),
+      card: shiftHexColor(rawPrimary, 14),
+      cardAlt: shiftHexColor(rawPrimary, -8),
+      border: shiftHexColor(rawPrimary, -34),
+      borderSubtle: shiftHexColor(rawPrimary, -20),
+      grid: shiftHexColor(rawPrimary, -14),
+      tick: shiftHexColor(rawPrimary, -80),
+      ink: "#111216",
+      muted: "#4B505A",
+      dim: "#6B7280",
+      accent,
+      accentInk,
+      vinylBg: "#18181B",
+      vinylRing: "#3F3F46",
+      bar1: shiftHexColor(rawPrimary, -26),
+      bar2: shiftHexColor(rawPrimary, -52),
+      bar3: shiftHexColor(rawPrimary, -86),
+      coverBorder: "#141418",
+      nodeIdle: shiftHexColor(rawPrimary, 8),
+    };
+  }
+
+  // Dark DNA palette (tinted to the artist's actual primary brand hue!)
+  const darkBase = rawPrimary;
+  return {
+    isLight: false,
+    canvas: darkBase,
+    frame: shiftHexColor(darkBase, 5),
+    card: shiftHexColor(darkBase, 14),
+    cardAlt: shiftHexColor(darkBase, 9),
+    border: shiftHexColor(darkBase, 34),
+    borderSubtle: shiftHexColor(darkBase, 24),
+    grid: shiftHexColor(darkBase, 18),
+    tick: shiftHexColor(darkBase, 68),
+    ink: "#F1EEE7",
+    muted: "#B4B4BE",
+    dim: "#82828E",
+    accent,
+    accentInk,
+    vinylBg: shiftHexColor(darkBase, 10),
+    vinylRing: shiftHexColor(darkBase, 42),
+    bar1: shiftHexColor(darkBase, 28),
+    bar2: shiftHexColor(darkBase, 48),
+    bar3: shiftHexColor(darkBase, 76),
+    coverBorder: "#F1EEE7",
+    nodeIdle: shiftHexColor(darkBase, 14),
+  };
+}
+
+function buildPreReleaseMusicVectorArgs(
+  input: ArtboardRenderInput,
+  w: number,
+  h: number,
+  displayFont: string,
+  monoFont: string,
+  bodyFont: string
+): { args: string[]; w: number; h: number; primary: string; accent: string } {
+  const isTall = h >= w * 1.4; // 1080x1920 (9:16)
+  const isSquare = Math.abs(w - h) < 50; // 1080x1080 (1:1)
+  const aspectLabel = isTall ? "9:16 TIKTOK / REEL" : isSquare ? "1:1 X / SQUARE" : "4:5 IG / FEED";
+
+  const pal = resolveVectorPalette(input);
+  const pad = Math.round(w * 0.036); // ~39px on 1080
+  const innerX = pad + 40;
+  const innerR = w - pad - 40;
+  const innerW = innerR - innerX;
+  const headerBottom = isTall ? 116 : 96;
+  const footerTop = h - (isTall ? 112 : 92);
+
+  const cleanTitle = cleanGraphicText(input.releaseTitle, 38).toUpperCase();
+  const cleanArtist = cleanGraphicText(input.artistName, 36);
+  const cleanDate = cleanGraphicText(input.releaseDate, 20) || "COMING SOON";
+  const cleanGenre = cleanGraphicText(input.genre, 26) || "Independent";
+  const cleanHeadline = cleanGraphicText(input.headline, 84);
+  const cleanCta = cleanGraphicText(input.ctaText || "", 26).toUpperCase();
+  const cleanOffset = cleanGraphicText(input.offsetLabel, 14).toUpperCase() || "PRE-RELEASE";
+  const hasCover = Boolean(input.coverPath && fs.existsSync(input.coverPath));
+
+  const primary = pal.canvas;
+  const accent = pal.accent;
+
+  const args: string[] = [
+    "-size",
+    `${w}x${h}`,
+    `xc:${pal.canvas}`,
+  ];
+
+  // Clean state-resetting draw helpers (prevents stroke/gravity leakage across ImageMagick ops)
+  const pushRect = (
+    x1: number,
+    y1: number,
+    x2: number,
+    y2: number,
+    fill: string,
+    stroke = "none",
+    strokeW = 0,
+    radius = 0
+  ) => {
+    args.push("-fill", fill, "-stroke", stroke, "-strokewidth", String(strokeW));
+    const coords = `${Math.round(x1)},${Math.round(y1)} ${Math.round(x2)},${Math.round(y2)}`;
+    args.push("-draw", radius > 0 ? `roundrectangle ${coords} ${radius},${radius}` : `rectangle ${coords}`);
+  };
+
+  const pushLine = (
+    x1: number,
+    y1: number,
+    x2: number,
+    y2: number,
+    stroke: string,
+    strokeW = 1,
+    dash?: string
+  ) => {
+    args.push("-fill", "none", "-stroke", stroke, "-strokewidth", String(strokeW));
+    if (dash) {
+      args.push("-draw", `stroke-dasharray ${dash} line ${Math.round(x1)},${Math.round(y1)} ${Math.round(x2)},${Math.round(y2)}`);
+    } else {
+      args.push("-draw", `line ${Math.round(x1)},${Math.round(y1)} ${Math.round(x2)},${Math.round(y2)}`);
+    }
+  };
+
+  const pushCircle = (
+    cx: number,
+    cy: number,
+    r: number,
+    fill: string,
+    stroke = "none",
+    strokeW = 0,
+    dash?: string
+  ) => {
+    args.push("-fill", fill, "-stroke", stroke, "-strokewidth", String(strokeW));
+    const rx = Math.round(cx);
+    const ry = Math.round(cy);
+    const rr = Math.round(r);
+    args.push(
+      "-draw",
+      dash
+        ? `stroke-dasharray ${dash} circle ${rx},${ry} ${rx},${ry - rr}`
+        : `circle ${rx},${ry} ${rx},${ry - rr}`
+    );
+  };
+
+  const pushPoly = (pts: Array<[number, number]>, fill: string, stroke = "none", strokeW = 0) => {
+    args.push("-fill", fill, "-stroke", stroke, "-strokewidth", String(strokeW));
+    args.push(
+      "-draw",
+      `polygon ${pts.map(([x, y]) => `${Math.round(x)},${Math.round(y)}`).join(" ")}`
+    );
+  };
+
+  // NOTE: In ImageMagick `-gravity NorthWest`, `-annotate +x+y` aligns the TOP-LEFT of text to (x, y).
+  const pushText = (
+    x: number,
+    y: number,
+    text: string,
+    font: string,
+    size: number,
+    fill: string
+  ) => {
+    if (!text) return;
+    args.push(
+      "-gravity",
+      "NorthWest",
+      "-stroke",
+      "none",
+      "-strokewidth",
+      "0",
+      "-font",
+      font,
+      "-pointsize",
+      String(size),
+      "-fill",
+      fill,
+      "-annotate",
+      `+${Math.round(x)}+${Math.round(y)}`,
+      escapeMagickText(text)
+    );
+  };
+
+  const pushRightText = (
+    rightMargin: number,
+    y: number,
+    text: string,
+    font: string,
+    size: number,
+    fill: string
+  ) => {
+    if (!text) return;
+    args.push(
+      "-gravity",
+      "NorthEast",
+      "-stroke",
+      "none",
+      "-strokewidth",
+      "0",
+      "-font",
+      font,
+      "-pointsize",
+      String(size),
+      "-fill",
+      fill,
+      "-annotate",
+      `+${Math.round(rightMargin)}+${Math.round(y)}`,
+      escapeMagickText(text)
+    );
+    args.push("-gravity", "NorthWest");
+  };
+
+  const wrapLines = (text: string, maxChars: number, maxLines: number): string[] => {
+    const words = text.trim().split(/\s+/).filter(Boolean);
+    const lines: string[] = [];
+    let current = "";
+    for (let i = 0; i < words.length; i++) {
+      const word = words[i];
+      const candidate = current ? `${current} ${word}` : word;
+      if (candidate.length <= maxChars) {
+        current = candidate;
+      } else {
+        if (current) lines.push(current);
+        if (lines.length >= maxLines) {
+          current = "";
+          break;
+        }
+        current = word.length > maxChars ? word.slice(0, maxChars - 1) + "…" : word;
+      }
+    }
+    if (current && lines.length < maxLines) lines.push(current);
+    return lines;
+  };
+
+  const pushCoverArt = (x: number, y: number, wBox: number, hBox: number, borderColor = "#F1EEE7", borderW = 2.5) => {
+    const rx = Math.round(x);
+    const ry = Math.round(y);
+    const rw = Math.round(wBox);
+    const rh = Math.round(hBox);
+    if (hasCover && input.coverPath) {
+      args.push(
+        "(",
+        input.coverPath,
+        "-resize",
+        `${rw}x${rh}^`,
+        "-gravity",
+        "center",
+        "-extent",
+        `${rw}x${rh}`,
+        ")",
+        "-gravity",
+        "NorthWest",
+        "-geometry",
+        `+${rx}+${ry}`,
+        "-composite",
+        // Reset geometry so subsequent annotations never inherit offset
+        "-geometry",
+        "+0+0"
+      );
+      if (borderW > 0) {
+        pushRect(rx, ry, rx + rw, ry + rh, "none", borderColor, borderW);
+      }
+    } else {
+      pushRect(rx, ry, rx + rw, ry + rh, pal.card, borderColor, borderW || 2);
+      pushCircle(rx + rw / 2, ry + rh / 2, Math.min(rw, rh) * 0.24, "none", pal.accent, 2);
+      pushText(rx + 28, ry + rh / 2 - 18, cleanTitle.slice(0, 18), displayFont, 26, pal.ink);
+    }
+  };
+
+  const pushVinylDisc = (cx: number, cy: number, r: number) => {
+    pushCircle(cx, cy, r, pal.vinylBg, pal.vinylRing, 2);
+    pushCircle(cx, cy, r * 0.88, "none", shiftHexColor(pal.vinylBg, 14), 1.2);
+    pushCircle(cx, cy, r * 0.74, "none", shiftHexColor(pal.vinylBg, 10), 1.2);
+    pushCircle(cx, cy, r * 0.60, "none", shiftHexColor(pal.vinylBg, 14), 1.2);
+    pushCircle(cx, cy, r * 0.46, "none", shiftHexColor(pal.vinylBg, 10), 1.2);
+    pushLine(cx + r * 0.22, cy - r * 0.72, cx + r * 0.56, cy - r * 0.28, shiftHexColor(pal.vinylBg, 26), 2);
+    pushLine(cx + r * 0.30, cy + r * 0.68, cx + r * 0.62, cy + r * 0.24, shiftHexColor(pal.vinylBg, 20), 1.5);
+    pushCircle(cx, cy, r * 0.30, pal.accent, pal.ink, 1.5);
+    pushCircle(cx, cy, r * 0.16, "none", shiftHexColor(pal.accent, -30), 1);
+    pushCircle(cx, cy, r * 0.08, pal.vinylBg, "none", 0);
+  };
+
+  const pushWaveform = (
+    x: number,
+    centerY: number,
+    count: number,
+    barW: number,
+    gap: number,
+    maxHalfH: number,
+    hotStart: number,
+    hotEnd: number
+  ) => {
+    const heights = [0.35, 0.58, 0.42, 0.85, 0.64, 0.96, 0.55, 0.78, 1.0, 0.72, 0.88, 0.48, 0.66, 0.38, 0.74, 0.52, 0.90, 0.60, 0.44, 0.80, 0.50, 0.70, 0.40, 0.62];
+    for (let i = 0; i < count; i++) {
+      const hFrac = heights[i % heights.length];
+      const bh = Math.max(6, Math.round(maxHalfH * hFrac));
+      const bx = x + i * (barW + gap);
+      const isHot = i >= hotStart && i <= hotEnd;
+      pushRect(bx, centerY - bh, bx + barW, centerY + bh, isHot ? pal.accent : pal.ink);
+    }
+  };
+
+  const pushFiveStageAxis = (axisY: number, activeStages: string[]) => {
+    const stages = ["RELEASE", "CREATE", "PROMOTE", "DISCOVER", "GROW"];
+    const startX = innerX + 26;
+    const endX = innerR - 26;
+    const step = (endX - startX) / (stages.length - 1);
+    pushLine(startX, axisY, endX, axisY, pal.border, 2);
+    pushLine(startX, axisY, startX + step * 1.4, axisY, pal.ink, 1.5);
+    stages.forEach((label, idx) => {
+      const nx = startX + idx * step;
+      const active = activeStages.includes(label);
+      pushCircle(nx, axisY, active ? 8 : 6, active ? pal.accent : pal.nodeIdle, active ? pal.accent : pal.ink, 2);
+      args.push(
+        "-gravity",
+        "North",
+        "-stroke",
+        "none",
+        "-strokewidth",
+        "0",
+        "-font",
+        monoFont,
+        "-pointsize",
+        "12",
+        "-fill",
+        active ? pal.ink : pal.muted,
+        "-annotate",
+        `+${Math.round(nx - w / 2)}+${Math.round(axisY + 20)}`,
+        label
+      );
+    });
+    args.push("-gravity", "NorthWest");
+  };
+
+  const pushCornerBrackets = (x: number, y: number, wBox: number, hBox: number, len = 42, thick = 4) => {
+    const x2 = x + wBox;
+    const y2 = y + hBox;
+    pushRect(x - 1, y - 1, x + len, y + thick - 1, pal.accent);
+    pushRect(x - 1, y - 1, x + thick - 1, y + len, pal.accent);
+    pushRect(x2 - len, y - 1, x2 + 1, y + thick - 1, pal.ink);
+    pushRect(x2 - thick + 1, y - 1, x2 + 1, y + len, pal.ink);
+    pushRect(x - 1, y2 - thick + 1, x + len, y2 + 1, pal.ink);
+    pushRect(x - 1, y2 - len, x + thick - 1, y2 + 1, pal.ink);
+    pushRect(x2 - len, y2 - thick + 1, x2 + 1, y2 + 1, pal.accent);
+    pushRect(x2 - thick + 1, y2 - len, x2 + 1, y2 + 1, pal.accent);
+  };
+
+  // --- Shared Architectural Frame (matches HeroCareerSystemVector.tsx) ---
+  pushRect(pad, pad, w - pad, h - pad, pal.frame, pal.border, 2, 10);
+  pushLine(pad, headerBottom, w - pad, headerBottom, pal.borderSubtle, 1);
+  pushLine(pad, footerTop, w - pad, footerTop, pal.borderSubtle, 1);
+  pushLine(Math.round(w * 0.34), headerBottom, Math.round(w * 0.34), footerTop, pal.grid, 1);
+  pushLine(Math.round(w * 0.66), headerBottom, Math.round(w * 0.66), footerTop, pal.grid, 1);
+
+  // Corner registration ticks on outer frame
+  const tk = 12;
+  pushRect(pad + 8, pad + 8, pad + 8 + tk, pad + 10, pal.tick);
+  pushRect(pad + 8, pad + 8, pad + 10, pad + 8 + tk, pal.tick);
+  pushRect(w - pad - 8 - tk, pad + 8, w - pad - 8, pad + 10, pal.tick);
+  pushRect(w - pad - 10, pad + 8, w - pad - 8, pad + 8 + tk, pal.tick);
+  pushRect(pad + 8, h - pad - 10, pad + 8 + tk, h - pad - 8, pal.tick);
+  pushRect(pad + 8, h - pad - 8 - tk, pad + 10, h - pad - 8, pal.tick);
+  pushRect(w - pad - 8 - tk, h - pad - 10, w - pad - 8, h - pad - 8, pal.tick);
+  pushRect(w - pad - 10, h - pad - 8 - tk, w - pad - 8, h - pad - 8, pal.tick);
+
+  // Top Registration Masthead
+  const mastY = Math.round((pad + headerBottom) / 2);
+  pushRect(innerX, mastY - 7, innerX + 14, mastY + 7, pal.accent);
+  pushText(innerX + 24, mastY - 9, "KEEDOHUB // ARTIST CAREER OS", monoFont, 15, pal.ink);
+  pushRightText(pad + 40, mastY - 9, `${cleanOffset}  ·  ${aspectLabel}`, monoFont, 14, pal.muted);
+
+  const drawFooter = (leftText: string, rightText: string) => {
+    const fy = Math.round((footerTop + (h - pad)) / 2) - 7;
+    pushText(innerX, fy, leftText, monoFont, 12, pal.dim);
+    pushRightText(pad + 40, fy, rightText, monoFont, 12, pal.accent);
+  };
+
+  const key = input.deliverableKey;
+
+  if (key === "release_date_announcement") {
+    const topY = headerBottom + (isTall ? 46 : isSquare ? 28 : 38);
+    pushText(innerX, topY, "01 // OFFICIAL RELEASE DATE ANNOUNCEMENT", monoFont, 14, pal.accent);
+    pushText(innerX, topY + 26, cleanTitle, displayFont, isTall ? 56 : isSquare ? 42 : 48, pal.ink);
+    pushText(
+      innerX,
+      topY + (isTall ? 92 : isSquare ? 74 : 84),
+      `${cleanArtist}  ·  ${cleanGenre.toUpperCase()}`,
+      bodyFont,
+      isSquare ? 18 : 21,
+      pal.muted
+    );
+
+    const artSize = isTall ? 560 : isSquare ? 400 : 470;
+    const artX = innerX + (isTall ? 20 : 10);
+    const artY = topY + (isTall ? 156 : isSquare ? 114 : 136);
+    const discR = Math.round(artSize * 0.45);
+    const discCx = artX + artSize + Math.round(artSize * 0.14);
+    const discCy = artY + Math.round(artSize / 2);
+
+    pushCircle(discCx, discCy, discR + 22, "none", pal.borderSubtle, 1, "6 8");
+    pushVinylDisc(discCx, discCy, discR);
+    pushCoverArt(artX, artY, artSize, artSize, pal.coverBorder, 2.5);
+
+    const bannerY = artY + artSize + (isTall ? 54 : isSquare ? 28 : 38);
+    const bannerH = isTall ? 78 : isSquare ? 60 : 68;
+    pushRect(innerX, bannerY, innerR, bannerY + bannerH, pal.accent, "none", 0, 6);
+    pushText(
+      innerX + 26,
+      bannerY + Math.round((bannerH - (isSquare ? 22 : 26)) / 2),
+      `OUT GLOBALLY  //  ${cleanDate}`,
+      displayFont,
+      isSquare ? 22 : 26,
+      pal.accentInk
+    );
+    pushRightText(
+      pad + 64,
+      bannerY + Math.round((bannerH - 14) / 2),
+      cleanCta || "PRE-SAVE ACTIVE",
+      monoFont,
+      14,
+      pal.accentInk
+    );
+
+    const waveCardY = bannerY + bannerH + (isTall ? 38 : isSquare ? 20 : 28);
+    const waveCardH = isTall ? 148 : isSquare ? 112 : 128;
+    pushRect(innerX, waveCardY, innerR, waveCardY + waveCardH, pal.card, pal.border, 1.5, 6);
+    pushText(innerX + 24, waveCardY + 18, "MASTER AUDIO STEM", monoFont, 12, pal.accent);
+    pushRightText(pad + 64, waveCardY + 18, "WAV  ·  24-BIT / 48KHZ STEREO", monoFont, 12, pal.muted);
+    pushWaveform(
+      innerX + 24,
+      waveCardY + Math.round(waveCardH * 0.64),
+      22,
+      12,
+      Math.round((innerW - 48 - 22 * 12) / 21),
+      isSquare ? 24 : 32,
+      7,
+      11
+    );
+
+    if (!isSquare) {
+      const specY = waveCardY + waveCardH + (isTall ? 38 : 26);
+      const specH = isTall ? 168 : 114;
+      pushRect(innerX, specY, innerR, specY + specH, pal.cardAlt, pal.borderSubtle, 1.5, 6);
+      const colW = Math.floor(innerW / 3);
+      pushLine(innerX + colW, specY + 18, innerX + colW, specY + specH - 18, pal.borderSubtle, 1);
+      pushLine(innerX + colW * 2, specY + 18, innerX + colW * 2, specY + specH - 18, pal.borderSubtle, 1);
+      const lblY = specY + (isTall ? 44 : 26);
+      const valY = specY + (isTall ? 78 : 54);
+      pushText(innerX + 24, lblY, "RELEASE TYPE", monoFont, 12, pal.dim);
+      pushText(innerX + 24, valY, "SINGLE MASTER", displayFont, 20, pal.ink);
+      pushText(innerX + colW + 24, lblY, "GLOBAL DROP", monoFont, 12, pal.dim);
+      pushText(innerX + colW + 24, valY, cleanDate, displayFont, 20, pal.ink);
+      pushText(innerX + colW * 2 + 24, lblY, "GENRE LANE", monoFont, 12, pal.dim);
+      pushText(innerX + colW * 2 + 24, valY, cleanGenre.toUpperCase().slice(0, 14), displayFont, 20, pal.accent);
+      if (isTall) {
+        pushText(innerX + 24, specY + 124, "SPOTIFY  ·  APPLE MUSIC  ·  BOOMPLAY  ·  AUDIOMACK  ·  TIDAL", monoFont, 13, pal.muted);
+      }
+    }
+
+    if (isTall) {
+      pushFiveStageAxis(footerTop - 78, ["RELEASE"]);
+    }
+
+    drawFooter("SPOTIFY · APPLE MUSIC · BOOMPLAY · AUDIOMACK · TIDAL", "01 / 05");
+  } else if (key === "dsp_curator_pitch_pack") {
+    const topY = headerBottom + (isTall ? 46 : isSquare ? 28 : 38);
+    pushText(innerX, topY, "02 // DSP & PLAYLIST CURATOR DOSSIER", monoFont, 14, pal.accent);
+    pushText(
+      innerX,
+      topY + 26,
+      `CURATOR BRIEF // ${cleanTitle}`,
+      displayFont,
+      isTall ? 46 : isSquare ? 36 : 42,
+      pal.ink
+    );
+    pushText(innerX, topY + (isTall ? 84 : 74), `${cleanArtist}  ·  Editorial Pitch Package`, bodyFont, 19, pal.muted);
+
+    const rowY = topY + (isTall ? 138 : isSquare ? 112 : 122);
+    const artSize = isTall ? 440 : isSquare ? 330 : 390;
+    pushCoverArt(innerX, rowY, artSize, artSize, pal.coverBorder, 2.5);
+
+    const specX = innerX + artSize + 28;
+    pushRect(specX, rowY, innerR, rowY + artSize, pal.card, pal.border, 1.5, 6);
+    pushRect(specX + 24, rowY + 26, specX + 54, rowY + 32, pal.accent);
+    pushText(specX + 24, rowY + 46, "CURATOR INDEX DATA", monoFont, 13, pal.accent);
+
+    const fields: Array<[string, string]> = [
+      ["ARTIST", cleanArtist.slice(0, 24)],
+      ["GENRE FOCUS", cleanGenre.slice(0, 24)],
+      ["RELEASE DATE", cleanDate],
+      ["SUBMISSION", cleanCta || "7+ DAYS PRE-RELEASE"],
+    ];
+    let curY = rowY + 84;
+    const rowStep = isSquare ? 56 : isTall ? 80 : 68;
+    for (const [label, val] of fields) {
+      pushLine(specX + 24, curY - 10, innerR - 24, curY - 10, pal.borderSubtle, 1);
+      pushText(specX + 24, curY, label, monoFont, 11, pal.dim);
+      pushText(specX + 24, curY + 18, val, bodyFont, isSquare ? 16 : 18, pal.ink);
+      curY += rowStep;
+    }
+
+    const lowerY = rowY + artSize + (isTall ? 48 : isSquare ? 26 : 36);
+    const lowerH = footerTop - lowerY - (isTall ? 150 : 28);
+    pushRect(innerX, lowerY, innerR, lowerY + lowerH, pal.cardAlt, pal.borderSubtle, 1.5, 6);
+
+    const radarR = isSquare ? 96 : isTall ? 160 : 138;
+    const radarCx = innerX + Math.round(innerW * (isTall ? 0.5 : 0.25));
+    const radarCy = lowerY + Math.round(lowerH * (isTall ? 0.42 : 0.52));
+    pushCircle(radarCx, radarCy, radarR, "none", pal.border, 1.5);
+    pushCircle(radarCx, radarCy, radarR * 0.68, "none", pal.tick, 1.5, "5 7");
+    pushCircle(radarCx, radarCy, radarR * 0.36, pal.nodeIdle, pal.accent, 2);
+    const nodes: Array<[number, number, string, boolean]> = [
+      [-0.72, -0.62, "FRESH FINDS", false],
+      [0.74, -0.58, "EDITORIAL", false],
+      [0.70, 0.64, "NEW MUSIC", true],
+      [-0.68, 0.58, "DISCOVERY", false],
+    ];
+    for (const [dx, dy, , isRed] of nodes) {
+      const nx = radarCx + dx * radarR;
+      const ny = radarCy + dy * radarR;
+      pushLine(radarCx, radarCy, nx, ny, pal.ink, 1);
+      pushCircle(nx, ny, isRed ? 6 : 5, isRed ? pal.accent : pal.ink);
+    }
+    pushCircle(radarCx, radarCy, 8, pal.accent);
+
+    const pitchX = isTall ? innerX + 36 : radarCx + radarR + 48;
+    const pitchY = isTall ? radarCy + radarR + 44 : lowerY + Math.round(lowerH * 0.2);
+    const pitchMaxChars = isTall ? 52 : isSquare ? 34 : 38;
+    pushText(pitchX, pitchY, "EDITORIAL PITCH ANGLE", monoFont, 12, pal.accent);
+    const sonicLines = wrapLines(cleanHeadline, pitchMaxChars, 3);
+    sonicLines.forEach((line, idx) => {
+      pushText(pitchX, pitchY + 26 + idx * 28, line, displayFont, isSquare ? 20 : 22, pal.ink);
+    });
+    const noteY = pitchY + 26 + sonicLines.length * 28 + 14;
+    const quoteLines = wrapLines(
+      `"Lead track prepared for editorial curation — submit through Spotify for Artists at least 7 days before ${cleanDate}."`,
+      isTall ? 60 : 44,
+      4
+    );
+    quoteLines.forEach((line, idx) => {
+      pushText(pitchX, noteY + idx * 22, line, bodyFont, 15, pal.muted);
+    });
+
+    if (isTall) {
+      pushFiveStageAxis(footerTop - 78, ["RELEASE", "DISCOVER"]);
+    }
+
+    drawFooter("SPOTIFY FOR ARTISTS // VERIFIED CURATION DOSSIER", "02 / 05");
+  } else if (key === "teaser_reel_storyboard_1") {
+    const topY = headerBottom + (isTall ? 46 : isSquare ? 28 : 38);
+    pushText(innerX, topY, "03 // 15-SECOND SOUND HOOK STORYBOARD", monoFont, 14, pal.accent);
+    pushText(
+      innerX,
+      topY + 26,
+      `HOOK BLUEPRINT // ${cleanTitle}`,
+      displayFont,
+      isTall ? 44 : isSquare ? 35 : 40,
+      pal.ink
+    );
+    pushText(innerX, topY + (isTall ? 84 : 74), `${cleanArtist}  ·  Short-Form Vertical Teaser Cut`, bodyFont, 19, pal.muted);
+
+    const rowY = topY + (isTall ? 136 : isSquare ? 112 : 122);
+    const vpW = isTall ? 420 : isSquare ? 280 : 350;
+    const vpH = isTall ? 720 : isSquare ? 468 : 590;
+    pushCoverArt(innerX, rowY, vpW, vpH, pal.coverBorder, 2.5);
+    pushRect(innerX + 2, rowY + 2, innerX + vpW - 2, rowY + 52, "rgba(8,8,8,0.68)");
+    pushRect(innerX + 2, rowY + vpH - 58, innerX + vpW - 2, rowY + vpH - 2, "rgba(8,8,8,0.72)");
+    pushRect(innerX + 20, rowY + 20, innerX + vpW - 20, rowY + vpH - 20, "none", "rgba(241,238,231,0.32)", 1, 8);
+    pushCircle(innerX + 36, rowY + 30, 5, pal.accent);
+    pushText(innerX + 48, rowY + 22, "REC 00:15", monoFont, 12, "#F1EEE7");
+    pushText(innerX + 34, rowY + vpH - 38, cleanCta || "9:16 REEL HOOK", monoFont, 12, "#F1EEE7");
+    const pcx = innerX + Math.round(vpW / 2);
+    const pcy = rowY + Math.round(vpH / 2);
+    pushCircle(pcx, pcy, isSquare ? 34 : 42, pal.accent, "#F1EEE7", 2.5);
+    const tri = isSquare ? 12 : 15;
+    pushPoly(
+      [
+        [pcx - Math.round(tri * 0.55), pcy - tri],
+        [pcx - Math.round(tri * 0.55), pcy + tri],
+        [pcx + tri, pcy],
+      ],
+      pal.accentInk
+    );
+
+    const cueX = innerX + vpW + 26;
+    pushRect(cueX, rowY, innerR, rowY + vpH, pal.card, pal.border, 1.5, 6);
+    pushRect(cueX + 24, rowY + 24, cueX + 54, rowY + 30, pal.accent);
+    pushText(cueX + 24, rowY + 44, "15-SECOND SHOT BREAKDOWN", monoFont, 13, pal.accent);
+
+    const shots = [
+      {
+        tc: "00:00 – 00:03",
+        tag: "INTRO BUILD",
+        desc: "Atmospheric dusk mood tease with slow push-in motion.",
+      },
+      {
+        tc: "00:03 – 00:10",
+        tag: "CHORUS DROP",
+        desc: "Vocal hook lip-sync synced precisely to the snare drop.",
+      },
+      {
+        tc: "00:10 – 00:15",
+        tag: cleanCta || "PRE-SAVE CTA",
+        desc: `Official artwork lockup + link in bio for ${cleanDate}.`,
+      },
+    ];
+    let sy = rowY + (isSquare ? 82 : 96);
+    const stepH = Math.floor((vpH - (isSquare ? 140 : 170)) / 3);
+    const maxDescChars = isTall ? 32 : isSquare ? 34 : 33;
+    shots.forEach((s, idx) => {
+      pushLine(cueX + 24, sy - 10, innerR - 24, sy - 10, pal.borderSubtle, 1);
+      pushRect(cueX + 24, sy + 2, cueX + 30, sy + 18, idx === 1 ? pal.accent : pal.ink);
+      pushText(cueX + 40, sy + 2, `${s.tc}  ·  ${s.tag}`, monoFont, 12, idx === 1 ? pal.accent : pal.ink);
+      const lines = wrapLines(s.desc, maxDescChars, 3);
+      lines.forEach((ln, lIdx) => {
+        pushText(cueX + 24, sy + 30 + lIdx * 23, ln, bodyFont, isSquare ? 15 : 16, pal.muted);
+      });
+      sy += stepH;
+    });
+
+    pushText(cueX + 24, rowY + vpH - 44, "AUDIO: 15S CHORUS SYNC · 44.1KHZ LOSSLESS", monoFont, 11, pal.dim);
+
+    const waveY = rowY + vpH + (isTall ? 44 : isSquare ? 22 : 30);
+    const waveH = isTall ? 220 : isSquare ? 116 : 156;
+    pushRect(innerX, waveY, innerR, waveY + waveH, pal.cardAlt, pal.borderSubtle, 1.5, 6);
+    pushText(innerX + 24, waveY + 18, "CHORUS DROP WINDOW [00:03 – 00:10]", monoFont, 12, pal.accent);
+    pushRightText(pad + 64, waveY + 18, "PEAK RETENTION ZONE", monoFont, 12, pal.muted);
+    pushWaveform(
+      innerX + 24,
+      waveY + Math.round(waveH * 0.60),
+      24,
+      12,
+      Math.round((innerW - 48 - 24 * 12) / 23),
+      isSquare ? 24 : isTall ? 52 : 36,
+      5,
+      15
+    );
+    if (isTall) {
+      pushText(innerX + 24, waveY + waveH - 36, "00:00", monoFont, 12, pal.dim);
+      pushRightText(pad + 64, waveY + waveH - 36, "00:15", monoFont, 12, pal.dim);
+      pushFiveStageAxis(footerTop - 78, ["CREATE", "PROMOTE"]);
+    }
+
+    drawFooter("TIKTOK · INSTAGRAM REELS · YOUTUBE SHORTS // VERTICAL CUT", "03 / 05");
+  } else if (key === "countdown_7day_story") {
+    const topY = headerBottom + (isTall ? 56 : isSquare ? 30 : 42);
+    pushText(innerX, topY, "04 // LAUNCH COUNTDOWN  ·  48-HOUR ALERT", monoFont, 14, pal.accent);
+    pushText(innerX, topY + 26, "T - 2 DAYS", displayFont, isTall ? 132 : isSquare ? 88 : 110, pal.ink);
+    pushRect(innerX, topY + (isTall ? 172 : isSquare ? 124 : 148), innerX + 220, topY + (isTall ? 184 : isSquare ? 134 : 159), pal.accent);
+    pushText(
+      innerX,
+      topY + (isTall ? 204 : isSquare ? 148 : 176),
+      `"${cleanTitle}" arrives ${cleanDate}  ·  ${cleanArtist}`,
+      bodyFont,
+      isSquare ? 19 : 22,
+      pal.muted
+    );
+
+    const artSize = isTall ? 580 : isSquare ? 400 : 490;
+    const artX = Math.round((w - artSize) / 2);
+    const artY = topY + (isTall ? 290 : isSquare ? 204 : 244);
+    pushCircle(artX + artSize / 2, artY + artSize / 2, Math.round(artSize * 0.62), "none", pal.borderSubtle, 1, "6 8");
+    pushCoverArt(artX, artY, artSize, artSize, pal.border, 1.5);
+    pushCornerBrackets(artX - 10, artY - 10, artSize + 20, artSize + 20, 44, 5);
+
+    const barY = artY + artSize + (isTall ? 78 : isSquare ? 36 : 52);
+    const barColors = [pal.bar1, pal.bar2, pal.bar3, pal.ink, pal.accent];
+    const barBaseY = barY + 62;
+    barColors.forEach((col, i) => {
+      const bh = 16 + i * 11;
+      const bx = innerX + i * 32;
+      pushRect(bx, barBaseY - bh, bx + 20, barBaseY, col);
+    });
+    pushText(innerX + 186, barY + 12, "RELEASE MOMENTUM INDEX", monoFont, 13, pal.accent);
+    pushText(innerX + 186, barY + 34, cleanCta || "MIDNIGHT GLOBAL DSP INGESTION", displayFont, isSquare ? 18 : 22, pal.ink);
+
+    if (!isSquare) {
+      const specY = barBaseY + (isTall ? 68 : 42);
+      const specH = isTall ? 118 : 88;
+      pushRect(innerX, specY, innerR, specY + specH, pal.card, pal.border, 1.5, 6);
+      const colW = Math.floor(innerW / 3);
+      pushLine(innerX + colW, specY + 16, innerX + colW, specY + specH - 16, pal.borderSubtle, 1);
+      pushLine(innerX + colW * 2, specY + 16, innerX + colW * 2, specY + specH - 16, pal.borderSubtle, 1);
+      pushText(innerX + 24, specY + 20, "DROP DATE", monoFont, 11, pal.dim);
+      pushText(innerX + 24, specY + 42, cleanDate, displayFont, 19, pal.ink);
+      pushText(innerX + colW + 24, specY + 20, "WINDOW", monoFont, 11, pal.dim);
+      pushText(innerX + colW + 24, specY + 42, "00:00 LOCAL", displayFont, 19, pal.ink);
+      pushText(innerX + colW * 2 + 24, specY + 20, "STATUS", monoFont, 11, pal.dim);
+      pushText(innerX + colW * 2 + 24, specY + 42, cleanCta || "PRE-SAVE LIVE", displayFont, 19, pal.accent);
+    }
+
+    if (isTall) {
+      pushFiveStageAxis(footerTop - 78, ["RELEASE", "PROMOTE"]);
+    }
+
+    drawFooter("LOCK YOUR PRE-SAVE // TURN ON DROP NIGHT NOTIFICATIONS", "04 / 05");
+  } else if (key === "pre_save_24h_reminder") {
+    const topY = headerBottom + (isTall ? 52 : isSquare ? 28 : 40);
+    pushText(innerX, topY, "05 // FINAL PRE-SAVE CALL  ·  24 HOURS REMAINING", monoFont, 14, pal.accent);
+    pushCircle(innerX + 10, topY + (isTall ? 58 : 48), 9, pal.accent);
+    pushText(
+      innerX + 30,
+      topY + 28,
+      cleanHeadline && cleanHeadline.length <= 34 ? cleanHeadline.toUpperCase() : "DROPS TONIGHT AT MIDNIGHT",
+      displayFont,
+      isTall ? 52 : isSquare ? 38 : 44,
+      pal.ink
+    );
+    pushText(
+      innerX,
+      topY + (isTall ? 94 : 80),
+      `${cleanTitle}  ·  ${cleanArtist}  ·  ${cleanGenre}`,
+      bodyFont,
+      isSquare ? 18 : 20,
+      pal.muted
+    );
+
+    const artSize = isTall ? 550 : isSquare ? 380 : 460;
+    const artX = innerX + (isTall ? 20 : 10);
+    const artY = topY + (isTall ? 156 : isSquare ? 116 : 138);
+    const discR = Math.round(artSize * 0.45);
+    const discCx = artX + artSize + Math.round(artSize * 0.14);
+    const discCy = artY + Math.round(artSize / 2);
+
+    pushCircle(discCx, discCy, discR + 24, "none", pal.borderSubtle, 1, "6 8");
+    pushVinylDisc(discCx, discCy, discR);
+    pushCoverArt(artX, artY, artSize, artSize, pal.coverBorder, 2.5);
+
+    const ctaY = artY + artSize + (isTall ? 60 : isSquare ? 28 : 42);
+    const ctaH = isTall ? 136 : isSquare ? 94 : 112;
+    const ctaBtnText = cleanCta || "PRE-SAVE NOW";
+    const ctaBtnW = Math.max(216, Math.min(288, Math.round(ctaBtnText.length * 11.5 + 48)));
+    const ctaTextOffsetX = Math.max(14, Math.round((ctaBtnW - ctaBtnText.length * 10.4) / 2));
+    pushRect(innerX, ctaY, innerR, ctaY + ctaH, pal.card, pal.accent, 2, 6);
+    pushRect(innerX + 24, ctaY + Math.round((ctaH - 46) / 2), innerX + 24 + ctaBtnW, ctaY + Math.round((ctaH + 46) / 2), pal.accent, "none", 0, 5);
+    pushText(
+      innerX + 24 + ctaTextOffsetX,
+      ctaY + Math.round((ctaH - 18) / 2),
+      ctaBtnText,
+      displayFont,
+      18,
+      pal.accentInk
+    );
+    const ctaMetaX = innerX + 24 + ctaBtnW + 24;
+    pushText(
+      ctaMetaX,
+      ctaY + Math.round(ctaH * 0.28),
+      `AUTO-ADDS TO LIBRARY  //  ${cleanDate}`,
+      monoFont,
+      isSquare ? 12 : 14,
+      pal.ink
+    );
+    pushText(
+      ctaMetaX,
+      ctaY + Math.round(ctaH * 0.56),
+      "Spotify  ·  Apple Music  ·  Boomplay  ·  Audiomack",
+      bodyFont,
+      isSquare ? 14 : 16,
+      pal.muted
+    );
+
+    if (isTall) {
+      const midY = ctaY + ctaH + 108;
+      pushText(innerX, midY - 62, "24H COUNTDOWN PULSE", monoFont, 12, pal.accent);
+      pushRightText(pad + 40, midY - 62, "00:00 LOCAL RELEASE", monoFont, 12, pal.muted);
+      pushWaveform(
+        innerX,
+        midY,
+        24,
+        14,
+        Math.round((innerW - 24 * 14) / 23),
+        38,
+        18,
+        23
+      );
+    }
+
+    pushFiveStageAxis(footerTop - (isTall ? 92 : isSquare ? 72 : 84), ["RELEASE", "GROW"]);
+
+    drawFooter("FINAL HOURS // AUTO-ADDS TO SPOTIFY & APPLE MUSIC AT 00:00", "05 / 05");
+  } else {
+    const topY = headerBottom + 44;
+    pushText(innerX, topY, "PRE-RELEASE CAMPAIGN ROLLOUT", monoFont, 14, pal.accent);
+    pushText(innerX, topY + 28, cleanTitle, displayFont, 44, pal.ink);
+    const artSize = isTall ? 520 : 420;
+    const artX = Math.round((w - artSize) / 2);
+    const artY = topY + 110;
+    pushCoverArt(artX, artY, artSize, artSize, pal.coverBorder, 2.5);
+    pushFiveStageAxis(footerTop - 84, ["RELEASE"]);
+    drawFooter("KEEDOHUB // PRE-RELEASE DESIGN KIT", cleanOffset);
+  }
+
+  args.push("-strip", "png:-");
+  return { args, w, h, primary, accent };
+}
 
 function buildArtboardMagickArgs(input: ArtboardRenderInput): {
   args: string[];
@@ -544,14 +1520,67 @@ function buildArtboardMagickArgs(input: ArtboardRenderInput): {
   const w = Math.max(240, Math.min(2000, Math.round(input.width)));
   const h = Math.max(240, Math.min(2400, Math.round(input.height)));
   const sig = input.styleSignature;
-  const isLight = sig?.themeMode === "light";
-  const primary = normalizeHexColor(input.primaryColor, isLight ? "#FAF8F5" : "#18181B");
-  const secondary = normalizeHexColor(input.secondaryColor, isLight ? "#EDE8DF" : "#27272A");
+  const effectiveTheme: CampaignThemeMode = input.themeMode || "dna";
+  const fallbackPrimary =
+    effectiveTheme === "obsidian"
+      ? "#080808"
+      : effectiveTheme === "ivory"
+      ? "#F5F0E6"
+      : sig?.themeMode === "light"
+      ? "#FAF8F5"
+      : "#18181B";
+  const fallbackSecondary =
+    effectiveTheme === "obsidian"
+      ? "#141418"
+      : effectiveTheme === "ivory"
+      ? "#EAE4D9"
+      : sig?.themeMode === "light"
+      ? "#EDE8DF"
+      : "#27272A";
+  const primary =
+    effectiveTheme === "obsidian"
+      ? "#080808"
+      : effectiveTheme === "ivory"
+      ? "#F5F0E6"
+      : normalizeHexColor(input.primaryColor, fallbackPrimary);
+  const secondary =
+    effectiveTheme === "obsidian"
+      ? "#141418"
+      : effectiveTheme === "ivory"
+      ? "#EAE4D9"
+      : normalizeHexColor(input.secondaryColor, fallbackSecondary);
+  const isLight =
+    effectiveTheme === "obsidian"
+      ? false
+      : effectiveTheme === "ivory"
+      ? true
+      : isHexLightColor(primary);
   const accent = normalizeHexColor(input.accentColor, "#FF1E1E");
-  const inkPrimary = sig?.inkPrimary || (isLight ? "#111318" : "#FFFFFF");
-  const inkSecondary = sig?.inkSecondary || (isLight ? "#374151" : "#D4D4D8");
-  const inkMuted = sig?.inkMuted || (isLight ? "#6B7280" : "#A1A1AA");
-  const hairline = sig?.hairlineStroke || (isLight ? "rgba(17,19,24,0.16)" : "rgba(255,255,255,0.16)");
+  const inkPrimary =
+    effectiveTheme === "obsidian"
+      ? "#F1EEE7"
+      : effectiveTheme === "ivory"
+      ? "#121216"
+      : isLight
+      ? "#111318"
+      : "#FFFFFF";
+  const inkSecondary =
+    effectiveTheme === "obsidian"
+      ? "#D4D4D8"
+      : effectiveTheme === "ivory"
+      ? "#44403C"
+      : isLight
+      ? "#374151"
+      : "#D4D4D8";
+  const inkMuted =
+    effectiveTheme === "obsidian"
+      ? "#A1A1AA"
+      : effectiveTheme === "ivory"
+      ? "#78716C"
+      : isLight
+      ? "#6B7280"
+      : "#A1A1AA";
+  const hairline = isLight ? "rgba(17,19,24,0.16)" : "rgba(255,255,255,0.16)";
   const motifFillSoft = isLight ? "rgba(17,19,24,0.045)" : "rgba(255,255,255,0.045)";
   const motifStrokeSoft = isLight ? "rgba(17,19,24,0.09)" : "rgba(255,255,255,0.08)";
   const bottomScrim = isLight ? "rgba(250,248,245,0.62)" : "rgba(9,9,11,0.34)";
@@ -559,6 +1588,19 @@ function buildArtboardMagickArgs(input: ArtboardRenderInput): {
   const displayFont = sig?.displayFont || "Liberation-Sans-Narrow-Bold";
   const bodyFont = sig?.bodyFont || "Liberation-Sans-Narrow";
   const monoFont = sig?.monoFont || "JetBrains-Mono-Bold";
+
+  // When rendering any Pre-Release deliverable, route to the bespoke vector music design kit
+  const isPreRelease =
+    input.stageLabel.toLowerCase().includes("pre") ||
+    input.deliverableKey === "release_date_announcement" ||
+    input.deliverableKey === "dsp_curator_pitch_pack" ||
+    input.deliverableKey === "teaser_reel_storyboard_1" ||
+    input.deliverableKey === "countdown_7day_story" ||
+    input.deliverableKey === "pre_save_24h_reminder";
+
+  if (isPreRelease) {
+    return buildPreReleaseMusicVectorArgs(input, w, h, displayFont, monoFont, bodyFont);
+  }
 
   const isLandscape = w > h * 1.15;
   const isTall = h >= w * 1.5;
@@ -1105,10 +2147,99 @@ async function renderCampaignGraphicToPngAsync(params: {
   };
 }
 
+function sanitizeRenderOverrides(
+  raw?: CampaignVariantRenderOverrides
+): CampaignVariantRenderOverrides {
+  if (!raw || typeof raw !== "object") return {};
+  const themeMode: CampaignThemeMode | undefined =
+    raw.themeMode === "dna" || raw.themeMode === "obsidian" || raw.themeMode === "ivory"
+      ? raw.themeMode
+      : undefined;
+  const accentColor = safeOptionalHex(raw.accentColor);
+  const primaryColor = safeOptionalHex(raw.primaryColor);
+  const headline =
+    typeof raw.headline === "string" && raw.headline.trim().length > 0
+      ? cleanGraphicText(raw.headline.trim(), 96)
+      : undefined;
+  const releaseDate =
+    typeof raw.releaseDate === "string" && raw.releaseDate.trim().length > 0
+      ? cleanGraphicText(raw.releaseDate.trim(), 32)
+      : undefined;
+  const cta =
+    typeof raw.cta === "string" && raw.cta.trim().length > 0
+      ? cleanGraphicText(raw.cta.trim(), 36)
+      : undefined;
+  return { themeMode, accentColor, primaryColor, headline, releaseDate, cta };
+}
+
+function buildArtboardInputForVariant(params: {
+  release: ReleaseRecord;
+  deliverable: CampaignDeliverableRecord;
+  variantId?: string;
+  variantRatio?: string;
+  overrides?: CampaignVariantRenderOverrides;
+}): {
+  input: ArtboardRenderInput;
+  variantLabel: string;
+  width: number;
+  height: number;
+} {
+  const pkg = params.release.campaignPackage as ReleaseCampaignPackageRecord | undefined;
+  const palette = pkg?.contextBrief?.visualPalette || ["#18181B", "#27272A", "#FF1E1E"];
+  const normalizedVariants = ensureStandardPlatformVariants(
+    params.deliverable.key,
+    params.deliverable.platformVariants
+  );
+  let variant = params.variantId
+    ? normalizedVariants.find((v) => v.id === params.variantId)
+    : undefined;
+  if (!variant && params.variantRatio) {
+    variant = normalizedVariants.find((v) => v.aspectRatio === params.variantRatio);
+  }
+  const targetWidth = variant?.width || params.deliverable.primaryDimensions.width;
+  const targetHeight = variant?.height || params.deliverable.primaryDimensions.height;
+  const variantLabel = variant
+    ? `${variant.platform.toLowerCase().replace(/\s+/g, "_")}_${variant.width}x${variant.height}`
+    : `${targetWidth}x${targetHeight}`;
+
+  const cleanOverrides = sanitizeRenderOverrides(params.overrides);
+  const coverPath = resolveVerifiedCoverPath(params.release.coverUrl, params.release);
+
+  return {
+    variantLabel,
+    width: targetWidth,
+    height: targetHeight,
+    input: {
+      width: targetWidth,
+      height: targetHeight,
+      deliverableKey: params.deliverable.key,
+      primaryColor: cleanOverrides.primaryColor || palette[0] || "#18181B",
+      secondaryColor: palette[1] || "#27272A",
+      accentColor: cleanOverrides.accentColor || palette[2] || "#FF1E1E",
+      stageLabel: params.deliverable.stage.replace(/_/g, " "),
+      offsetLabel: params.deliverable.offsetLabel,
+      releaseTitle: params.release.title,
+      artistName: pkg?.artistName || params.release.artistName || "Artist",
+      headline: cleanOverrides.headline || params.deliverable.headline,
+      subline: params.deliverable.subline,
+      releaseDate: cleanOverrides.releaseDate || params.release.releaseDate,
+      genre: params.release.genre || "Contemporary",
+      compositionFamilyId: params.deliverable.compositionFamilyId,
+      versionNumber: params.deliverable.versionNumber,
+      deliveryNature: params.deliverable.deliveryNature,
+      coverPath,
+      styleSignature: pkg?.contextBrief?.styleSignature,
+      themeMode: cleanOverrides.themeMode,
+      ctaText: cleanOverrides.cta || params.deliverable.cta,
+    },
+  };
+}
+
 export function renderCampaignVariantPngBuffer(params: {
   release: ReleaseRecord;
   deliverable: CampaignDeliverableRecord;
   variantId?: string;
+  overrides?: CampaignVariantRenderOverrides;
 }): {
   buffer: Buffer;
   width: number;
@@ -1116,39 +2247,8 @@ export function renderCampaignVariantPngBuffer(params: {
   variantLabel: string;
   rendererUsed: "imagemagick_native" | "node_png_fallback";
 } {
-  const pkg = params.release.campaignPackage as ReleaseCampaignPackageRecord | undefined;
-  const palette = pkg?.contextBrief?.visualPalette || ["#18181B", "#27272A", "#FF1E1E"];
-  const variant = params.variantId
-    ? params.deliverable.platformVariants.find((v) => v.id === params.variantId)
-    : undefined;
-  const targetWidth = variant?.width || params.deliverable.primaryDimensions.width;
-  const targetHeight = variant?.height || params.deliverable.primaryDimensions.height;
-  const variantLabel = variant
-    ? `${variant.platform.toLowerCase().replace(/\s+/g, "_")}_${variant.width}x${variant.height}`
-    : `${targetWidth}x${targetHeight}`;
-
-  const coverPath = resolveVerifiedCoverPath(params.release.coverUrl);
-  const rendered = renderArtboardPngBuffer({
-    width: targetWidth,
-    height: targetHeight,
-    deliverableKey: params.deliverable.key,
-    primaryColor: palette[0] || "#18181B",
-    secondaryColor: palette[1] || "#27272A",
-    accentColor: palette[2] || "#FF1E1E",
-    stageLabel: params.deliverable.stage.replace(/_/g, " "),
-    offsetLabel: params.deliverable.offsetLabel,
-    releaseTitle: params.release.title,
-    artistName: pkg?.artistName || params.release.artistName || "Artist",
-    headline: params.deliverable.headline,
-    subline: params.deliverable.subline,
-    releaseDate: params.release.releaseDate,
-    genre: params.release.genre || "Contemporary",
-    compositionFamilyId: params.deliverable.compositionFamilyId,
-    versionNumber: params.deliverable.versionNumber,
-    deliveryNature: params.deliverable.deliveryNature,
-    coverPath,
-    styleSignature: pkg?.contextBrief?.styleSignature,
-  });
+  const { input, variantLabel } = buildArtboardInputForVariant(params);
+  const rendered = renderArtboardPngBuffer(input);
 
   return {
     buffer: rendered.buffer,
@@ -1156,6 +2256,109 @@ export function renderCampaignVariantPngBuffer(params: {
     height: rendered.height,
     variantLabel,
     rendererUsed: rendered.rendererUsed,
+  };
+}
+
+export async function buildCampaignZipBuffer(params: {
+  release: ReleaseRecord;
+  deliverables: CampaignDeliverableRecord[];
+  stageLabel?: string;
+  variantRatio?: string;
+  includeAllFormats?: boolean;
+  overrides?: CampaignVariantRenderOverrides;
+}): Promise<{
+  buffer: Buffer;
+  filename: string;
+  fileCount: number;
+}> {
+  const pkg = params.release.campaignPackage as ReleaseCampaignPackageRecord | undefined;
+  const artistName = pkg?.artistName || params.release.artistName || "Artist";
+  const releaseTitle = pkg?.releaseTitle || params.release.title || "Release";
+  const safeSlug = `${releaseTitle}_${params.stageLabel || "full_kit"}`
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, 60) || "campaign_kit";
+
+  const zip = new JSZip();
+  const rootFolder = zip.folder(safeSlug) || zip;
+  const cleanOverrides = sanitizeRenderOverrides(params.overrides);
+  const manifestLines: string[] = [
+    `KEEDOHUB RELEASE CAMPAIGN PACK`,
+    `==============================`,
+    `Release: ${releaseTitle}`,
+    `Artist: ${artistName}`,
+    `Scope: ${params.stageLabel || "All Deliverables"}`,
+    `Theme: ${(cleanOverrides.themeMode || "dna").toUpperCase()}`,
+    ...(cleanOverrides.accentColor ? [`Accent Override: ${cleanOverrides.accentColor}`] : []),
+    ...(cleanOverrides.releaseDate ? [`Release Date Override: ${cleanOverrides.releaseDate}`] : []),
+    `Included Deliverables: ${params.deliverables.length}`,
+    ``,
+    `CONTENTS:`,
+  ];
+
+  let fileCount = 0;
+  const validRatios = new Set(["4:5", "1:1", "9:16"]);
+  const selectedRatio =
+    params.variantRatio && validRatios.has(params.variantRatio)
+      ? params.variantRatio
+      : undefined;
+
+  for (const d of params.deliverables) {
+    const safeKey = d.key.replace(/[^a-zA-Z0-9_-]/g, "_");
+    const stageDir = d.stage.replace(/[^a-zA-Z0-9_-]/g, "_");
+    const itemFolder = rootFolder.folder(`${stageDir}/${safeKey}`) || rootFolder;
+    const normalizedVariants = ensureStandardPlatformVariants(d.key, d.platformVariants);
+    const targetVariants = params.includeAllFormats
+      ? normalizedVariants
+      : selectedRatio
+      ? normalizedVariants.filter((v) => v.aspectRatio === selectedRatio).slice(0, 1)
+      : normalizedVariants.slice(0, 1);
+
+    const renderedPngs = await Promise.all(
+      (targetVariants.length > 0 ? targetVariants : [normalizedVariants[0]]).map(async (variant) => {
+        const { input, variantLabel } = buildArtboardInputForVariant({
+          release: params.release,
+          deliverable: d,
+          variantId: variant?.id,
+          overrides: cleanOverrides,
+        });
+        const rendered = await renderArtboardPngBufferAsync(input);
+        return { variantLabel, buffer: rendered.buffer };
+      })
+    );
+
+    for (const png of renderedPngs) {
+      itemFolder.file(`${safeKey}_${png.variantLabel}.png`, png.buffer);
+      fileCount += 1;
+    }
+
+    const txtBrief = buildCampaignDeliverableTextExport(
+      { ...d, platformVariants: normalizedVariants },
+      releaseTitle,
+      artistName
+    );
+    itemFolder.file(`${safeKey}_brief.txt`, txtBrief);
+    fileCount += 1;
+
+    manifestLines.push(
+      `- [${d.stageLabel}] ${d.title} (${renderedPngs.length} PNG + 1 brief TXT)`
+    );
+  }
+
+  rootFolder.file("README.txt", manifestLines.join("\n"));
+  fileCount += 1;
+
+  const buffer = await zip.generateAsync({
+    type: "nodebuffer",
+    compression: "DEFLATE",
+    compressionOptions: { level: 6 },
+  });
+
+  return {
+    buffer,
+    filename: `${safeSlug}.zip`,
+    fileCount,
   };
 }
 
@@ -1224,10 +2427,15 @@ function evaluateDnaReadiness(
   const missingDnaFields: string[] = [];
   const honestReadinessNotes: string[] = [];
   const prefs = artistDNA?.preferences || {};
+  const vi = (artistDNA?.visualIdentity && typeof artistDNA.visualIdentity === "object"
+    ? artistDNA.visualIdentity
+    : prefs?.visualIdentity && typeof prefs.visualIdentity === "object"
+    ? prefs.visualIdentity
+    : null) as Record<string, any> | null;
 
   if (!artistDNA?.genre && !release.genre) missingDnaFields.push("genre");
-  if (!artistDNA?.visualDirection && !prefs?.preferredVisualDirection) missingDnaFields.push("visualDirection");
-  if (!prefs?.preferredColours?.primary && !prefs?.preferredColours?.accent) missingDnaFields.push("preferredColours");
+  if (!artistDNA?.visualDirection && !prefs?.preferredVisualDirection && !vi?.directionSummary) missingDnaFields.push("visualDirection");
+  if (!prefs?.preferredColours?.primary && !prefs?.preferredColours?.accent && !vi?.colorPalette?.primary) missingDnaFields.push("preferredColours");
   if (!artistDNA?.bio) missingDnaFields.push("bio");
   if (!artistDNA?.soundDescription) missingDnaFields.push("soundDescription");
 
@@ -1273,6 +2481,9 @@ function evaluateDnaReadiness(
 
   const moodContext = [
     overrideText,
+    vi?.visualMood,
+    vi?.directionSummary,
+    ...(Array.isArray(vi?.imageryRules) ? vi.imageryRules : []),
     artistDNA?.visualDirection,
     prefs?.preferredVisualDirection,
     artistDNA?.soundDescription,
@@ -1280,12 +2491,13 @@ function evaluateDnaReadiness(
     .filter(Boolean)
     .join(" ");
 
-  const rawThemeMode = prefs?.themeMode;
+  const rawThemeMode = prefs?.themeMode || vi?.themeMode;
   const themeMode =
     rawThemeMode === "light" || rawThemeMode === "dark" ? rawThemeMode : "auto";
+  const rawTypoMood = prefs?.typographyMood || vi?.typographyDirection?.mood;
   const typographyMood =
-    typeof prefs?.typographyMood === "string"
-      ? (prefs.typographyMood as StyleTypographyMood)
+    typeof rawTypoMood === "string"
+      ? (rawTypoMood as StyleTypographyMood)
       : undefined;
 
   const styleSignature = deriveArtistStyleSignature({
@@ -1299,16 +2511,17 @@ function evaluateDnaReadiness(
         ? prefs.visualVibe
         : typeof release.visualDirectionOverride === "string"
           ? release.visualDirectionOverride
-          : release.visualDirectionOverride?.visualMood,
+          : release.visualDirectionOverride?.visualMood || vi?.visualMood,
     themeMode,
     typographyMood,
-    customPrimary: prefs?.preferredColours?.primary || prefs?.brandColors?.[0],
-    customSecondary: prefs?.preferredColours?.secondary || prefs?.brandColors?.[1],
-    customAccent: prefs?.preferredColours?.accent || prefs?.brandColors?.[2],
+    customPrimary: vi?.colorPalette?.primary || prefs?.preferredColours?.primary || prefs?.brandColors?.[0],
+    customSecondary: vi?.colorPalette?.secondary || prefs?.preferredColours?.secondary || prefs?.brandColors?.[1],
+    customAccent: vi?.colorPalette?.accent || prefs?.preferredColours?.accent || prefs?.brandColors?.[2],
     seedOffset: typeof remixSeed === "number" && Number.isFinite(remixSeed) ? remixSeed : 0,
   });
 
   const avoidRaw = [
+    ...(Array.isArray(vi?.avoidRules) ? vi.avoidRules : []),
     ...(Array.isArray(prefs?.thingsToAvoid) ? prefs.thingsToAvoid : []),
     typeof prefs?.antiReferences === "string" ? prefs.antiReferences : "",
   ]
@@ -1761,86 +2974,99 @@ async function buildPromoPackForReleaseAsync(params: {
     pngBuffer: Buffer;
   }> = [];
 
-  const posts: PromoPackPostRecord[] = [];
-  for (const tpl of PROMO_PACK_TEMPLATES) {
-    const prev = params.existingPromoPack?.posts.find((p) => p.key === tpl.key);
-    for (const fKey of tpl.requiredRealOrPlaceholderFields) {
-      if (!String(params.details[fKey] || "").trim()) {
-        missingFieldSet.add(fKey);
+  const promoResults = await mapWithConcurrency(
+    PROMO_PACK_TEMPLATES,
+    4,
+    async (tpl) => {
+      const prev = params.existingPromoPack?.posts.find((p) => p.key === tpl.key);
+      const localMissing: Array<keyof PromoPackDetails> = [];
+      for (const fKey of tpl.requiredRealOrPlaceholderFields) {
+        if (!String(params.details[fKey] || "").trim()) {
+          localMissing.push(fKey);
+        }
       }
+
+      const renderRes = await renderPromoPackPosterPngAsync({
+        postTemplate: tpl,
+        artistName: params.artistName,
+        releaseTitle: params.release.title,
+        releaseType: params.release.releaseType || "Single",
+        genre: params.genre,
+        releaseDate: params.release.releaseDate,
+        songStory: params.release.songStory,
+        lyrics: lyricExcerpt,
+        smartLink,
+        primaryHex: params.accentColor,
+        accentHex: params.primaryColor,
+        secondaryHex: params.secondaryColor,
+        bgHex: params.bgHex || params.styleSignature?.bgHex || "#0B0C10",
+        styleSignature: params.styleSignature,
+        coverPath: params.verifiedCoverPath,
+        artistPhotoPath: params.verifiedArtistPhotoPath,
+        details: params.details,
+      });
+
+      const stored = storeCoverImageBuffer({
+        workspaceId: params.release.workspaceId,
+        releaseId: params.release.id,
+        ext: ".png",
+        buffer: renderRes.buffer,
+      });
+
+      return {
+        localMissing,
+        tile: {
+          index: tpl.index,
+          key: tpl.key,
+          title: tpl.title,
+          compositionDirection: tpl.compositionDirection,
+          hasPlaceholders: renderRes.missingPlaceholders.length > 0,
+          pngBuffer: renderRes.buffer,
+        },
+        post: {
+          index: tpl.index,
+          id: tpl.id,
+          key: tpl.key,
+          title: tpl.title,
+          creativePurpose: tpl.creativePurpose,
+          compositionFamilyId: tpl.compositionFamilyId,
+          compositionDirection: tpl.compositionDirection,
+          artDirectionNotes: tpl.artDirectionNotes,
+          width: 1080 as const,
+          height: 1080 as const,
+          aspectRatio: "1:1" as const,
+          visualPreviewUrl: stored.publicPath,
+          visualPreviewSha256: stored.sha256,
+          visualPreviewSizeBytes: stored.sizeBytes,
+          rendererUsed: renderRes.rendererUsed,
+          usedCoverArt: renderRes.usedCoverArt,
+          usedArtistPhoto: renderRes.usedArtistPhoto,
+          hasPlaceholders: renderRes.missingPlaceholders.length > 0,
+          missingPlaceholders: renderRes.missingPlaceholders,
+          approvalStatus: prev?.approvalStatus || "pending_approval",
+          versionNumber: prev ? prev.versionNumber + 1 : 1,
+          reviewedAt: prev?.reviewedAt,
+          reviewedByName: prev?.reviewedByName,
+          founderActorId: prev?.founderActorId,
+          adjustmentReason: prev?.adjustmentReason,
+          internalFounderNote: prev?.internalFounderNote,
+          internalQcNotes: [
+            ...renderRes.rendererNotes,
+            `Artist photo used: ${renderRes.usedArtistPhoto ? "yes" : "no"}`,
+            `Cover art used: ${renderRes.usedCoverArt ? "yes" : "no"}`,
+          ],
+          deliveredAssetId: prev?.deliveredAssetId,
+          updatedAt: now,
+        } satisfies PromoPackPostRecord,
+      };
     }
+  );
 
-    const renderRes = await renderPromoPackPosterPngAsync({
-      postTemplate: tpl,
-      artistName: params.artistName,
-      releaseTitle: params.release.title,
-      releaseType: params.release.releaseType || "Single",
-      genre: params.genre,
-      releaseDate: params.release.releaseDate,
-      songStory: params.release.songStory,
-      lyrics: lyricExcerpt,
-      smartLink,
-      primaryHex: params.accentColor,
-      accentHex: params.primaryColor,
-      secondaryHex: params.secondaryColor,
-      bgHex: params.bgHex || params.styleSignature?.bgHex || "#0B0C10",
-      styleSignature: params.styleSignature,
-      coverPath: params.verifiedCoverPath,
-      artistPhotoPath: params.verifiedArtistPhotoPath,
-      details: params.details,
-    });
-
-    const stored = storeCoverImageBuffer({
-      workspaceId: params.release.workspaceId,
-      releaseId: params.release.id,
-      ext: ".png",
-      buffer: renderRes.buffer,
-    });
-
-    renderedPostTiles.push({
-      index: tpl.index,
-      key: tpl.key,
-      title: tpl.title,
-      compositionDirection: tpl.compositionDirection,
-      hasPlaceholders: renderRes.missingPlaceholders.length > 0,
-      pngBuffer: renderRes.buffer,
-    });
-
-    posts.push({
-      index: tpl.index,
-      id: tpl.id,
-      key: tpl.key,
-      title: tpl.title,
-      creativePurpose: tpl.creativePurpose,
-      compositionFamilyId: tpl.compositionFamilyId,
-      compositionDirection: tpl.compositionDirection,
-      artDirectionNotes: tpl.artDirectionNotes,
-      width: 1080,
-      height: 1080,
-      aspectRatio: "1:1",
-      visualPreviewUrl: stored.publicPath,
-      visualPreviewSha256: stored.sha256,
-      visualPreviewSizeBytes: stored.sizeBytes,
-      rendererUsed: renderRes.rendererUsed,
-      usedCoverArt: renderRes.usedCoverArt,
-      usedArtistPhoto: renderRes.usedArtistPhoto,
-      hasPlaceholders: renderRes.missingPlaceholders.length > 0,
-      missingPlaceholders: renderRes.missingPlaceholders,
-      approvalStatus: prev?.approvalStatus || "pending_approval",
-      versionNumber: prev ? prev.versionNumber + 1 : 1,
-      reviewedAt: prev?.reviewedAt,
-      reviewedByName: prev?.reviewedByName,
-      founderActorId: prev?.founderActorId,
-      adjustmentReason: prev?.adjustmentReason,
-      internalFounderNote: prev?.internalFounderNote,
-      internalQcNotes: [
-        ...renderRes.rendererNotes,
-        `Artist photo used: ${renderRes.usedArtistPhoto ? "yes" : "no"}`,
-        `Cover art used: ${renderRes.usedCoverArt ? "yes" : "no"}`,
-      ],
-      deliveredAssetId: prev?.deliveredAssetId,
-      updatedAt: now,
-    });
+  const posts: PromoPackPostRecord[] = [];
+  for (const r of promoResults) {
+    for (const fKey of r.localMissing) missingFieldSet.add(fKey);
+    renderedPostTiles.push(r.tile);
+    posts.push(r.post);
   }
 
   const missingFields = Array.from(missingFieldSet).map((key) => ({
@@ -2114,7 +3340,7 @@ export async function assembleReleaseCampaignPackage(params: {
   }
 
   try {
-    const verifiedCoverPath = resolveVerifiedCoverPath(release.coverUrl);
+    const verifiedCoverPath = resolveVerifiedCoverPath(release.coverUrl, release);
     const dnaReadiness = evaluateDnaReadiness(
       release,
       artistDNA,
@@ -2139,32 +3365,47 @@ export async function assembleReleaseCampaignPackage(params: {
         ? 80
         : 95;
 
-    const aiCopy =
+    const aiCopyPromise: Promise<{
+      aiUsed: boolean;
+      fallbackUsed: boolean;
+      modelUsed?: string;
+      headlineHooks?: Record<string, string>;
+      note?: string;
+    }> =
       params.runAiCopyEnrichment === false
-        ? {
+        ? Promise.resolve({
             aiUsed: false,
             fallbackUsed: true,
             note: "Deterministic synthesis selected.",
-          }
-        : await maybeEnrichCopyWithGemini({
-            artistName,
-            release,
-            sonicDirection: artistDNA?.soundDescription || genre,
-            visualMood: artistDNA?.visualDirection || recommendedCompositionName,
-          });
+          })
+        : Promise.race([
+            maybeEnrichCopyWithGemini({
+              artistName,
+              release,
+              sonicDirection: artistDNA?.soundDescription || genre,
+              visualMood: artistDNA?.visualDirection || recommendedCompositionName,
+            }),
+            new Promise<{
+              aiUsed: boolean;
+              fallbackUsed: boolean;
+              note: string;
+            }>((resolve) =>
+              setTimeout(
+                () =>
+                  resolve({
+                    aiUsed: false,
+                    fallbackUsed: true,
+                    note: "Deterministic copy fallback used after Gemini timeout.",
+                  }),
+                8000
+              )
+            ),
+          ]);
 
     run = db.updateBrainExecutionRun(run.id, {
       currentStage: "asset_execution",
       stageLogs: [
         ...(run.stageLogs || []),
-        {
-          stage: "creative_brief",
-          status: "completed",
-          summary: aiCopy.aiUsed
-            ? `AI brief enriched via ${aiCopy.modelUsed}.`
-            : aiCopy.note || "Deterministic brief synthesized.",
-          at: new Date().toISOString(),
-        },
         {
           stage: "planning",
           status: "completed",
@@ -2184,92 +3425,260 @@ export async function assembleReleaseCampaignPackage(params: {
       lyricExcerpt,
     };
 
-    const deliverables: CampaignDeliverableRecord[] = [];
-    for (const tpl of CAMPAIGN_TEMPLATES) {
-      const scheduledDate = addDaysToIsoDate(release.releaseDate, tpl.dayOffset) || release.releaseDate;
-      const offsetLabel = resolveOffsetLabel(tpl.dayOffset);
-      const stageSmartLinkUrl = resolveSmartLink(release, tpl.stage);
+    const verifiedArtistPhotoPath = resolveVerifiedArtistPhotoPath(
+      release.workspaceId,
+      artistDNA,
+      release
+    );
+    const initialPromoDetails = extractPromoDetailsFromContext(
+      release.workspaceId,
+      release,
+      artistDNA,
+      existingPkg?.promoPack?.promoDetails
+    );
 
-      if (tpl.deliverableKind === "carousel") {
-        const slideDefs = [
-          { slideNum: 1, slideRole: "hook" as const, titleMod: "Slide 1/3: Sonic Inspiration & Roots", headlineSub: "Sonic Roots & Inspiration" },
-          { slideNum: 2, slideRole: "narrative" as const, titleMod: "Slide 2/3: Studio Narrative & Mood", headlineSub: "Studio Process & Mood" },
-          { slideNum: 3, slideRole: "payoff" as const, titleMod: "Slide 3/3: Pre-Save & Call to Action", headlineSub: "Pre-Save & Action" },
-        ];
-        for (const sd of slideDefs) {
-          const slideHeadline = cleanGraphicText(`${release.title} — ${sd.headlineSub}`, 110);
-          const slideSubline = cleanGraphicText(`Chapter ${sd.slideNum} of 3 · ${artistName} (${genre})`, 140);
+    const ffmpegReady = isFfmpegAvailable();
 
-          const rendered = await renderCampaignGraphicToPngAsync({
-            workspaceId: release.workspaceId,
-            releaseId: release.id,
-            template: tpl,
-            headline: slideHeadline,
-            subline: slideSubline,
-            artistName,
-            releaseTitle: release.title,
-            releaseDate: release.releaseDate,
-            genre,
-            offsetLabel: `${offsetLabel} · Slide ${sd.slideNum}/3`,
-            primaryColor: dnaReadiness.primaryColor,
-            secondaryColor: dnaReadiness.secondaryColor,
-            accentColor: dnaReadiness.accentColor,
-            versionNumber: sd.slideNum,
-            coverPath: verifiedCoverPath,
-            styleSignature: dnaReadiness.styleSignature,
-          });
+    const [aiCopy, renderedGroups, promoPack] = await Promise.all([
+      aiCopyPromise,
+      mapWithConcurrency(CAMPAIGN_TEMPLATES, 4, async (tpl): Promise<CampaignDeliverableRecord[]> => {
+        const scheduledDate = addDaysToIsoDate(release.releaseDate, tpl.dayOffset) || release.releaseDate;
+        const offsetLabel = resolveOffsetLabel(tpl.dayOffset);
+        const stageSmartLinkUrl = resolveSmartLink(release, tpl.stage);
 
-          const copyResult = buildDeterministicCaptionAndHashtags({
-            template: tpl,
-            release,
-            artistName,
-            genre,
-            smartLinkUrl: stageSmartLinkUrl,
-            headline: slideHeadline,
-            subline: slideSubline,
-            lyricExcerpt,
-            sonicDirection: artistDNA?.soundDescription,
-          });
+        if (tpl.deliverableKind === "carousel") {
+          const slideDefs = [
+            { slideNum: 1, slideRole: "hook" as const, titleMod: "Slide 1/3: Sonic Inspiration & Roots", headlineSub: "Sonic Roots & Inspiration" },
+            { slideNum: 2, slideRole: "narrative" as const, titleMod: "Slide 2/3: Studio Narrative & Mood", headlineSub: "Studio Process & Mood" },
+            { slideNum: 3, slideRole: "payoff" as const, titleMod: "Slide 3/3: Pre-Save & Call to Action", headlineSub: "Pre-Save & Action" },
+          ];
+          return Promise.all(
+            slideDefs.map(async (sd): Promise<CampaignDeliverableRecord> => {
+              const slideHeadline = cleanGraphicText(`${release.title} — ${sd.headlineSub}`, 110);
+              const slideSubline = cleanGraphicText(`Chapter ${sd.slideNum} of 3 · ${artistName} (${genre})`, 140);
 
-          const qc = runDeliverableQc({
-            template: tpl,
-            release,
-            caption: `${copyResult.caption} (Slide ${sd.slideNum}/3)`,
-            cta: copyResult.cta,
-            visualPreviewUrl: rendered.url,
-            visualWidth: rendered.width,
-            visualHeight: rendered.height,
-            avoidTerms: dnaReadiness.avoidTerms,
-          });
+              const rendered = await renderCampaignGraphicToPngAsync({
+                workspaceId: release.workspaceId,
+                releaseId: release.id,
+                template: tpl,
+                headline: slideHeadline,
+                subline: slideSubline,
+                artistName,
+                releaseTitle: release.title,
+                releaseDate: release.releaseDate,
+                genre,
+                offsetLabel: `${offsetLabel} · Slide ${sd.slideNum}/3`,
+                primaryColor: dnaReadiness.primaryColor,
+                secondaryColor: dnaReadiness.secondaryColor,
+                accentColor: dnaReadiness.accentColor,
+                versionNumber: sd.slideNum,
+                coverPath: verifiedCoverPath,
+                styleSignature: dnaReadiness.styleSignature,
+              });
 
-          deliverables.push({
-            key: `${tpl.key}_slide_${sd.slideNum}`,
-            templateId: `${tpl.id}_s${sd.slideNum}`,
+              const copyResult = buildDeterministicCaptionAndHashtags({
+                template: tpl,
+                release,
+                artistName,
+                genre,
+                smartLinkUrl: stageSmartLinkUrl,
+                headline: slideHeadline,
+                subline: slideSubline,
+                lyricExcerpt,
+                sonicDirection: artistDNA?.soundDescription,
+              });
+
+              const qc = runDeliverableQc({
+                template: tpl,
+                release,
+                caption: `${copyResult.caption} (Slide ${sd.slideNum}/3)`,
+                cta: copyResult.cta,
+                visualPreviewUrl: rendered.url,
+                visualWidth: rendered.width,
+                visualHeight: rendered.height,
+                avoidTerms: dnaReadiness.avoidTerms,
+              });
+
+              return {
+                key: `${tpl.key}_slide_${sd.slideNum}`,
+                templateId: `${tpl.id}_s${sd.slideNum}`,
+                templateVersion: tpl.version,
+                title: `${tpl.title} (${sd.titleMod})`,
+                stage: tpl.stage,
+                stageLabel: tpl.stageLabel,
+                dayOffset: tpl.dayOffset,
+                offsetLabel: `${offsetLabel} (Slide ${sd.slideNum}/3)`,
+                scheduledDate,
+                category: tpl.category,
+                deliverableKind: tpl.deliverableKind,
+                purpose: `${tpl.purpose} — Slide ${sd.slideNum} of 3.`,
+                executionMode: tpl.executionMode,
+                deliveryNature: tpl.deliveryNature,
+                provenanceLabel: "Individually Downloadable Carousel Slide Master",
+                compositionFamilyId: tpl.compositionFamilyId,
+                primaryDimensions: tpl.primaryDimensions,
+                platformVariants: tpl.platformVariants,
+                carouselSlide: {
+                  slideIndex: sd.slideNum,
+                  totalSlides: 3,
+                  slideRole: sd.slideRole,
+                  chapterTitle: sd.headlineSub,
+                },
+                headline: slideHeadline,
+                subline: slideSubline,
+                caption: `${copyResult.caption} [Slide ${sd.slideNum} of 3]`,
+                hashtags: copyResult.hashtags,
+                cta: copyResult.cta,
+                smartLinkUrl: stageSmartLinkUrl,
+                visualPreviewUrl: rendered.url,
+                visualPreviewWidth: rendered.width,
+                visualPreviewHeight: rendered.height,
+                visualPreviewSha256: rendered.sha256,
+                visualPreviewSizeBytes: rendered.sizeBytes,
+                exportFormats: tpl.exportSpecs.formats,
+                qcPassed: qc.qcPassed,
+                qcChecks: qc.qcChecks,
+                approvalStatus: "pending_approval",
+                versionNumber: 1,
+                internalQcNotes: [
+                  `Renderer: ${rendered.rendererUsed}`,
+                  `Carousel Slide: ${sd.slideNum} of 3`,
+                  `Cover art composited: ${verifiedCoverPath ? "yes" : "no"}`,
+                ],
+                internalPrompt: `CarouselTemplate=${tpl.id}; Slide=${sd.slideNum}/3`,
+                generationModel: "deterministic_engine_v2",
+                aiMetadata: { aiAssisted: false, fallbackUsed: true },
+                artistStatus: "not_started",
+              };
+            })
+          );
+        }
+
+        const headline = cleanGraphicText(
+          interpolateTemplateText(tpl.copyStructure.headlineTemplate, tokens),
+          110
+        );
+        const subline = cleanGraphicText(
+          interpolateTemplateText(tpl.copyStructure.sublineTemplate, tokens),
+          140
+        );
+
+        const rendered = await renderCampaignGraphicToPngAsync({
+          workspaceId: release.workspaceId,
+          releaseId: release.id,
+          template: tpl,
+          headline,
+          subline,
+          artistName,
+          releaseTitle: release.title,
+          releaseDate: release.releaseDate,
+          genre,
+          offsetLabel,
+          primaryColor: dnaReadiness.primaryColor,
+          secondaryColor: dnaReadiness.secondaryColor,
+          accentColor: dnaReadiness.accentColor,
+          versionNumber: 1,
+          coverPath: verifiedCoverPath,
+          styleSignature: dnaReadiness.styleSignature,
+        });
+
+        const copyResult = buildDeterministicCaptionAndHashtags({
+          template: tpl,
+          release,
+          artistName,
+          genre,
+          smartLinkUrl: stageSmartLinkUrl,
+          headline,
+          subline,
+          lyricExcerpt,
+          sonicDirection: artistDNA?.soundDescription,
+        });
+
+        const qc = runDeliverableQc({
+          template: tpl,
+          release,
+          caption: copyResult.caption,
+          cta: copyResult.cta,
+          visualPreviewUrl: rendered.url,
+          visualWidth: rendered.width,
+          visualHeight: rendered.height,
+          avoidTerms: dnaReadiness.avoidTerms,
+        });
+
+        const storyboard = tpl.storyboardTemplate
+          ? {
+              durationSeconds: tpl.storyboardTemplate.durationSeconds,
+              hookWindow: tpl.storyboardTemplate.hookWindow,
+              shots: tpl.storyboardTemplate.shots.map((shot) => ({
+                ...shot,
+                textOverlay: interpolateTemplateText(shot.textOverlay, tokens),
+              })),
+            }
+          : undefined;
+
+        const formats: Array<"png" | "txt" | "json" | "mp4"> = [...tpl.exportSpecs.formats];
+        let videoStatus: CampaignDeliverableRecord["videoStatus"];
+        let videoHasAudio: boolean | undefined;
+        let videoPreviewUrl: string | undefined;
+
+        if (tpl.deliverableKind === "storyboard") {
+          const videoEligibility = resolveStoryboardVideoEligibility(release);
+          if (verifiedCoverPath && videoEligibility.rightsCleared && videoEligibility.audioPath && ffmpegReady) {
+            const vidRes = await renderVideoDeliverableMp4Async({
+              workspaceId: release.workspaceId,
+              releaseId: release.id,
+              deliverableKey: tpl.key,
+              coverPath: verifiedCoverPath,
+              audioPath: videoEligibility.audioPath,
+              durationSeconds: Math.min(6, tpl.storyboardTemplate?.durationSeconds || 6),
+            });
+            if (vidRes.success && vidRes.publicUrl) {
+              videoStatus = "rendered_mp4";
+              videoHasAudio = true;
+              videoPreviewUrl = vidRes.publicUrl;
+              if (!formats.includes("mp4")) formats.push("mp4");
+            } else {
+              videoStatus = "storyboard_only";
+              videoHasAudio = false;
+            }
+          } else {
+            videoStatus = "storyboard_only";
+            videoHasAudio = false;
+          }
+        }
+
+        const provenanceLabel =
+          tpl.deliveryNature === "storyboard_and_visual_frame"
+            ? videoStatus === "rendered_mp4"
+              ? "Rendered MP4 Video + Storyboard Pack"
+              : "Storyboard & Visual Frame Pack (FFmpeg MP4 Video Pathway Enabled)"
+            : tpl.executionMode === "ai_image_or_copy"
+            ? "AI-Assisted Concept + Deterministic Render"
+            : "Deterministic Template Master Render";
+
+        return [
+          {
+            key: tpl.key,
+            templateId: tpl.id,
             templateVersion: tpl.version,
-            title: `${tpl.title} (${sd.titleMod})`,
+            title: tpl.title,
             stage: tpl.stage,
             stageLabel: tpl.stageLabel,
             dayOffset: tpl.dayOffset,
-            offsetLabel: `${offsetLabel} (Slide ${sd.slideNum}/3)`,
+            offsetLabel,
             scheduledDate,
             category: tpl.category,
             deliverableKind: tpl.deliverableKind,
-            purpose: `${tpl.purpose} — Slide ${sd.slideNum} of 3.`,
+            purpose: tpl.purpose,
             executionMode: tpl.executionMode,
             deliveryNature: tpl.deliveryNature,
-            provenanceLabel: "Individually Downloadable Carousel Slide Master",
+            provenanceLabel,
             compositionFamilyId: tpl.compositionFamilyId,
             primaryDimensions: tpl.primaryDimensions,
             platformVariants: tpl.platformVariants,
-            carouselSlide: {
-              slideIndex: sd.slideNum,
-              totalSlides: 3,
-              slideRole: sd.slideRole,
-              chapterTitle: sd.headlineSub,
-            },
-            headline: slideHeadline,
-            subline: slideSubline,
-            caption: `${copyResult.caption} [Slide ${sd.slideNum} of 3]`,
+            headline,
+            subline,
+            caption: copyResult.caption,
             hashtags: copyResult.hashtags,
             cta: copyResult.cta,
             smartLinkUrl: stageSmartLinkUrl,
@@ -2278,182 +3687,99 @@ export async function assembleReleaseCampaignPackage(params: {
             visualPreviewHeight: rendered.height,
             visualPreviewSha256: rendered.sha256,
             visualPreviewSizeBytes: rendered.sizeBytes,
-            exportFormats: tpl.exportSpecs.formats,
+            storyboard,
+            videoStatus,
+            videoHasAudio,
+            videoPreviewUrl,
+            exportFormats: formats,
             qcPassed: qc.qcPassed,
             qcChecks: qc.qcChecks,
             approvalStatus: "pending_approval",
             versionNumber: 1,
             internalQcNotes: [
               `Renderer: ${rendered.rendererUsed}`,
-              `Carousel Slide: ${sd.slideNum} of 3`,
               `Cover art composited: ${verifiedCoverPath ? "yes" : "no"}`,
+              `Uniqueness score benchmark: ${uniquenessScore}`,
             ],
-            internalPrompt: `CarouselTemplate=${tpl.id}; Slide=${sd.slideNum}/3`,
+            internalPrompt: `Template=${tpl.id}@${tpl.version}; Family=${tpl.compositionFamilyId}; Genre=${genre}`,
             generationModel: "deterministic_engine_v2",
-            aiMetadata: { aiAssisted: false as boolean, fallbackUsed: true as boolean },
+            aiMetadata: {
+              aiAssisted: false,
+              fallbackUsed: true,
+            },
             artistStatus: "not_started",
-          });
-        }
-        continue;
-      }
-
-      const headline = cleanGraphicText(
-        interpolateTemplateText(tpl.copyStructure.headlineTemplate, tokens),
-        110
-      );
-      const subline = cleanGraphicText(
-        interpolateTemplateText(tpl.copyStructure.sublineTemplate, tokens),
-        140
-      );
-
-      const rendered = await renderCampaignGraphicToPngAsync({
-        workspaceId: release.workspaceId,
-        releaseId: release.id,
-        template: tpl,
-        headline,
-        subline,
+          },
+        ];
+      }),
+      buildPromoPackForReleaseAsync({
+        release,
+        artistDNA,
         artistName,
-        releaseTitle: release.title,
-        releaseDate: release.releaseDate,
         genre,
-        offsetLabel,
+        verifiedCoverPath,
+        verifiedArtistPhotoPath,
         primaryColor: dnaReadiness.primaryColor,
         secondaryColor: dnaReadiness.secondaryColor,
         accentColor: dnaReadiness.accentColor,
-        versionNumber: 1,
-        coverPath: verifiedCoverPath,
+        bgHex: dnaReadiness.bgHex,
         styleSignature: dnaReadiness.styleSignature,
-      });
+        details: initialPromoDetails,
+        existingPromoPack: existingPkg?.promoPack,
+        actor: params.actor,
+      }),
+    ]);
 
-      const aiHookOverride = aiCopy.headlineHooks?.[tpl.key];
-      const copyResult = buildDeterministicCaptionAndHashtags({
-        template: tpl,
-        release,
-        artistName,
-        genre,
-        smartLinkUrl: stageSmartLinkUrl,
-        headline: aiHookOverride ? `${headline} (${String(aiHookOverride).slice(0, 72)})` : headline,
-        subline,
-        lyricExcerpt,
-        sonicDirection: artistDNA?.soundDescription,
-      });
+    const deliverables: CampaignDeliverableRecord[] = renderedGroups.flat();
 
-      const qc = runDeliverableQc({
-        template: tpl,
-        release,
-        caption: copyResult.caption,
-        cta: copyResult.cta,
-        visualPreviewUrl: rendered.url,
-        visualWidth: rendered.width,
-        visualHeight: rendered.height,
-        avoidTerms: dnaReadiness.avoidTerms,
-      });
-
-      const storyboard = tpl.storyboardTemplate
-        ? {
-            durationSeconds: tpl.storyboardTemplate.durationSeconds,
-            hookWindow: tpl.storyboardTemplate.hookWindow,
-            shots: tpl.storyboardTemplate.shots.map((shot) => ({
-              ...shot,
-              textOverlay: interpolateTemplateText(shot.textOverlay, tokens),
-            })),
-          }
-        : undefined;
-
-      const formats: Array<"png" | "txt" | "json" | "mp4"> = [...tpl.exportSpecs.formats];
-      let videoStatus: CampaignDeliverableRecord["videoStatus"];
-      let videoHasAudio: boolean | undefined;
-      let videoPreviewUrl: string | undefined;
-
-      if (tpl.deliverableKind === "storyboard") {
-        const videoEligibility = resolveStoryboardVideoEligibility(release);
-        if (verifiedCoverPath && videoEligibility.rightsCleared && videoEligibility.audioPath && isFfmpegAvailable()) {
-          const vidRes = renderVideoDeliverableMp4({
-            workspaceId: release.workspaceId,
-            releaseId: release.id,
-            deliverableKey: tpl.key,
-            coverPath: verifiedCoverPath,
-            audioPath: videoEligibility.audioPath,
-            durationSeconds: Math.min(6, tpl.storyboardTemplate?.durationSeconds || 6),
+    // Apply Gemini-enriched headline hooks & provenance once parallel copy completes
+    for (const deliv of deliverables) {
+      if (deliv.carouselSlide) continue;
+      const aiHookOverride = aiCopy.headlineHooks?.[deliv.key];
+      if (aiHookOverride) {
+        const tpl = getCampaignTemplateByKey(deliv.key);
+        if (tpl) {
+          const enriched = buildDeterministicCaptionAndHashtags({
+            template: tpl,
+            release,
+            artistName,
+            genre,
+            smartLinkUrl: deliv.smartLinkUrl,
+            headline: `${deliv.headline} (${String(aiHookOverride).slice(0, 72)})`,
+            subline: deliv.subline,
+            lyricExcerpt,
+            sonicDirection: artistDNA?.soundDescription,
           });
-          if (vidRes.success && vidRes.publicUrl) {
-            videoStatus = "rendered_mp4";
-            videoHasAudio = true;
-            videoPreviewUrl = vidRes.publicUrl;
-            if (!formats.includes("mp4")) formats.push("mp4");
-          } else {
-            videoStatus = "storyboard_only";
-            videoHasAudio = false;
-          }
-        } else {
-          videoStatus = "storyboard_only";
-          videoHasAudio = false;
+          deliv.caption = enriched.caption;
+          deliv.hashtags = enriched.hashtags;
         }
       }
-
-      const provenanceLabel =
-        tpl.deliveryNature === "storyboard_and_visual_frame"
-          ? videoStatus === "rendered_mp4"
-            ? "Rendered MP4 Video + Storyboard Pack"
-            : "Storyboard & Visual Frame Pack (FFmpeg MP4 Video Pathway Enabled)"
-          : tpl.executionMode === "ai_image_or_copy" && aiCopy.aiUsed
+      if (deliv.executionMode === "ai_image_or_copy" && deliv.deliveryNature !== "storyboard_and_visual_frame") {
+        deliv.provenanceLabel = aiCopy.aiUsed
           ? "AI-Assisted Concept + Deterministic Render"
           : "Deterministic Template Master Render";
-
-      deliverables.push({
-        key: tpl.key,
-        templateId: tpl.id,
-        templateVersion: tpl.version,
-        title: tpl.title,
-        stage: tpl.stage,
-        stageLabel: tpl.stageLabel,
-        dayOffset: tpl.dayOffset,
-        offsetLabel,
-        scheduledDate,
-        category: tpl.category,
-        deliverableKind: tpl.deliverableKind,
-        purpose: tpl.purpose,
-        executionMode: tpl.executionMode,
-        deliveryNature: tpl.deliveryNature,
-        provenanceLabel,
-        compositionFamilyId: tpl.compositionFamilyId,
-        primaryDimensions: tpl.primaryDimensions,
-        platformVariants: tpl.platformVariants,
-        headline,
-        subline,
-        caption: copyResult.caption,
-        hashtags: copyResult.hashtags,
-        cta: copyResult.cta,
-        smartLinkUrl: stageSmartLinkUrl,
-        visualPreviewUrl: rendered.url,
-        visualPreviewWidth: rendered.width,
-        visualPreviewHeight: rendered.height,
-        visualPreviewSha256: rendered.sha256,
-        visualPreviewSizeBytes: rendered.sizeBytes,
-        storyboard,
-        videoStatus,
-        videoHasAudio,
-        videoPreviewUrl,
-        exportFormats: formats,
-        qcPassed: qc.qcPassed,
-        qcChecks: qc.qcChecks,
-        approvalStatus: "pending_approval",
-        versionNumber: 1,
-        internalQcNotes: [
-          `Renderer: ${rendered.rendererUsed}`,
-          `Cover art composited: ${verifiedCoverPath ? "yes" : "no"}`,
-          `Uniqueness score benchmark: ${uniquenessScore}`,
-        ],
-        internalPrompt: `Template=${tpl.id}@${tpl.version}; Family=${tpl.compositionFamilyId}; Genre=${genre}`,
-        generationModel: aiCopy.aiUsed ? aiCopy.modelUsed : "deterministic_engine_v2",
-        aiMetadata: {
-          aiAssisted: tpl.executionMode === "ai_image_or_copy" && aiCopy.aiUsed,
-          fallbackUsed: !aiCopy.aiUsed,
-          note: aiCopy.note,
-        },
-        artistStatus: "not_started",
-      });
+      }
+      deliv.generationModel = aiCopy.aiUsed ? aiCopy.modelUsed : "deterministic_engine_v2";
+      deliv.aiMetadata = {
+        aiAssisted: deliv.executionMode === "ai_image_or_copy" && aiCopy.aiUsed,
+        fallbackUsed: !aiCopy.aiUsed,
+        note: aiCopy.note,
+      };
     }
+
+    run = db.updateBrainExecutionRun(run.id, {
+      currentStage: "asset_execution",
+      stageLogs: [
+        ...(run.stageLogs || []),
+        {
+          stage: "creative_brief",
+          status: "completed",
+          summary: aiCopy.aiUsed
+            ? `AI brief enriched via ${aiCopy.modelUsed}.`
+            : aiCopy.note || "Deterministic brief synthesized.",
+          at: new Date().toISOString(),
+        },
+      ],
+    });
 
     // Apply timezone-aware non-repetitive rollout scheduler and platform-specific captions
     const scheduleSuggestions = buildRolloutSchedule(
@@ -2487,34 +3813,6 @@ export async function assembleReleaseCampaignPackage(params: {
       deliv.platformCaptions = captionPack.platformCaptions;
       if (deliv.hashtags.length === 0) deliv.hashtags = captionPack.hashtags;
     }
-
-    const verifiedArtistPhotoPath = resolveVerifiedArtistPhotoPath(
-      release.workspaceId,
-      artistDNA,
-      release
-    );
-    const initialPromoDetails = extractPromoDetailsFromContext(
-      release.workspaceId,
-      release,
-      artistDNA,
-      existingPkg?.promoPack?.promoDetails
-    );
-    const promoPack = await buildPromoPackForReleaseAsync({
-      release,
-      artistDNA,
-      artistName,
-      genre,
-      verifiedCoverPath,
-      verifiedArtistPhotoPath,
-      primaryColor: dnaReadiness.primaryColor,
-      secondaryColor: dnaReadiness.secondaryColor,
-      accentColor: dnaReadiness.accentColor,
-      bgHex: dnaReadiness.bgHex,
-      styleSignature: dnaReadiness.styleSignature,
-      details: initialPromoDetails,
-      existingPromoPack: existingPkg?.promoPack,
-      actor: params.actor,
-    });
 
     const sortedDates = deliverables.map((d) => d.scheduledDate).sort();
     const minOffset = Math.min(...deliverables.map((d) => d.dayOffset));
@@ -2730,7 +4028,7 @@ export async function reviewCampaignDeliverable(params: {
       throw err;
     }
     const artistDNA = db.getArtistDNA(release.workspaceId);
-    const verifiedCoverPath = resolveVerifiedCoverPath(release.coverUrl);
+    const verifiedCoverPath = resolveVerifiedCoverPath(release.coverUrl, release);
     const dnaReadiness = evaluateDnaReadiness(release, artistDNA, verifiedCoverPath);
     const nextVersion = (target.versionNumber || 1) + 1;
     const guidance = (params.directionOverride || params.note || target.adjustmentReason || "").trim();
@@ -3257,7 +4555,7 @@ function projectDeliverableForArtist(d: CampaignDeliverableRecord) {
     provenanceLabel: d.provenanceLabel,
     compositionFamilyId: d.compositionFamilyId,
     primaryDimensions: d.primaryDimensions,
-    platformVariants: d.platformVariants,
+    platformVariants: ensureStandardPlatformVariants(d.key, d.platformVariants),
     headline: d.headline,
     subline: d.subline,
     caption: d.caption,
@@ -3557,7 +4855,7 @@ export async function updatePromoPackDetails(params: {
 
   const pkg = release.campaignPackage as ReleaseCampaignPackageRecord;
   const artistDNA = db.getArtistDNA(release.workspaceId);
-  const verifiedCoverPath = resolveVerifiedCoverPath(release.coverUrl);
+  const verifiedCoverPath = resolveVerifiedCoverPath(release.coverUrl, release);
   const verifiedArtistPhotoPath = resolveVerifiedArtistPhotoPath(release.workspaceId, artistDNA, release);
   const dnaReadiness = evaluateDnaReadiness(release, artistDNA, verifiedCoverPath);
   const genre = release.genre || artistDNA?.genre || "Contemporary";
@@ -3663,7 +4961,7 @@ export async function reviewPromoPackPost(params: {
       throw err;
     }
     const artistDNA = db.getArtistDNA(release.workspaceId);
-    const verifiedCoverPath = resolveVerifiedCoverPath(release.coverUrl);
+    const verifiedCoverPath = resolveVerifiedCoverPath(release.coverUrl, release);
     const verifiedArtistPhotoPath = resolveVerifiedArtistPhotoPath(release.workspaceId, artistDNA, release);
     const dnaReadiness = evaluateDnaReadiness(release, artistDNA, verifiedCoverPath);
     const genre = release.genre || artistDNA?.genre || "Contemporary";

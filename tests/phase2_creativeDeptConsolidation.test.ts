@@ -216,6 +216,8 @@ describe("PHASE 2 — CREATIVE DEPARTMENT & CANONICAL RELEASE CONSOLIDATION", ()
         releaseType: "Single",
         genre: "Afrobeats",
         releaseDate: "2026-10-01",
+        coverUrl: "https://cdn.example.test/active-horizons-cover.png",
+        audioUrl: "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA",
       },
     });
     assert.equal(r1.status, 201);
@@ -229,6 +231,8 @@ describe("PHASE 2 — CREATIVE DEPARTMENT & CANONICAL RELEASE CONSOLIDATION", ()
         releaseType: "EP",
         genre: "Soul",
         releaseDate: "2025-05-12",
+        coverUrl: "https://cdn.example.test/archived-tape-cover.png",
+        audioUrl: "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA",
       },
     });
     assert.equal(r2.status, 201);
@@ -281,6 +285,8 @@ describe("PHASE 2 — CREATIVE DEPARTMENT & CANONICAL RELEASE CONSOLIDATION", ()
         releaseType: "Single",
         genre: "R&B",
         releaseDate: "2026-11-20",
+        coverUrl: "https://cdn.example.test/nocturne-glass-cover.png",
+        audioUrl: "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA",
       },
     });
     assert.equal(rel.status, 201);
@@ -364,12 +370,28 @@ describe("PHASE 2 — CREATIVE DEPARTMENT & CANONICAL RELEASE CONSOLIDATION", ()
     const rA = await apiFetch(`/api/workspaces/${wsId}/releases`, {
       method: "POST",
       token: artist.token,
-      body: { title: "Sunrise Tape", artistName: "Tobi Rain", releaseType: "Single", genre: "Afro-Pop", releaseDate: "2026-10-10" },
+      body: {
+        title: "Sunrise Tape",
+        artistName: "Tobi Rain",
+        releaseType: "Single",
+        genre: "Afro-Pop",
+        releaseDate: "2026-10-10",
+        coverUrl: "https://cdn.example.test/sunrise-tape-cover.png",
+        audioUrl: "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA",
+      },
     });
     const rB = await apiFetch(`/api/workspaces/${wsId}/releases`, {
       method: "POST",
       token: artist.token,
-      body: { title: "Moonlight Dub", artistName: "Tobi Rain", releaseType: "Single", genre: "Afro-Pop", releaseDate: "2026-12-01" },
+      body: {
+        title: "Moonlight Dub",
+        artistName: "Tobi Rain",
+        releaseType: "Single",
+        genre: "Afro-Pop",
+        releaseDate: "2026-12-01",
+        coverUrl: "https://cdn.example.test/moonlight-dub-cover.png",
+        audioUrl: "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA",
+      },
     });
     const relAId = rA.json.release.id;
     const relBId = rB.json.release.id;
@@ -467,39 +489,50 @@ describe("PHASE 2 — CREATIVE DEPARTMENT & CANONICAL RELEASE CONSOLIDATION", ()
     });
     assert.equal(promoCreate.status, 201);
 
-    const promoRes = await apiFetch(`/api/workspaces/${wsId}/promotion-deliverables`, {
+    // Un-scoped Evergreen Content Engine call strictly excludes release-owned items
+    const nonRelPromoRes = await apiFetch(`/api/workspaces/${wsId}/promotion-deliverables`, {
       token: artist.token,
     });
-    assert.equal(promoRes.status, 200);
-    assert.equal(promoRes.json.success, true);
+    assert.equal(nonRelPromoRes.status, 200);
+    assert.equal(nonRelPromoRes.json.scope, "non_release");
+    assert.equal(
+      nonRelPromoRes.json.items.some((i: any) => i.title === "Sunrise Cover Proof"),
+      false,
+      "Release-owned deliverable must be excluded from un-scoped Evergreen Content Engine"
+    );
+    assert.equal(
+      nonRelPromoRes.json.items.some((i: any) => i.title === "Moonlight Dub Pre-Save Reel Copy"),
+      false,
+      "Release-owned promo copy must be excluded from un-scoped Evergreen Content Engine"
+    );
 
-    // Never leak internalNotes or internal drafts
-    assert.equal(promoRes.text.includes("SECRET_PRODUCER_NOTE_DO_NOT_LEAK"), false);
-    assert.equal(promoRes.text.includes("INTERNAL_DRAFT_DO_NOT_SHOW"), false);
-    assert.equal(promoRes.text.includes("INTERNAL_SKETCH_SECRET"), false);
-
-    // Reviewable deliverable + approved promo appear cleanly
-    const delivItem = promoRes.json.items.find((i: any) => i.title === "Sunrise Cover Proof");
-    assert.ok(delivItem, "Should include deliverable in CLIENT_REVIEW");
-    assert.equal(delivItem.statusKey, "awaiting_review");
-    assert.equal(delivItem.canReview, true);
-    assert.equal(delivItem.versionNumber, 2);
-
-    const promoItem = promoRes.json.items.find((i: any) => i.title === "Moonlight Dub Pre-Save Reel Copy");
-    assert.ok(promoItem, "Should include approved promo copy item");
-    assert.equal(promoItem.statusKey, "approved");
-
-    // Release filter scopes results accurately
+    // Release-scoped calls return sanitized deliverables & never leak internal notes or drafts
     const filteredA = await apiFetch(
       `/api/workspaces/${wsId}/promotion-deliverables?releaseId=${encodeURIComponent(relAId)}`,
       { token: artist.token }
     );
     assert.equal(filteredA.status, 200);
-    assert.ok(filteredA.json.items.some((i: any) => i.releaseId === relAId));
+    assert.equal(filteredA.text.includes("SECRET_PRODUCER_NOTE_DO_NOT_LEAK"), false);
+    assert.equal(filteredA.text.includes("INTERNAL_DRAFT_DO_NOT_SHOW"), false);
+    assert.equal(filteredA.text.includes("INTERNAL_SKETCH_SECRET"), false);
+    const delivItem = filteredA.json.items.find((i: any) => i.title === "Sunrise Cover Proof");
+    assert.ok(delivItem, "Should include deliverable in CLIENT_REVIEW inside owning release");
+    assert.equal(delivItem.statusKey, "awaiting_review");
+    assert.equal(delivItem.canReview, true);
+    assert.equal(delivItem.versionNumber, 2);
     assert.equal(
       filteredA.json.items.some((i: any) => i.releaseId === relBId),
       false,
       "Release A filter must exclude Release B items"
     );
+
+    const filteredB = await apiFetch(
+      `/api/workspaces/${wsId}/promotion-deliverables?releaseId=${encodeURIComponent(relBId)}`,
+      { token: artist.token }
+    );
+    assert.equal(filteredB.status, 200);
+    const promoItem = filteredB.json.items.find((i: any) => i.title === "Moonlight Dub Pre-Save Reel Copy");
+    assert.ok(promoItem, "Should include approved promo copy item inside owning release");
+    assert.equal(promoItem.statusKey, "approved");
   });
 });

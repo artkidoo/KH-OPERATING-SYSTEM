@@ -886,7 +886,18 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     if (activeWorkspace.identityType !== "artist") {
       throw new Error("Releases are only supported in Artist workspaces.");
     }
-    const res = await api.releases.create(activeWorkspace.id, release);
+    const coverCandidate = String(release.coverUrl || release.coverAssetId || "").trim();
+    const audioCandidate = String(release.audioUrl || (release as any).audioAssetId || release.masterAudioAssetId || "").trim();
+    if (!coverCandidate || /\.svg(?:[?#]|$)|^data:image\/svg\+xml/i.test(coverCandidate)) {
+      throw new Error("Valid raster Cover Artwork (PNG, JPG, or WEBP) is required to create a release.");
+    }
+    if (!audioCandidate) {
+      throw new Error("Valid Master Audio (WAV, MP3, FLAC, M4A, or AAC) is required to create a release.");
+    }
+    const res = await api.releases.create(activeWorkspace.id, {
+      ...release,
+      requireCoreAssets: true,
+    } as Partial<Release>);
     setReleases((prev) => [res.release, ...prev]);
     if (res.release?.id) {
       setActiveReleaseId(res.release.id);

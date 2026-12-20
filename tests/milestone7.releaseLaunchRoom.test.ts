@@ -88,6 +88,8 @@ describe("Milestone 7 — Release Launch Room", () => {
         genre: "Afro-Soul",
         releaseType: "Single",
         releaseDate: "2027-01-15",
+        coverUrl: "https://cdn.example.test/midnight-test-cover.png",
+        audioUrl: "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA",
       },
     });
     assert.equal(release.status, 201);

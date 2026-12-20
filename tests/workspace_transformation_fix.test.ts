@@ -146,6 +146,8 @@ describe("Artist Workspace Transformation & Product Connection Fix", () => {
         releaseDate: "2026-08-20",
         genre: "Alt-R&B",
         status: "planning",
+        coverUrl: "https://cdn.example.com/solstice-drift-cover.png",
+        audioUrl: "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA",
       },
     });
     assert.equal(createRel.status, 201);
@@ -285,8 +287,26 @@ describe("Artist Workspace Transformation & Product Connection Fix", () => {
     assert.ok(Array.isArray(catRes.json.selfServeTools) && catRes.json.selfServeTools.length >= 2);
     for (const prod of catRes.json.products) {
       assert.ok(["included_in_membership", "paid_product", "studio_service"].includes(prod.accessType));
-      assert.ok(["open_tool", "upgrade", "commission"].includes(prod.actionMode));
+      assert.ok(["open_tool", "upgrade", "commission", "locked"].includes(prod.actionMode));
+      assert.ok(["available", "upgrade_required", "locked_admin_approval"].includes(prod.accessState));
       assert.ok(!("internalPrompt" in prod) && !("qcRules" in prod));
+    }
+
+    // Verify Admin approval unlocks eligible Evergreen products for artist workspace
+    const approveEg = await apiFetch(`/api/admin/artwork-studio/workspaces/${workspaceId}/evergreen-access`, {
+      method: "PUT",
+      token: adminToken,
+      body: { engineApproved: true, notes: "Approved for Evergreen Content Engine QA" },
+    });
+    assert.equal(approveEg.status, 200, approveEg.text);
+
+    const catApproved = await apiFetch(`/api/workspaces/${workspaceId}/creative-catalog`, {
+      token: artistToken,
+    });
+    assert.equal(catApproved.status, 200);
+    assert.equal(catApproved.json.evergreenAccess?.engineApproved, true);
+    for (const prod of catApproved.json.products) {
+      assert.ok(["open_tool", "upgrade", "commission"].includes(prod.actionMode));
     }
 
     const docRes = await apiFetch(`/api/workspaces/${workspaceId}/document-catalog`, {
@@ -331,8 +351,9 @@ describe("Artist Workspace Transformation & Product Connection Fix", () => {
     assert.ok(!artistHomeSrc.includes("Ready for Approval"));
     assert.ok(!artistHomeSrc.includes("Recent Updates"));
     assert.ok(artistHomeSrc.includes("resolveCanonicalReleaseCover"));
-    assert.ok(artistHomeSrc.includes("ArtistCareerJourneyView"));
-    assert.ok(artistHomeSrc.includes("ArtistPersonalizedFeedView"));
+    assert.ok(artistHomeSrc.includes("computeFactualReleaseReadiness"));
+    assert.ok(artistHomeSrc.includes("Evergreen Content Engine"));
+    assert.ok(artistHomeSrc.includes("Work Desk"));
 
     const dnaSrc = fs.readFileSync(
       path.join(process.cwd(), "src/components/workspace/ArtistProfileView.tsx"),
@@ -351,7 +372,8 @@ describe("Artist Workspace Transformation & Product Connection Fix", () => {
       path.join(process.cwd(), "src/components/workspace/PromotionDeliverablesView.tsx"),
       "utf8"
     );
-    assert.ok(vaultSrc.includes("dedupePromotionDeliverables"));
+    assert.ok(vaultSrc.includes("Evergreen Content Engine"));
+    assert.ok(vaultSrc.includes("campaign_kit_deliverable"));
 
     const releasesSrc = fs.readFileSync(
       path.join(process.cwd(), "src/components/workspace/ReleasesView.tsx"),

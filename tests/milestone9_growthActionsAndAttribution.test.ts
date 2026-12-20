@@ -117,6 +117,8 @@ describe("Milestone 9 — Growth Action Management & Career Attribution", () => 
         genre: "Soul",
         releaseType: "Single",
         releaseDate: "2027-03-01",
+        coverUrl: "https://cdn.example.test/m9-outsider-cover.png",
+        audioUrl: "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA",
       },
     });
     assert.equal(outRel.status, 201);
@@ -260,7 +262,7 @@ describe("Milestone 9 — Growth Action Management & Career Attribution", () => 
   });
 
   it("completes real milestone actions, rejects fake completion on unresolved state checks (409), and resurfaces if milestone reopens", async () => {
-    const relRes = await apiFetch(`/api/workspaces/${workspaceId}/releases`, {
+    const blockedCreate = await apiFetch(`/api/workspaces/${workspaceId}/releases`, {
       method: "POST",
       token: ownerToken,
       body: {
@@ -271,8 +273,18 @@ describe("Milestone 9 — Growth Action Management & Career Attribution", () => 
         releaseDate: isoDaysFromNow(14),
       },
     });
-    assert.equal(relRes.status, 201);
-    const relId = relRes.json.release.id;
+    assert.equal(blockedCreate.status, 400);
+    assert.equal(blockedCreate.json.code, "RELEASE_CORE_ASSETS_REQUIRED");
+
+    const seededCoverlessDraft = db.createRelease(workspaceId, {
+      title: "Velvet Horizon",
+      artistName: "M9 Artist",
+      genre: "Alt-R&B",
+      releaseType: "Single",
+      releaseDate: isoDaysFromNow(14),
+      status: "planning",
+    });
+    const relId = seededCoverlessDraft.id;
 
     // Missing cover action cannot be fake-completed while release has no coverUrl
     const fakeComplete = await apiFetch(
@@ -469,6 +481,7 @@ describe("Milestone 9 — Growth Action Management & Career Attribution", () => 
         releaseDate: "2026-02-01",
         status: "released",
         coverUrl: "https://cdn.example.test/sideb-cover.jpg",
+        audioUrl: "https://cdn.example.test/sideb-master.mp3",
       },
     });
     assert.equal(relBRes.status, 201);

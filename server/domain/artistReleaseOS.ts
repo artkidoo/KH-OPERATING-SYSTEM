@@ -726,16 +726,42 @@ export function canRequestReleaseAsset(
 
   const isCover = isCoverArtworkRequest(reqInput);
   if (isCover) {
+    const activeCoverRequest = requests.find((r) => {
+      if (r.workspaceId !== release.workspaceId) return false;
+      const reqRelId = r.releaseId || (r as any).metadata?.releaseId;
+      if (reqRelId !== release.id) return false;
+      if (
+        !isCoverArtworkRequest({
+          serviceId: r.serviceId,
+          serviceName: r.serviceName,
+          requestType: r.requestType,
+          releaseAssetKey: r.releaseAssetKey,
+          metadata: (r as any).metadata,
+        })
+      ) {
+        return false;
+      }
+      if (r.status === "cancelled" || r.status === "completed") return false;
+      const linkedJob = jobs.find((j) => j.requestId === r.id);
+      const effectiveLifecycle = linkedJob?.status || r.lifecycleStatus || "";
+      if (["APPROVED", "DELIVERED", "CANCELLED"].includes(effectiveLifecycle)) return false;
+      return true;
+    });
     if (
+      activeCoverRequest ||
       coverMilestone.status === "requested" ||
       coverMilestone.status === "in_production" ||
       coverMilestone.status === "awaiting_review" ||
       coverMilestone.status === "revision_requested"
     ) {
+      const detailLabel =
+        activeCoverRequest && coverMilestone.status === "approved"
+          ? "Active Studio Commission"
+          : coverMilestone.label;
       return {
         allowed: false,
         code: "DUPLICATE_ACTIVE_COVER_REQUEST",
-        reason: `An active Cover Artwork request (${coverMilestone.label}) is already in progress for "${release.title}". Review or complete the active commission instead of creating a duplicate.`,
+        reason: `An active Cover Artwork request (${detailLabel}) is already in progress for "${release.title}". Review or complete the active commission instead of creating a duplicate.`,
         coverMilestone,
       };
     }

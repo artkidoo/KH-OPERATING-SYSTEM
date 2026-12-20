@@ -402,24 +402,20 @@ describe("Phase 3 — Production Readiness, Security PoCs & End-to-End Artist Jo
     });
     assert.equal(dnaRes.status, 200);
 
-    // 2. Create Release & Seed Starter Workflow
+    // 2. Seed historical Release Draft & Starter Workflow (preserves Cover-First gate test)
     const releaseDate = new Date(Date.now() + 21 * 86400000).toISOString().split("T")[0];
-    const relRes = await apiFetch(`/api/workspaces/${artistWorkspaceId}/releases`, {
-      method: "POST",
-      token: artistToken,
-      body: {
-        title: "Golden Harmattan",
-        artistName: "Zuri Kora",
-        releaseType: "Single",
-        genre: "Afro-Soul",
-        releaseDate,
-        publicEnabled: true,
-        publicSlug: "golden-harmattan-p3",
-        smartLinks: { spotify: "https://open.spotify.com/track/p3demo" },
-      },
+    const relRecord = db.createRelease(artistWorkspaceId, {
+      title: "Golden Harmattan",
+      artistName: "Zuri Kora",
+      releaseType: "Single",
+      genre: "Afro-Soul",
+      releaseDate,
+      status: "planning",
+      publicEnabled: true,
+      publicSlug: "golden-harmattan-p3",
+      smartLinks: { spotify: "https://open.spotify.com/track/p3demo" },
     });
-    assert.equal(relRes.status, 201);
-    const releaseId = relRes.json.release.id;
+    const releaseId = relRecord.id;
 
     // Cover-First gate blocks social promo commission before cover artwork
     const blockedPromo = await apiFetch(`/api/workspaces/${artistWorkspaceId}/creative-requests`, {

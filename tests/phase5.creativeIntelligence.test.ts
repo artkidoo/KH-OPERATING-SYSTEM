@@ -593,13 +593,23 @@ describe("KeedoHub Phase 5 — Creative Intelligence & Art Direction", () => {
 
     // 5b. Full Artist Release Cover-First + Art Direction -> Client Sanitization -> Approval Memory -> Library Asset Tagging
     const artist = await signupCustomer("e2e-artist@keedohub.test", "artist", "Kofi Echo");
-    const relRes = await apiFetch(`/api/workspaces/${artist.workspace.id}/releases`, {
+    const blockedCreate = await apiFetch(`/api/workspaces/${artist.workspace.id}/releases`, {
       method: "POST",
       token: artist.token,
       body: { title: "Velvet Horizon", artistName: "Kofi Echo", releaseType: "Single", targetReleaseDate: "2027-07-01" },
     });
-    assert.equal(relRes.status, 201);
-    const releaseId = relRes.json.release.id as string;
+    assert.equal(blockedCreate.status, 400);
+    assert.equal(blockedCreate.json.code, "RELEASE_CORE_ASSETS_REQUIRED");
+
+    const seededDraft = db.createRelease(artist.workspace.id, {
+      title: "Velvet Horizon",
+      artistName: "Kofi Echo",
+      releaseType: "Single",
+      releaseDate: "2027-07-01",
+      genre: "Afro-Soul",
+      status: "planning",
+    });
+    const releaseId = seededDraft.id as string;
 
     // Cover-First guard (Phase 3 non-regression): downstream promo blocked 409 before cover is approved
     const blockedPromo = await apiFetch(`/api/workspaces/${artist.workspace.id}/creative-requests`, {

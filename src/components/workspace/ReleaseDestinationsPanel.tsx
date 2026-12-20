@@ -199,7 +199,7 @@ export const ReleaseDestinationsPanel: React.FC<ReleaseDestinationsPanelProps> =
         release.id
       );
       onNotify(
-        `Created ${res.drafts.length} release promo drafts in the Studio Asset Vault.`,
+        `Created ${res.drafts.length} release promo drafts inside this release.`,
         "success"
       );
       await onUpdated();

@@ -361,20 +361,16 @@ describe("Distribution Readiness Preflight Inspector", () => {
   it("evaluates complete Release lifecycle end-to-end with 0 connected accounts: draft -> issues -> full ready", async () => {
     const futureDate = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
 
-    // 1. Create empty Single release
-    const relRes = await apiFetch(`/api/workspaces/${artistWorkspaceId}/releases`, {
-      method: "POST",
-      token: ownerToken,
-      body: {
-        title: "Midnight Echoes",
-        artistName: "Kora Pulse",
-        genre: "Afro-Fusion",
-        releaseType: "Single",
-        releaseDate: futureDate,
-      },
+    // 1. Seed preserved historical Single draft lacking artwork & audio
+    const seededRel = db.createRelease(artistWorkspaceId, {
+      title: "Midnight Echoes",
+      artistName: "Kora Pulse",
+      genre: "Afro-Fusion",
+      releaseType: "Single",
+      releaseDate: futureDate,
+      status: "planning",
     });
-    assert.equal(relRes.status, 201);
-    const releaseId = relRes.json.release.id;
+    const releaseId = seededRel.id;
 
     // Initial check: missing artwork, missing audio, missing compliance, missing splits -> needs_attention
     const initialPreflight = await apiFetch(
@@ -644,6 +640,8 @@ describe("Distribution Readiness Preflight Inspector", () => {
         status: "planning",
         publicEnabled: true,
         upc: "036000291452",
+        coverUrl: "https://cdn.example.com/public-safe-cover.png",
+        audioUrl: "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA",
         splits: {
           isExecuted: true,
           splitsList: [{ name: "Secret Collaborator", role: "Producer", masterPercentage: 100, publishingPercentage: 100 }],

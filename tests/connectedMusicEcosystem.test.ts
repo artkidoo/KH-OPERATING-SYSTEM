@@ -178,6 +178,8 @@ describe("KeedoHub Connected Music Ecosystem (Spotify, Apple Music & YouTube Mus
         releaseType: "Single",
         releaseDate: "2026-12-20",
         genre: "Alt-R&B",
+        coverUrl: "https://cdn.example.test/midnight-signals-cover.png",
+        audioUrl: "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA",
       },
     });
     assert.equal(relRes.status, 201);

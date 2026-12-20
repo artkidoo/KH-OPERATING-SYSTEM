@@ -2,10 +2,11 @@ import React, { useEffect, useMemo, useState, Suspense } from "react";
 import { useWorkspace } from "../../context/WorkspaceContext";
 import { useAuth } from "../../context/AuthContext";
 import { api } from "../../services/api";
-import { ArtistOpportunityItem, ArtistReleasePlan, Release } from "../../types";
-import { resolveCanonicalReleaseCover } from "../../utils/canonicalCover";
+import { ArtistReleasePlan, Release } from "../../types";
 import { resolveCanonicalReleaseLinks } from "../../utils/releaseOperations";
+import { isReleaseOwnedAsset } from "../../utils/assetOwnership";
 import { lazyWithRetry } from "../../utils/lazyWithRetry";
+import { AttentionBeacon } from "./AttentionBeacon";
 import {
   RequestListSkeleton,
   ReviewRoomSkeleton,
@@ -13,17 +14,13 @@ import {
 } from "../skeletons/ModuleSkeletons";
 import {
   ArrowRight,
-  Award,
   CheckCircle2,
-  Clock,
   Disc3,
   FolderKanban,
   LayoutGrid,
   LibraryBig,
   Plus,
-  Send,
   ShieldCheck,
-  Sparkles,
 } from "lucide-react";
 
 const RequestsView = lazyWithRetry(() =>
@@ -50,17 +47,6 @@ function mapInitialPrimaryTab(tab: MyWorkSubTab): PrimaryWorkTab {
 function mapInitialWorkFilter(tab: MyWorkSubTab): WorkDeskFilter {
   if (tab === "review") return "needs_attention";
   return "active";
-}
-
-interface VaultItemSummary {
-  id: string;
-  title: string;
-  category: string;
-  statusKey: string;
-  statusLabel?: string;
-  releaseId?: string;
-  releaseTitle?: string;
-  previewUrl?: string;
 }
 
 function getReleaseReadinessCounts(release: Release, assetList: any[]): {
@@ -106,18 +92,8 @@ function getReleaseReadinessCounts(release: Release, assetList: any[]): {
   };
 }
 
-function formatCountdown(releaseDate?: string): string {
-  if (!releaseDate) return "Date TBA";
-  const ts = new Date(releaseDate).getTime();
-  if (Number.isNaN(ts)) return releaseDate;
-  const diffDays = Math.ceil((ts - Date.now()) / (1000 * 60 * 60 * 24));
-  if (diffDays > 0) return `T-${diffDays}d`;
-  if (diffDays === 0) return "Drop Day";
-  return `T+${Math.abs(diffDays)}d`;
-}
-
 export function MyWorkView({
-  initialSubTab = "overview",
+  initialSubTab = "work-desk",
   openProject,
   onOpenProject,
   onNotify,
@@ -148,10 +124,8 @@ export function MyWorkView({
     openProject || "__ALL__"
   );
   const [allJobs, setAllJobs] = useState<any[]>([]);
-  const [vaultItems, setVaultItems] = useState<VaultItemSummary[]>([]);
-  const [opportunities, setOpportunities] = useState<ArtistOpportunityItem[]>([]);
+  const [evergreenAwaitingItems, setEvergreenAwaitingItems] = useState<any[]>([]);
   const [releasePlansById, setReleasePlansById] = useState<Record<string, ArtistReleasePlan>>({});
-  const [showCompletedRequests, setShowCompletedRequests] = useState(false);
 
   const primaryTab: PrimaryWorkTab = mapInitialPrimaryTab(subTab);
 
@@ -159,7 +133,12 @@ export function MyWorkView({
     setSubTab(initialSubTab);
     if (initialSubTab === "review") {
       setWorkFilter("needs_attention");
-    } else if (initialSubTab === "overview" || initialSubTab === "requests" || initialSubTab === "projects") {
+    } else if (
+      initialSubTab === "overview" ||
+      initialSubTab === "work-desk" ||
+      initialSubTab === "requests" ||
+      initialSubTab === "projects"
+    ) {
       setWorkFilter("active");
     }
   }, [initialSubTab]);
@@ -173,10 +152,7 @@ export function MyWorkView({
   }, [openProject]);
 
   const activeReleases = useMemo(
-    () =>
-      releases.filter(
-        (r) => !r.archived && r.status !== "cancelled"
-      ),
+    () => releases.filter((r) => !r.archived && r.status !== "cancelled"),
     [releases]
   );
 
@@ -185,15 +161,19 @@ export function MyWorkView({
     const wsId = activeWorkspace?.id;
     if (!wsId) return;
 
+    // Fetch jobs and strictly non-release Evergreen items for review notifications
     Promise.all([
       api.productionJobs.list(wsId).catch(() => ({ jobs: [] })),
       api.promotionDeliverables.list(wsId).catch(() => ({ items: [] })),
-      api.opportunities.list(wsId, { type: "all" }).catch(() => ({ opportunities: [] })),
-    ]).then(([jobsRes, vaultRes, oppRes]) => {
+    ]).then(([jobsRes, evergreenRes]) => {
       if (!active) return;
       setAllJobs(jobsRes.jobs || []);
-      setVaultItems((vaultRes.items || []) as VaultItemSummary[]);
-      setOpportunities(oppRes.opportunities || []);
+      const awaiting = (evergreenRes.items || []).filter(
+        (it: any) =>
+          !it.releaseId &&
+          (it.statusKey === "awaiting_review" || it.statusKey === "revision_requested")
+      );
+      setEvergreenAwaitingItems(awaiting);
     });
 
     return () => {
@@ -237,28 +217,20 @@ export function MyWorkView({
     onNavigateSection?.("releases");
   };
 
-  const jobAwaitingReviewCount = useMemo(
+  const jobsNeedingAction = useMemo(
     () =>
       allJobs.filter(
         (j) =>
           j.status === "CLIENT_REVIEW" ||
           j.status === "REVISION_REQUESTED" ||
           j.status === "AWAITING_CLARIFICATION"
-      ).length,
+      ),
     [allJobs]
   );
 
-  const vaultAwaitingItems = useMemo(
-    () =>
-      vaultItems.filter(
-        (it) => it.statusKey === "awaiting_review" || it.statusKey === "revision_requested"
-      ),
-    [vaultItems]
-  );
-
-  const vaultReadyItems = useMemo(
-    () => vaultItems.filter((it) => it.statusKey === "ready_to_download"),
-    [vaultItems]
+  const completedJobs = useMemo(
+    () => allJobs.filter((j) => j.status === "APPROVED" || j.status === "DELIVERED"),
+    [allJobs]
   );
 
   const releaseCoverProofs = useMemo(
@@ -274,7 +246,7 @@ export function MyWorkView({
   );
 
   const awaitingReviewCount =
-    jobAwaitingReviewCount + vaultAwaitingItems.length + releaseCoverProofs.length;
+    jobsNeedingAction.length + evergreenAwaitingItems.length + releaseCoverProofs.length;
 
   const activeRequests = useMemo(
     () =>
@@ -297,10 +269,11 @@ export function MyWorkView({
     [creativeRequests]
   );
 
-  const visibleLibraryAssets = useMemo(
+  // Strictly non-release delivered creative work & direct uploads
+  const nonReleaseLibraryAssets = useMemo(
     () =>
       assets
-        .filter((a: any) => a.archived !== true && !a.supersededByAssetId)
+        .filter((a: any) => a.archived !== true && !a.supersededByAssetId && !isReleaseOwnedAsset(a))
         .sort((a: any, b: any) =>
           String(b.updatedAt || b.createdAt || "").localeCompare(
             String(a.updatedAt || a.createdAt || "")
@@ -309,14 +282,9 @@ export function MyWorkView({
     [assets]
   );
 
-  const trackedOpportunities = useMemo(
-    () =>
-      opportunities.filter((o) =>
-        ["saved", "in_progress", "submitted"].includes(
-          String(o.applicationState?.status || "")
-        )
-      ),
-    [opportunities]
+  const activeProjects = useMemo(
+    () => projects.filter((p) => p.status !== "completed"),
+    [projects]
   );
 
   const priorityActions = useMemo(() => {
@@ -326,7 +294,7 @@ export function MyWorkView({
       title: string;
       detail: string;
       actionLabel: string;
-      tone: "accent" | "amber" | "emerald";
+      tone: "accent" | "amber";
       onAction: () => void;
     }[] = [];
 
@@ -335,41 +303,38 @@ export function MyWorkView({
         id: `cover-proof-${rel.id}`,
         tag: "Cover Proof",
         title: `Review cover artwork for ${rel.title}`,
-        detail: "Studio cover artwork proof is ready for approval.",
+        detail: "Studio cover artwork proof is ready for approval inside this release.",
         actionLabel: "Review in Release",
         tone: "amber",
         onAction: () => navigateToRelease(rel.id),
       });
     }
 
-    for (const job of allJobs) {
-      if (
-        job.status === "CLIENT_REVIEW" ||
-        job.status === "REVISION_REQUESTED" ||
-        job.status === "AWAITING_CLARIFICATION"
-      ) {
-        list.push({
-          id: `job-${job.id}`,
-          tag: job.status === "AWAITING_CLARIFICATION" ? "Brief Needed" : "Studio Proof",
-          title: job.title || "Deliverable awaiting review",
-          detail:
-            job.status === "AWAITING_CLARIFICATION"
-              ? "KeedoHub Studio asked a clarification question before continuing."
-              : "Inspect delivered proof and approve or request revisions.",
-          actionLabel: "Open Approvals",
-          tone: "amber",
-          onAction: () => setSubTab("review"),
-        });
-      }
+    for (const job of jobsNeedingAction) {
+      list.push({
+        id: `job-${job.id}`,
+        tag: job.status === "AWAITING_CLARIFICATION" ? "Brief Needed" : "Studio Proof",
+        title: job.title || "Deliverable awaiting review",
+        detail:
+          job.status === "AWAITING_CLARIFICATION"
+            ? "KeedoHub Studio asked a clarification question before continuing."
+            : "Inspect delivered proof and approve or request revisions.",
+        actionLabel: "Open Approvals",
+        tone: "amber",
+        onAction: () => {
+          setWorkFilter("needs_attention");
+          setSubTab("review");
+        },
+      });
     }
 
-    for (const v of vaultAwaitingItems.slice(0, 3)) {
+    for (const item of evergreenAwaitingItems.slice(0, 3)) {
       list.push({
-        id: `vault-review-${v.id}`,
-        tag: "Asset Vault",
-        title: v.title,
-        detail: v.releaseTitle ? `Linked to ${v.releaseTitle}` : v.category,
-        actionLabel: "Open Asset Vault",
+        id: `eg-review-${item.id}`,
+        tag: "Evergreen Review",
+        title: item.title,
+        detail: item.category || "Evergreen Content Engine deliverable",
+        actionLabel: "Open Content Engine",
         tone: "amber",
         onAction: () => onNavigateSection?.("promotion-deliverables"),
       });
@@ -388,9 +353,9 @@ export function MyWorkView({
       if (!readiness.hasCover && !coverPaused) {
         list.push({
           id: `missing-cover-${rel.id}`,
-          tag: "Release Blocker",
+          tag: "Release Action",
           title: `${rel.title} needs cover artwork`,
-          detail: "Upload cover art, pick a dropped Studio cover, or request artwork.",
+          detail: "Upload cover art, choose a dropped cover, or request artwork inside the release.",
           actionLabel: "Open Release",
           tone: "accent",
           onAction: () => navigateToRelease(rel.id),
@@ -398,55 +363,33 @@ export function MyWorkView({
       } else if (!readiness.hasAudio) {
         list.push({
           id: `missing-audio-${rel.id}`,
-          tag: "Release Blocker",
+          tag: "Release Action",
           title: `${rel.title} needs master audio`,
-          detail: "Attach track audio to unlock full campaign and rollout checks.",
-          actionLabel: "Upload Audio",
+          detail: "Attach master audio inside this release to unlock rollout checks.",
+          actionLabel: "Open Release",
           tone: "accent",
           onAction: () => navigateToRelease(rel.id),
         });
       }
     }
 
-    for (const v of vaultReadyItems.slice(0, 2)) {
-      list.push({
-        id: `vault-ready-${v.id}`,
-        tag: "Ready Drop",
-        title: v.title,
-        detail: v.releaseTitle
-          ? `Ready to download for ${v.releaseTitle}`
-          : "Ready to download in Studio Asset Vault",
-        actionLabel: "Download in Vault",
-        tone: "emerald",
-        onAction: () => onNavigateSection?.("promotion-deliverables"),
-      });
-    }
-
     return list.slice(0, 6);
   }, [
     releaseCoverProofs,
-    allJobs,
-    vaultAwaitingItems,
-    vaultReadyItems,
+    jobsNeedingAction,
+    evergreenAwaitingItems,
     activeReleases,
     assets,
     releasePlansById,
   ]);
 
-  const completedAndDeliveredCount = useMemo(
-    () =>
-      allJobs.filter((j) => j.status === "APPROVED" || j.status === "DELIVERED").length +
-      completedRequests.length,
-    [allJobs, completedRequests.length]
-  );
-
-  const inProgressCount = useMemo(
-    () =>
-      allJobs.filter((j) =>
-        ["SUBMITTED", "TRIAGED", "ASSIGNED", "IN_PRODUCTION", "INTERNAL_REVIEW"].includes(j.status)
-      ).length + activeRequests.length,
-    [allJobs, activeRequests.length]
-  );
+  const completedCount = completedJobs.length + completedRequests.length;
+  const activeCount =
+    allJobs.filter((j) =>
+      ["SUBMITTED", "TRIAGED", "ASSIGNED", "IN_PRODUCTION", "INTERNAL_REVIEW"].includes(j.status)
+    ).length +
+    activeRequests.length +
+    activeProjects.length;
 
   const tabs: {
     id: PrimaryWorkTab;
@@ -458,14 +401,14 @@ export function MyWorkView({
     {
       id: "work-desk",
       label: "Work Desk",
-      count: activeRequests.length + awaitingReviewCount + projects.length,
+      count: activeCount + awaitingReviewCount,
       highlight: awaitingReviewCount > 0,
       icon: <LayoutGrid className="w-3.5 h-3.5" />,
     },
     {
       id: "library",
       label: "Library",
-      count: visibleLibraryAssets.length,
+      count: nonReleaseLibraryAssets.length,
       icon: <LibraryBig className="w-3.5 h-3.5" />,
     },
   ];
@@ -477,7 +420,7 @@ export function MyWorkView({
 
   return (
     <div className="space-y-5">
-      {/* Simplified 2-Tab My Work Bar (Work Desk + Library) */}
+      {/* Strictly 2 Primary Tabs: Work Desk & Library */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--bento-border)] pb-3">
         <div className="flex items-center gap-1.5">
           {tabs.map((tab) => {
@@ -491,7 +434,8 @@ export function MyWorkView({
                   if (tab.id === "library") {
                     setSubTab("library");
                   } else {
-                    setSubTab("overview");
+                    setSubTab("work-desk");
+                    if (workFilter === "needs_attention") setSubTab("review");
                   }
                 }}
                 className={`flex items-center gap-1.5 rounded-lg px-3.5 py-2 min-h-[40px] text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
@@ -506,7 +450,7 @@ export function MyWorkView({
                 </span>
                 {showCount && (
                   <span
-                    className={`rounded px-1.5 py-0.5 text-[10px] font-mono tabular-nums shrink-0 ${
+                    className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-mono tabular-nums shrink-0 ${
                       active
                         ? "bg-white/20 text-white"
                         : tab.highlight
@@ -514,7 +458,10 @@ export function MyWorkView({
                         : "text-[var(--bento-subtle)]"
                     }`}
                   >
-                    {tab.count}
+                    {tab.highlight && (
+                      <AttentionBeacon tone={active ? "amber" : "red"} size="xs" />
+                    )}
+                    <span>{tab.count}</span>
                   </span>
                 )}
               </button>
@@ -522,28 +469,28 @@ export function MyWorkView({
           })}
         </div>
 
-        <div className="flex flex-wrap items-center gap-3 text-[11px] font-mono tabular-nums text-[var(--bento-muted)]">
-          <span>Releases: {activeReleases.length}</span>
-          <span>·</span>
-          <span>Active work: {inProgressCount}</span>
-          <span>·</span>
-          <span className={awaitingReviewCount > 0 ? "text-amber-400 font-bold" : ""}>
-            Needs action: {awaitingReviewCount}
-          </span>
-          <span>·</span>
-          <span>Delivered: {completedAndDeliveredCount}</span>
-        </div>
+        <button
+          type="button"
+          onClick={() => {
+            setWorkFilter("active");
+            setSubTab("requests");
+          }}
+          className="inline-flex items-center gap-1.5 rounded-lg bg-theme-accent px-3.5 py-2 min-h-[40px] text-xs font-bold text-white cursor-pointer whitespace-nowrap"
+        >
+          <Plus className="w-3.5 h-3.5" />
+          <span>New Studio Request</span>
+        </button>
       </div>
 
-      {/* Compact Status Filter Strip inside Work Desk */}
+      {/* Filter Bar inside Work Desk: Active | Needs Your Attention | Completed */}
       {primaryTab === "work-desk" && (
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-1.5">
             {(
               [
-                { id: "active", label: "Active", count: inProgressCount + projects.length },
+                { id: "active", label: "Active", count: activeCount },
                 { id: "needs_attention", label: "Needs Your Attention", count: awaitingReviewCount },
-                { id: "completed", label: "Completed", count: completedAndDeliveredCount },
+                { id: "completed", label: "Completed", count: completedCount },
               ] as const
             ).map((flt) => (
               <button
@@ -552,306 +499,166 @@ export function MyWorkView({
                 onClick={() => {
                   setWorkFilter(flt.id);
                   if (flt.id === "needs_attention") setSubTab("review");
-                  else if (flt.id === "completed") setShowCompletedRequests(true);
-                  else setShowCompletedRequests(false);
-                  if (flt.id !== "needs_attention" && subTab === "review") setSubTab("overview");
+                  else setSubTab("work-desk");
                 }}
-                className={`rounded-lg px-2.5 py-1.5 text-[11px] font-bold cursor-pointer whitespace-nowrap ${
-                  workFilter === flt.id
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[11px] font-bold cursor-pointer whitespace-nowrap transition-colors ${
+                  workFilter === flt.id && subTab !== "requests" && subTab !== "projects"
                     ? "bg-[var(--bento-elevated)] border border-[var(--accent-border)] text-[var(--bento-text)]"
                     : "border border-[var(--bento-border)] bg-[var(--bento-card)] text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
                 }`}
               >
-                {flt.label}
-                {flt.count > 0 ? ` (${flt.count})` : ""}
+                {flt.id === "needs_attention" && flt.count > 0 && (
+                  <AttentionBeacon tone="amber" size="xs" />
+                )}
+                <span>
+                  {flt.label}
+                  {flt.count > 0 ? ` (${flt.count})` : ""}
+                </span>
               </button>
             ))}
           </div>
-          <div className="flex items-center gap-1.5">
-            {subTab !== "overview" && (
-              <button
-                type="button"
-                onClick={() => setSubTab("overview")}
-                className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-card)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--bento-muted)] hover:text-[var(--bento-text)] cursor-pointer"
-              >
-                Overview
-              </button>
-            )}
+
+          <div className="flex items-center gap-1.5 text-[11px]">
             <button
               type="button"
               onClick={() => setSubTab("requests")}
-              className="inline-flex items-center gap-1 rounded-lg bg-theme-accent px-3 py-1.5 text-[11px] font-bold text-white cursor-pointer whitespace-nowrap"
+              className={`rounded-lg px-2.5 py-1.5 font-semibold cursor-pointer ${
+                subTab === "requests"
+                  ? "text-[var(--accent-pill-text)] underline"
+                  : "text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
+              }`}
             >
-              <Plus className="w-3 h-3" />
-              <span>New Request</span>
+              Requests{activeRequests.length > 0 ? ` (${activeRequests.length})` : ""}
             </button>
+            {projects.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setSubTab("projects")}
+                className={`rounded-lg px-2.5 py-1.5 font-semibold cursor-pointer ${
+                  subTab === "projects"
+                    ? "text-[var(--accent-pill-text)] underline"
+                    : "text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
+                }`}
+              >
+                Projects ({projects.length})
+              </button>
+            )}
           </div>
         </div>
       )}
 
       {/* ===================================================================== */}
-      {/* TAB 1: CONNECTED ARTIST OS WORK DESK                                  */}
+      {/* TAB 1: WORK DESK (ACTIVE / COMPLETED)                                 */}
       {/* ===================================================================== */}
       {(subTab === "overview" || subTab === "work-desk") && (
-        <div className="workspace-page space-y-6">
-          {/* Header Strip */}
-          <div className="bento-card p-4 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="space-y-1">
-              <p className="font-mono text-[10px] font-bold uppercase tracking-[0.18em] text-[var(--accent-pill-text)]">
-                Artist OS · Live Operations
-              </p>
-              <h1 className="font-['Space_Grotesk'] text-xl sm:text-2xl font-bold text-[var(--bento-text)] tracking-tight">
-                My Work &amp; Release Queue
-              </h1>
-              <p className="text-xs text-[var(--bento-muted)] max-w-2xl">
-                Every release blocker, studio proof, creative request, saved opportunity, and delivered master connected in one operational desk.
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => setSubTab("requests")}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-theme-accent px-4 py-2.5 min-h-[42px] text-xs font-bold text-white cursor-pointer whitespace-nowrap"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>New Studio Request</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => onNavigateSection?.("releases")}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] hover:border-[var(--accent-border)] px-3.5 py-2.5 min-h-[42px] text-xs font-semibold text-[var(--bento-text)] cursor-pointer whitespace-nowrap"
-              >
-                <Disc3 className="w-3.5 h-3.5" />
-                <span>Releases</span>
-              </button>
-            </div>
-          </div>
-
-          {/* 1. Priority Action Queue across Releases, Approvals & Asset Vault */}
-          {workFilter !== "completed" && (
-          <section aria-label="Needs Your Action" className="space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="font-['Space_Grotesk'] text-base font-bold text-[var(--bento-text)]">
-                Needs Your Action ({priorityActions.length})
-              </h2>
-              {awaitingReviewCount > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setSubTab("review")}
-                  className="text-xs font-bold text-[var(--accent-pill-text)] hover:underline cursor-pointer"
-                >
-                  Open Approvals Room →
-                </button>
-              )}
-            </div>
-
-            {priorityActions.length > 0 ? (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                {priorityActions.map((item) => (
-                  <div
-                    key={item.id}
-                    className="bento-card p-4 flex items-center justify-between gap-3"
-                  >
-                    <div className="min-w-0 space-y-1">
-                      <span
-                        className={`font-mono text-[10px] font-bold uppercase tracking-[0.14em] ${
-                          item.tone === "amber"
-                            ? "text-amber-400"
-                            : item.tone === "emerald"
-                            ? "text-emerald-400"
-                            : "text-[var(--accent-pill-text)]"
-                        }`}
+        <div className="workspace-page space-y-5">
+          {workFilter !== "completed" ? (
+            <>
+              {/* Priority Action Queue */}
+              {priorityActions.length > 0 ? (
+                <section aria-label="Needs Your Action" className="space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="font-['Space_Grotesk'] text-base font-bold text-[var(--bento-text)]">
+                      Action Queue ({priorityActions.length})
+                    </h2>
+                    {awaitingReviewCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setWorkFilter("needs_attention");
+                          setSubTab("review");
+                        }}
+                        className="text-xs font-bold text-[var(--accent-pill-text)] hover:underline cursor-pointer"
                       >
-                        {item.tag}
-                      </span>
-                      <h3 className="text-sm font-bold text-[var(--bento-text)] truncate">
-                        {item.title}
-                      </h3>
-                      <p className="text-xs text-[var(--bento-muted)] line-clamp-1">
-                        {item.detail}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={item.onAction}
-                      className="inline-flex items-center gap-1 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] hover:border-[var(--accent-border)] px-3 py-2 min-h-[38px] text-[11px] font-bold text-[var(--bento-text)] cursor-pointer whitespace-nowrap shrink-0"
-                    >
-                      <span>{item.actionLabel}</span>
-                      <ArrowRight className="w-3 h-3" />
-                    </button>
+                        Open Approvals Room →
+                      </button>
+                    )}
                   </div>
-                ))}
-              </div>
-            ) : (
-              <div className="bento-card p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="flex items-center gap-3">
-                  <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
-                  <div>
-                    <p className="text-sm font-bold text-[var(--bento-text)]">
-                      All active approvals and release blockers are clear
-                    </p>
-                    <p className="text-xs text-[var(--bento-muted)]">
-                      Your release assets and studio review queue have no urgent blockers right now.
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => onNavigateSection?.("promotion-deliverables")}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-3.5 py-2 text-xs font-semibold text-[var(--bento-text)] cursor-pointer self-start sm:self-auto whitespace-nowrap"
-                >
-                  <Sparkles className="w-3.5 h-3.5 text-[var(--accent-pill-text)]" />
-                  <span>Studio Asset Vault</span>
-                </button>
-              </div>
-            )}
-          </section>
-          )}
-
-          {/* 2. Connected Release Pipelines */}
-          {workFilter !== "completed" && (
-          <section aria-label="Active Release Pipelines" className="space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="font-['Space_Grotesk'] text-base font-bold text-[var(--bento-text)]">
-                Release Pipelines ({activeReleases.length})
-              </h2>
-              <button
-                type="button"
-                onClick={() => onNavigateSection?.("releases")}
-                className="text-xs font-bold text-[var(--accent-pill-text)] hover:underline cursor-pointer"
-              >
-                Manage All Releases →
-              </button>
-            </div>
-
-            {activeReleases.length > 0 ? (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-                {activeReleases.slice(0, 4).map((rel) => {
-                  const coverRes = resolveCanonicalReleaseCover({ release: rel, assets });
-                  const readiness = getReleaseReadinessCounts(rel, assets);
-                  const plan = releasePlansById[rel.id];
-                  const deliverables = (plan?.deliverables || []).filter((d) => !d.isCoverMilestone);
-                  const readyDeliverables = deliverables.filter(
-                    (d) => d.status === "delivered" || d.status === "approved" || d.status === "awaiting_review"
-                  ).length;
-
-                  return (
-                    <div key={rel.id} className="bento-card p-4 space-y-3">
-                      <div className="flex items-center gap-3.5">
-                        <div className="w-14 h-14 rounded-xl bg-[var(--bento-elevated)] border border-[var(--bento-border)] overflow-hidden shrink-0 flex items-center justify-center">
-                          {coverRes.canonicalUrl ? (
-                            <img
-                              src={coverRes.canonicalUrl}
-                              alt={rel.title}
-                              className="w-full h-full object-cover"
-                            />
-                          ) : (
-                            <Disc3 className="w-6 h-6 text-[var(--bento-muted)]" />
-                          )}
-                        </div>
-                        <div className="min-w-0 flex-1 space-y-0.5">
-                          <div className="flex items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.12em]">
-                            <span className="font-bold text-[var(--accent-pill-text)]">
-                              {rel.releaseType || "Single"}
-                            </span>
-                            <span className="text-[var(--bento-muted)] tabular-nums">
-                              {formatCountdown(rel.releaseDate)}
-                            </span>
-                          </div>
-                          <h3 className="font-['Space_Grotesk'] text-base font-bold text-[var(--bento-text)] truncate">
-                            {rel.title}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    {priorityActions.map((item) => (
+                      <div
+                        key={item.id}
+                        className="bento-card p-4 flex items-center justify-between gap-3"
+                      >
+                        <div className="min-w-0 space-y-1">
+                          <span
+                            className={`font-mono text-[10px] font-bold uppercase tracking-[0.14em] ${
+                              item.tone === "amber"
+                                ? "text-amber-400"
+                                : "text-[var(--accent-pill-text)]"
+                            }`}
+                          >
+                            {item.tag}
+                          </span>
+                          <h3 className="text-sm font-bold text-[var(--bento-text)] truncate">
+                            {item.title}
                           </h3>
-                          <p className="text-[11px] text-[var(--bento-muted)] truncate">
-                            {readiness.hasCover ? "Cover ready" : "Cover needed"} · {readiness.hasAudio ? "Master audio ready" : "Audio needed"}
-                            {deliverables.length > 0
-                              ? ` · ${readyDeliverables}/${deliverables.length} rollout packs ready`
-                              : ""}
+                          <p className="text-xs text-[var(--bento-muted)] line-clamp-1">
+                            {item.detail}
                           </p>
                         </div>
-                      </div>
-
-                      <div className="flex items-center justify-between gap-2 pt-0.5">
-                        <span className="font-mono text-[10px] text-[var(--bento-subtle)] truncate">
-                          {!readiness.hasCover
-                            ? rel.coverStatus === "requested" || rel.coverStatus === "in_production"
-                              ? "Paused: awaiting studio cover"
-                              : "Cover artwork needed"
-                            : !readiness.hasAudio
-                            ? "Master audio needed"
-                            : "Core media attached"}
-                        </span>
                         <button
                           type="button"
-                          onClick={() => navigateToRelease(rel.id)}
-                          className="inline-flex items-center gap-1 rounded-lg bg-[var(--bento-elevated)] hover:border-[var(--accent-border)] border border-[var(--bento-border)] px-3 py-1.5 text-[11px] font-bold text-[var(--bento-text)] cursor-pointer shrink-0"
+                          onClick={item.onAction}
+                          className="inline-flex items-center gap-1 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] hover:border-[var(--accent-border)] px-3 py-2 min-h-[38px] text-[11px] font-bold text-[var(--bento-text)] cursor-pointer whitespace-nowrap shrink-0"
                         >
-                          <span>Open Release</span>
+                          <span>{item.actionLabel}</span>
                           <ArrowRight className="w-3 h-3" />
                         </button>
                       </div>
+                    ))}
+                  </div>
+                </section>
+              ) : (
+                <div className="bento-card p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
+                    <div>
+                      <p className="text-sm font-bold text-[var(--bento-text)]">
+                        Work Desk is clear
+                      </p>
+                      <p className="text-xs text-[var(--bento-muted)]">
+                        No open studio proofs or urgent release blockers right now. Release kits stay inside their owning release.
+                      </p>
                     </div>
-                  );
-                })}
-              </div>
-            ) : (
-              <div className="bento-card p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div className="space-y-1">
-                  <p className="text-sm font-bold text-[var(--bento-text)]">No releases started yet</p>
-                  <p className="text-xs text-[var(--bento-muted)]">
-                    Create a single, EP, or album in Releases to track artwork, audio, and rollout deliverables here.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => onNavigateSection?.("releases")}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-theme-accent px-4 py-2 text-xs font-bold text-white cursor-pointer shrink-0 self-start sm:self-auto"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Create Release</span>
-                </button>
-              </div>
-            )}
-          </section>
-          )}
-
-          {/* 3. Studio Requests & Opportunities Split */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-            {/* Active Studio Requests */}
-            <section aria-label="Studio Requests" className="bento-card p-4 sm:p-5 space-y-3.5">
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <h2 className="font-['Space_Grotesk'] text-base font-bold text-[var(--bento-text)]">
-                    Studio Requests ({activeRequests.length})
-                  </h2>
-                  <p className="text-[11px] text-[var(--bento-muted)]">
-                    Custom artwork, visuals, and briefs linked to your releases.
-                  </p>
-                </div>
-                <div className="flex items-center gap-2">
-                  {completedRequests.length > 0 && (
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
                     <button
                       type="button"
-                      onClick={() => setShowCompletedRequests((v) => !v)}
-                      className="text-[11px] font-semibold text-[var(--bento-muted)] hover:text-[var(--bento-text)] cursor-pointer"
+                      onClick={() => onNavigateSection?.("releases")}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-3.5 py-2 text-xs font-semibold text-[var(--bento-text)] cursor-pointer whitespace-nowrap"
                     >
-                      {showCompletedRequests ? "Active Only" : `History (${completedRequests.length})`}
+                      <Disc3 className="w-3.5 h-3.5" />
+                      <span>Open Releases</span>
                     </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => setSubTab("requests")}
-                    className="text-xs font-bold text-[var(--accent-pill-text)] hover:underline cursor-pointer"
-                  >
-                    Open Desk →
-                  </button>
+                    <button
+                      type="button"
+                      onClick={() => onNavigateSection?.("promotion-deliverables")}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-3.5 py-2 text-xs font-semibold text-[var(--bento-text)] cursor-pointer whitespace-nowrap"
+                    >
+                      <span>Evergreen Engine</span>
+                    </button>
+                  </div>
                 </div>
-              </div>
+              )}
 
-              {(showCompletedRequests ? completedRequests : activeRequests).length > 0 ? (
-                <div className="space-y-2">
-                  {(showCompletedRequests ? completedRequests : activeRequests)
-                    .slice(0, 4)
-                    .map((req) => {
+              {/* Active Studio Requests (only shown when non-empty) */}
+              {activeRequests.length > 0 && (
+                <section aria-label="Active Studio Requests" className="bento-card p-4 sm:p-5 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="font-['Space_Grotesk'] text-base font-bold text-[var(--bento-text)]">
+                      Active Studio Requests ({activeRequests.length})
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={() => setSubTab("requests")}
+                      className="text-xs font-bold text-[var(--accent-pill-text)] hover:underline cursor-pointer"
+                    >
+                      Manage All →
+                    </button>
+                  </div>
+                  <div className="space-y-2">
+                    {activeRequests.slice(0, 6).map((req) => {
                       const linkedRel = releases.find((r) => r.id === req.releaseId);
                       return (
                         <div
@@ -874,7 +681,7 @@ export function MyWorkView({
                                     onClick={() => navigateToRelease(linkedRel.id)}
                                     className="text-[var(--accent-pill-text)] hover:underline cursor-pointer"
                                   >
-                                    Release: {linkedRel.title}
+                                    {linkedRel.title}
                                   </button>
                                 </>
                               )}
@@ -890,149 +697,117 @@ export function MyWorkView({
                         </div>
                       );
                     })}
-                </div>
-              ) : (
-                <div className="rounded-xl border border-dashed border-[var(--bento-border)] p-5 text-center space-y-2">
-                  <Clock className="w-5 h-5 mx-auto text-[var(--bento-subtle)]" />
-                  <p className="text-xs text-[var(--bento-muted)]">
-                    {showCompletedRequests
-                      ? "No delivered request history yet."
-                      : "No open studio requests right now."}
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => setSubTab("requests")}
-                    className="inline-flex items-center gap-1 rounded-lg bg-[var(--bento-elevated)] px-3 py-1.5 text-[11px] font-bold text-[var(--bento-text)] cursor-pointer"
-                  >
-                    <Plus className="w-3 h-3" /> Submit Request
-                  </button>
-                </div>
+                  </div>
+                </section>
               )}
-            </section>
 
-            {/* Saved & Active Career Opportunities */}
-            <section aria-label="Career Opportunities Pipeline" className="bento-card p-4 sm:p-5 space-y-3.5">
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <h2 className="font-['Space_Grotesk'] text-base font-bold text-[var(--bento-text)]">
-                    Opportunities Pipeline ({trackedOpportunities.length})
-                  </h2>
-                  <p className="text-[11px] text-[var(--bento-muted)]">
-                    Saved grants, sync pitches, festivals, and active submissions.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => onNavigateSection?.("opportunities")}
-                  className="text-xs font-bold text-[var(--accent-pill-text)] hover:underline cursor-pointer"
-                >
-                  Open Opportunities →
-                </button>
-              </div>
-
-              {trackedOpportunities.length > 0 ? (
+              {/* Active Projects (only shown when non-empty) */}
+              {activeProjects.length > 0 && (
+                <section aria-label="Active Projects" className="bento-card p-4 sm:p-5 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="font-['Space_Grotesk'] text-base font-bold text-[var(--bento-text)] flex items-center gap-2">
+                      <FolderKanban className="w-4 h-4 text-[var(--accent-pill-text)]" />
+                      <span>Active Projects ({activeProjects.length})</span>
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={() => setSubTab("projects")}
+                      className="text-xs font-bold text-[var(--accent-pill-text)] hover:underline cursor-pointer"
+                    >
+                      Open Projects →
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {activeProjects.slice(0, 4).map((proj) => (
+                      <button
+                        key={proj.id}
+                        type="button"
+                        onClick={() => {
+                          onOpenProject(proj.id);
+                          setSubTab("projects");
+                        }}
+                        className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)]/50 hover:border-[var(--accent-border)] p-3 text-left transition-colors cursor-pointer space-y-1"
+                      >
+                        <p className="text-xs font-bold text-[var(--bento-text)] truncate">{proj.title}</p>
+                        <p className="text-[10px] font-mono uppercase text-[var(--bento-muted)]">
+                          {proj.status?.replace(/_/g, " ") || "Active"}
+                        </p>
+                      </button>
+                    ))}
+                  </div>
+                </section>
+              )}
+            </>
+          ) : (
+            /* COMPLETED FILTER VIEW */
+            <section aria-label="Completed Work" className="bento-card p-4 sm:p-5 space-y-3">
+              <h2 className="font-['Space_Grotesk'] text-base font-bold text-[var(--bento-text)]">
+                Completed Requests &amp; Delivered Jobs ({completedCount})
+              </h2>
+              {completedRequests.length === 0 && completedJobs.length === 0 ? (
+                <p className="text-xs text-[var(--bento-muted)] py-4">
+                  Delivered studio requests and approved production jobs will appear here.
+                </p>
+              ) : (
                 <div className="space-y-2">
-                  {trackedOpportunities.slice(0, 4).map((opp) => (
+                  {completedRequests.map((req) => (
                     <div
-                      key={opp.id}
+                      key={`creq-${req.id}`}
                       className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)]/50 px-3.5 py-2.5 flex items-center justify-between gap-3"
                     >
-                      <div className="min-w-0 space-y-0.5">
+                      <div className="min-w-0">
                         <p className="text-xs font-bold text-[var(--bento-text)] truncate">
-                          {opp.title}
+                          {req.title || req.serviceName}
                         </p>
-                        <p className="text-[10px] font-mono text-[var(--bento-muted)] truncate uppercase">
-                          {String(opp.applicationState?.status || "saved").replace(/_/g, " ")}
-                          {opp.deadline ? ` · Due ${opp.deadline}` : ""}
+                        <p className="text-[10px] font-mono text-emerald-400 uppercase">
+                          Request · {String(req.lifecycleStatus || req.status || "COMPLETED").replace(/_/g, " ")}
                         </p>
                       </div>
                       <button
                         type="button"
-                        onClick={() => onNavigateSection?.("opportunities")}
+                        onClick={() => setSubTab("requests")}
+                        className="text-[11px] font-bold text-[var(--bento-muted)] hover:text-[var(--bento-text)] cursor-pointer shrink-0"
+                      >
+                        View
+                      </button>
+                    </div>
+                  ))}
+                  {completedJobs.map((job) => (
+                    <div
+                      key={`cjob-${job.id}`}
+                      className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)]/50 px-3.5 py-2.5 flex items-center justify-between gap-3"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-[var(--bento-text)] truncate">
+                          {job.title || "Delivered Job"}
+                        </p>
+                        <p className="text-[10px] font-mono text-emerald-400 uppercase">
+                          Job · {String(job.status || "DELIVERED").replace(/_/g, " ")}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (job.releaseId) navigateToRelease(job.releaseId);
+                          else setSubTab("library");
+                        }}
                         className="text-[11px] font-bold text-[var(--accent-pill-text)] hover:underline cursor-pointer shrink-0"
                       >
-                        Continue
+                        {job.releaseId ? "Open Release" : "Open Library"}
                       </button>
                     </div>
                   ))}
                 </div>
-              ) : (
-                <div className="rounded-xl border border-dashed border-[var(--bento-border)] p-5 text-center space-y-2">
-                  <Award className="w-5 h-5 mx-auto text-[var(--bento-subtle)]" />
-                  <p className="text-xs text-[var(--bento-muted)]">
-                    No saved or active opportunities yet. Bookmark matching playlists, grants, or sync calls to track deadlines here.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => onNavigateSection?.("opportunities")}
-                    className="inline-flex items-center gap-1 rounded-lg bg-[var(--bento-elevated)] px-3 py-1.5 text-[11px] font-bold text-[var(--bento-text)] cursor-pointer"
-                  >
-                    Browse Opportunities
-                  </button>
-                </div>
               )}
-            </section>
-          </div>
-
-          {/* 4. Recent Delivered Assets Strip */}
-          {visibleLibraryAssets.length > 0 && (
-            <section aria-label="Recent Delivered Assets" className="space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <h2 className="font-['Space_Grotesk'] text-base font-bold text-[var(--bento-text)]">
-                  Recent Library Masters ({visibleLibraryAssets.length})
-                </h2>
-                <button
-                  type="button"
-                  onClick={() => setSubTab("library")}
-                  className="text-xs font-bold text-[var(--accent-pill-text)] hover:underline cursor-pointer"
-                >
-                  Open Full Library →
-                </button>
-              </div>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                {visibleLibraryAssets.slice(0, 4).map((asset: any) => {
-                  const linkedRel = releases.find((r) => r.id === asset.releaseId);
-                  return (
-                    <button
-                      key={asset.id}
-                      type="button"
-                      onClick={() => setSubTab("library")}
-                      className="text-left bento-card p-2.5 space-y-2 cursor-pointer"
-                    >
-                      <div className="aspect-square rounded-lg bg-[var(--bento-elevated)] overflow-hidden flex items-center justify-center">
-                        {asset.url &&
-                        (String(asset.url).startsWith("data:image/") ||
-                          /\.(png|jpe?g|webp|gif|svg)/i.test(String(asset.url))) ? (
-                          <img
-                            src={asset.url}
-                            alt={asset.title || asset.name}
-                            className="w-full h-full object-cover"
-                          />
-                        ) : (
-                          <LibraryBig className="w-6 h-6 text-[var(--bento-muted)]" />
-                        )}
-                      </div>
-                      <div className="min-w-0">
-                        <p className="text-xs font-bold text-[var(--bento-text)] truncate">
-                          {asset.title || asset.name}
-                        </p>
-                        <p className="text-[10px] font-mono text-[var(--bento-subtle)] truncate">
-                          {linkedRel ? linkedRel.title : asset.category || "Master Asset"}
-                        </p>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
             </section>
           )}
         </div>
       )}
 
       {/* ===================================================================== */}
-      {/* SUB-TABS: REQUESTS / REVIEW & APPROVALS / PROJECTS / LIBRARY          */}
+      {/* SUB-VIEWS: REQUESTS / REVIEW & APPROVALS / PROJECTS / LIBRARY         */}
       {/* ===================================================================== */}
-      {subTab !== "overview" && (
+      {subTab !== "overview" && subTab !== "work-desk" && (
         <Suspense
           fallback={
             subTab === "review" ? (
@@ -1050,15 +825,14 @@ export function MyWorkView({
 
           {subTab === "review" && (
             <div className="space-y-5">
-              {/* Release Cover Proofs & Studio Vault Drops awaiting artist action */}
-              {(releaseCoverProofs.length > 0 || vaultAwaitingItems.length > 0) && (
+              {(releaseCoverProofs.length > 0 || evergreenAwaitingItems.length > 0) && (
                 <div className="bento-card p-4 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <p className="font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-amber-400">
-                      Pending Release &amp; Studio Vault Reviews
+                      Pending Release Cover Proofs &amp; Evergreen Reviews
                     </p>
                     <span className="text-[11px] font-mono text-[var(--bento-muted)]">
-                      {releaseCoverProofs.length + vaultAwaitingItems.length} waiting
+                      {releaseCoverProofs.length + evergreenAwaitingItems.length} waiting
                     </span>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -1072,7 +846,7 @@ export function MyWorkView({
                             Cover Proof: {rel.title}
                           </p>
                           <p className="text-[10px] font-mono text-amber-300">
-                            Ready for artist review in Release
+                            Ready for review inside this release
                           </p>
                         </div>
                         <button
@@ -1084,17 +858,17 @@ export function MyWorkView({
                         </button>
                       </div>
                     ))}
-                    {vaultAwaitingItems.map((v) => (
+                    {evergreenAwaitingItems.map((item) => (
                       <div
-                        key={`rev-vault-${v.id}`}
+                        key={`rev-eg-${item.id}`}
                         className="rounded-xl border border-amber-500/30 bg-amber-500/[0.06] px-3.5 py-2.5 flex items-center justify-between gap-3"
                       >
                         <div className="min-w-0">
                           <p className="text-xs font-bold text-[var(--bento-text)] truncate">
-                            {v.title}
+                            {item.title}
                           </p>
                           <p className="text-[10px] font-mono text-amber-300 truncate">
-                            {v.releaseTitle ? `${v.releaseTitle} · ` : ""}Studio Asset Vault
+                            Evergreen Content Engine
                           </p>
                         </div>
                         <button
@@ -1116,10 +890,10 @@ export function MyWorkView({
                     <div className="workspace-os-glass rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
                       <div>
                         <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--bento-subtle)]">
-                          Inspect Deliverables Review Room
+                          Deliverables Review Room
                         </p>
                         <p className="text-xs text-[var(--bento-muted)]">
-                          Review staging proofs, answer studio brief clarifications, and approve final deliverables.
+                          Review staging proofs, answer studio brief clarifications, and approve deliverables.
                         </p>
                       </div>
                       <select
@@ -1148,29 +922,18 @@ export function MyWorkView({
                 <div className="bento-card rounded-3xl p-10 text-center space-y-3">
                   <ShieldCheck className="w-8 h-8 mx-auto text-[var(--bento-subtle)]" />
                   <h3 className="text-base font-bold text-[var(--bento-text)]">
-                    Review &amp; Approvals Queue
+                    Nothing Waiting for Approval
                   </h3>
                   <p className="text-xs text-[var(--bento-muted)] max-w-md mx-auto">
-                    Once KeedoHub Studio delivers proofs for a release, creative request, or project, you can review versions, leave feedback, and approve finals here.
+                    When KeedoHub Studio delivers proofs for review, you can compare versions, leave notes, and approve them here.
                   </p>
-                  <div className="flex flex-wrap justify-center gap-2 pt-1">
-                    <button
-                      type="button"
-                      onClick={() => setSubTab("requests")}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-theme-accent px-4 py-2 text-xs font-bold text-white cursor-pointer"
-                    >
-                      <Plus className="w-3.5 h-3.5" /> Submit Studio Request
-                    </button>
-                    {onNavigateSection && (
-                      <button
-                        type="button"
-                        onClick={() => onNavigateSection("creative-department")}
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] px-4 py-2 text-xs font-bold text-[var(--bento-text)] cursor-pointer"
-                      >
-                        Open Creative Dept
-                      </button>
-                    )}
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSubTab("requests")}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-theme-accent px-4 py-2 text-xs font-bold text-white cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" /> New Studio Request
+                  </button>
                 </div>
               )}
             </div>
@@ -1185,12 +948,7 @@ export function MyWorkView({
             />
           )}
 
-          {subTab === "library" && (
-            <LibraryView
-              onNotify={onNotify}
-              onOpenVault={() => onNavigateSection?.("promotion-deliverables")}
-            />
-          )}
+          {subTab === "library" && <LibraryView onNotify={onNotify} />}
         </Suspense>
       )}
     </div>

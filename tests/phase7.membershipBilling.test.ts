@@ -595,7 +595,14 @@ describe("Phase 7 — Membership & Customer Experience", () => {
     const relRes = await apiFetch(`/api/workspaces/${artist.workspace.id}/releases`, {
       method: "POST",
       token: artist.token,
-      body: { title: "Solar Echoes", artistName: "Kelechi", releaseType: "Single", status: "planning" },
+      body: {
+        title: "Solar Echoes",
+        artistName: "Kelechi",
+        releaseType: "Single",
+        status: "planning",
+        coverUrl: "https://cdn.example.test/p7-solar-echoes-cover.png",
+        audioUrl: "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA",
+      },
     });
     assert.equal(relRes.status, 201);
 

@@ -183,19 +183,15 @@ describe("Phase 1 — Artist Home Workflow Gating & Next-Action Integrity", () =
   });
 
   it("gates release cover artwork workflow stages accurately and automatically unlocks downstream rollout once approved", async () => {
-    const relRes = await apiFetch(`/api/workspaces/${workspaceId}/releases`, {
-      method: "POST",
-      token: artistToken,
-      body: {
-        title: "Amber Skies",
-        artistName: "Nia Sol",
-        releaseType: "Single",
-        releaseDate: isoDateDaysFromNow(18),
-        genre: "Alternative R&B",
-      },
+    const relRecord = db.createRelease(workspaceId, {
+      title: "Amber Skies",
+      artistName: "Nia Sol",
+      releaseType: "Single",
+      releaseDate: isoDateDaysFromNow(18),
+      genre: "Alternative R&B",
+      status: "planning",
     });
-    assert.equal(relRes.status, 201);
-    const releaseId = relRes.json.release.id;
+    const releaseId = relRecord.id;
 
     // 1. Before cover request: na_release_missing_cover_ exists and plan coverUnlocked is false
     const intel1 = await apiFetch(`/api/workspaces/${workspaceId}/growth/intelligence`, {

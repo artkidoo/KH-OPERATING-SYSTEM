@@ -283,6 +283,8 @@ describe("Artist DNA Simplification — Single Central Profile & Downstream Reus
         title: "Subbass Lanterns",
         releaseType: "single",
         releaseDate: "2027-09-10",
+        coverUrl: "https://cdn.example.test/subbass-cover.png",
+        audioUrl: "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA",
       },
     });
     assert.equal(relRes.status, 201, `Create release failed: ${JSON.stringify(relRes.json)}`);

@@ -147,22 +147,17 @@ describe("RELEASE COVER OPTIONS — REQUEST STUDIO COVER & DROPPED MUSIC COVER A
   it("allows creating a release by requesting Cover Artwork (paused waiting for drop)", async () => {
     const artist = await signupArtist("wait-cover@keedohub.test", "Temson");
 
-    // 1. Create release in planning state without uploading cover or audio
-    const createRel = await apiFetch(`/api/workspaces/${artist.workspaceId}/releases`, {
-      method: "POST",
-      token: artist.token,
-      body: {
-        title: "Silver Rain",
-        artistName: "Temson",
-        releaseType: "Single",
-        genre: "Afro-Soul",
-        releaseDate: "2026-08-15",
-        status: "planning",
-        coverStatus: "not_requested",
-      },
+    // 1. Seed preserved historical release in planning state (pre-asset-gate draft)
+    const historicalDraft = db.createRelease(artist.workspaceId, {
+      title: "Silver Rain",
+      artistName: "Temson",
+      releaseType: "Single",
+      genre: "Afro-Soul",
+      releaseDate: "2026-08-15",
+      status: "planning",
+      coverStatus: "not_requested",
     });
-    assert.equal(createRel.status, 201, createRel.text);
-    const releaseId = createRel.json.release.id as string;
+    const releaseId = historicalDraft.id;
 
     // 2. Submit Cover Artwork request linked to the release
     const reqCover = await apiFetch(`/api/workspaces/${artist.workspaceId}/creative-requests`, {
@@ -285,21 +280,11 @@ describe("RELEASE COVER OPTIONS — REQUEST STUDIO COVER & DROPPED MUSIC COVER A
     assert.equal(availRes.json.covers[0].id, droppedCover.id);
 
     // Create Release 1 & Release 2 for Artist A
-    const rel1Res = await apiFetch(`/api/workspaces/${artistA.workspaceId}/releases`, {
-      method: "POST",
-      token: artistA.token,
-      body: { title: "Midnight Echo", artistName: "Zola", status: "planning" },
-    });
-    assert.equal(rel1Res.status, 201);
-    const rel1Id = rel1Res.json.release.id as string;
+    const rel1 = db.createRelease(artistA.workspaceId, { title: "Midnight Echo", artistName: "Zola", status: "planning", releaseType: "Single", releaseDate: "2026-09-01", genre: "Afro-Soul" });
+    const rel1Id = rel1.id;
 
-    const rel2Res = await apiFetch(`/api/workspaces/${artistA.workspaceId}/releases`, {
-      method: "POST",
-      token: artistA.token,
-      body: { title: "Second Drop", artistName: "Zola", status: "planning" },
-    });
-    assert.equal(rel2Res.status, 201);
-    const rel2Id = rel2Res.json.release.id as string;
+    const rel2 = db.createRelease(artistA.workspaceId, { title: "Second Drop", artistName: "Zola", status: "planning", releaseType: "Single", releaseDate: "2026-09-15", genre: "Afro-Soul" });
+    const rel2Id = rel2.id;
 
     // Cross-workspace or non-cover asset attachment must fail
     const crossTenantRes = await apiFetch(

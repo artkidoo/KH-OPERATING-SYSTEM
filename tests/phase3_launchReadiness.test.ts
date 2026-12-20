@@ -239,7 +239,7 @@ describe("KEEDOHUB PHASE 3 — FINAL EXPERIENCE, INTEGRATION & LAUNCH READINESS"
     assert.equal(dnaRes.status, 200, `Artist DNA update failed: ${dnaRes.text}`);
 
     // 4. Create Release + Attach private MP3 track + Verify draft non-disclosure then explicit public showcase
-    const releaseRes = await apiFetch(`/api/workspaces/${artist.workspace.id}/releases`, {
+    const blockedCreate = await apiFetch(`/api/workspaces/${artist.workspace.id}/releases`, {
       method: "POST",
       token: artist.token,
       body: {
@@ -248,13 +248,23 @@ describe("KEEDOHUB PHASE 3 — FINAL EXPERIENCE, INTEGRATION & LAUNCH READINESS"
         releaseType: "Single",
         genre: "Afro-Soul",
         releaseDate: "2026-11-20",
-        songStory: "Written on a late evening ride across Third Mainland Bridge.",
-        publicEnabled: true,
-        publicSlug: "golden-hour-traffic-nadia",
       },
     });
-    assert.equal(releaseRes.status, 201, `Release create failed: ${releaseRes.text}`);
-    const releaseId = releaseRes.json.release.id as string;
+    assert.equal(blockedCreate.status, 400);
+    assert.equal(blockedCreate.json.code, "RELEASE_CORE_ASSETS_REQUIRED");
+
+    const seededDraft = db.createRelease(artist.workspace.id, {
+      title: "Golden Hour Traffic",
+      artistName: "Nadia Keys",
+      releaseType: "Single",
+      genre: "Afro-Soul",
+      releaseDate: "2026-11-20",
+      songStory: "Written on a late evening ride across Third Mainland Bridge.",
+      publicEnabled: true,
+      publicSlug: "golden-hour-traffic-nadia",
+      status: "draft",
+    });
+    const releaseId = seededDraft.id as string;
 
     // Draft release must stay private (404) even if publicEnabled is pre-set
     const draftPublicCheck = await apiFetch("/api/public/releases/golden-hour-traffic-nadia");

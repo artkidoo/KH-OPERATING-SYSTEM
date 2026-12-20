@@ -230,6 +230,8 @@ describe("KEEDOHUB ARTIST OS WORKSPACE CLEANUP & REFINEMENT", () => {
         title: "ENU WIRE",
         releaseType: "single",
         releaseDate: "2026-09-15",
+        coverUrl: "https://cdn.example.test/enu-wire-cover.png",
+        audioUrl: "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA",
       },
     });
     assert.equal(createRel.status, 201, createRel.text);
@@ -280,9 +282,9 @@ describe("KEEDOHUB ARTIST OS WORKSPACE CLEANUP & REFINEMENT", () => {
     assert.ok(creativeDeptSrc.includes("ArtistOpportunitiesPanel"));
 
     const vaultSrc = read("src/components/workspace/PromotionDeliverablesView.tsx");
-    assert.ok(vaultSrc.includes("Final / Approved"));
+    assert.ok(vaultSrc.includes("Evergreen Content Engine"));
     assert.ok(vaultSrc.includes("BundlePackThumbnail"));
-    assert.ok(vaultSrc.includes("dedupePromotionDeliverables"));
+    assert.ok(vaultSrc.includes("Locked"));
 
     const docsSrc = read("src/components/workspace/DocumentsHub.tsx");
     assert.ok(docsSrc.includes("Contracts & Splits"));

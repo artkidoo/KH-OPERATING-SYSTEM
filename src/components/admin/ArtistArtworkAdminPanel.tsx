@@ -91,6 +91,14 @@ type AdminWorkspaceSummary = {
   name: string;
   artistName: string;
   genre: string;
+  effectiveTier?: "free" | "pro";
+  evergreenAccess?: {
+    engineApproved: boolean;
+    approvedProductIds: string[];
+    revokedProductIds: string[];
+    updatedAt?: string;
+    updatedBy?: string;
+  };
   releaseCount: number;
   projectCount: number;
   releases: Array<{
@@ -1167,6 +1175,161 @@ export const ArtistArtworkAdminPanel: React.FC<{
                 );
               })}
             </div>
+          </div>
+
+          {/* Per-Artist Workspace Evergreen Content Engine Access Control */}
+          <div className="rounded-2xl border border-theme-main bg-theme-card p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-bold text-theme-main flex items-center gap-2">
+                  <Lock className="w-4 h-4 text-theme-accent" />
+                  <span>Artist Workspace Evergreen Access Approvals</span>
+                </h3>
+                <p className="text-xs text-theme-muted">
+                  Enable the Evergreen Content Engine for individual artist workspaces or override access per product. Membership tier eligibility is enforced automatically on the server.
+                </p>
+              </div>
+              <span className="text-[11px] font-mono text-theme-muted">
+                {workspaces.length} workspace{workspaces.length === 1 ? "" : "s"}
+              </span>
+            </div>
+
+            {workspaces.length === 0 ? (
+              <p className="text-xs text-theme-muted">No artist workspaces found.</p>
+            ) : (
+              <div className="space-y-3">
+                {workspaces.map((ws) => {
+                  const access = ws.evergreenAccess || {
+                    engineApproved: false,
+                    approvedProductIds: [],
+                    revokedProductIds: [],
+                  };
+                  const tier = ws.effectiveTier === "pro" ? "pro" : "free";
+                  return (
+                    <div
+                      key={ws.id}
+                      className="rounded-xl border border-theme-main bg-theme-main p-4 space-y-3"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-theme-main truncate">
+                            {ws.artistName || ws.name}
+                          </p>
+                          <p className="text-[10px] font-mono uppercase text-theme-muted">
+                            {ws.name} · Plan: {tier} ·{" "}
+                            {access.engineApproved ? "Engine Enabled" : "Engine Locked"}
+                          </p>
+                        </div>
+                        {canMutate && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              try {
+                                const nextApproved = !access.engineApproved;
+                                const res = await api.adminArtworkStudio.updateWorkspaceEvergreenAccess(
+                                  ws.id,
+                                  { engineApproved: nextApproved }
+                                );
+                                setWorkspaces((prev) =>
+                                  prev.map((row) =>
+                                    row.id === ws.id
+                                      ? { ...row, evergreenAccess: res.evergreenAccess }
+                                      : row
+                                  )
+                                );
+                                setNotice({
+                                  type: "success",
+                                  text: `${ws.name}: Evergreen Content Engine ${
+                                    nextApproved ? "approved" : "locked"
+                                  }.`,
+                                });
+                              } catch (err: any) {
+                                setNotice({
+                                  type: "error",
+                                  text: err?.message || "Failed to update Evergreen access",
+                                });
+                              }
+                            }}
+                            className={`rounded-lg px-3 py-1.5 text-[11px] font-bold cursor-pointer ${
+                              access.engineApproved
+                                ? "bg-amber-500/15 text-amber-400 hover:bg-amber-500/25"
+                                : "bg-emerald-500/15 text-emerald-400 hover:bg-emerald-500/25"
+                            }`}
+                          >
+                            {access.engineApproved ? "Lock Engine" : "Approve Engine"}
+                          </button>
+                        )}
+                      </div>
+
+                      {canMutate && catalogTemplates.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5 pt-2 border-t border-theme-main/50">
+                          {catalogTemplates
+                            .filter((tpl) => tpl.published !== false)
+                            .map((tpl) => {
+                              const explicitlyApproved = access.approvedProductIds.includes(tpl.id);
+                              const explicitlyRevoked = access.revokedProductIds.includes(tpl.id);
+                              const effectiveApproved = explicitlyRevoked
+                                ? false
+                                : access.engineApproved || explicitlyApproved;
+                              return (
+                                <button
+                                  key={`${ws.id}-${tpl.id}`}
+                                  type="button"
+                                  onClick={async () => {
+                                    try {
+                                      const nextApprovedList = effectiveApproved
+                                        ? access.approvedProductIds.filter((id) => id !== tpl.id)
+                                        : Array.from(new Set([...access.approvedProductIds, tpl.id]));
+                                      const nextRevokedList = effectiveApproved
+                                        ? Array.from(new Set([...access.revokedProductIds, tpl.id]))
+                                        : access.revokedProductIds.filter((id) => id !== tpl.id);
+                                      const res =
+                                        await api.adminArtworkStudio.updateWorkspaceEvergreenAccess(
+                                          ws.id,
+                                          {
+                                            approvedProductIds: nextApprovedList,
+                                            revokedProductIds: nextRevokedList,
+                                          }
+                                        );
+                                      setWorkspaces((prev) =>
+                                        prev.map((row) =>
+                                          row.id === ws.id
+                                            ? { ...row, evergreenAccess: res.evergreenAccess }
+                                            : row
+                                        )
+                                      );
+                                      setNotice({
+                                        type: "success",
+                                        text: `${tpl.title} ${
+                                          effectiveApproved ? "revoked" : "approved"
+                                        } for ${ws.name}.`,
+                                      });
+                                    } catch (err: any) {
+                                      setNotice({
+                                        type: "error",
+                                        text: err?.message || "Failed to update product override",
+                                      });
+                                    }
+                                  }}
+                                  className={`rounded-lg px-2 py-1 text-[10px] font-mono cursor-pointer border transition-colors ${
+                                    effectiveApproved
+                                      ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-400"
+                                      : "border-theme-main bg-theme-card text-theme-muted hover:text-theme-main"
+                                  }`}
+                                  title="Click to toggle Admin approval override for this product"
+                                >
+                                  {effectiveApproved ? "✓ " : "× "}
+                                  {tpl.title}
+                                </button>
+                              );
+                            })}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
           <div className="rounded-2xl border border-theme-main bg-theme-card p-5 space-y-3">

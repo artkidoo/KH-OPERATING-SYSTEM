@@ -5,6 +5,7 @@ import { canRequestReleaseAsset, extractReleaseAssetKeyFromInput, validateReleas
 import { buildBrandCreativePlan } from "../domain/brandCreativeOS.js";
 import { generateGeminiContent, getGeminiClient } from "./geminiClient.js";
 import { analyzeAntiRepetition, selectCompositionDirections } from "../domain/creativeIntelligence.js";
+import { deriveArtistStyleSignature, type ArtistStyleSignature, type StyleTypographyMood } from "../domain/artistStyleEngine.js";
 
 // --- Readiness Calculators (Server-Side Source of Truth) ---
 
@@ -1173,6 +1174,33 @@ export function executeBrainTool(params: ExecuteToolParams): BrainActionReceipt 
         const releaseDate = readBoundedString(args.releaseDate, "releaseDate", 40) || new Date(Date.now() + 21 * 86400000).toISOString().split('T')[0];
         const narrative = readBoundedString(args.narrative, "narrative", 2000, { fallback: "Release scheduled via Creative Brain intelligence." }) || "Release scheduled via Creative Brain intelligence.";
 
+        const rawCoverUrl = typeof args.coverUrl === "string" ? args.coverUrl.trim() : "";
+        const rawCoverAssetId = typeof args.coverAssetId === "string" ? args.coverAssetId.trim() : "";
+        const rawAudioUrl = typeof args.audioUrl === "string" ? args.audioUrl.trim() : "";
+        const rawAudioAssetId = typeof args.audioAssetId === "string" ? args.audioAssetId.trim() : "";
+        const ownedCoverAsset = rawCoverAssetId
+          ? db.getAssets(workspaceId).find((a) => a.id === rawCoverAssetId && !a.archived && a.url && !/\.svg(?:[?#]|$)|^data:image\/svg\+xml/i.test(a.url))
+          : undefined;
+        const ownedAudioAsset = rawAudioAssetId
+          ? db.getAssets(workspaceId).find((a) => a.id === rawAudioAssetId && !a.archived && (a.category === "audio" || a.url))
+          : undefined;
+        const hasValidCover =
+          Boolean(ownedCoverAsset) ||
+          (Boolean(rawCoverUrl) &&
+            !/^data:image\/svg\+xml/i.test(rawCoverUrl) &&
+            !/\.svg(?:[?#]|$)/i.test(rawCoverUrl) &&
+            /^(https?:\/\/|\/uploads\/|data:image\/(?:png|jpeg|jpg|webp);base64,)/i.test(rawCoverUrl));
+        const hasValidAudio =
+          Boolean(ownedAudioAsset) ||
+          (Boolean(rawAudioUrl) &&
+            /^(https?:\/\/|\/api\/workspaces\/|data:audio\/(?:wav|x-wav|mpeg|mp3|flac|mp4|aac|m4a);base64,)/i.test(rawAudioUrl));
+        if (!hasValidCover || !hasValidAudio) {
+          throw brainError(
+            "Both Cover Artwork (PNG/JPG/WEBP) and Master Audio (WAV/MP3/FLAC/M4A/AAC) are required to create a release.",
+            400
+          );
+        }
+
         let release: ReleaseRecord;
         try {
           release = db.createRelease(workspaceId, {
@@ -1181,7 +1209,11 @@ export function executeBrainTool(params: ExecuteToolParams): BrainActionReceipt 
             genre,
             releaseType,
             releaseDate,
-            status: 'planning',
+            status: 'in_production',
+            coverUrl: rawCoverUrl || ownedCoverAsset?.url,
+            coverAssetId: ownedCoverAsset?.id,
+            audioUrl: rawAudioUrl || ownedAudioAsset?.url,
+            audioAssetId: ownedAudioAsset?.id,
             narrative,
             phases: [
               {
@@ -2322,5 +2354,492 @@ CORE DIRECTIVES:
       usedMemories: context.retrievedMemories?.transparencySummaries || [],
       potentialMemoryCandidate,
     };
+  }
+
+  public static async generateArtistVisualIdentityDirection(params: {
+    workspaceId: string;
+    references?: string[];
+    evolutionNotes?: string;
+    focusPrompt?: string;
+    seedOffset?: number;
+    artistDNAOverride?: {
+      artistName?: string;
+      stageName?: string;
+      primaryGenre?: string;
+      genre?: string;
+      secondaryGenres?: string[];
+      soundDescription?: string;
+      bio?: string;
+      story?: string;
+      location?: string;
+      goals?: string;
+      thingsToAvoid?: string[];
+      visualMood?: string;
+    };
+  }): Promise<{
+    visualIdentity: {
+      id: string;
+      status: "proposed";
+      directionName: string;
+      directionSummary: string;
+      visualMood: string;
+      themeMode: "dark" | "light";
+      colorPalette: {
+        primary: string;
+        secondary: string;
+        accent: string;
+        canvas: string;
+        ink: string;
+      };
+      typographyDirection: {
+        headingFont: string;
+        bodyFont: string;
+        mood: string;
+        treatmentNotes: string;
+      };
+      imageryRules: string[];
+      compositionRules: string[];
+      avoidRules: string[];
+      groundedSignalsUsed: string[];
+      referencesInput: string[];
+      evolutionNotes?: string;
+      source: "gemini" | "creative_brain_deterministic";
+      generatedAt: string;
+    };
+  }> {
+    const ws = db.getWorkspaceById(params.workspaceId);
+    if (!ws) {
+      throw new Error(`Workspace not found: ${params.workspaceId}`);
+    }
+    const storedDna = (db.getArtistDNA(params.workspaceId) || {}) as Record<string, any>;
+    const ov = params.artistDNAOverride || {};
+    const artistName = String(
+      ov.stageName || ov.artistName || storedDna.stageName || storedDna.artistName || storedDna.artistIdentity || ws.name || "Artist"
+    ).trim();
+    const primaryGenre = String(
+      ov.primaryGenre || ov.genre || storedDna.primaryGenre || storedDna.genre || ws.genreOrNiche || "Contemporary Music"
+    ).trim();
+    const secondaryGenres = Array.isArray(ov.secondaryGenres)
+      ? ov.secondaryGenres.filter(Boolean).slice(0, 6)
+      : Array.isArray(storedDna.secondaryGenres)
+      ? storedDna.secondaryGenres.filter(Boolean).slice(0, 6)
+      : [];
+    const soundDescription = String(ov.soundDescription || storedDna.soundDescription || storedDna.subgenre || "").trim();
+    const bio = String(ov.bio || ov.story || storedDna.bio || storedDna.story || "").trim();
+    const location = String(ov.location || storedDna.location || storedDna.preferences?.location || "").trim();
+    const goals = String(ov.goals || storedDna.goals || "").trim();
+    const avoidInputs = Array.isArray(ov.thingsToAvoid)
+      ? ov.thingsToAvoid.map((s) => String(s || "").trim()).filter(Boolean)
+      : Array.isArray(storedDna.thingsToAvoid)
+      ? storedDna.thingsToAvoid.map((s: any) => String(s || "").trim()).filter(Boolean)
+      : [];
+
+    const existingRefs: string[] = Array.isArray(storedDna.creativeDirection?.references)
+      ? storedDna.creativeDirection.references
+      : Array.isArray(storedDna.visualReferences)
+      ? storedDna.visualReferences
+      : [];
+    const cleanReferences = Array.from(
+      new Set(
+        [
+          ...(Array.isArray(params.references) ? params.references : []),
+          ...existingRefs,
+        ]
+          .map((r) => String(r || "").trim())
+          .filter(Boolean)
+      )
+    ).slice(0, 8);
+
+    const evolutionNotes = String(params.evolutionNotes || "").trim().slice(0, 600);
+    const focusPrompt = String(params.focusPrompt || "").trim().slice(0, 400);
+
+    const activeReleases = db
+      .getReleases(params.workspaceId)
+      .filter((r) => !r.archived && r.status !== "cancelled")
+      .slice(0, 6);
+    const coverCount = activeReleases.filter((r) => Boolean(r.coverUrl || r.coverAssetId)).length;
+    const memories = db.getCreativeMemoryItems(params.workspaceId).slice(0, 8);
+
+    const groundedSignalsUsed: string[] = [];
+    if (artistName) groundedSignalsUsed.push(`Artist identity: ${artistName}`);
+    if (primaryGenre) groundedSignalsUsed.push(`Primary genre: ${primaryGenre}`);
+    if (secondaryGenres.length > 0) groundedSignalsUsed.push(`Secondary sounds: ${secondaryGenres.join(", ")}`);
+    if (soundDescription) groundedSignalsUsed.push("Sonic texture description");
+    if (bio) groundedSignalsUsed.push("Artist biography / story");
+    if (location) groundedSignalsUsed.push(`Location context: ${location}`);
+    if (goals) groundedSignalsUsed.push("Artist career goals");
+    if (activeReleases.length > 0) groundedSignalsUsed.push(`${activeReleases.length} workspace release(s) (${coverCount} with cover artwork)`);
+    if (cleanReferences.length > 0) groundedSignalsUsed.push(`${cleanReferences.length} artist visual reference(s)`);
+    if (evolutionNotes) groundedSignalsUsed.push("Evolution refinement notes");
+
+    const moodHintText = [
+      ov.visualMood,
+      storedDna.visualPersonality,
+      storedDna.visualDirection,
+      soundDescription,
+      evolutionNotes,
+      focusPrompt,
+      cleanReferences.join(" "),
+    ]
+      .filter(Boolean)
+      .join(" ");
+
+    const styleSig: ArtistStyleSignature = deriveArtistStyleSignature({
+      workspaceId: params.workspaceId,
+      releaseId: "artist_visual_identity",
+      artistName,
+      genre: [primaryGenre, ...secondaryGenres].filter(Boolean).join(" "),
+      visualMood: moodHintText,
+      visualVibe: ov.visualMood || storedDna.visualPersonality,
+      seedOffset: typeof params.seedOffset === "number" ? params.seedOffset : 0,
+      customPrimary: storedDna.preferredColours?.primary,
+      customSecondary: storedDna.preferredColours?.secondary,
+      customAccent: storedDna.preferredColours?.accent,
+    });
+
+    const normalizeHex = (raw: unknown, fallback: string): string => {
+      const s = String(raw || "").trim();
+      if (/^#[0-9a-fA-F]{6}$/.test(s)) return s.toUpperCase();
+      return fallback.toUpperCase();
+    };
+
+    const moodFontPair: Record<StyleTypographyMood, { heading: string; body: string; treatment: string }> = {
+      editorial_serif: {
+        heading: "Cormorant Garamond",
+        body: "Plus Jakarta Sans",
+        treatment: "High-contrast serif display titles with crisp neo-grotesque metadata and balanced tracking.",
+      },
+      brutalist_narrow: {
+        heading: "Barlow Condensed",
+        body: "Manrope",
+        treatment: "Tight condensed uppercase release titling paired with tabular technical mono captions.",
+      },
+      swiss_clean: {
+        heading: "Plus Jakarta Sans",
+        body: "Public Sans",
+        treatment: "Architectural grid-aligned type weights with disciplined negative space and zero ornamental script.",
+      },
+      kinetic_club: {
+        heading: "Archivo",
+        body: "DM Sans",
+        treatment: "Bold geometric wide-stance headers with high-contrast night-stage legibility across vertical & square formats.",
+      },
+      warm_analog: {
+        heading: "Fraunces",
+        body: "Public Sans",
+        treatment: "Tactile analog serif headers anchored by grounded utilitarian sans credits.",
+      },
+    };
+
+    const defaultFonts = moodFontPair[styleSig.typographyMood] || moodFontPair.editorial_serif;
+    const defaultImageryRules = [
+      `Anchor ${primaryGenre} releases in tactile framing around ${artistName}${location ? ` (${location})` : ""} without generic stock clichés.`,
+      cleanReferences.length > 0
+        ? `Reflect artist reference motifs: ${cleanReferences.slice(0, 3).join("; ")}.`
+        : `Use ${styleSig.archetypeName} lighting contrast with disciplined negative space for cover & portrait framing.`,
+      coverCount > 0
+        ? `Preserve visual continuity with existing ${coverCount} release artwork(s) while introducing fresh geometric framing per cycle.`
+        : "Keep square 1:1 album cover art focused on a single dominant focal subject free of corner watermarks.",
+    ];
+    const defaultCompositionRules = [
+      `Reserve asymmetric breathing room (${styleSig.motif.replace(/_/g, " ")}) so title lockups never crowd the focal subject.`,
+      "Keep release metadata, dates, and track tags in single-line tabular mono separated from cover focal areas.",
+      "Design key art at 1:1 core ratio first, then adapt clean crop-safe bands for 9:16 reels and 16:9 press banners.",
+    ];
+    const defaultAvoidRules = Array.from(
+      new Set([
+        ...avoidInputs,
+        "No neon rainbow glows or distorted AI watermarks",
+        "No heavy drop-shadow pill badges over artwork",
+        "Never fabricate tour posters, award seals, or invented press quotes",
+      ])
+    ).slice(0, 6);
+
+    let resultSpec = {
+      id: `vi_${Date.now().toString(36)}`,
+      status: "proposed" as const,
+      directionName: `${artistName} · ${styleSig.archetypeName}`,
+      directionSummary: `${styleSig.archetypeName} direction tailored to ${primaryGenre}${secondaryGenres.length ? ` with ${secondaryGenres.slice(0, 2).join(" / ")} nuance` : ""}${evolutionNotes ? ` — evolved with note: ${evolutionNotes.slice(0, 120)}` : ""}.`,
+      visualMood: `${styleSig.archetypeName}${soundDescription ? ` — ${soundDescription.slice(0, 90)}` : ""}`,
+      themeMode: styleSig.themeMode,
+      colorPalette: {
+        primary: styleSig.primaryHex,
+        secondary: styleSig.secondaryHex,
+        accent: styleSig.accentHex,
+        canvas: styleSig.bgHex,
+        ink: styleSig.inkPrimary,
+      },
+      typographyDirection: {
+        headingFont: defaultFonts.heading,
+        bodyFont: defaultFonts.body,
+        mood: styleSig.typographyMood,
+        treatmentNotes: defaultFonts.treatment,
+      },
+      imageryRules: defaultImageryRules,
+      compositionRules: defaultCompositionRules,
+      avoidRules: defaultAvoidRules,
+      groundedSignalsUsed,
+      referencesInput: cleanReferences,
+      ...(evolutionNotes ? { evolutionNotes } : {}),
+      source: "creative_brain_deterministic" as "gemini" | "creative_brain_deterministic",
+      generatedAt: new Date().toISOString(),
+    };
+
+    const ai = this.getClient();
+    if (ai) {
+      try {
+        const verifiedInput = {
+          artistName,
+          primaryGenre,
+          secondaryGenres,
+          location: location || undefined,
+          soundDescription: soundDescription || undefined,
+          bioExcerpt: bio ? bio.slice(0, 500) : undefined,
+          goals: goals ? goals.slice(0, 300) : undefined,
+          releases: activeReleases.map((r) => ({
+            title: r.title,
+            releaseType: r.releaseType,
+            releaseDate: r.releaseDate,
+            hasCover: Boolean(r.coverUrl || r.coverAssetId),
+          })),
+          artistSuppliedReferences: cleanReferences,
+          thingsArtistWantsToAvoid: avoidInputs,
+          evolutionNotes: evolutionNotes || undefined,
+          focusPrompt: focusPrompt || undefined,
+          creativeMemoryNotes: memories.map((m) => m.title).slice(0, 5),
+          baselinePaletteAnchor: {
+            primary: styleSig.primaryHex,
+            secondary: styleSig.secondaryHex,
+            accent: styleSig.accentHex,
+            canvas: styleSig.bgHex,
+            ink: styleSig.inkPrimary,
+          },
+        };
+
+        const responseSchema = {
+          type: "object",
+          properties: {
+            directionName: { type: "string" },
+            directionSummary: { type: "string" },
+            visualMood: { type: "string" },
+            themeMode: { type: "string", enum: ["dark", "light"] },
+            colorPalette: {
+              type: "object",
+              properties: {
+                primary: { type: "string" },
+                secondary: { type: "string" },
+                accent: { type: "string" },
+                canvas: { type: "string" },
+                ink: { type: "string" },
+              },
+              required: ["primary", "secondary", "accent", "canvas", "ink"],
+            },
+            typographyDirection: {
+              type: "object",
+              properties: {
+                headingFont: { type: "string" },
+                bodyFont: { type: "string" },
+                mood: {
+                  type: "string",
+                  enum: ["editorial_serif", "brutalist_narrow", "swiss_clean", "kinetic_club", "warm_analog"],
+                },
+                treatmentNotes: { type: "string" },
+              },
+              required: ["headingFont", "bodyFont", "mood", "treatmentNotes"],
+            },
+            imageryRules: { type: "array", items: { type: "string" } },
+            compositionRules: { type: "array", items: { type: "string" } },
+            avoidRules: { type: "array", items: { type: "string" } },
+          },
+          required: [
+            "directionName",
+            "directionSummary",
+            "visualMood",
+            "themeMode",
+            "colorPalette",
+            "typographyDirection",
+            "imageryRules",
+            "compositionRules",
+            "avoidRules",
+          ],
+        };
+
+        const systemInstruction =
+          "You are KeedoHub Creative Brain's Senior Music Art Director. Synthesize a cohesive, artist-specific visual identity strictly from <verified_artist_signals>. Never invent biography history, venues, labels, collaborations, awards, or release titles not in the input. All hex colors must be exact #RRGGBB values with strong readability contrast between canvas and ink. Keep rules actionable, concrete, and tailored to album covers, social rollout frames, and Evergreen artist briefs.";
+
+        let rawText = "";
+        try {
+          const interaction = await (ai as any).interactions.create({
+            model: "gemini-helium",
+            input: `<verified_artist_signals>\n${JSON.stringify(verifiedInput)}\n</verified_artist_signals>`,
+            system_instruction: systemInstruction,
+            response_format: responseSchema,
+            store: false,
+          });
+          rawText = interaction?.output_text || "";
+          if (!rawText && Array.isArray(interaction?.steps)) {
+            for (const step of interaction.steps) {
+              if (step?.type === "model_output" && Array.isArray(step.content)) {
+                for (const c of step.content) {
+                  if (c?.type === "text" && c.text) rawText += c.text;
+                }
+              }
+            }
+          }
+        } catch {
+          const fallbackResp = await generateGeminiContent({
+            config: {
+              systemInstruction,
+              responseMimeType: "application/json",
+            },
+            contents: [
+              {
+                role: "user",
+                parts: [
+                  {
+                    text: `<verified_artist_signals>\n${JSON.stringify(verifiedInput)}\n</verified_artist_signals>\nReturn JSON with keys: directionName, directionSummary, visualMood, themeMode, colorPalette{primary,secondary,accent,canvas,ink}, typographyDirection{headingFont,bodyFont,mood,treatmentNotes}, imageryRules, compositionRules, avoidRules.`,
+                  },
+                ],
+              },
+            ],
+          });
+          rawText = fallbackResp?.text || "";
+        }
+
+        const jsonMatch =
+          rawText.match(/```json\s*([\s\S]*?)\s*```/) || rawText.match(/(\{[\s\S]*\})/);
+        if (jsonMatch) {
+          const parsed = JSON.parse(jsonMatch[1]);
+          const validList = (arr: unknown, fb: string[]) =>
+            Array.isArray(arr) && arr.length > 0
+              ? arr.map((x) => String(x || "").trim()).filter(Boolean).slice(0, 5)
+              : fb;
+
+          resultSpec = {
+            ...resultSpec,
+            directionName: String(parsed.directionName || resultSpec.directionName).trim().slice(0, 120),
+            directionSummary: String(parsed.directionSummary || resultSpec.directionSummary).trim().slice(0, 480),
+            visualMood: String(parsed.visualMood || resultSpec.visualMood).trim().slice(0, 160),
+            themeMode: parsed.themeMode === "light" ? "light" : "dark",
+            colorPalette: {
+              primary: normalizeHex(parsed.colorPalette?.primary, resultSpec.colorPalette.primary),
+              secondary: normalizeHex(parsed.colorPalette?.secondary, resultSpec.colorPalette.secondary),
+              accent: normalizeHex(parsed.colorPalette?.accent, resultSpec.colorPalette.accent),
+              canvas: normalizeHex(parsed.colorPalette?.canvas, resultSpec.colorPalette.canvas),
+              ink: normalizeHex(parsed.colorPalette?.ink, resultSpec.colorPalette.ink),
+            },
+            typographyDirection: {
+              headingFont: String(parsed.typographyDirection?.headingFont || resultSpec.typographyDirection.headingFont).trim().slice(0, 80),
+              bodyFont: String(parsed.typographyDirection?.bodyFont || resultSpec.typographyDirection.bodyFont).trim().slice(0, 80),
+              mood: ["editorial_serif", "brutalist_narrow", "swiss_clean", "kinetic_club", "warm_analog"].includes(
+                parsed.typographyDirection?.mood
+              )
+                ? parsed.typographyDirection.mood
+                : resultSpec.typographyDirection.mood,
+              treatmentNotes: String(parsed.typographyDirection?.treatmentNotes || resultSpec.typographyDirection.treatmentNotes)
+                .trim()
+                .slice(0, 320),
+            },
+            imageryRules: validList(parsed.imageryRules, resultSpec.imageryRules),
+            compositionRules: validList(parsed.compositionRules, resultSpec.compositionRules),
+            avoidRules: validList(parsed.avoidRules, resultSpec.avoidRules),
+            source: "gemini",
+          };
+        }
+      } catch (err: any) {
+        console.warn("[CreativeBrain VisualIdentity] Falling back to deterministic engine:", err?.message || err);
+      }
+    }
+
+    return { visualIdentity: resultSpec };
+  }
+
+  public static approveArtistVisualIdentityDirection(params: {
+    workspaceId: string;
+    actorName: string;
+    spec: Record<string, any>;
+  }) {
+    const existing = (db.getArtistDNA(params.workspaceId) || {}) as Record<string, any>;
+    const raw = params.spec || {};
+    const normalizeHex = (v: unknown, fallback: string) => {
+      const clean = String(v || "").trim();
+      return /^#[0-9a-fA-F]{6}$/.test(clean) ? clean.toUpperCase() : fallback;
+    };
+    const normalizeList = (v: unknown, max = 6): string[] =>
+      Array.isArray(v)
+        ? v.map((x) => String(x || "").trim()).filter(Boolean).slice(0, max)
+        : typeof v === "string"
+        ? v.split("\n").map((x) => x.trim()).filter(Boolean).slice(0, max)
+        : [];
+
+    const now = new Date().toISOString();
+    const prevPalette = existing.visualIdentity?.colorPalette || existing.preferredColours || {};
+    const approvedSpec = {
+      id: String(raw.id || `vi_${Date.now().toString(36)}`).slice(0, 80),
+      status: "approved" as const,
+      directionName: String(raw.directionName || "Approved Visual Direction").trim().slice(0, 120),
+      directionSummary: String(raw.directionSummary || "").trim().slice(0, 480),
+      visualMood: String(raw.visualMood || "").trim().slice(0, 160),
+      themeMode: raw.themeMode === "light" ? ("light" as const) : ("dark" as const),
+      colorPalette: {
+        primary: normalizeHex(raw.colorPalette?.primary, prevPalette.primary || "#18181B"),
+        secondary: normalizeHex(raw.colorPalette?.secondary, prevPalette.secondary || "#27272A"),
+        accent: normalizeHex(raw.colorPalette?.accent, prevPalette.accent || "#FF1E1E"),
+        canvas: normalizeHex(raw.colorPalette?.canvas, prevPalette.canvas || "#09090B"),
+        ink: normalizeHex(raw.colorPalette?.ink, "#FAFAFA"),
+      },
+      typographyDirection: {
+        headingFont: String(raw.typographyDirection?.headingFont || "Cormorant Garamond").trim().slice(0, 80),
+        bodyFont: String(raw.typographyDirection?.bodyFont || "Plus Jakarta Sans").trim().slice(0, 80),
+        mood: String(raw.typographyDirection?.mood || "editorial_serif").trim().slice(0, 60),
+        treatmentNotes: String(raw.typographyDirection?.treatmentNotes || "").trim().slice(0, 320),
+      },
+      imageryRules: normalizeList(raw.imageryRules, 6),
+      compositionRules: normalizeList(raw.compositionRules, 6),
+      avoidRules: normalizeList(raw.avoidRules, 6),
+      groundedSignalsUsed: normalizeList(raw.groundedSignalsUsed, 12),
+      referencesInput: normalizeList(raw.referencesInput, 8),
+      ...(raw.evolutionNotes ? { evolutionNotes: String(raw.evolutionNotes).trim().slice(0, 600) } : {}),
+      source: raw.source === "gemini" ? ("gemini" as const) : ("creative_brain_deterministic" as const),
+      generatedAt: String(raw.generatedAt || now),
+      approvedAt: now,
+      approvedBy: params.actorName,
+    };
+
+    const updatedDna = db.updateArtistDNA(params.workspaceId, {
+      visualIdentity: approvedSpec,
+    });
+
+    // Store structured visual identity memory in Creative Brain Memory
+    db.createCreativeMemoryItem(params.workspaceId, {
+      category: "identity",
+      scope: "identity",
+      entityType: "identity",
+      entityId: params.workspaceId,
+      entityName: existing.stageName || existing.artistName || "Artist Visual Identity",
+      title: `Approved Visual Identity: ${approvedSpec.directionName}`,
+      content: `${approvedSpec.directionSummary} Palette: ${approvedSpec.colorPalette.primary} / ${approvedSpec.colorPalette.secondary} / ${approvedSpec.colorPalette.accent}. Typography: ${approvedSpec.typographyDirection.headingFont} + ${approvedSpec.typographyDirection.bodyFont}. Imagery: ${approvedSpec.imageryRules.join("; ")}. Avoid: ${approvedSpec.avoidRules.join("; ")}.`,
+      tags: ["visual-identity", "visual", "approved", approvedSpec.typographyDirection.mood],
+      source: "user_explicit",
+      confidence: 100,
+      status: "active",
+      isPinned: true,
+    });
+
+    db.updateCreativeMemory(params.workspaceId, {
+      visualRules: [
+        `Mood: ${approvedSpec.visualMood}`,
+        ...approvedSpec.imageryRules.slice(0, 3),
+        ...approvedSpec.compositionRules.slice(0, 2),
+      ],
+      brandColors: [
+        { name: "Primary", hex: approvedSpec.colorPalette.primary, role: "primary" },
+        { name: "Secondary", hex: approvedSpec.colorPalette.secondary, role: "secondary" },
+        { name: "Accent", hex: approvedSpec.colorPalette.accent, role: "accent" },
+        { name: "Canvas", hex: approvedSpec.colorPalette.canvas, role: "canvas" },
+      ],
+    });
+
+    return { artistDNA: updatedDna, visualIdentity: approvedSpec };
   }
 }

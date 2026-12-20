@@ -105,6 +105,8 @@ describe("Milestone 8 — Artist Growth & Audience Intelligence", () => {
         genre: "Soul",
         releaseType: "Single",
         releaseDate: "2027-02-01",
+        coverUrl: "https://cdn.example.test/outsider-cover.png",
+        audioUrl: "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA",
       },
     });
     assert.equal(outRel.status, 201);
@@ -131,6 +133,8 @@ describe("Milestone 8 — Artist Growth & Audience Intelligence", () => {
         genre: "Alt-R&B",
         releaseType: "Single",
         releaseDate: "2027-04-10",
+        coverUrl: "https://cdn.example.test/solar-drift-cover.png",
+        audioUrl: "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA",
       },
     });
     assert.equal(relRes.status, 201);
@@ -261,6 +265,8 @@ describe("Milestone 8 — Artist Growth & Audience Intelligence", () => {
         genre: "Soul",
         releaseType: "Single",
         releaseDate: "2027-06-01",
+        coverUrl: "https://cdn.example.test/guard-test-cover.png",
+        audioUrl: "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA",
       },
     });
     assert.equal(ownRel.status, 201);

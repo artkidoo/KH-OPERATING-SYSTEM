@@ -1276,6 +1276,38 @@ export interface ReleaseDistributionReadinessReport {
   honestDisclosures: string[];
 }
 
+export interface ArtistVisualIdentitySpec {
+  id: string;
+  status: 'proposed' | 'approved';
+  directionName: string;
+  directionSummary: string;
+  visualMood: string;
+  themeMode: 'dark' | 'light';
+  colorPalette: {
+    primary: string;
+    secondary: string;
+    accent: string;
+    canvas: string;
+    ink: string;
+  };
+  typographyDirection: {
+    headingFont: string;
+    bodyFont: string;
+    mood: string;
+    treatmentNotes: string;
+  };
+  imageryRules: string[];
+  compositionRules: string[];
+  avoidRules: string[];
+  groundedSignalsUsed: string[];
+  referencesInput?: string[];
+  evolutionNotes?: string;
+  source: 'gemini' | 'creative_brain_deterministic';
+  generatedAt: string;
+  approvedAt?: string;
+  approvedBy?: string;
+}
+
 export interface ArtistDNA {
   id?: string;
   workspaceId?: string;
@@ -1328,6 +1360,7 @@ export interface ArtistDNA {
     dos?: string[];
     donts?: string[];
   };
+  visualIdentity?: ArtistVisualIdentitySpec | null;
   // Release Information
   preferredReleaseStyle?: string;
   preferredVisualDirection?: string;

@@ -41,6 +41,7 @@ import {
   getDefaultCanonicalPlan,
 } from "./domain/membershipBilling";
 import type { BillingCurrency, PaymentProviderId } from "./billing/paymentProviders";
+import { EvergreenAccessConfig, normalizeEvergreenAccess } from "./domain/artistProductCatalog";
 import { deletePrivateAudioFile } from "./audio/audioStorage";
 import { deleteStoredCoverFile } from "./audio/imageInspector";
 import { getGeminiTextModel } from "./ai/geminiClient";
@@ -145,6 +146,7 @@ const PROTECTED_SETTINGS_KEYS = new Set([
   "credits",
   "quota",
   "storageLimitMb",
+  "evergreenAccess",
 ]);
 
 const ALLOWED_WORKSPACE_SETTINGS_KEYS = new Set([
@@ -2246,6 +2248,7 @@ export interface ArtistDNARecord {
   audienceDemographics: string;
   voiceAndLanguage: string;
   visualDirection: string;
+  visualIdentity?: Record<string, any> | null;
   contentPillars: string[];
   recurringThemes: string[];
   goals: string;
@@ -4101,6 +4104,56 @@ export class Database {
     ws.updatedAt = new Date().toISOString();
     this.save();
     return ws;
+  }
+
+  public getWorkspaceEvergreenAccess(workspaceId: string): EvergreenAccessConfig {
+    const ws = this.getWorkspaceById(workspaceId);
+    return normalizeEvergreenAccess((ws?.settings as any)?.evergreenAccess);
+  }
+
+  public updateWorkspaceEvergreenAccess(
+    workspaceId: string,
+    patch: Partial<EvergreenAccessConfig>,
+    updatedBy: string
+  ): { workspace: WorkspaceRecord; evergreenAccess: EvergreenAccessConfig } {
+    const ws = this.getWorkspaceById(workspaceId);
+    if (!ws) throw new Error("Workspace not found");
+    const current = normalizeEvergreenAccess((ws.settings as any)?.evergreenAccess);
+    const nextApproved = normalizeEvergreenAccess({
+      engineApproved:
+        typeof patch.engineApproved === "boolean"
+          ? patch.engineApproved
+          : current.engineApproved,
+      approvedProductIds: Array.isArray(patch.approvedProductIds)
+        ? patch.approvedProductIds
+        : current.approvedProductIds,
+      revokedProductIds: Array.isArray(patch.revokedProductIds)
+        ? patch.revokedProductIds
+        : current.revokedProductIds,
+      notes: patch.notes !== undefined ? patch.notes : current.notes,
+      updatedAt: new Date().toISOString(),
+      updatedBy,
+    });
+    // Ensure a product isn't simultaneously in approved and revoked lists
+    if (Array.isArray(patch.approvedProductIds)) {
+      const approvedSet = new Set(nextApproved.approvedProductIds);
+      nextApproved.revokedProductIds = nextApproved.revokedProductIds.filter(
+        (id) => !approvedSet.has(id)
+      );
+    }
+    if (Array.isArray(patch.revokedProductIds)) {
+      const revokedSet = new Set(nextApproved.revokedProductIds);
+      nextApproved.approvedProductIds = nextApproved.approvedProductIds.filter(
+        (id) => !revokedSet.has(id)
+      );
+    }
+    ws.settings = {
+      ...(ws.settings || {}),
+      evergreenAccess: nextApproved,
+    };
+    ws.updatedAt = nextApproved.updatedAt!;
+    this.save();
+    return { workspace: ws, evergreenAccess: nextApproved };
   }
 
   public deleteWorkspace(workspaceId: string, userId: string): boolean {
@@ -16862,6 +16915,70 @@ function applyArtistDnaProfilePatch(dna: ArtistDNARecord, patch: Record<string, 
   if (patch.collaborationNote !== undefined) prefs.collaborationNote = String(patch.collaborationNote || "").trim();
   if (Array.isArray(patch.collaborationRoles)) prefs.collaborationRoles = patch.collaborationRoles;
 
+  if (patch.visualIdentity !== undefined) {
+    if (patch.visualIdentity === null) {
+      dna.visualIdentity = null;
+      delete prefs.visualIdentity;
+    } else if (typeof patch.visualIdentity === "object") {
+      const vi = patch.visualIdentity;
+      dna.visualIdentity = vi;
+      prefs.visualIdentity = vi;
+      if (vi.status === "approved") {
+        if (vi.colorPalette && typeof vi.colorPalette === "object") {
+          prefs.preferredColours = {
+            ...(prefs.preferredColours || {}),
+            primary: vi.colorPalette.primary || prefs.preferredColours?.primary,
+            secondary: vi.colorPalette.secondary || prefs.preferredColours?.secondary,
+            accent: vi.colorPalette.accent || prefs.preferredColours?.accent,
+            canvas: vi.colorPalette.canvas || prefs.preferredColours?.canvas,
+          };
+        }
+        if (vi.typographyDirection && typeof vi.typographyDirection === "object") {
+          prefs.typographyPreferences = {
+            ...(prefs.typographyPreferences || {}),
+            heading: vi.typographyDirection.headingFont || prefs.typographyPreferences?.heading,
+            body: vi.typographyDirection.bodyFont || prefs.typographyPreferences?.body,
+            notes: vi.typographyDirection.treatmentNotes || prefs.typographyPreferences?.notes,
+          };
+          if (vi.typographyDirection.mood) {
+            prefs.typographyMood = vi.typographyDirection.mood;
+          }
+        }
+        if (vi.visualMood) {
+          prefs.visualPersonality = vi.visualMood;
+        }
+        if (vi.directionSummary) {
+          dna.visualDirection = vi.directionSummary;
+          prefs.preferredVisualDirection = vi.directionSummary;
+        }
+        if (vi.themeMode === "dark" || vi.themeMode === "light") {
+          prefs.themeMode = vi.themeMode;
+        }
+        if (Array.isArray(vi.avoidRules) && vi.avoidRules.length > 0) {
+          dna.thingsToAvoid = vi.avoidRules
+            .map((r: unknown) => String(r || "").trim())
+            .filter(Boolean)
+            .slice(0, 12);
+        }
+        if (Array.isArray(vi.imageryRules) || vi.visualMood || vi.directionSummary) {
+          prefs.creativeDirection = {
+            ...(prefs.creativeDirection || {}),
+            visualMood: vi.visualMood || prefs.creativeDirection?.visualMood,
+            preferredImagery: Array.isArray(vi.imageryRules)
+              ? vi.imageryRules.join("; ")
+              : prefs.creativeDirection?.preferredImagery,
+            typographyCharacter:
+              vi.typographyDirection?.headingFont || prefs.creativeDirection?.typographyCharacter,
+            directionNotes: vi.directionSummary || prefs.creativeDirection?.directionNotes,
+            ...(Array.isArray(vi.referencesInput) && vi.referencesInput.length > 0
+              ? { references: vi.referencesInput }
+              : {}),
+          };
+        }
+      }
+    }
+  }
+
   dna.preferences = prefs;
   return dna;
 }
@@ -16955,6 +17072,7 @@ function normalizeArtistDnaRecord(dna: ArtistDNARecord, ws?: WorkspaceRecord): A
     },
     preferredReleaseStyle: prefs.preferredReleaseStyle || "",
     preferredVisualDirection: prefs.preferredVisualDirection || dna.visualDirection || "",
+    visualIdentity: dna.visualIdentity ?? prefs.visualIdentity ?? null,
     recurringCreativePreferences: prefs.recurringCreativePreferences || (dna.recurringThemes || []).join("\n"),
     creativeDirection,
     allowPerReleaseVisualOverride:

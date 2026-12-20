@@ -165,6 +165,8 @@ describe("KeedoHub Pre-Phase-8 Refinement Foundation", () => {
         genre: "Afro-Soul",
         releaseType: "Single",
         releaseDate: "2026-09-15",
+        coverUrl: "https://cdn.example.test/p75-solar-cover.png",
+        audioUrl: "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA",
       },
     });
     assert.equal(relRes.status, 201);
@@ -535,6 +537,8 @@ describe("KeedoHub Pre-Phase-8 Refinement Foundation", () => {
         genre: "Afrobeats",
         releaseType: "Single",
         releaseDate: "2026-10-01",
+        coverUrl: "https://cdn.example.test/p75-quota-cover.png",
+        audioUrl: "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA",
       },
     });
     assert.equal(rel2.status, 201);

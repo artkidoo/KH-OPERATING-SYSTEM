@@ -142,7 +142,7 @@ export function renderVideoDeliverableMp4(params: {
         return {
           success: true,
           outputPath: stored.localPath,
-          publicUrl: stored.publicPath,
+          publicUrl: stored.publicUrl,
           sizeBytes: stored.sizeBytes,
           durationSeconds: duration,
         };
@@ -161,5 +161,86 @@ export function renderVideoDeliverableMp4(params: {
       /* ignore */
     }
     return { success: false, error: err?.message || "Unknown FFmpeg exception" };
+  }
+}
+
+export async function renderVideoDeliverableMp4Async(params: {
+  workspaceId: string;
+  releaseId: string;
+  deliverableKey: string;
+  coverPath: string;
+  audioPath?: string | null;
+  durationSeconds?: number;
+}): Promise<VideoRenderResult> {
+  if (!isFfmpegAvailable()) {
+    return { success: false, error: "FFmpeg binary not available on system PATH" };
+  }
+  if (!params.coverPath || !fs.existsSync(params.coverPath)) {
+    return { success: false, error: "Cover image path does not exist for video rendering" };
+  }
+
+  const duration = params.durationSeconds || 15;
+  const dir = ensureCoverStorageDir();
+  const safeKey = String(params.deliverableKey || "video").replace(/[^a-zA-Z0-9_-]/g, "_");
+  const outFileName = `${params.workspaceId}_${params.releaseId}_${safeKey}_${Date.now()}.mp4`;
+  const tmpOutPath = path.join(dir, `.tmp_${outFileName}`);
+
+  const args: string[] = ["-y", "-loop", "1", "-i", params.coverPath];
+  if (params.audioPath && fs.existsSync(params.audioPath)) {
+    args.push("-stream_loop", "-1", "-i", params.audioPath, "-c:a", "aac", "-b:a", "192k");
+  } else {
+    args.push("-an");
+  }
+
+  args.push(
+    "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2",
+    "-c:v", "libx264",
+    "-tune", "stillimage",
+    "-t", String(duration),
+    "-pix_fmt", "yuv420p",
+    "-movflags", "+faststart",
+    tmpOutPath
+  );
+
+  try {
+    await execFileAsync("ffmpeg", args, { timeout: 30_000, maxBuffer: 8 * 1024 * 1024 });
+    if (fs.existsSync(tmpOutPath)) {
+      const buf = fs.readFileSync(tmpOutPath);
+      try {
+        fs.unlinkSync(tmpOutPath);
+      } catch {
+        /* ignore */
+      }
+      if (buf.length > 1024) {
+        const stored = storeCampaignMediaSync({
+          fileName: outFileName,
+          buffer: buf,
+          contentType: "video/mp4",
+          category: "deliverable",
+          workspaceId: params.workspaceId,
+          releaseId: params.releaseId,
+        });
+        return {
+          success: true,
+          outputPath: stored.localPath,
+          publicUrl: stored.publicUrl,
+          sizeBytes: stored.sizeBytes,
+          durationSeconds: duration,
+        };
+      }
+    }
+    try {
+      if (fs.existsSync(tmpOutPath)) fs.unlinkSync(tmpOutPath);
+    } catch {
+      /* ignore */
+    }
+    return { success: false, error: "FFmpeg did not produce a valid MP4 output" };
+  } catch (err: any) {
+    try {
+      if (fs.existsSync(tmpOutPath)) fs.unlinkSync(tmpOutPath);
+    } catch {
+      /* ignore */
+    }
+    return { success: false, error: err?.message || "FFmpeg async execution failed" };
   }
 }

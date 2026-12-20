@@ -228,6 +228,8 @@ describe("KeedoHub Phase 3 — Artist Release OS & Cover-First Gating", () => {
         releaseType: "EP",
         releaseDate: "2027-06-01",
         genre: "Synthwave",
+        coverUrl: "https://cdn.example.com/neon-horizon-cover.png",
+        audioUrl: "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA",
         phases: [
           { id: "ph_done", phaseName: "Mastering", targetDate: "2027-05-01", status: "completed", completed: true },
           { id: "ph_pending", phaseName: "Teaser Cutdown", targetDate: "2027-05-20", status: "pending", completed: false },
@@ -323,18 +325,15 @@ describe("KeedoHub Phase 3 — Artist Release OS & Cover-First Gating", () => {
     const artist = await signupArtist("artist3@keedohub.test", "Vapor Child");
     const wsId = artist.workspace.id;
 
-    const relRes = await apiFetch(`/api/workspaces/${wsId}/releases`, {
-      method: "POST",
-      token: artist.token,
-      body: {
-        title: "Midnight Drive",
-        artistName: "Vapor Child",
-        releaseType: "Single",
-        releaseDate: "2027-08-01",
-      },
+    const seededRel = db.createRelease(wsId, {
+      title: "Midnight Drive",
+      artistName: "Vapor Child",
+      releaseType: "Single",
+      releaseDate: "2027-08-01",
+      genre: "Synthwave",
+      status: "planning",
     });
-    assert.equal(relRes.status, 201);
-    const releaseId = relRes.json.release.id;
+    const releaseId = seededRel.id;
 
     // 3a. Downstream creative-requests blocked with 409 before cover artwork approval
     const downstreamReq = await apiFetch(`/api/workspaces/${wsId}/creative-requests`, {
@@ -540,6 +539,8 @@ describe("KeedoHub Phase 3 — Artist Release OS & Cover-First Gating", () => {
         releaseDate: "2027-09-10",
         genre: "Ambient",
         targetPlatforms: ["Spotify", "Bandcamp"],
+        coverUrl: "https://cdn.example.com/ambient-dreams-cover.png",
+        audioUrl: "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA",
       },
     });
     assert.equal(relRes.status, 201);
@@ -633,18 +634,15 @@ describe("KeedoHub Phase 3 — Artist Release OS & Cover-First Gating", () => {
     });
     assert.equal(spoofCreate.status, 403);
 
-    const createRes = await apiFetch(`/api/workspaces/${wsId}/releases`, {
-      method: "POST",
-      token: artist.token,
-      body: {
-        title: "Silver Lining",
-        artistName: "Echo Pulse",
-        releaseType: "Single",
-        releaseDate: "2027-10-10",
-      },
+    const seededRel = db.createRelease(wsId, {
+      title: "Silver Lining",
+      artistName: "Echo Pulse",
+      releaseType: "Single",
+      releaseDate: "2027-10-10",
+      genre: "Electronic",
+      status: "planning",
     });
-    assert.equal(createRes.status, 201);
-    const releaseId = createRes.json.release.id;
+    const releaseId = seededRel.id;
 
     // 5b. Spoofing coverStatus or assetKitStatus via PATCH /releases -> 403
     const spoofPatch = await apiFetch(`/api/workspaces/${wsId}/releases/${releaseId}`, {
@@ -746,17 +744,15 @@ describe("KeedoHub Phase 3 — Artist Release OS & Cover-First Gating", () => {
     assert.equal(duplicateCover.json.code, "DUPLICATE_ACTIVE_COVER_REQUEST");
 
     // 5f. Creative Brain request_studio for cover on second release propagates releaseId onto paired production_job
-    const rel2 = await apiFetch(`/api/workspaces/${wsId}/releases`, {
-      method: "POST",
-      token: artist.token,
-      body: {
-        title: "Brain Linked Drop",
-        artistName: "Echo Pulse",
-        releaseType: "Single",
-        releaseDate: "2027-11-11",
-      },
+    const seededRel2 = db.createRelease(wsId, {
+      title: "Brain Linked Drop",
+      artistName: "Echo Pulse",
+      releaseType: "Single",
+      releaseDate: "2027-11-11",
+      genre: "Electronic",
+      status: "planning",
     });
-    assert.equal(rel2.status, 201);
+    const rel2 = { json: { release: seededRel2 } };
 
     const brainCover = await apiFetch(`/api/ai/creative-brain/action`, {
       method: "POST",
@@ -792,6 +788,8 @@ describe("KeedoHub Phase 3 — Artist Release OS & Cover-First Gating", () => {
         artistName: "Kinetix",
         releaseType: "EP",
         releaseDate: "2027-12-05",
+        coverUrl: "https://cdn.example.com/glass-cathedral-cover.png",
+        audioUrl: "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA",
       },
     });
     assert.equal(relRes.status, 201);
@@ -900,6 +898,8 @@ describe("KeedoHub Phase 3 — Artist Release OS & Cover-First Gating", () => {
         artistName: "Artist Alpha",
         releaseType: "Single",
         releaseDate: "2027-07-07",
+        coverUrl: "https://cdn.example.com/protected-cover.png",
+        audioUrl: "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA",
       },
     });
     assert.equal(relRes.status, 201);
@@ -1043,6 +1043,8 @@ describe("KeedoHub Phase 3 — Artist Release OS & Cover-First Gating", () => {
         releaseType: "mixtape",
         releaseDate: "1999-04-20",
         genre: "Lo-Fi Soul",
+        coverUrl: "https://cdn.example.com/archive-sessions-cover.png",
+        audioUrl: "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA",
       },
     });
     assert.equal(mixtapeRes.status, 201);

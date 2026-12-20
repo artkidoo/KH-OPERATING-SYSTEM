@@ -619,6 +619,26 @@ export function extractPreservedIdentityConstants(params: {
       );
     }
   } else {
+    const vi = params.artistDNA?.visualIdentity || params.artistDNA?.preferences?.visualIdentity;
+    if (vi && typeof vi === "object") {
+      const viPalette = [
+        vi.colorPalette?.primary,
+        vi.colorPalette?.secondary,
+        vi.colorPalette?.accent,
+        vi.colorPalette?.canvas,
+      ].filter(Boolean);
+      if (viPalette.length > 0) {
+        constants.push(`Visual Identity Palette (${vi.directionName || vi.status || "active"}): ${viPalette.join(", ")}`);
+      }
+      if (vi.typographyDirection?.headingFont || vi.typographyDirection?.bodyFont) {
+        constants.push(
+          `Visual Identity Typography: ${[vi.typographyDirection.headingFont, vi.typographyDirection.bodyFont].filter(Boolean).join(" / ")}`
+        );
+      }
+      if (Array.isArray(vi.imageryRules) && vi.imageryRules.length > 0) {
+        constants.push(`Visual Identity Imagery: ${vi.imageryRules.slice(0, 2).join("; ")}`);
+      }
+    }
     const pal = params.artistDNA?.preferredColours || params.artistDNA?.colorPalette;
     const palette = [pal?.primary, pal?.secondary, pal?.accent].filter(Boolean);
     if (palette.length > 0) {

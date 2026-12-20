@@ -93,6 +93,8 @@ describe("Wave 1 — Artist Growth Engine (Releases, Content Momentum & Grounded
         releaseType: "Single",
         genre: "Afrobeats",
         releaseDate: "2026-12-28",
+        coverUrl: "https://cdn.example.test/wave1-midnight-cover.png",
+        audioUrl: "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA",
       },
     });
     assert.equal(relRes.status, 201);

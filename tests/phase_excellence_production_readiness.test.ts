@@ -188,6 +188,8 @@ describe("KeedoHub Production Excellence & Deployment Readiness", () => {
         releaseType: "Single",
         releaseDate: "2027-10-15",
         status: "planning",
+        coverUrl: "https://cdn.example.test/solar-odyssey-cover.png",
+        audioUrl: "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA",
       },
     });
     assert.equal(releaseRes.status, 201, `Create release failed: ${releaseRes.text}`);

@@ -179,6 +179,8 @@ describe("KEEDOHUB PHASE 2 — ARTIST PRODUCT & OPERATIONS TRANSFORMATION", () =
         releaseType: "Single",
         genre: "Alt-R&B",
         releaseDate: "2026-10-15",
+        coverUrl: "https://cdn.example.com/harmattan-cover.png",
+        audioUrl: "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA",
         visualDirectionOverride: {
           visualMood: "Monochrome rainwashed neon",
           preferredImagery: "Architectural silhouettes",
@@ -222,6 +224,8 @@ describe("KEEDOHUB PHASE 2 — ARTIST PRODUCT & OPERATIONS TRANSFORMATION", () =
         releaseType: "Single",
         genre: "Afro-Fusion",
         releaseDate: "2026-11-02",
+        coverUrl: "https://cdn.example.com/solar-echoes-cover.png",
+        audioUrl: "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA",
       },
     });
     assert.equal(relRes.status, 201);
@@ -287,13 +291,50 @@ describe("KEEDOHUB PHASE 2 — ARTIST PRODUCT & OPERATIONS TRANSFORMATION", () =
     assert.equal(updateRes.status, 200);
     assert.equal(updateRes.json.contentItem.status, "approved");
 
-    // Artist receives sanitized prepared promo item in Promotion & Deliverables
+    // Artist release-linked item must NOT leak into non-release Evergreen feed, but MUST appear under its owning releaseId
     const promoRes = await apiFetch(
       `/api/workspaces/${artist.workspace.id}/promotion-deliverables`,
       { token: artist.token }
     );
     assert.equal(promoRes.status, 200);
-    assert.ok(promoRes.json.items.some((i: any) => i.title === "Chorus Hook Studio Teaser"));
+    assert.equal(
+      promoRes.json.items.some((i: any) => i.title === "Chorus Hook Studio Teaser"),
+      false,
+      "Release-linked item must remain scoped to its owning release"
+    );
+
+    const relScopedPromoRes = await apiFetch(
+      `/api/workspaces/${artist.workspace.id}/promotion-deliverables?releaseId=${encodeURIComponent(releaseId)}`,
+      { token: artist.token }
+    );
+    assert.equal(relScopedPromoRes.status, 200);
+    assert.ok(relScopedPromoRes.json.items.some((i: any) => i.title === "Chorus Hook Studio Teaser"));
+
+    // Non-release Evergreen item created by Admin IS delivered to non-release Promotion & Deliverables
+    const evergreenItem = await apiFetch(
+      `/api/admin/content-engine/workspaces/${artist.workspace.id}/items`,
+      {
+        method: "POST",
+        token: adminToken,
+        body: {
+          title: "Evergreen Studio Series Teaser",
+          platform: "instagram",
+          contentType: "Behind the Scenes",
+          contentPillar: "Studio & Process",
+          hook: "Inside the analog vocal chain",
+          copy: "Save this for your next session.",
+          scheduledDate: "2026-11-02",
+          status: "approved",
+        },
+      }
+    );
+    assert.equal(evergreenItem.status, 201, `Admin evergreen item failed: ${evergreenItem.text}`);
+    const egAfter = await apiFetch(
+      `/api/workspaces/${artist.workspace.id}/promotion-deliverables`,
+      { token: artist.token }
+    );
+    assert.equal(egAfter.status, 200);
+    assert.ok(egAfter.json.items.some((i: any) => i.title === "Evergreen Studio Series Teaser"));
   });
 
   it("returns artist opportunities radar cleanly and protects Admin workspace inspection with releases & DNA", async () => {
@@ -308,9 +349,17 @@ describe("KEEDOHUB PHASE 2 — ARTIST PRODUCT & OPERATIONS TRANSFORMATION", () =
     const relRes = await apiFetch(`/api/workspaces/${artist.workspace.id}/releases`, {
       method: "POST",
       token: artist.token,
-      body: { title: "Velvet Dawn", artistName: "Amara Sol", releaseType: "EP", genre: "Soul", releaseDate: "2026-12-01" },
+      body: {
+        title: "Velvet Dawn",
+        artistName: "Amara Sol",
+        releaseType: "EP",
+        genre: "Soul",
+        releaseDate: "2026-12-01",
+        coverUrl: "https://cdn.example.com/velvet-dawn-cover.png",
+        audioUrl: "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA",
+      },
     });
-    assert.equal(relRes.status, 201);
+    assert.equal(relRes.status, 201, relRes.text);
 
     const reqRes = await apiFetch(`/api/workspaces/${artist.workspace.id}/creative-requests`, {
       method: "POST",

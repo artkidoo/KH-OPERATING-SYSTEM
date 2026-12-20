@@ -111,6 +111,8 @@ describe("Phase 2 — Artist Growth & Workflow Transformation", () => {
         releaseType: "Single",
         releaseDate: isoDateDaysFromNow(25),
         genre: "Alt-Pop",
+        coverUrl: "https://cdn.example.test/foreign-cover.png",
+        audioUrl: "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA",
       },
     });
     assert.equal(outRel.status, 201);
@@ -140,6 +142,7 @@ describe("Phase 2 — Artist Growth & Workflow Transformation", () => {
         genre: "Alté",
         songStory: "Recorded after late evening rain sessions with live percussion and warm synths.",
         coverUrl: "https://example.com/lagos-cover.jpg",
+        audioUrl: "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA",
         autoSeedStarterWorkflow: true,
       },
     });
@@ -195,6 +198,7 @@ describe("Phase 2 — Artist Growth & Workflow Transformation", () => {
         genre: "Neo-Soul",
         songStory: "A soulful reflection on moving cities and staying rooted in craft.",
         coverUrl: "https://example.com/velvet-cover.jpg",
+        audioUrl: "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA",
       },
     });
     assert.equal(relRes.status, 201);

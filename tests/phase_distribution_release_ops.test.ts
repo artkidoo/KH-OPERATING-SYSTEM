@@ -145,6 +145,8 @@ describe("DISTRIBUTION, RELEASE OPERATIONS & ARTIST WORKFLOW UPGRADE (13 ACCEPTA
         releaseType: "Single",
         genre: "Afrobeats",
         releaseDate: "2027-03-12",
+        coverUrl: "https://cdn.example.test/night-bus-cover.png",
+        audioUrl: "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA",
       },
     });
     assert.equal(rel.status, 201);
@@ -173,6 +175,8 @@ describe("DISTRIBUTION, RELEASE OPERATIONS & ARTIST WORKFLOW UPGRADE (13 ACCEPTA
         releaseType: "Single",
         genre: "Soul",
         releaseDate: "2027-04-02",
+        coverUrl: "https://cdn.example.test/silver-lantern-cover.png",
+        audioUrl: "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA",
       },
     });
     assert.equal(rel.status, 201);
@@ -216,6 +220,8 @@ describe("DISTRIBUTION, RELEASE OPERATIONS & ARTIST WORKFLOW UPGRADE (13 ACCEPTA
         releaseType: "Single",
         genre: "Alt-R&B",
         releaseDate: "2027-05-01",
+        coverUrl: "https://cdn.example.test/draft-echo-cover.png",
+        audioUrl: "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA",
       },
     });
     assert.equal(rel.status, 201);
@@ -236,6 +242,8 @@ describe("DISTRIBUTION, RELEASE OPERATIONS & ARTIST WORKFLOW UPGRADE (13 ACCEPTA
         releaseType: "Single",
         genre: "Afro-Fusion",
         releaseDate: "2027-02-14",
+        coverUrl: "https://cdn.example.test/coastline-cover.png",
+        audioUrl: "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA",
       },
     });
     assert.equal(rel.status, 201);
@@ -275,6 +283,8 @@ describe("DISTRIBUTION, RELEASE OPERATIONS & ARTIST WORKFLOW UPGRADE (13 ACCEPTA
         genre: "Soul",
         releaseDate: "2027-09-05",
         preSaveUrl: "https://presave.keedohub.test/moonlight-run",
+        coverUrl: "https://cdn.example.test/moonlight-run-cover.png",
+        audioUrl: "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA",
       },
     });
     assert.equal(rel.status, 201);

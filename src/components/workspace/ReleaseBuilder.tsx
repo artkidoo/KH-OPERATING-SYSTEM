@@ -1,10 +1,12 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   emptyReleaseDraft,
   demoReleaseDraft,
   ReleaseBuilderDraft,
 } from "../../domain/releaseBuilder";
 import { useWorkspace } from "../../context/WorkspaceContext";
+import { useAuth } from "../../context/AuthContext";
+import { api } from "../../services/api";
 import {
   Sparkles,
   ChevronRight,
@@ -16,8 +18,10 @@ import {
   BookOpen,
   Link2,
   Palette,
-  Eye,
   RotateCcw,
+  FileAudio,
+  Trash2,
+  Image as ImageIcon,
 } from "lucide-react";
 import { GenreSelector } from "./GenreSelector";
 
@@ -26,8 +30,10 @@ const STEPS = [
   { id: "release", title: "Release Info", icon: Disc, desc: "Format, title & metadata" },
   { id: "story", title: "Story & Lyrics", icon: BookOpen, desc: "Narrative, mood & lyrics" },
   { id: "links", title: "Streaming Links", icon: Link2, desc: "DSP & presave routes" },
-  { id: "visual", title: "Visual Identity", icon: Palette, desc: "Palette, artwork & direction" },
+  { id: "visual", title: "Visual & Audio", icon: Palette, desc: "Cover art, audio & direction" },
 ];
+
+const ALLOWED_AUDIO_EXTS = [".mp3", ".wav", ".flac", ".m4a", ".aac"];
 
 export function ReleaseBuilder({
   onDone,
@@ -36,28 +42,111 @@ export function ReleaseBuilder({
   onDone: (projectId: string) => void;
   onNotify: (m: string, t?: "success" | "info" | "error") => void;
 }) {
-  const { createProject, createRelease, createAsset } = useWorkspace();
+  const { activeWorkspace } = useAuth();
+  const { createProject, refreshWorkspace } = useWorkspace();
   const [step, setStep] = useState(0);
   const [draft, setDraft] = useState<ReleaseBuilderDraft>(emptyReleaseDraft());
   const [busy, setBusy] = useState(false);
   const [previewPalette, setPreviewPalette] = useState("Minimalist Noir");
 
+  const [coverFile, setCoverFile] = useState<File | null>(null);
+  const [coverPreviewUrl, setCoverPreviewUrl] = useState<string | null>(null);
+  const [audioFiles, setAudioFiles] = useState<File[]>([]);
+  const [audioPreviews, setAudioPreviews] = useState<Array<{ name: string; size: number; url: string }>>([]);
+  const [step5Error, setStep5Error] = useState<string | null>(null);
+  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (!coverFile) {
+      setCoverPreviewUrl(null);
+      return;
+    }
+    const url = URL.createObjectURL(coverFile);
+    setCoverPreviewUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [coverFile]);
+
+  useEffect(() => {
+    if (audioFiles.length === 0) {
+      setAudioPreviews([]);
+      return;
+    }
+    const previews = audioFiles.map((file) => ({
+      name: file.name,
+      size: file.size,
+      url: URL.createObjectURL(file),
+    }));
+    setAudioPreviews(previews);
+    return () => previews.forEach((p) => URL.revokeObjectURL(p.url));
+  }, [audioFiles]);
+
+  const readFileAsDataUrl = (file: File): Promise<string> =>
+    new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (typeof reader.result === "string") resolve(reader.result);
+        else reject(new Error(`Unable to read "${file.name}"`));
+      };
+      reader.onerror = () => reject(new Error(`Unable to read "${file.name}"`));
+      reader.readAsDataURL(file);
+    });
+
   const loadSample = () => {
     const demo = demoReleaseDraft();
     setDraft(demo);
     setPreviewPalette("Minimalist Noir");
-    onNotify("Populated with demo data: KAYDO — 'LIGHT'", "info");
+    onNotify("Populated metadata with demo data: KAYDO — 'LIGHT'. Attach cover & audio in Step 5 to launch.", "info");
   };
 
   const handleFinish = async () => {
+    setStep5Error(null);
     if (!draft.releaseTitle.trim() || !draft.artistName.trim()) {
-      onNotify("Artist Name and Release Title are required.", "error");
+      const msg = "Artist Name and Release Title are required.";
+      setStep5Error(msg);
+      onNotify(msg, "error");
+      return;
+    }
+    if (!coverFile) {
+      const msg = "Official Cover Artwork (PNG, JPG, or WEBP) is required before creating a release.";
+      setStep5Error(msg);
+      onNotify(msg, "error");
+      return;
+    }
+    if (coverFile.name.toLowerCase().endsWith(".svg") || coverFile.type === "image/svg+xml") {
+      const msg = "SVG files cannot be used as release cover artwork. Upload PNG, JPG, or WEBP.";
+      setStep5Error(msg);
+      onNotify(msg, "error");
+      return;
+    }
+    if (audioFiles.length === 0) {
+      const msg = "At least one Master Audio track (.wav, .mp3, .flac, .m4a, or .aac) is required.";
+      setStep5Error(msg);
+      onNotify(msg, "error");
+      return;
+    }
+    for (const f of audioFiles) {
+      const lower = f.name.toLowerCase();
+      if (!ALLOWED_AUDIO_EXTS.some((ext) => lower.endsWith(ext))) {
+        const msg = `Unsupported audio format "${f.name}". Use MP3, WAV, FLAC, M4A, or AAC.`;
+        setStep5Error(msg);
+        onNotify(msg, "error");
+        return;
+      }
+      if (f.size === 0 || f.size > 50 * 1024 * 1024) {
+        const msg = `"${f.name}" must be non-empty and under 50 MB.`;
+        setStep5Error(msg);
+        onNotify(msg, "error");
+        return;
+      }
+    }
+    if (!activeWorkspace?.id) {
+      setStep5Error("Active artist workspace not found.");
       return;
     }
 
     setBusy(true);
+    setUploadProgress(5);
     try {
-      // 1. Create Project
       const project = await createProject({
         title: draft.releaseTitle.trim(),
         description: `${draft.releaseType.toUpperCase()} by ${draft.artistName} · ${draft.story.slice(0, 140)}`,
@@ -78,52 +167,66 @@ export function ReleaseBuilder({
       } as never);
 
       const projectId = (project as { id: string }).id;
+      setUploadProgress(15);
 
-      // 2. Create Release record (clean creative direction, no color lock)
-      const createdRelease = await createRelease({
-        title: draft.releaseTitle.trim(),
-        artistName: draft.artistName.trim(),
-        releaseType: draft.releaseType,
-        releaseDate: draft.releaseDate || new Date().toISOString().slice(0, 10),
-        genre: draft.genre?.trim() || draft.trackGenre?.trim() || "Alternative",
-        status: "planning",
-        coverUrl: draft.artwork || undefined,
-        projectId: projectId,
-        upc: draft.upc || undefined,
-        isrc: draft.isrc || undefined,
-        songStory: draft.story?.trim() || undefined,
-        creativeNotes: draft.artistNotes?.trim() || undefined,
-        visualDirectionOverride: {
-          visualMood: previewPalette,
-          typographyCharacter: draft.typography?.trim() || undefined,
-          directionNotes: draft.styleReferences?.trim() || undefined,
+      const coverDataUrl = await readFileAsDataUrl(coverFile);
+      const masterAudioTracks = await Promise.all(
+        audioFiles.map(async (f, index) => ({
+          fileName: f.name,
+          mimeType: f.type || "audio/mpeg",
+          dataUrl: await readFileAsDataUrl(f),
+          trackTitle: f.name.replace(/\.[^/.]+$/, "").replace(/[-_]+/g, " ").trim() || `Track ${index + 1}`,
+          trackNumber: index + 1,
+        }))
+      );
+
+      const creativeNotesParts = [
+        draft.artistNotes?.trim(),
+        previewPalette ? `Visual Mood: ${previewPalette}` : "",
+        draft.typography?.trim() ? `Typography: ${draft.typography.trim()}` : "",
+        draft.styleReferences?.trim() ? `Visual References: ${draft.styleReferences.trim()}` : "",
+      ].filter(Boolean);
+
+      await api.releases.createWithAssets(
+        activeWorkspace.id,
+        {
+          title: draft.releaseTitle.trim(),
+          artistName: draft.artistName.trim(),
+          releaseType: draft.releaseType,
+          releaseDate: draft.releaseDate || new Date().toISOString().slice(0, 10),
+          genre: draft.genre?.trim() || draft.trackGenre?.trim() || "Alternative",
+          primaryGenre: draft.genre?.trim() || draft.trackGenre?.trim() || "Alternative",
+          projectId,
+          upc: draft.upc || undefined,
+          isrc: draft.isrc || undefined,
+          songStory: draft.story?.trim() || undefined,
+          creativeNotes: creativeNotesParts.join("\n") || undefined,
+          streamingLink: draft.streaming.spotify || draft.streaming.apple || draft.streaming.youtube || undefined,
+          smartLinkUrl: draft.streaming.presave || draft.streaming.other || undefined,
+          preSaveLink: draft.streaming.presave || undefined,
+          autoSeedStarterWorkflow: true,
+          coverArtwork: {
+            mode: "upload",
+            fileName: coverFile.name,
+            dataUrl: coverDataUrl,
+          },
+          masterAudioTracks,
         },
-      } as never) as { id?: string } | undefined;
-
-      // 3. Attach artwork if provided
-      if (draft.artwork) {
-        try {
-          await createAsset({
-            title: `${draft.releaseTitle} — Master Artwork`,
-            projectId: projectId,
-            releaseId: createdRelease?.id,
-            type: "image",
-            category: "cover",
-            url: draft.artwork,
-            status: "approved",
-            tags: [draft.releaseTitle, draft.artistName, "Artwork", "Cover"],
-          } as never);
-        } catch (_) {
-          // non-blocking
+        {
+          onProgress: (pct) => setUploadProgress(Math.max(20, pct)),
         }
-      }
+      );
 
-      onNotify(`Release "${draft.releaseTitle}" created with Creative Package ready.`, "success");
+      await refreshWorkspace();
+      onNotify(`Release "${draft.releaseTitle}" created with cover artwork and master audio.`, "success");
       onDone(projectId);
     } catch (err: unknown) {
-      onNotify(err instanceof Error ? err.message : "Failed to create release", "error");
+      const msg = err instanceof Error ? err.message : "Failed to create release";
+      setStep5Error(msg);
+      onNotify(msg, "error");
     } finally {
       setBusy(false);
+      setUploadProgress(null);
     }
   };
 
@@ -657,38 +760,91 @@ export function ReleaseBuilder({
           </div>
         )}
 
-        {/* STEP 5: CREATIVE DIRECTION & COVER ROUTE */}
+        {/* STEP 5: MANDATORY COVER ARTWORK & MASTER AUDIO */}
         {step === 4 && (
           <div className="space-y-6">
             <div className="grid gap-6 md:grid-cols-2">
-              <div>
-                <label className="block text-xs font-semibold text-zinc-300 mb-1.5">
-                  Optional Cover Artwork Link (or upload/commission after creation)
-                </label>
-                <input
-                  type="text"
-                  value={draft.artwork}
-                  onChange={(e) => setDraft({ ...draft, artwork: e.target.value })}
-                  placeholder="https://... (leave blank to upload a file or commission KeedoHub)"
-                  className="w-full rounded-xl bg-zinc-900/90 border border-zinc-700/80 px-4 py-2.5 text-sm text-white focus:border-[var(--accent-color)] focus:outline-none transition-colors"
-                />
-                <p className="mt-1 text-[11px] text-zinc-500">
-                  Release drafts work immediately without finished art. Inside Releases Hub you can upload audio tracks, upload your own cover image, or request KeedoHub Studio cover design.
-                </p>
-
-                <div className="mt-3 relative aspect-square w-48 overflow-hidden rounded-2xl border border-zinc-700 bg-[#23232A] shadow-lg flex items-center justify-center">
-                  {draft.artwork ? (
-                    <img
-                      src={draft.artwork}
-                      alt="Cover Preview"
-                      className="h-full w-full object-cover"
-                    />
-                  ) : (
-                    <div className="text-center p-4 text-zinc-400 space-y-1">
-                      <Disc className="w-7 h-7 mx-auto opacity-75" />
-                      <p className="text-[10px] font-mono uppercase tracking-wider">Cover Pending</p>
+              <div className="space-y-4">
+                <div>
+                  <label className="block text-xs font-semibold text-zinc-300 mb-1.5">
+                    Official Cover Artwork (PNG, JPG, WEBP) *
+                  </label>
+                  <div className="rounded-2xl border border-zinc-800 bg-zinc-900/70 p-4 space-y-3">
+                    <div className="flex items-center gap-3">
+                      <div className="relative aspect-square w-24 overflow-hidden rounded-xl border border-zinc-700 bg-[#23232A] flex items-center justify-center shrink-0">
+                        {coverPreviewUrl ? (
+                          <img
+                            src={coverPreviewUrl}
+                            alt="Cover Preview"
+                            className="h-full w-full object-cover"
+                          />
+                        ) : (
+                          <ImageIcon className="w-6 h-6 text-zinc-500" />
+                        )}
+                      </div>
+                      <div className="min-w-0 flex-1 space-y-1.5">
+                        <input
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0] || null;
+                            if (f && (f.name.toLowerCase().endsWith(".svg") || f.type === "image/svg+xml")) {
+                              setCoverFile(null);
+                              setStep5Error("SVG files cannot be used as cover artwork. Select PNG, JPG, or WEBP.");
+                              return;
+                            }
+                            setCoverFile(f);
+                            setStep5Error(null);
+                          }}
+                          className="block w-full text-xs text-zinc-300"
+                        />
+                        <p className="text-[11px] text-zinc-500">
+                          Square master artwork required. SVG files are rejected.
+                        </p>
+                      </div>
                     </div>
-                  )}
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-zinc-300 mb-1.5">
+                    Master Audio Track(s) (WAV, MP3, FLAC, M4A, AAC) *
+                  </label>
+                  <div className="rounded-2xl border border-zinc-800 bg-zinc-900/70 p-4 space-y-3">
+                    <input
+                      type="file"
+                      multiple
+                      accept=".mp3,.wav,.flac,.m4a,.aac,audio/mpeg,audio/wav,audio/flac,audio/mp4,audio/aac"
+                      onChange={(e) => {
+                        setAudioFiles(Array.from(e.target.files || []));
+                        setStep5Error(null);
+                      }}
+                      className="block w-full text-xs text-zinc-300"
+                    />
+                    {audioPreviews.length > 0 && (
+                      <div className="space-y-2">
+                        {audioPreviews.map((tr, idx) => (
+                          <div key={`${tr.name}-${idx}`} className="rounded-xl border border-zinc-800 bg-zinc-950 p-2.5 space-y-1.5">
+                            <div className="flex items-center justify-between gap-2 text-xs">
+                              <div className="flex items-center gap-2 min-w-0">
+                                <FileAudio className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                                <span className="text-zinc-200 font-medium truncate">{tr.name}</span>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => setAudioFiles((prev) => prev.filter((_, i) => i !== idx))}
+                                className="text-zinc-400 hover:text-rose-400 cursor-pointer shrink-0"
+                                aria-label={`Remove ${tr.name}`}
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                            <audio controls preload="metadata" src={tr.url} className="w-full h-8" />
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 </div>
               </div>
 
@@ -756,12 +912,30 @@ export function ReleaseBuilder({
               </div>
             </div>
 
+            {step5Error && (
+              <div role="alert" className="rounded-xl border border-rose-500/45 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-200">
+                {step5Error}
+              </div>
+            )}
+
+            {uploadProgress !== null && (
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-[11px] font-mono text-zinc-300">
+                  <span>Uploading artwork &amp; master audio...</span>
+                  <span className="tabular-nums">{uploadProgress}%</span>
+                </div>
+                <div className="h-1.5 w-full rounded-full bg-zinc-800 overflow-hidden">
+                  <div className="h-full bg-[#FF1E1E] transition-all duration-150" style={{ width: `${uploadProgress}%` }} />
+                </div>
+              </div>
+            )}
+
             {/* Live Synthesis Card */}
             <div className="rounded-2xl border border-zinc-800 bg-zinc-900/50 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <p className="text-xs font-bold text-white">Release Command Center Ready</p>
                 <p className="text-[11px] text-zinc-400">
-                  Initializes your release dossier, staged rollout roadmap, editable blueprint, and private multi-track audio vault.
+                  Initializes your release dossier, staged rollout roadmap, and private multi-track audio vault.
                 </p>
               </div>
               <span className="shrink-0 text-[11px] font-mono font-bold text-[var(--accent-pill-text)] bg-[var(--accent-light)] border border-[var(--accent-border)] px-3 py-1 rounded-md w-fit">
