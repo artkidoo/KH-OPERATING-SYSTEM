@@ -61,9 +61,11 @@ export function ReleaseCampaignKitPanel({
   );
   const [loading, setLoading] = useState(() => !release.campaignPackage);
   const [requesting, setRequesting] = useState(false);
+  const [upgradingVisuals, setUpgradingVisuals] = useState(false);
   const [setupError, setSetupError] = useState<string | null>(null);
   const [prepSecondsRemaining, setPrepSecondsRemaining] = useState(20);
   const autoSetupAttempted = useRef(false);
+  const autoUpgradeAttempted = useRef(false);
   const callbacksRef = useRef({ onNotify, onUpdated });
   callbacksRef.current = { onNotify, onUpdated };
   const [viewMode, setViewMode] = useState<"kit" | "promo_pack">("kit");
@@ -245,6 +247,43 @@ export function ReleaseCampaignKitPanel({
       const existingPackage = res.campaignPackage || null;
       setPkg(existingPackage);
 
+      const isStaleVersion = Boolean(
+        existingPackage &&
+          (res.needsVisualUpgrade ||
+            (res.templateLibraryVersion &&
+              existingPackage.templateLibraryVersion !== res.templateLibraryVersion))
+      );
+
+      if (
+        isStaleVersion &&
+        !autoUpgradeAttempted.current &&
+        release.status !== "cancelled" &&
+        !release.archived
+      ) {
+        autoUpgradeAttempted.current = true;
+        setUpgradingVisuals(true);
+        try {
+          const refreshed = await api.releases.requestCampaignKit(workspaceId, release.id, {
+            forceRegenerate: true,
+          });
+          setPkg(refreshed.campaignPackage);
+          setVariantBlobUrls({});
+          callbacksRef.current.onNotify(
+            "Updated all campaign cards with the latest studio art direction.",
+            "success"
+          );
+          await callbacksRef.current.onUpdated?.();
+        } catch (error: any) {
+          callbacksRef.current.onNotify(
+            error?.message || "Could not auto-refresh card designs right now.",
+            "error"
+          );
+        } finally {
+          setUpgradingVisuals(false);
+        }
+        return;
+      }
+
       if (
         !existingPackage &&
         !isCoverPending &&
@@ -285,13 +324,17 @@ export function ReleaseCampaignKitPanel({
 
   const handleRequestKit = async (opts?: { forceRegenerate?: boolean; remixSeed?: number }) => {
     setRequesting(true);
+    setUpgradingVisuals(Boolean(opts?.forceRegenerate && pkg));
     setSetupError(null);
     try {
       const res = await api.releases.requestCampaignKit(workspaceId, release.id, opts);
       setPkg(res.campaignPackage);
+      setVariantBlobUrls({});
       onNotify(
         opts?.remixSeed
           ? "Remixed your campaign visuals with a fresh aesthetic variation."
+          : opts?.forceRegenerate
+          ? "Refreshed all card designs with the latest studio renderer."
           : res.campaignPackage?.delivered
           ? "Your release campaign kit is ready in this release."
           : "Your campaign kit is queued for Founder review and delivery.",
@@ -303,6 +346,7 @@ export function ReleaseCampaignKitPanel({
       onNotify(err?.message || "Unable to prepare this release campaign kit.", "error");
     } finally {
       setRequesting(false);
+      setUpgradingVisuals(false);
     }
   };
 
@@ -978,6 +1022,20 @@ export function ReleaseCampaignKitPanel({
             )}
             <button
               type="button"
+              disabled={upgradingVisuals || requesting}
+              onClick={() => void handleRequestKit({ forceRegenerate: true })}
+              title="Re-render all campaign cards with the latest art direction and cover artwork"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] px-2.5 py-1 text-[11px] font-bold text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:border-[var(--accent-color)] cursor-pointer disabled:opacity-50 whitespace-nowrap"
+            >
+              {upgradingVisuals ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--accent-color)]" />
+              ) : (
+                <RotateCcw className="w-3.5 h-3.5" />
+              )}
+              <span>{upgradingVisuals ? "Updating Cards…" : "Refresh Designs"}</span>
+            </button>
+            <button
+              type="button"
               disabled={exportingZip || activeDeliverables.length === 0}
               onClick={() => void handleDownloadZip()}
               title="Download this stage in 1:1 (1080×1080), 4:5, and 9:16 with briefs as a ZIP pack"
@@ -991,6 +1049,19 @@ export function ReleaseCampaignKitPanel({
               <span>{exportingZip ? "Building ZIP…" : "Export Stage ZIP"}</span>
             </button>
           </div>
+        </div>
+      )}
+
+      {upgradingVisuals && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="rounded-xl border border-[var(--accent-border)] bg-[var(--accent-light)] px-3.5 py-2.5 flex items-center gap-2.5 text-xs text-[var(--bento-text)]"
+        >
+          <Loader2 className="w-4 h-4 shrink-0 animate-spin text-[var(--accent-color)]" />
+          <span>
+            Updating your card previews to the latest art direction and cover artwork…
+          </span>
         </div>
       )}
 
@@ -1038,9 +1109,10 @@ export function ReleaseCampaignKitPanel({
                     title={`Preview ${post.title}`}
                   >
                     <img
+                      key={post.visualPreviewSha256 || post.visualPreviewUrl}
                       src={post.visualPreviewUrl}
                       alt={post.title}
-                      loading={idx < 5 ? "eager" : "lazy"}
+                      loading="eager"
                       decoding="async"
                       className={`w-full h-full object-contain transition-transform duration-700 ${
                         post.videoStatus === "rendered_mp4" ? "group-hover:scale-105" : ""
@@ -1157,9 +1229,10 @@ export function ReleaseCampaignKitPanel({
                         title={`Preview ${d.title}`}
                       >
                         <img
+                          key={d.visualPreviewUrl}
                           src={d.visualPreviewUrl}
                           alt={d.title}
-                          loading={idx < 6 ? "eager" : "lazy"}
+                          loading="eager"
                           decoding="async"
                           className={`w-full h-full object-contain transition-transform duration-700 ${
                             isMotionAsset ? "group-hover:scale-105" : ""

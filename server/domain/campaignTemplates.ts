@@ -1,7 +1,7 @@
 import type { BrainExecutionMode } from "../db.js";
 import type { CompositionAspect } from "./creativeIntelligence.js";
 
-export const CAMPAIGN_TEMPLATE_LIBRARY_VERSION = "2.0.0";
+export const CAMPAIGN_TEMPLATE_LIBRARY_VERSION = "3.0.0";
 
 export type CampaignStage =
   | "foundation"

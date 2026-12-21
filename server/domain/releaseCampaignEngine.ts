@@ -414,13 +414,65 @@ function inspectLocalRasterImage(fullPath: string | null): string | null {
   }
 }
 
+const dataUriCoverCache = new Map<string, string>();
+
+function materializeDataUriCoverPath(
+  dataUri: string,
+  releaseOrWorkspaceId?: ReleaseRecord | string | null
+): string | null {
+  const match = /^data:image\/(png|jpe?g|webp);base64,([A-Za-z0-9+/=\s]+)$/i.exec(dataUri.trim());
+  if (!match) return null;
+  const rawB64 = match[2].replace(/\s+/g, "");
+  if (rawB64.length < 32 || rawB64.length > 16 * 1024 * 1024) return null;
+
+  const hash = crypto.createHash("sha256").update(rawB64).digest("hex").slice(0, 24);
+  const cached = dataUriCoverCache.get(hash);
+  if (cached && fs.existsSync(cached)) return cached;
+
+  try {
+    const buf = Buffer.from(rawB64, "base64");
+    const inspected = inspectCoverImageBuffer(buf);
+    if (!inspected.ok || !inspected.format) return null;
+    const ext = inspected.format === "JPEG" ? ".jpg" : inspected.format === "WEBP" ? ".webp" : ".png";
+    const wsId =
+      typeof releaseOrWorkspaceId === "string"
+        ? releaseOrWorkspaceId
+        : releaseOrWorkspaceId?.workspaceId || "ws";
+    const relId =
+      typeof releaseOrWorkspaceId === "object" && releaseOrWorkspaceId?.id
+        ? releaseOrWorkspaceId.id
+        : "cover";
+    const stored = storeCoverImageBuffer({
+      workspaceId: wsId,
+      releaseId: `${relId}_src_${hash.slice(0, 8)}`,
+      ext,
+      buffer: buf,
+    });
+    const fullPath = resolveStoredCoverPath(stored.storageKey);
+    if (fullPath && fs.existsSync(fullPath)) {
+      dataUriCoverCache.set(hash, fullPath);
+      if (dataUriCoverCache.size > 32) {
+        const oldest = dataUriCoverCache.keys().next().value;
+        if (oldest) dataUriCoverCache.delete(oldest);
+      }
+      return fullPath;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
 function resolveVerifiedCoverPath(
   coverUrl?: string | null,
   releaseOrWorkspaceId?: ReleaseRecord | string | null
 ): string | null {
   if (coverUrl && typeof coverUrl === "string") {
     const trimmed = coverUrl.trim();
-    if (trimmed.startsWith("/uploads/covers/")) {
+    if (trimmed.startsWith("data:image/")) {
+      const materialized = materializeDataUriCoverPath(trimmed, releaseOrWorkspaceId);
+      if (materialized) return materialized;
+    } else if (trimmed.startsWith("/uploads/covers/")) {
       const fileName = trimmed.slice("/uploads/covers/".length);
       const inspected = inspectLocalRasterImage(resolveStoredCoverPath(fileName));
       if (inspected) return inspected;
@@ -491,14 +543,40 @@ function resolveVerifiedArtistPhotoPath(
   }
   const ws = db.getWorkspaceById(workspaceId);
   if (typeof ws?.avatarUrl === "string") candidateUrls.push(ws.avatarUrl);
+  const generatedUrls = new Set<string>();
+  const existingPkg = release.campaignPackage as ReleaseCampaignPackageRecord | undefined;
+  if (existingPkg) {
+    for (const d of existingPkg.deliverables || []) {
+      if (d.visualPreviewUrl) generatedUrls.add(d.visualPreviewUrl);
+    }
+    for (const p of existingPkg.promoPack?.posts || []) {
+      if (p.visualPreviewUrl) generatedUrls.add(p.visualPreviewUrl);
+    }
+    if (existingPkg.promoPack?.contactSheetUrl) {
+      generatedUrls.add(existingPkg.promoPack.contactSheetUrl);
+    }
+  }
+  const releaseOutputPattern = new RegExp(`^/uploads/covers/${workspaceId.replace(/[^a-zA-Z0-9_-]/g, "_")}_${release.id.replace(/[^a-zA-Z0-9_-]/g, "_")}_[a-f0-9]{20,}\\.png$`, "i");
+
   const assets = db.getAssets(workspaceId);
   for (const a of assets) {
+    const url = a.url || "";
+    const isGeneratedCampaignAsset =
+      generatedUrls.has(url) ||
+      releaseOutputPattern.test(url) ||
+      (Array.isArray(a.tags) &&
+        a.tags.some((t) =>
+          ["campaign-pack", "promo-pack", "campaign-deliverable", "contact-sheet"].includes(
+            String(t).toLowerCase()
+          )
+        ));
+    if (isGeneratedCampaignAsset) continue;
     if (
       (a.category === "image" || a.category === "artwork" || a.tags?.includes("press-photo")) &&
-      a.url?.startsWith("/uploads/covers/") &&
-      a.url !== release.coverUrl
+      url.startsWith("/uploads/covers/") &&
+      url !== release.coverUrl
     ) {
-      candidateUrls.push(a.url);
+      candidateUrls.push(url);
     }
   }
   for (const u of candidateUrls) {
@@ -1107,6 +1185,78 @@ function buildArtboardInputForVariant(params: {
   };
 }
 
+const VARIANT_PREVIEW_CACHE_MAX = 48;
+const variantPreviewCache = new Map<
+  string,
+  {
+    buffer: Buffer;
+    width: number;
+    height: number;
+    variantLabel: string;
+    rendererUsed: "imagemagick_native" | "node_png_fallback";
+  }
+>();
+
+function buildVariantCacheKey(params: {
+  release: ReleaseRecord;
+  deliverable: CampaignDeliverableRecord;
+  variantId?: string;
+  overrides?: CampaignVariantRenderOverrides;
+}): string {
+  const cleanOv = sanitizeRenderOverrides(params.overrides);
+  return JSON.stringify({
+    v: CAMPAIGN_TEMPLATE_LIBRARY_VERSION,
+    r: params.release.id,
+    sha: params.deliverable.visualPreviewSha256 || "",
+    k: params.deliverable.key,
+    var: params.variantId || "master",
+    t: cleanOv.themeMode || "dna",
+    a: cleanOv.accentColor || "",
+    p: cleanOv.primaryColor || "",
+    h: cleanOv.headline || "",
+    d: cleanOv.releaseDate || "",
+    c: cleanOv.cta || "",
+  });
+}
+
+export async function renderCampaignVariantPngBufferAsync(params: {
+  release: ReleaseRecord;
+  deliverable: CampaignDeliverableRecord;
+  variantId?: string;
+  overrides?: CampaignVariantRenderOverrides;
+}): Promise<{
+  buffer: Buffer;
+  width: number;
+  height: number;
+  variantLabel: string;
+  rendererUsed: "imagemagick_native" | "node_png_fallback";
+}> {
+  const cacheKey = buildVariantCacheKey(params);
+  const cached = variantPreviewCache.get(cacheKey);
+  if (cached) {
+    // Refresh LRU position
+    variantPreviewCache.delete(cacheKey);
+    variantPreviewCache.set(cacheKey, cached);
+    return cached;
+  }
+
+  const { input, variantLabel } = buildArtboardInputForVariant(params);
+  const rendered = await renderArtboardPngBufferAsync(input);
+  const entry = {
+    buffer: rendered.buffer,
+    width: rendered.width,
+    height: rendered.height,
+    variantLabel,
+    rendererUsed: rendered.rendererUsed,
+  };
+  variantPreviewCache.set(cacheKey, entry);
+  if (variantPreviewCache.size > VARIANT_PREVIEW_CACHE_MAX) {
+    const oldest = variantPreviewCache.keys().next().value;
+    if (oldest) variantPreviewCache.delete(oldest);
+  }
+  return entry;
+}
+
 export function renderCampaignVariantPngBuffer(params: {
   release: ReleaseRecord;
   deliverable: CampaignDeliverableRecord;
@@ -1119,16 +1269,25 @@ export function renderCampaignVariantPngBuffer(params: {
   variantLabel: string;
   rendererUsed: "imagemagick_native" | "node_png_fallback";
 } {
+  const cacheKey = buildVariantCacheKey(params);
+  const cached = variantPreviewCache.get(cacheKey);
+  if (cached) return cached;
+
   const { input, variantLabel } = buildArtboardInputForVariant(params);
   const rendered = renderArtboardPngBuffer(input);
-
-  return {
+  const entry = {
     buffer: rendered.buffer,
     width: rendered.width,
     height: rendered.height,
     variantLabel,
     rendererUsed: rendered.rendererUsed,
   };
+  variantPreviewCache.set(cacheKey, entry);
+  if (variantPreviewCache.size > VARIANT_PREVIEW_CACHE_MAX) {
+    const oldest = variantPreviewCache.keys().next().value;
+    if (oldest) variantPreviewCache.delete(oldest);
+  }
+  return entry;
 }
 
 export async function buildCampaignZipBuffer(params: {
@@ -2013,7 +2172,7 @@ async function buildPromoPackForReleaseAsync(params: {
 
   const promoResults = await mapWithConcurrency(
     PROMO_PACK_TEMPLATES,
-    6,
+    4,
     async (tpl) => {
       const prev = params.existingPromoPack?.posts.find((p) => p.key === tpl.key);
       const localMissing: Array<keyof PromoPackDetails> = [];
@@ -2312,10 +2471,14 @@ export async function assembleReleaseCampaignPackage(params: {
   }
 
   const existingPkg = release.campaignPackage as ReleaseCampaignPackageRecord | undefined;
+  const isVersionUpgrade = Boolean(
+    existingPkg && existingPkg.templateLibraryVersion !== CAMPAIGN_TEMPLATE_LIBRARY_VERSION
+  );
   if (
     existingPkg &&
     !params.forceRegenerate &&
     !params.simulateAiFailure &&
+    !isVersionUpgrade &&
     existingPkg.status !== "failed"
   ) {
     const existingRun =
@@ -2523,9 +2686,9 @@ export async function assembleReleaseCampaignPackage(params: {
 
     const ffmpegReady = isFfmpegAvailable();
 
-    const [aiCopy, renderedGroups, promoPack] = await Promise.all([
-      aiCopyPromise,
-      mapWithConcurrency(CAMPAIGN_TEMPLATES, 6, async (tpl): Promise<CampaignDeliverableRecord[]> => {
+    // Run campaign deliverables and promo pack sequentially (4 workers each) to prevent
+    // ImageMagick + FFmpeg CPU oversubscription across 15+ simultaneous subprocesses.
+    const renderedGroups = await mapWithConcurrency(CAMPAIGN_TEMPLATES, 4, async (tpl): Promise<CampaignDeliverableRecord[]> => {
         const scheduledDate = addDaysToIsoDate(release.releaseDate, tpl.dayOffset) || release.releaseDate;
         const offsetLabel = resolveOffsetLabel(tpl.dayOffset);
         const stageSmartLinkUrl = resolveSmartLink(release, tpl.stage);
@@ -2855,24 +3018,24 @@ export async function assembleReleaseCampaignPackage(params: {
             artistStatus: "not_started",
           },
         ];
-      }),
-      buildPromoPackForReleaseAsync({
-        release,
-        artistDNA,
-        artistName,
-        genre,
-        verifiedCoverPath,
-        verifiedArtistPhotoPath,
-        primaryColor: dnaReadiness.primaryColor,
-        secondaryColor: dnaReadiness.secondaryColor,
-        accentColor: dnaReadiness.accentColor,
-        bgHex: dnaReadiness.bgHex,
-        styleSignature: dnaReadiness.styleSignature,
-        details: initialPromoDetails,
-        existingPromoPack: existingPkg?.promoPack,
-        actor: params.actor,
-      }),
-    ]);
+      });
+    const promoPack = await buildPromoPackForReleaseAsync({
+      release,
+      artistDNA,
+      artistName,
+      genre,
+      verifiedCoverPath,
+      verifiedArtistPhotoPath,
+      primaryColor: dnaReadiness.primaryColor,
+      secondaryColor: dnaReadiness.secondaryColor,
+      accentColor: dnaReadiness.accentColor,
+      bgHex: dnaReadiness.bgHex,
+      styleSignature: dnaReadiness.styleSignature,
+      details: initialPromoDetails,
+      existingPromoPack: existingPkg?.promoPack,
+      actor: params.actor,
+    });
+    const aiCopy = await aiCopyPromise;
 
     const deliverables: CampaignDeliverableRecord[] = renderedGroups.flat();
 
@@ -2959,6 +3122,35 @@ export async function assembleReleaseCampaignPackage(params: {
       if (deliv.hashtags.length === 0) deliv.hashtags = captionPack.hashtags;
     }
 
+    // Preserve artist progress & existing approvals when upgrading visuals on an existing package
+    const prevByKey = new Map(
+      (existingPkg?.deliverables || []).map((d) => [d.key, d])
+    );
+    const shouldPreserveState = Boolean(
+      existingPkg && (isVersionUpgrade || params.autoApprove || existingPkg.status === "delivered")
+    );
+    if (shouldPreserveState) {
+      for (const deliv of deliverables) {
+        const prev = prevByKey.get(deliv.key);
+        if (!prev) continue;
+        deliv.artistStatus = prev.artistStatus || deliv.artistStatus;
+        deliv.artistNote = prev.artistNote ?? deliv.artistNote;
+        deliv.artistUpdatedAt = prev.artistUpdatedAt ?? deliv.artistUpdatedAt;
+        deliv.deliveredAssetId = prev.deliveredAssetId ?? deliv.deliveredAssetId;
+        deliv.deliveredContentItemId = prev.deliveredContentItemId ?? deliv.deliveredContentItemId;
+        deliv.versionNumber = (prev.versionNumber || 1) + 1;
+        if (prev.approvalStatus === "approved" || existingPkg?.status === "delivered") {
+          deliv.approvalStatus = prev.approvalStatus;
+          deliv.reviewedAt = prev.reviewedAt || now;
+          deliv.reviewedByName = prev.reviewedByName || params.actor.name;
+          deliv.founderActorId = prev.founderActorId || params.actor.id;
+        }
+      }
+      if (existingPkg?.promoPack?.status === "delivered") {
+        promoPack.status = "delivered";
+      }
+    }
+
     const sortedDates = deliverables.map((d) => d.scheduledDate).sort();
     const minOffset = Math.min(...deliverables.map((d) => d.dayOffset));
     const maxOffset = Math.max(...deliverables.map((d) => d.dayOffset));
@@ -2971,7 +3163,11 @@ export async function assembleReleaseCampaignPackage(params: {
       artistName,
       releaseDate: release.releaseDate,
       templateLibraryVersion: CAMPAIGN_TEMPLATE_LIBRARY_VERSION,
-      status: "pending_founder_review",
+      status: shouldPreserveState && existingPkg?.status === "delivered" ? "delivered" : "pending_founder_review",
+      approvedAt: shouldPreserveState ? existingPkg?.approvedAt : undefined,
+      approvedByName: shouldPreserveState ? existingPkg?.approvedByName : undefined,
+      deliveredAt: shouldPreserveState ? existingPkg?.deliveredAt : undefined,
+      deliveredByName: shouldPreserveState ? existingPkg?.deliveredByName : undefined,
       executionRunId: run.id,
       campaignSpanDays: maxOffset - minOffset,
       earliestScheduledDate: sortedDates[0] || release.releaseDate,

@@ -1091,16 +1091,16 @@ export function buildCampaignPosterPlan(ctx: StageArtboardContext): CampaignPost
     const sealX = artX + artSize - 10;
     const sealY = artY + 58;
     postPlateMvg.push(
-      `fill ${accentHex} stroke #FFFFFF stroke-width 3 circle ${sealX},${sealY} ${sealX + 44},${sealY}`,
-      `font ${monoFont} font-size 13 fill ${accentInk} stroke none text ${sealX - 13},${sealY - 5} 'OUT'`,
-      `font ${displayFont} font-size 24 fill ${accentInk} stroke none text ${sealX - 23},${sealY + 21} 'NOW'`
+      `fill ${accentHex} stroke #FFFFFF stroke-width 3 circle ${sealX},${sealY} ${sealX + 48},${sealY}`,
+      `font ${monoFont} font-size 13 fill ${accentInk} stroke none text ${sealX - 13},${sealY - 6} 'OUT'`,
+      `font ${displayFont} font-size 22 fill ${accentInk} stroke none text ${sealX - 24},${sealY + 19} 'NOW'`
     );
 
     const ctaY = h - pad - (isTall ? 210 : 148);
     postPlateMvg.push(
       `fill ${accentHex} stroke none roundrectangle ${pad},${ctaY} ${rightEdge},${ctaY + 76} 8,8`,
-      `font ${displayFont} font-size ${fitCondensedFontSize(ctaText, innerW - 210, 30, 19)} fill ${accentInk} stroke none text ${pad + 26},${ctaY + 48} '${ctaText}'`,
-      `font ${monoFont} font-size 15 fill ${accentInk} stroke none text ${rightEdge - 156},${ctaY + 44} 'LINK IN BIO ->'`,
+      `font ${displayFont} font-size ${fitCondensedFontSize(ctaText, innerW - 260, 28, 17)} fill ${accentInk} stroke none text ${pad + 26},${ctaY + 48} '${ctaText}'`,
+      `font ${monoFont} font-size 15 fill ${accentInk} stroke none text ${rightEdge - 148},${ctaY + 44} 'LINK IN BIO ->'`,
       buildSpectrumEqMvg(pad, ctaY + 92, 24, Math.max(10, Math.floor((innerW - 23 * 8) / 24)), 8, h - pad - (ctaY + 94), accentHex, dimBar, inkPrimary, 15)
     );
   } else if (key === "streaming_canvas_banners") {
@@ -1835,7 +1835,7 @@ async function renderArtboardInternal(
       compositeArgs.push("-gravity", "None", "-draw", plan.postPlateMvg.join("\n"));
     }
 
-    compositeArgs.push("-strip", "PNG32:-");
+    compositeArgs.push("-strip", "-define", "png:compression-level=3", "PNG24:-");
     const finalRes = await execConv(compositeArgs);
     if (finalRes.ok && isPngBuffer(finalRes.stdout)) {
       return {
@@ -1941,7 +1941,7 @@ export function renderCampaignArtboardSync(ctx: StageArtboardContext): ArtboardR
     if (plan.postPlateMvg.length > 0) {
       compositeArgs.push("-gravity", "None", "-draw", plan.postPlateMvg.join("\n"));
     }
-    compositeArgs.push("-strip", "PNG32:-");
+    compositeArgs.push("-strip", "-define", "png:compression-level=3", "PNG24:-");
 
     const finalRes = runConvertSync(compositeArgs);
     if (finalRes.ok && isPngBuffer(finalRes.stdout)) {

@@ -5,6 +5,7 @@ import path from "path";
 import { promisify } from "util";
 import type { PromoPackDetails, PromoPackPostKey, PromoPackPostTemplate } from "./campaignTemplates.js";
 import type { ArtistStyleSignature } from "./artistStyleEngine.js";
+import { ensureFilmGrainTilePath } from "./artworkPrimitives.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -645,7 +646,7 @@ function buildPreparePlateArgs(
     baseArgs.push("-modulate", "98,108,100", "-sigmoidal-contrast", "3,50%");
   }
 
-  baseArgs.push("PNG32:" + destPath);
+  baseArgs.push("-define", "png:compression-level=1", "PNG32:" + destPath);
   return baseArgs;
 }
 
@@ -830,21 +831,32 @@ async function renderPromoPackPosterInternal(
       ...motifMvg,
     ].join("\n");
 
-    const bgBuild = await execConv([
+    const grainTile = ensureFilmGrainTilePath();
+    const bgArgs: string[] = [
       "-size",
       "1080x1080",
       "xc:" + bgHex,
       "-draw",
       bgMvg,
-      "+noise",
-      "Gaussian",
-      "-evaluate",
-      "multiply",
-      isLight ? "0.99" : "0.98",
-      "-attenuate",
-      isLight ? "0.22" : "0.35",
-      "PNG32:" + bgPath,
-    ]);
+    ];
+    if (grainTile) {
+      bgArgs.push(
+        "(",
+        "-size",
+        "1080x1080",
+        `tile:${grainTile}`,
+        ")",
+        "-compose",
+        "Overlay",
+        "-define",
+        `compose:args=${isLight ? "10" : "15"}`,
+        "-composite",
+        "-compose",
+        "Over"
+      );
+    }
+    bgArgs.push("-define", "png:compression-level=1", "PNG24:" + bgPath);
+    const bgBuild = await execConv(bgArgs);
 
     if (!bgBuild.ok) {
       rendererNotes.push(`node_png_fallback: ${bgBuild.stderr || "imagemagick_unavailable"}`);
@@ -1280,7 +1292,7 @@ async function renderPromoPackPosterInternal(
     );
 
     compositeArgs.push("-draw", overlayMvg.join("\n"));
-    compositeArgs.push("PNG32:" + outPath);
+    compositeArgs.push("-strip", "-define", "png:compression-level=3", "PNG24:" + outPath);
 
     const finalRender = await execConv(compositeArgs);
     if (!finalRender.ok || !fs.existsSync(outPath)) {

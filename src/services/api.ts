@@ -1468,6 +1468,7 @@ export const api = {
       return request<{
         success: boolean;
         templateLibraryVersion: string;
+        needsVisualUpgrade?: boolean;
         campaignPackage: ReleaseCampaignPackage | null;
       }>(
         `/api/workspaces/${encodeURIComponent(workspaceId)}/releases/${encodeURIComponent(releaseId)}/campaign-kit`

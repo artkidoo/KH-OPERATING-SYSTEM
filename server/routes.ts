@@ -185,7 +185,7 @@ import {
   updateArtistDeliverableProgress,
   buildCampaignDeliverableTextExport,
   buildCampaignZipBuffer,
-  renderCampaignVariantPngBuffer,
+  renderCampaignVariantPngBufferAsync,
   type CampaignVariantRenderOverrides,
   renderCustomCampaignDeliverableMotionAsync,
   renderCustomPromoPackMotionAsync,
@@ -4592,10 +4592,15 @@ apiRouter.get(
     const { workspaceId, releaseId } = req.params;
     const release = db.getReleases(workspaceId, { includeArchived: true }).find((r) => r.id === releaseId);
     if (!release) return res.status(404).json({ error: "Release not found" });
+    const sanitized = sanitizeCampaignPackageForArtist(release.campaignPackage);
+    const needsVisualUpgrade = Boolean(
+      sanitized && sanitized.templateLibraryVersion !== CAMPAIGN_TEMPLATE_LIBRARY_VERSION
+    );
     return res.json({
       success: true,
       templateLibraryVersion: CAMPAIGN_TEMPLATE_LIBRARY_VERSION,
-      campaignPackage: sanitizeCampaignPackageForArtist(release.campaignPackage),
+      needsVisualUpgrade,
+      campaignPackage: sanitized,
     });
   }
 );
@@ -4817,7 +4822,7 @@ apiRouter.get(
     }
     if (format === "png") {
       const overrides = parseCampaignOverridesFromQuery(req.query as Record<string, any>);
-      const variantPng = renderCampaignVariantPngBuffer({
+      const variantPng = await renderCampaignVariantPngBufferAsync({
         release,
         deliverable,
         variantId,
@@ -4825,6 +4830,7 @@ apiRouter.get(
       });
       res.setHeader("Content-Type", "image/png");
       res.setHeader("X-Content-Type-Options", "nosniff");
+      res.setHeader("Cache-Control", "private, max-age=3600");
       res.setHeader(
         "Content-Disposition",
         `attachment; filename="${safeFilePrefix}_${variantPng.variantLabel}.png"`
@@ -10234,7 +10240,7 @@ apiRouter.get(
       return res.sendFile(diskPath);
     }
     if (format === "png") {
-      const variantPng = renderCampaignVariantPngBuffer({
+      const variantPng = await renderCampaignVariantPngBufferAsync({
         release,
         deliverable: deliv,
         variantId,
