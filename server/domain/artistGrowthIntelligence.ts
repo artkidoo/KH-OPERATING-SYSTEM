@@ -6,9 +6,17 @@ import type {
   CareerGoalLinkedReleaseAttribution,
   CareerMapGoalView,
   CareerMapMilestoneItem,
+  KhSessionEpisodeRecord,
   ReleaseGrowthConnection,
+  ReleasePerformanceComparisonItem,
 } from "../../src/types";
-import type { Database, MilestoneRecord, ReleaseRecord, WorkspaceGoalRecord } from "../db";
+import type {
+  CollaborationRequestRecord,
+  Database,
+  MilestoneRecord,
+  ReleaseRecord,
+  WorkspaceGoalRecord,
+} from "../db";
 import { isCoverArtworkRequest, resolveCoverMilestoneState } from "./artistReleaseOS";
 
 function toDateOnly(raw?: string | null): string | null {
@@ -129,6 +137,8 @@ function resolveCandidateNextActions(params: {
   opportunities: ReturnType<Database["getArtistOpportunities"]>;
   oppApplications: ReturnType<Database["getArtistOpportunityApplications"]>;
   activeReleases: ReleaseRecord[];
+  incomingCollabs?: CollaborationRequestRecord[];
+  khSessionEpisodes?: KhSessionEpisodeRecord[];
 }): ArtistNextAction[] {
   const {
     ws,
@@ -145,6 +155,8 @@ function resolveCandidateNextActions(params: {
     opportunities,
     oppApplications,
     activeReleases,
+    incomingCollabs = [],
+    khSessionEpisodes = [],
   } = params;
 
   const candidates: ArtistNextAction[] = [];
@@ -194,6 +206,8 @@ function resolveCandidateNextActions(params: {
       actionLabel: "Open Review Room",
       targetSection: "review",
       ruleBasis: `${reviewCount} studio item(s) in client review status`,
+      intendedOutcome: "Approve studio deliverables so artwork and promotional rollout assets unlock.",
+      relatedEntityLabel: "Review Room",
       canComplete: false,
       completionNote: "Completes automatically once proofs are approved or revised in the Review Room.",
       conditionSignature: `review:${reviewSignatureIds}`,
@@ -273,6 +287,8 @@ function resolveCandidateNextActions(params: {
         targetReleaseId: rc.releaseId,
         targetGoalId: rc.linkedGoal?.id,
         ruleBasis: `Release "${rc.title}" has no coverUrl or coverAssetId`,
+        intendedOutcome: "Attach official cover artwork required for DSP delivery and press kits.",
+        relatedEntityLabel: rc.title,
         canComplete: false,
         completionNote: "Completes automatically once cover artwork is attached to this release.",
         conditionSignature: `cover_missing:${rc.releaseId}:${isSoon ? "urgent" : "normal"}`,
@@ -295,6 +311,8 @@ function resolveCandidateNextActions(params: {
         targetReleaseId: rc.releaseId,
         targetGoalId: rc.linkedGoal?.id,
         ruleBasis: `Release "${rc.title}" has 0 tracks/master audio`,
+        intendedOutcome: "Prepare playable track audio for release distribution and curator pitches.",
+        relatedEntityLabel: rc.title,
         canComplete: false,
         completionNote: "Completes automatically once audio or track details are added.",
         conditionSignature: `audio_missing:${rc.releaseId}:${isSoon ? "urgent" : "normal"}`,
@@ -338,6 +356,8 @@ function resolveCandidateNextActions(params: {
         targetReleaseId: rc.releaseId,
         targetGoalId: rc.linkedGoal?.id,
         ruleBasis: `Past-date or released release "${rc.title}" missing actualReachSummary and actualOutcomeNotes`,
+        intendedOutcome: "Build an accurate performance record to compare releases and refine rollout strategy.",
+        relatedEntityLabel: rc.title,
         canComplete: false,
         completionNote: "Completes automatically once you log results or notes in Launch Room → Results.",
         conditionSignature: `outcome_review:${rc.releaseId}`,
@@ -542,16 +562,20 @@ function resolveCandidateNextActions(params: {
     });
   }
 
-  // Rule 11: Saved opportunities awaiting application or applied opportunities past follow-up date
+  // Rule 11: Saved opportunities awaiting application or applied opportunities past follow-up date (active deadlines only)
   const oppById = new Map(opportunities.map((o) => [o.id, o]));
   for (const app of oppApplications.slice(0, 8)) {
     const opp = oppById.get(app.opportunityId);
     if (!opp || opp.verificationStatus !== "verified" || opp.status !== "published") continue;
+    const deadlineDate = toDateOnly(opp.deadline);
+    if (deadlineDate && deadlineDate < todayStr) continue;
+    const deadlineDiff = diffDaysFromToday(opp.deadline, todayStr);
+    const closingSoon = deadlineDiff !== null && deadlineDiff >= 0 && deadlineDiff <= 5;
     const isSaved = app.status === "saved";
     const isAppliedDueFollowUp =
       (app.status === "applied" || app.status === "shortlisted") &&
       Boolean(app.followUpDate && app.followUpDate <= todayStr);
-    if (!isSaved && !isAppliedDueFollowUp) continue;
+    if (!isSaved && !isAppliedDueFollowUp && !closingSoon) continue;
     const linkedRel = app.releaseId
       ? activeReleases.find((r) => r.id === app.releaseId)
       : undefined;
@@ -559,23 +583,29 @@ function resolveCandidateNextActions(params: {
       id: `na_opp_followup_${opp.id}`,
       title: isAppliedDueFollowUp
         ? `Follow up on "${opp.title}" (${opp.organizer})`
+        : closingSoon && isSaved
+        ? `Deadline in ${deadlineDiff}d: "${opp.title}"`
         : `Prepare submission for saved opportunity: "${opp.title}"`,
       reason: isAppliedDueFollowUp
         ? `Follow-up check-in date (${app.followUpDate}) arrived—log any organizer response or next update.`
         : opp.deadline
         ? `Saved to your tracker with deadline ${opp.deadline}${linkedRel ? ` for "${linkedRel.title}"` : ""}.`
         : `Saved to your opportunity tracker—attach an active release or EPK pack and submit.`,
-      priority: isAppliedDueFollowUp ? "high" : "medium",
+      priority: isAppliedDueFollowUp || closingSoon ? "high" : "medium",
       category: "opportunity",
       actionLabel: "Open Opportunities",
       targetSection: "opportunities",
       targetReleaseId: app.releaseId,
       ruleBasis: isAppliedDueFollowUp
         ? `Opportunity application followUpDate ${app.followUpDate} <= ${todayStr}`
-        : `Opportunity "${opp.title}" marked saved awaiting application`,
+        : `Opportunity "${opp.title}" tracked before deadline`,
+      intendedOutcome: isAppliedDueFollowUp
+        ? "Confirm organizer status and update your pipeline outcome."
+        : "Submit before the official deadline using your prepared EPK or release link.",
+      relatedEntityLabel: opp.title,
       canComplete: false,
       completionNote: "Updates automatically once marked applied, archived, or follow-up date is updated.",
-      conditionSignature: `opp:${opp.id}:${app.status}:${app.followUpDate || ""}`,
+      conditionSignature: `opp:${opp.id}:${app.status}:${app.followUpDate || ""}:${closingSoon ? "soon" : "open"}`,
     });
   }
 
@@ -601,6 +631,8 @@ function resolveCandidateNextActions(params: {
         targetReleaseId: rc.releaseId,
         targetGoalId: rc.linkedGoal?.id,
         ruleBasis: `Release "${rc.title}" has cover or story ready with no KH Culture draft yet`,
+        intendedOutcome: "Give editorial editors story context for a KH / CULTURE release feature.",
+        relatedEntityLabel: rc.title,
         canComplete: false,
         completionNote: "Completes automatically once a spotlight draft is saved from Release Launch Room.",
         conditionSignature: `editorial:${rc.releaseId}:${rc.spotlightStatus}`,
@@ -609,10 +641,62 @@ function resolveCandidateNextActions(params: {
     }
   }
 
-  // Deduplicate cleanly by stable action ID and enforce strict backlog purity:
-  // Operational notifications, preference records, outbox records, and system logs
-  // belong strictly to Notification Center and are never candidate backlog actions.
+  // Rule 13: Pending incoming collaboration requests awaiting artist decision
+  for (const col of incomingCollabs.filter((c) => c.status === "pending").slice(0, 3)) {
+    candidates.push({
+      id: `na_collab_invite_${col.id}`,
+      title: `Respond to collaboration request from ${col.senderArtistName}`,
+      reason: col.projectTitle
+        ? `Invited you for ${col.collaborationType} ("${col.projectTitle}"). Accept or decline directly from your workspace.`
+        : `Sent a ${col.collaborationType} collaboration invitation for review.`,
+      priority: "high",
+      category: "opportunity",
+      actionLabel: "Review Invitation",
+      targetSection: "opportunities",
+      targetSubTab: "collaborations",
+      targetReleaseId: col.releaseId,
+      ruleBasis: `Pending collaboration request ${col.id} from ${col.senderArtistName}`,
+      intendedOutcome: "Accept to start collaborating and exchange contact handles cleanly, or decline to clear your queue.",
+      relatedEntityLabel: col.senderArtistName,
+      canComplete: false,
+      completionNote: "Completes automatically once you accept or decline the collaboration request.",
+      conditionSignature: `collab:${col.id}:${col.status}`,
+    });
+  }
+
+  // Rule 14: KH Sessions interview invitations or artist review approvals pending
+  for (const ep of khSessionEpisodes) {
+    if (ep.status === "archived") continue;
+    const needsArtistReview = ep.artistReviewStatus === "pending";
+    const needsInviteReply = Boolean(ep.invitationSentAt && !ep.invitationResponse);
+    if (!needsArtistReview && !needsInviteReply) continue;
+    candidates.push({
+      id: `na_khsessions_action_${ep.id}`,
+      title: needsArtistReview
+        ? `Review KH Sessions interview cut: "${ep.title}"`
+        : `Respond to KH Sessions invitation: "${ep.title}"`,
+      reason: needsArtistReview
+        ? "KeedoHub editorial prepared an animated interview draft or transcript awaiting your approval."
+        : "You were invited to feature on KH Sessions—confirm participation and interview availability.",
+      priority: "high",
+      category: "editorial",
+      actionLabel: "Open Artist Profile",
+      targetSection: "profile",
+      targetReleaseId: ep.releaseId,
+      ruleBasis: needsArtistReview
+        ? `KH Sessions episode ${ep.id} artistReviewStatus is pending`
+        : `KH Sessions episode ${ep.id} invitation awaiting response`,
+      intendedOutcome: "Move your animated KH Sessions episode forward toward publication on KH / CULTURE.",
+      relatedEntityLabel: ep.title,
+      canComplete: false,
+      completionNote: "Completes automatically once you respond or approve the episode.",
+      conditionSignature: `khsessions:${ep.id}:${ep.artistReviewStatus}:${ep.invitationResponse || "pending"}`,
+    });
+  }
+
+  // Deduplicate cleanly by stable action ID, cap repetitive per-release prompts, and enforce backlog purity.
   const deduped = new Map<string, ArtistNextAction>();
+  const perReleaseCount = new Map<string, number>();
   for (const item of candidates) {
     if (!item.id || typeof item.id !== "string") continue;
     if (
@@ -622,6 +706,11 @@ function resolveCandidateNextActions(params: {
       (item as any).category === "notification"
     ) {
       continue;
+    }
+    if (item.targetReleaseId && item.priority !== "urgent") {
+      const seen = perReleaseCount.get(item.targetReleaseId) || 0;
+      if (seen >= 2) continue;
+      perReleaseCount.set(item.targetReleaseId, seen + 1);
     }
     if (!deduped.has(item.id)) {
       deduped.set(item.id, item);
@@ -654,9 +743,21 @@ export function buildArtistGrowthIntelligence(
   const fans = db.getArtistFans(workspaceId);
   const subscribedFans = fans.filter((f) => f.status === "subscribed");
   const trackingEvents = db.getGrowthTrackingEvents(workspaceId);
-  const opportunities = db.getArtistOpportunities({ publishedOnly: true });
+  const opportunities = db
+    .getArtistOpportunities({ publishedOnly: true })
+    .filter((o) => {
+      const d = toDateOnly(o.deadline);
+      return !d || d >= todayStr;
+    });
   const oppApplications = db.getArtistOpportunityApplications(workspaceId);
   const playlistSubmissions = db.getPlaylistSubmissions({ artistWorkspaceId: workspaceId });
+  const incomingCollabs = (db.getCollaborationRequests ? db.getCollaborationRequests(workspaceId) : []).filter(
+    (c) => c.recipientWorkspaceId === workspaceId
+  );
+  const khSessionEpisodes = db.getKhSessionEpisodes ? db.getKhSessionEpisodes({ workspaceId }) : [];
+  const distributionSubmissions = db.getDistributionSubmissions
+    ? db.getDistributionSubmissions({ workspaceId })
+    : [];
   const allBlogPosts = db.getCmsBlogPosts(false);
   const blogBySlug = new Map(allBlogPosts.map((p) => [p.slug, p]));
 
@@ -1097,7 +1198,16 @@ export function buildArtistGrowthIntelligence(
     opportunities,
     oppApplications,
     activeReleases,
+    incomingCollabs,
+    khSessionEpisodes,
   });
+
+  if (typeof db.cleanupStaleGrowthRecommendationStates === "function") {
+    db.cleanupStaleGrowthRecommendationStates(
+      workspaceId,
+      candidateActions.map((c) => c.id)
+    );
+  }
 
   const recStates = db.getGrowthRecommendationStates(workspaceId);
   const stateById = new Map(recStates.map((s) => [s.recommendationId, s]));
@@ -1383,6 +1493,63 @@ export function buildArtistGrowthIntelligence(
     ],
   };
 
+  const releaseComparisons: ReleasePerformanceComparisonItem[] = activeReleases
+    .slice()
+    .sort((a, b) => String(b.releaseDate || b.updatedAt).localeCompare(String(a.releaseDate || a.updatedAt)))
+    .map((r) => {
+      const conn = releaseConnById.get(r.id);
+      const latestSub = distributionSubmissions.find((s) => s.releaseId === r.id);
+      const views = conn?.recordedOutcomes.measuredPageViews || 0;
+      const clicks = conn?.recordedOutcomes.measuredSmartLinkClicks || 0;
+      const signups = conn?.recordedOutcomes.measuredFanSignups || 0;
+      return {
+        releaseId: r.id,
+        title: r.title,
+        releaseType: r.releaseType,
+        releaseDate: r.releaseDate,
+        status: r.status,
+        distributionStatus: r.distributionStatus || latestSub?.status || "not_submitted",
+        distributorProvider: r.distributionProviderId || latestSub?.providerId || undefined,
+        publicEnabled: Boolean(r.publicEnabled),
+        publicSlug: r.publicSlug,
+        keedohubMeasured: {
+          pageViews: views,
+          smartLinkClicks: clicks,
+          consentedFanSignups: signups,
+          clickThroughRatePct: views > 0 ? Math.round((clicks / views) * 1000) / 10 : null,
+          fanConversionRatePct: views > 0 ? Math.round((signups / views) * 1000) / 10 : null,
+        },
+        artistEntered: {
+          streams: conn?.recordedOutcomes.streamsEntered,
+          preSaves: conn?.recordedOutcomes.preSavesEntered,
+          playlistAdds: conn?.recordedOutcomes.playlistAddsEntered,
+          shares: conn?.recordedOutcomes.sharesEntered,
+          hasOutcomes: Boolean(conn?.recordedOutcomes.hasArtistEnteredOutcomes),
+        },
+        campaignExecution: {
+          publishedContentCount: conn?.connectedContent.published || 0,
+          totalContentCount: conn?.connectedContent.total || 0,
+          playlistPitchCount: conn?.playlistPitchCount || 0,
+        },
+      };
+    });
+
+  const recentActivity = (db.getActivityLogs ? db.getActivityLogs(workspaceId) : [])
+    .slice(0, 10)
+    .map((log) => ({
+      id: log.id,
+      kind: log.entityType || "workspace",
+      title: log.details || log.action || "Workspace activity",
+      detail: log.actorName || log.userEmail ? `Updated by ${log.actorName || log.userEmail}` : undefined,
+      targetSection:
+        log.entityType === "release"
+          ? "releases"
+          : log.entityType === "goal" || log.entityType === "milestone"
+          ? "home"
+          : "my-work",
+      timestamp: log.createdAt,
+    }));
+
   return {
     workspaceId,
     artistName,
@@ -1400,6 +1567,8 @@ export function buildArtistGrowthIntelligence(
       completed: completedActions.slice(0, 20),
     },
     releaseConnections,
+    releaseComparisons,
+    recentActivity,
     progress,
   };
 }

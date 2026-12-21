@@ -18,6 +18,7 @@ import {
   ShieldCheck,
   Sliders,
   Sparkles,
+  Tv,
   X,
 } from "lucide-react";
 import { JournalPageSkeleton } from "../skeletons/ModuleSkeletons";
@@ -39,6 +40,7 @@ import { getCultureVisitorKey, NativePromotionSlot } from "../culture/NativeProm
 import { InteractiveToolsLab } from "../culture/InteractiveToolsLab";
 import { CultureArticleView } from "../culture/CultureArticleView";
 import { CultureParticipationHub } from "../culture/CultureParticipationHub";
+import { KhSessionsPublicView } from "../culture/KhSessionsPublicView";
 import { PageVectorHero } from "./PageVectorHero";
 
 import {
@@ -49,7 +51,7 @@ import {
 
 export { JOURNAL_ARTICLES, type JournalArticle, type JournalPillar };
 
-type CultureViewMode = "editorial" | "franchises" | "radar" | "tools" | "participation";
+type CultureViewMode = "editorial" | "sessions" | "franchises" | "radar" | "tools" | "participation";
 type EditorialSortMode = "latest" | "most_read";
 
 const LOCAL_PREFS_KEY = "keedohub_local_culture_prefs";
@@ -62,7 +64,19 @@ interface JournalPageProps {
 
 export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigateTab }) => {
   const { user, activeWorkspace } = useAuth();
-  const [viewMode, setViewMode] = useState<CultureViewMode>("editorial");
+  const [activeSessionSlug, setActiveSessionSlug] = useState<string | null>(() => {
+    if (typeof window === "undefined") return null;
+    const match = window.location.pathname.match(/^\/(?:culture\/)?sessions\/([^/]+)\/?$/i);
+    return match ? decodeURIComponent(match[1]) : null;
+  });
+  const [viewMode, setViewMode] = useState<CultureViewMode>(() => {
+    if (typeof window !== "undefined") {
+      if (/^\/(?:culture\/)?sessions(?:\/|$)/i.test(window.location.pathname)) {
+        return "sessions";
+      }
+    }
+    return "editorial";
+  });
   const [selectedPillar, setSelectedPillar] = useState<JournalPillar>("all");
   const [selectedFranchise, setSelectedFranchise] = useState<CultureFranchiseId | "all">("all");
   const [sortBy, setSortBy] = useState<EditorialSortMode>("latest");
@@ -71,11 +85,12 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
   const [searchQuery, setSearchQuery] = useState("");
   const [radarCategoryFilter, setRadarCategoryFilter] = useState<CultureRadarCategory | "all">("all");
 
-  const [articles, setArticles] = useState<CmsBlogPost[]>(JOURNAL_ARTICLES as CmsBlogPost[]);
+  const [articles, setArticles] = useState<CmsBlogPost[]>([]);
   const [franchises, setFranchises] = useState<CultureFranchiseMeta[]>([]);
   const [radarItems, setRadarItems] = useState<CultureRadarItem[]>([]);
   const [challenges, setChallenges] = useState<CultureChallengeBrief[]>([]);
   const [drops, setDrops] = useState<CultureResourceDrop[]>([]);
+  const [sessions, setSessions] = useState<import("../../types").PublicKhSessionEpisode[]>([]);
   const [recommended, setRecommended] = useState<CultureRecommendationItem[]>([]);
   const [siteNotice, setSiteNotice] = useState<{ enabled: boolean; type: string; text: string } | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
@@ -99,6 +114,8 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
   const [articleDetailData, setArticleDetailData] = useState<{
     article: CmsBlogPost;
     relatedArticles: CmsBlogPost[];
+    linkedArtist?: { stageName: string; slug: string; location?: string; genre?: string; avatarUrl?: string } | null;
+    linkedRelease?: { title: string; slug: string; releaseType?: string; releaseDate?: string; coverUrl?: string } | null;
     nativePromotion: NativePromotionCampaign | null;
   } | null>(null);
 
@@ -182,11 +199,12 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
           ? "artist"
           : "all";
       const res = await api.publicContent.getCultureFeed(track);
-      if (Array.isArray(res.posts) && res.posts.length > 0) setArticles(res.posts);
+      if (Array.isArray(res.posts)) setArticles(res.posts);
       if (Array.isArray(res.franchises)) setFranchises(res.franchises);
       if (Array.isArray(res.radar)) setRadarItems(res.radar);
       if (Array.isArray(res.challenges)) setChallenges(res.challenges);
       if (Array.isArray(res.drops)) setDrops(res.drops);
+      if (Array.isArray(res.sessions)) setSessions(res.sessions);
       if (Array.isArray(res.recommended)) setRecommended(res.recommended);
       if (res.preferences) setPrefs(res.preferences);
       if (res.systemNoticeBanner?.enabled && res.systemNoticeBanner.text) {
@@ -195,13 +213,13 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
     } catch {
       try {
         const blogRes = await api.publicContent.getBlog();
-        if (Array.isArray(blogRes.posts) && blogRes.posts.length > 0) {
+        if (Array.isArray(blogRes.posts)) {
           setArticles(blogRes.posts);
         } else {
-          setFeedError("Could not load the latest publication feed. Showing cached archive baseline.");
+          setFeedError("Could not load the latest publication feed right now.");
         }
       } catch {
-        setFeedError("Could not reach the publication feed right now. Showing offline archive baseline.");
+        setFeedError("Could not reach the publication feed right now.");
       }
     } finally {
       setLoading(false);
@@ -211,8 +229,17 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
   useEffect(() => {
     void loadFeed();
     const onPopState = () => {
-      const match = window.location.pathname.match(/^\/(?:journal|blog)\/([^/]+)\/?$/i);
-      setActiveArticleSlug(match ? decodeURIComponent(match[1]) : null);
+      const path = window.location.pathname;
+      const artMatch = path.match(/^\/(?:journal|blog)\/([^/]+)\/?$/i);
+      const sessMatch = path.match(/^\/(?:culture\/)?sessions\/([^/]+)\/?$/i);
+      setActiveArticleSlug(artMatch ? decodeURIComponent(artMatch[1]) : null);
+      if (sessMatch) {
+        setActiveSessionSlug(decodeURIComponent(sessMatch[1]));
+        setViewMode("sessions");
+      } else if (/^\/(?:culture\/)?sessions\/?$/i.test(path)) {
+        setActiveSessionSlug(null);
+        setViewMode("sessions");
+      }
     };
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
@@ -236,6 +263,8 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
         setArticleDetailData({
           article: res.article,
           relatedArticles: res.relatedArticles || [],
+          linkedArtist: res.linkedArtist || null,
+          linkedRelease: res.linkedRelease || null,
           nativePromotion: res.nativePromotion || null,
         });
       })
@@ -358,6 +387,8 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
         onOpenAuth={onOpenAuth}
         onNavigateTab={onNavigateTab}
         activeWorkspaceId={activeWorkspace?.id}
+        linkedArtist={articleDetailData?.linkedArtist || null}
+        linkedRelease={articleDetailData?.linkedRelease || null}
         onArticleViewRecorded={handleArticleViewRecorded}
       />
     );
@@ -365,7 +396,7 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
 
   const filteredArticles = articles
     .filter((article) => {
-      if (article.pillar === "brand") return false;
+      if (article.pillar === "brand" || article.franchise === "fix_this_brand") return false;
       const matchesPillar = selectedPillar === "all" || article.pillar === selectedPillar;
       const matchesFranchise =
         selectedFranchise === "all" || article.franchise === selectedFranchise;
@@ -466,11 +497,11 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
           <div className="flex flex-wrap items-center gap-2">
             {(
               [
-                { id: "editorial", label: "Editorial & Essays", icon: BookOpen },
-                { id: "franchises", label: "7 Franchises", icon: Compass },
-                { id: "radar", label: "Creative Radar", icon: Radar },
-                { id: "tools", label: "6 Interactive Tools", icon: Sliders },
-                { id: "participation", label: "Challenges & Drops", icon: Flame },
+                { id: "editorial", label: "Culture Home", icon: BookOpen },
+                { id: "sessions", label: "KH Sessions", icon: Tv },
+                { id: "radar", label: "Discover & Radar", icon: Radar },
+                { id: "participation", label: "Drops & Calls", icon: Flame },
+                { id: "tools", label: "Creator Tools", icon: Sliders },
               ] as Array<{ id: CultureViewMode; label: string; icon: any }>
             ).map((tab) => {
               const Icon = tab.icon;
@@ -479,11 +510,21 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
                 <button
                   key={tab.id}
                   type="button"
-                  onClick={() => setViewMode(tab.id)}
-                  className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border text-xs font-['Space_Grotesk'] font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                  onClick={() => {
+                    setViewMode(tab.id);
+                    if (tab.id === "sessions") {
+                      setActiveSessionSlug(null);
+                      if (typeof window !== "undefined") {
+                        window.history.pushState({ tab: "journal" }, "", "/culture/sessions");
+                      }
+                    } else if (tab.id === "editorial" && typeof window !== "undefined") {
+                      window.history.pushState({ tab: "journal" }, "", "/culture");
+                    }
+                  }}
+                  className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border text-xs font-['Space_Grotesk'] font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                     active
-                      ? "bg-theme-accent text-white border-transparent shadow-sm"
-                      : "workspace-os-panel text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
+                      ? "bg-[#FF1E1E] text-white border-transparent"
+                      : "border-white/10 bg-[#0C0C0C] text-[#EBE6DF]/75 hover:text-white"
                   }`}
                 >
                   <Icon className="w-3.5 h-3.5" />
@@ -493,11 +534,25 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
             })}
           </div>
 
-          <div className="font-mono text-[11px] text-[var(--bento-muted)] tabular-nums">
-            {articles.filter((a) => a.pillar !== "brand").length} Essays ·{" "}
-            {radarItems.filter((item) => item.track !== "brand").length} Live Radar Signals · 6 Free Tools
+          <div className="text-xs text-[#EBE6DF]/60 tabular-nums whitespace-nowrap">
+            {articles.filter((a) => a.pillar !== "brand" && a.franchise !== "fix_this_brand").length} published
+            {sessions.length > 0 ? ` · ${sessions.length} ${sessions.length === 1 ? "session" : "sessions"}` : ""}
           </div>
         </nav>
+
+        {viewMode === "sessions" && (
+          <KhSessionsPublicView
+            initialEpisodeSlug={activeSessionSlug}
+            onSelectEpisode={(slug) => setActiveSessionSlug(slug)}
+            onBackToCulture={() => {
+              setActiveSessionSlug(null);
+              setViewMode("editorial");
+              if (typeof window !== "undefined") {
+                window.history.pushState({ tab: "journal" }, "", "/culture");
+              }
+            }}
+          />
+        )}
 
 
       {siteNotice?.enabled && siteNotice.text && (
@@ -599,25 +654,61 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
             <JournalPageSkeleton />
           ) : filteredArticles.length === 0 ? (
             <div className="workspace-os-glass p-10 text-center space-y-4">
-              <div className="font-mono text-[11px] uppercase tracking-[0.18em] text-[var(--accent-pill-text)] font-bold">
-                KH / CULTURE Archive
+              <div className="text-xs font-semibold text-[#FF1E1E]">
+                KEEDOHUB / CULTURE
               </div>
               <h2 className="font-['Space_Grotesk'] text-xl font-bold text-[var(--bento-text)]">
-                No published essays match your current filter.
+                {articles.length === 0
+                  ? "No published editorial stories yet."
+                  : "No published stories match your current filter."}
               </h2>
               <p className="text-xs sm:text-sm text-[var(--bento-muted)] max-w-md mx-auto">
-                Clear the active discipline, franchise, or search query to inspect the complete editorial catalog.
+                {articles.length === 0
+                  ? "Verified release announcements, artist stories, and KH Sessions appear here once approved and published by the editorial desk."
+                  : "Clear the active discipline, franchise, or search query to inspect published editorial records."}
               </p>
-              <button
-                type="button"
-                onClick={resetFilters}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-theme-accent text-white font-['Space_Grotesk'] font-bold text-xs cursor-pointer hover:opacity-95"
-              >
-                <span>Reset All Filters</span>
-              </button>
+              {articles.length > 0 && (
+                <button
+                  type="button"
+                  onClick={resetFilters}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-theme-accent text-white font-['Space_Grotesk'] font-bold text-xs cursor-pointer hover:opacity-95"
+                >
+                  <span>Reset All Filters</span>
+                </button>
+              )}
             </div>
           ) : (
             <>
+              {/* KH Sessions Spotlight — rendered strictly when real published episodes exist */}
+              {sessions.length > 0 && isUnfilteredView && (
+                <section className="rounded-xl border border-white/10 bg-[#0B0B0B] p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="space-y-1.5">
+                    <div className="text-xs font-semibold text-[#FF1E1E]">KH Sessions · New Published Episodes</div>
+                    <h2 className="font-['Space_Grotesk'] text-lg sm:text-xl font-bold text-[#F7F4EE]">
+                      {sessions[0].title}
+                    </h2>
+                    <p className="text-xs text-[#EBE6DF]/70">
+                      Featuring {sessions[0].artistName}
+                      {sessions[0].durationLabel ? ` · ${sessions[0].durationLabel}` : ""}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveSessionSlug(sessions[0].slug);
+                      setViewMode("sessions");
+                      if (typeof window !== "undefined") {
+                        window.history.pushState({ tab: "journal" }, "", `/culture/sessions/${encodeURIComponent(sessions[0].slug)}`);
+                      }
+                    }}
+                    className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#FF1E1E] text-white text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer hover:opacity-95"
+                  >
+                    <Tv className="w-3.5 h-3.5" />
+                    <span>Watch KH Sessions</span>
+                  </button>
+                </section>
+              )}
+
               {/* Magazine Spread Tier: Lead Feature + Popular / Desk Dispatch Column */}
               {leadArticle && (
                 <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">

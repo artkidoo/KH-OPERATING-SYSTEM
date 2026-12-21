@@ -41,6 +41,11 @@ import {
   useDelayedLoading,
 } from "../skeletons/ModuleSkeletons";
 import { ReleaseCampaignKitPanel } from "./ReleaseCampaignKitPanel";
+import { ReleaseDistributionControlCard } from "./ReleaseDistributionControlCard";
+import { ReleaseDistributionReadinessPanel } from "./ReleaseDistributionReadinessPanel";
+import { ReleaseDestinationsPanel } from "./ReleaseDestinationsPanel";
+import { ReleasePressKitPanel } from "./ReleasePressKitPanel";
+import { ReleaseIntelligencePanel } from "./ReleaseIntelligencePanel";
 import { BundlePackThumbnail } from "./BundlePackThumbnail";
 import { resolveCanonicalReleaseCover } from "../../utils/canonicalCover";
 import { GenreSelector } from "./GenreSelector";
@@ -327,6 +332,7 @@ export function ReleasesView({
   const [selectedReleaseId, setSelectedReleaseId] = useState<string | null>(
     workspaceNavIntent?.releaseId || activeReleaseId || null
   );
+  const [detailTab, setDetailTab] = useState<"campaign" | "readiness" | "destinations" | "intelligence">("campaign");
   const [showCompletedStageItems, setShowCompletedStageItems] = useState(false);
   const [showManageMenu, setShowManageMenu] = useState(false);
   const manageMenuRef = useRef<HTMLDivElement | null>(null);
@@ -2148,7 +2154,94 @@ export function ReleasesView({
           {/* FOCUSED RELEASE CREATIVE & ROLLOUT VIEW                           */}
           {/* ================================================================= */}
           <div className="space-y-5">
-            {activeWorkspace?.id && (
+            {/* Compact Phase 1 Release & Distribution Navigation */}
+            <div className="flex flex-wrap items-center gap-1.5 border-b border-[var(--bento-border)] pb-3">
+              {[
+                { id: "campaign" as const, label: "Campaign & Rollout" },
+                { id: "readiness" as const, label: "Distribution & Readiness" },
+                { id: "destinations" as const, label: "Destinations & Press Kit" },
+                { id: "intelligence" as const, label: "Intelligence" },
+              ].map((t) => {
+                const active = detailTab === t.id;
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => setDetailTab(t.id)}
+                    className={`rounded-xl px-3.5 py-2 text-xs font-bold transition-colors cursor-pointer ${
+                      active
+                        ? "bg-[#FF1E1E] text-white"
+                        : "border border-[var(--bento-border)] bg-[var(--bento-card)] text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
+                    }`}
+                  >
+                    {t.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            {detailTab === "readiness" && activeWorkspace?.id && (
+              <div className="space-y-4">
+                <ReleaseDistributionControlCard
+                  workspaceId={activeWorkspace.id}
+                  releaseId={selectedRelease.id}
+                  onNotify={onNotify}
+                  onUpdated={async () => {
+                    await refreshWorkspace();
+                    await loadReleaseWorkspaceData();
+                  }}
+                />
+                <ReleaseDistributionReadinessPanel
+                  workspaceId={activeWorkspace.id}
+                  release={selectedRelease}
+                  onNotify={onNotify}
+                  onNavigateSection={(sec) => onNavigateSection?.(sec)}
+                  onSelectReleaseTab={(tab) => {
+                    if (tab === "links") setDetailTab("destinations");
+                    else if (tab === "results") setDetailTab("intelligence");
+                    else if (tab === "readiness") setDetailTab("readiness");
+                    else setDetailTab("campaign");
+                  }}
+                  onRefresh={async () => {
+                    await refreshWorkspace();
+                    await loadReleaseWorkspaceData();
+                  }}
+                />
+              </div>
+            )}
+
+            {detailTab === "destinations" && activeWorkspace?.id && (
+              <div className="space-y-4">
+                <ReleaseDestinationsPanel
+                  workspaceId={activeWorkspace.id}
+                  release={selectedRelease}
+                  onNotify={onNotify}
+                  onUpdated={async () => {
+                    await refreshWorkspace();
+                    await loadReleaseWorkspaceData();
+                  }}
+                />
+                <ReleasePressKitPanel
+                  workspaceId={activeWorkspace.id}
+                  release={selectedRelease}
+                  onNotify={onNotify}
+                  onUpdated={async () => {
+                    await refreshWorkspace();
+                    await loadReleaseWorkspaceData();
+                  }}
+                />
+              </div>
+            )}
+
+            {detailTab === "intelligence" && activeWorkspace?.id && (
+              <ReleaseIntelligencePanel
+                workspaceId={activeWorkspace.id}
+                releaseId={selectedRelease.id}
+                onSelectTab={(tab) => setDetailTab(tab)}
+              />
+            )}
+
+            {detailTab === "campaign" && activeWorkspace?.id && (
               <ReleaseCampaignKitPanel
                 key={selectedRelease.id}
                 workspaceId={activeWorkspace.id}
@@ -2162,7 +2255,7 @@ export function ReleasesView({
             )}
 
             {/* Cover Proof Review or Revision Proof History (shown strictly when proofs exist) */}
-            {coverJob &&
+            {detailTab === "campaign" && coverJob &&
               (coverMilestoneStatus === "awaiting_review" ||
                 coverMilestoneStatus === "revision_requested" ||
                 canonicalCover.revisionProofs.length > 0) && (

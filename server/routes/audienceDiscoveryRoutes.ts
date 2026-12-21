@@ -248,15 +248,54 @@ export function registerAudienceDiscoveryRoutes(
 
       const ent = db.getWorkspaceEntitlements(workspaceId, true);
       const cfg = db.getGrowthEngineConfig();
+      const trackingEvents = db.getGrowthTrackingEvents(workspaceId);
+      const thirtyDaysAgoMs = Date.now() - 30 * 86400000;
+      const events30d = trackingEvents.filter((e) => new Date(e.createdAt).getTime() >= thirtyDaysAgoMs);
+      const followerCount = db.getArtistFollowCount(workspaceId);
+
+      const sourceMap = new Map<string, number>();
+      const tagMap = new Map<string, number>();
+      for (const f of allFans) {
+        if (f.status === "unsubscribed") continue;
+        const src = f.utmSource || f.sourcePage || "direct";
+        sourceMap.set(src, (sourceMap.get(src) || 0) + 1);
+        for (const t of f.tags || []) {
+          tagMap.set(t, (tagMap.get(t) || 0) + 1);
+        }
+      }
 
       return res.json({
         success: true,
         fans: filtered,
         totalActive,
         totalUnsubscribed,
-        followerCount: db.getArtistFollowCount(workspaceId),
+        followerCount,
         freeLimit: cfg.freeMaxFans,
         hasPaidEntitlement: Boolean(ent?.hasPaidEntitlement),
+        distinctTags: Array.from(tagMap.entries())
+          .sort((a, b) => b[1] - a[1])
+          .map(([label, count]) => ({ tag: label, count })),
+        sourceBreakdown: Array.from(sourceMap.entries())
+          .sort((a, b) => b[1] - a[1])
+          .map(([source, count]) => ({ source, count })),
+        audienceProvenance: {
+          identifiedConsentedSubscribers: totalActive,
+          anonymousFollowers: followerCount,
+          measuredPageVisitors30d: events30d.filter(
+            (e) => e.eventType === "artist_page_view" || e.eventType === "release_page_view"
+          ).length,
+          measuredSmartLinkClicks30d: events30d.filter((e) => e.eventType === "smart_link_click").length,
+          unavailableExternalPlatforms: [
+            {
+              platform: "Spotify / Apple Music Monthly Listeners & Followers",
+              reason: "External streaming listener counts require official DSP artist analytics integrations, which are not connected.",
+            },
+            {
+              platform: "Instagram / TikTok / YouTube Subscribers",
+              reason: "External social audience numbers are not synced automatically.",
+            },
+          ],
+        },
       });
     }
   );
@@ -665,11 +704,16 @@ export function registerAudienceDiscoveryRoutes(
         title,
         description: typeof b.description === "string" ? b.description.trim().slice(0, 500) : "",
         coverUrl: urlCheck.value,
-        genres: sanitizeSafeTags(b.genres || b.genreTags, 8),
+        genres: sanitizeSafeTags(b.genres || b.genreTags || (b.genre ? [b.genre] : []), 8),
         moodTags: sanitizeSafeTags(b.moodTags, 8),
         visibility: b.visibility === "private" ? "private" : "public",
         playlistKind,
-        acceptingSubmissions: b.acceptingSubmissions !== undefined ? Boolean(b.acceptingSubmissions) : true,
+        acceptingSubmissions:
+          b.acceptingSubmissions !== undefined
+            ? Boolean(b.acceptingSubmissions)
+            : b.submissionOpen !== undefined
+            ? Boolean(b.submissionOpen)
+            : true,
         status: "active",
         tracks,
         createdBy: req.user!.id,
@@ -763,8 +807,11 @@ export function registerAudienceDiscoveryRoutes(
       genres: c.genres,
       location: c.location,
       websiteUrl: c.websiteUrl,
+      officialSubmissionUrl: c.officialSubmissionUrl,
+      contactRequirement: c.contactRequirement,
       submissionGuidelines: c.submissionGuidelines,
       verificationStatus: c.verificationStatus,
+      lastCheckedAt: c.lastCheckedAt || c.verifiedAt,
       featured: Boolean(c.featured),
       playlists: playlists
         .filter(
@@ -778,10 +825,102 @@ export function registerAudienceDiscoveryRoutes(
           title: p.title,
           genres: p.genres,
           acceptingSubmissions: p.acceptingSubmissions !== false,
+          sponsored: Boolean(p.sponsored),
+          sponsorLabel: p.sponsorLabel,
+          verificationStatus: p.verificationStatus || c.verificationStatus,
+          lastCheckedAt: p.lastCheckedAt || c.lastCheckedAt || p.updatedAt,
+          submissionRequirements: p.submissionRequirements || c.submissionGuidelines,
+          officialDestinationUrl: p.officialDestinationUrl || c.officialSubmissionUrl || c.websiteUrl,
         })),
     }));
     return res.json({ success: true, curators: enriched });
   });
+
+  apiRouter.get(
+    "/workspaces/:workspaceId/discovery/curators-playlists",
+    requireAuth,
+    requireWorkspaceAccess,
+    requireWorkspaceIdentity("artist"),
+    (req: AuthenticatedRequest, res: Response) => {
+      const q = String(req.query.q || "").trim().toLowerCase();
+      const genre = String(req.query.genre || "").trim().toLowerCase();
+      const includeUnverified = String(req.query.includeUnverified || "true") !== "false";
+
+      const allCurators = db.getCuratorProfiles({ verifiedOnly: false });
+      const curatorById = new Map(allCurators.map((c) => [c.id, c]));
+
+      const curators = allCurators
+        .filter((c) => {
+          if (c.verificationStatus === "suspended" || c.verificationStatus === "flagged") return false;
+          if (!includeUnverified && c.verificationStatus !== "verified") return false;
+          if (genre && !c.genres.some((g) => g.toLowerCase().includes(genre))) return false;
+          if (q) {
+            const hay = [c.displayName, c.bio, c.location, ...c.genres].filter(Boolean).join(" ").toLowerCase();
+            if (!hay.includes(q)) return false;
+          }
+          return true;
+        })
+        .map((c) => ({
+          id: c.id,
+          displayName: c.displayName,
+          bio: c.bio,
+          genres: c.genres,
+          location: c.location,
+          websiteUrl: c.websiteUrl,
+          officialSubmissionUrl: c.officialSubmissionUrl,
+          contactRequirement: c.contactRequirement,
+          submissionGuidelines: c.submissionGuidelines,
+          verificationStatus: c.verificationStatus,
+          lastCheckedAt: c.lastCheckedAt || c.verifiedAt || c.updatedAt,
+          acceptingSubmissions: c.acceptingSubmissions,
+          featured: Boolean(c.featured),
+        }));
+
+      const playlists = db
+        .getPlaylists({ publicOnly: true })
+        .filter((p) => {
+          if (p.verificationStatus === "flagged" || p.verificationStatus === "inactive") return false;
+          if (genre && !p.genres.some((g) => g.toLowerCase().includes(genre))) return false;
+          if (q) {
+            const hay = [p.title, p.description, p.curatorName, ...p.genres, ...p.moodTags]
+              .filter(Boolean)
+              .join(" ")
+              .toLowerCase();
+            if (!hay.includes(q)) return false;
+          }
+          return true;
+        })
+        .map((p) => {
+          const linkedCurator = p.curatorId ? curatorById.get(p.curatorId) : undefined;
+          return {
+            ...p,
+            verificationStatus:
+              p.verificationStatus ||
+              (p.playlistKind === "keedohub_editorial"
+                ? "verified"
+                : linkedCurator?.verificationStatus === "verified"
+                ? "verified"
+                : linkedCurator?.verificationStatus === "pending" || linkedCurator?.verificationStatus === "pending_review"
+                ? "pending_review"
+                : "unverified"),
+            lastCheckedAt: p.lastCheckedAt || linkedCurator?.lastCheckedAt || p.updatedAt,
+            submissionRequirements: p.submissionRequirements || linkedCurator?.submissionGuidelines,
+            officialDestinationUrl:
+              p.officialDestinationUrl || linkedCurator?.officialSubmissionUrl || linkedCurator?.websiteUrl,
+          };
+        });
+
+      return res.json({
+        success: true,
+        curators,
+        playlists,
+        editorialPlaylists: playlists.filter((p) => !p.sponsored),
+        sponsoredPlaylists: playlists.filter((p) => Boolean(p.sponsored)),
+        nonGuaranteeNotice:
+          "KeedoHub pitches go directly to curator review. Editorial and sponsored playlists are clearly separated, and pitching never guarantees placement or stream outcomes.",
+      });
+    }
+  );
 
   apiRouter.get("/curators/profile", requireAuth, (req: AuthenticatedRequest, res: Response) => {
     const profile = db.getCuratorProfileByUserOrId(req.user!.id);
@@ -796,6 +935,8 @@ export function registerAudienceDiscoveryRoutes(
     }
     const urlCheck = validateHttpUrl(b.websiteUrl || b.website, "websiteUrl");
     if ("error" in urlCheck) return res.status(400).json({ error: urlCheck.error });
+    const subUrlCheck = validateHttpUrl(b.officialSubmissionUrl, "officialSubmissionUrl");
+    if ("error" in subUrlCheck) return res.status(400).json({ error: subUrlCheck.error });
 
     const profile = db.upsertCuratorProfile(req.user!.id, {
       workspaceId: req.user!.defaultWorkspaceId,
@@ -808,7 +949,14 @@ export function registerAudienceDiscoveryRoutes(
         typeof b.submissionGuidelines === "string" ? b.submissionGuidelines.trim().slice(0, 500) : undefined,
       acceptingSubmissions: b.acceptingSubmissions !== false,
     });
-    return res.status(201).json({ success: true, profile });
+    if (subUrlCheck.value || typeof b.contactRequirement === "string") {
+      db.verifyCuratorProfile(profile.id, profile.verificationStatus, req.user!.id, profile.featured, {
+        officialSubmissionUrl: subUrlCheck.value,
+        contactRequirement:
+          typeof b.contactRequirement === "string" ? b.contactRequirement.trim().slice(0, 240) : undefined,
+      });
+    }
+    return res.status(201).json({ success: true, profile: db.getCuratorProfileByUserOrId(profile.id) || profile });
   });
 
   apiRouter.get(

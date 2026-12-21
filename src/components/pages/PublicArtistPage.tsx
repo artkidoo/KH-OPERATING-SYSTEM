@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   ArrowUpRight,
   Bell,
+  BookOpen,
   Calendar,
   Check,
   Copy,
@@ -14,6 +15,7 @@ import {
   Link2,
   MapPin,
   Megaphone,
+  Mic2,
   Music2,
   Share2,
   UserCheck,
@@ -84,6 +86,25 @@ interface PublicArtistPayload {
   openToCollaborations?: boolean;
   collaborationNote?: string;
   releases: PublicArtistReleaseSummary[];
+  cultureStories?: Array<{
+    id: string;
+    slug: string;
+    title: string;
+    subtitle: string;
+    editorialKind?: string;
+    publishedAt: string;
+    readTime: string;
+  }>;
+  khSessions?: Array<{
+    id: string;
+    slug: string;
+    episodeNumber?: number;
+    title: string;
+    subtitle?: string;
+    publishedAt: string;
+    durationLabel?: string;
+    coverImageUrl?: string;
+  }>;
 }
 
 function sanitizeSafeExternalUrl(raw?: string): string | null {
@@ -854,6 +875,80 @@ export const PublicArtistPage: React.FC<{
           </div>
         )}
       </section>
+
+      {/* KH Culture Stories & KH Sessions Episodes */}
+      {((artist.cultureStories && artist.cultureStories.length > 0) ||
+        (artist.khSessions && artist.khSessions.length > 0)) && (
+        <section className="space-y-5">
+          <div className="border-b border-[var(--bento-border)] pb-3">
+            <h2 className="text-lg sm:text-xl font-bold text-[var(--bento-text)]">
+              KH Culture Stories &amp; KH Sessions
+            </h2>
+            <p className="text-xs text-[var(--bento-muted)]">
+              Published editorial spotlights, release announcements, and animated artist interviews.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {(artist.khSessions || []).map((ep) => {
+              const sessionPath = `/sessions/${encodeURIComponent(ep.slug)}`;
+              return (
+                <article
+                  key={ep.id}
+                  className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-4 flex items-start justify-between gap-3"
+                >
+                  <div className="space-y-1 min-w-0">
+                    <div className="inline-flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase text-red-400">
+                      <Mic2 className="w-3 h-3" />
+                      <span>
+                        KH Sessions{ep.episodeNumber ? ` #${ep.episodeNumber}` : ""}
+                        {ep.durationLabel ? ` · ${ep.durationLabel}` : ""}
+                      </span>
+                    </div>
+                    <h3 className="text-sm font-bold text-[var(--bento-text)] line-clamp-1">{ep.title}</h3>
+                    {ep.subtitle && (
+                      <p className="text-xs text-[var(--bento-muted)] line-clamp-2">{ep.subtitle}</p>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => onNavigatePath(sessionPath)}
+                      className="inline-flex items-center gap-1 pt-1 text-xs font-bold text-red-400 hover:underline cursor-pointer"
+                    >
+                      Watch Episode <ArrowUpRight className="w-3 h-3" />
+                    </button>
+                  </div>
+                </article>
+              );
+            })}
+
+            {(artist.cultureStories || []).map((story) => {
+              const storyPath = `/journal/${encodeURIComponent(story.slug)}`;
+              return (
+                <article
+                  key={story.id}
+                  className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-4 space-y-1.5"
+                >
+                  <div className="inline-flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase text-red-400">
+                    <BookOpen className="w-3 h-3" />
+                    <span>
+                      KH Culture{story.readTime ? ` · ${story.readTime}` : ""}
+                    </span>
+                  </div>
+                  <h3 className="text-sm font-bold text-[var(--bento-text)] line-clamp-1">{story.title}</h3>
+                  <p className="text-xs text-[var(--bento-muted)] line-clamp-2">{story.subtitle}</p>
+                  <button
+                    type="button"
+                    onClick={() => onNavigatePath(storyPath)}
+                    className="inline-flex items-center gap-1 pt-1 text-xs font-bold text-red-400 hover:underline cursor-pointer"
+                  >
+                    Read Story <ArrowUpRight className="w-3 h-3" />
+                  </button>
+                </article>
+              );
+            })}
+          </div>
+        </section>
+      )}
     </div>
   );
 };

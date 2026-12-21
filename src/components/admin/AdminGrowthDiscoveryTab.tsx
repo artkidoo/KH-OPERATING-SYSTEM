@@ -10,6 +10,8 @@ import type {
   SystemAdminRole,
 } from "../../types";
 import {
+  Activity,
+  AlertTriangle,
   Award,
   CheckCircle2,
   Flag,
@@ -37,6 +39,15 @@ export const AdminGrowthDiscoveryTab: React.FC<{
   const [playlists, setPlaylists] = useState<DiscoveryPlaylist[]>([]);
   const [reports, setReports] = useState<ModerationReportItem[]>([]);
   const [announcements, setAnnouncements] = useState<FeedAnnouncementItem[]>([]);
+  const [health, setHealth] = useState<{
+    opportunities: { total: number; published: number; verified: number; pendingReview: number; expiredPublished: number };
+    curators: { total: number; verified: number; pendingReview: number; flaggedOrSuspended: number; staleVerificationCount: number };
+    playlists: { total: number; active: number; editorial: number; sponsored: number; hidden: number };
+    moderation: { openReports: number; totalReports: number };
+    collaborations: { pendingRequests: number; acceptedRequests: number; totalRequests: number };
+    attribution: { events30d: number; consentedFansTotal: number };
+    warnings: string[];
+  } | null>(null);
 
   // Announcement form state
   const [editingAnnouncementId, setEditingAnnouncementId] = useState<string | null>(null);
@@ -60,6 +71,7 @@ export const AdminGrowthDiscoveryTab: React.FC<{
   // New opportunity form
   const [oppTitle, setOppTitle] = useState("");
   const [oppOrganizer, setOppOrganizer] = useState("");
+  const [oppSourceName, setOppSourceName] = useState("");
   const [oppType, setOppType] = useState<ArtistOpportunityType>("grant");
   const [oppSummary, setOppSummary] = useState("");
   const [oppGenres, setOppGenres] = useState("Afrobeats, Alté, Hip-Hop");
@@ -71,14 +83,18 @@ export const AdminGrowthDiscoveryTab: React.FC<{
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
-      const [res, annRes] = await Promise.all([
+      const [res, healthRes, annRes] = await Promise.all([
         api.adminGrowth.getOverview(),
+        api.adminGrowth.getHealth().catch(() => null),
         canMutate ? api.adminGrowth.getAnnouncements().catch(() => null) : Promise.resolve(null),
       ]);
       setOpportunities(res.opportunities || []);
       setCurators(res.curators || []);
       setPlaylists(res.playlists || []);
       setReports(res.reports || []);
+      if (healthRes?.health) {
+        setHealth(healthRes.health);
+      }
       if (annRes?.announcements) {
         setAnnouncements(annRes.announcements);
       }
@@ -162,17 +178,19 @@ export const AdminGrowthDiscoveryTab: React.FC<{
       await api.adminGrowth.createOpportunity({
         title: oppTitle.trim(),
         organizer: oppOrganizer.trim(),
+        sourceName: oppSourceName.trim() || oppOrganizer.trim(),
         opportunityType: oppType,
         summary: oppSummary.trim(),
         genres: oppGenres.split(",").map((s) => s.trim()).filter(Boolean),
         location: oppLocation.trim() || "Global",
         deadline: oppDeadline.trim() || undefined,
         applicationUrl: oppUrl.trim() || undefined,
-        verificationStatus: oppVerified ? "verified" : "unverified",
+        verificationStatus: oppVerified ? "verified" : "pending_review",
         status: oppVerified ? "published" : "draft",
       });
       setOppTitle("");
       setOppOrganizer("");
+      setOppSourceName("");
       setOppSummary("");
       setOppDeadline("");
       setOppUrl("");
@@ -230,6 +248,80 @@ export const AdminGrowthDiscoveryTab: React.FC<{
         <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-2.5 text-xs text-emerald-400 font-medium">
           {notice}
         </div>
+      )}
+
+      {/* Growth & Integrity Health Telemetry */}
+      {health && (
+        <section className="workspace-os-glass rounded-2xl border border-[var(--bento-border)] p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-sm font-bold text-[var(--bento-text)]">
+              <Activity className="w-4 h-4 text-[#FF1E1E]" />
+              <span>Ecosystem Trust &amp; Growth Health</span>
+            </div>
+            <span className="text-[11px] font-mono text-[var(--bento-subtle)] tabular-nums">
+              30d Measured Events: {health.attribution.events30d} · Consented Fans: {health.attribution.consentedFansTotal}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-2 md:grid-cols-5 gap-3 text-xs tabular-nums">
+            <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3">
+              <p className="text-[10px] font-mono uppercase text-[var(--bento-subtle)]">Opportunities</p>
+              <p className="text-lg font-bold text-[var(--bento-text)]">
+                {health.opportunities.published}/{health.opportunities.total}
+              </p>
+              <p className="text-[10px] text-[var(--bento-muted)]">
+                {health.opportunities.expiredPublished} expired active
+              </p>
+            </div>
+            <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3">
+              <p className="text-[10px] font-mono uppercase text-[var(--bento-subtle)]">Curators</p>
+              <p className="text-lg font-bold text-[var(--bento-text)]">
+                {health.curators.verified}/{health.curators.total}
+              </p>
+              <p className="text-[10px] text-[var(--bento-muted)]">
+                {health.curators.staleVerificationCount} stale &gt;90d
+              </p>
+            </div>
+            <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3">
+              <p className="text-[10px] font-mono uppercase text-[var(--bento-subtle)]">Playlists</p>
+              <p className="text-lg font-bold text-[var(--bento-text)]">
+                {health.playlists.active}/{health.playlists.total}
+              </p>
+              <p className="text-[10px] text-[var(--bento-muted)]">
+                {health.playlists.sponsored} sponsored · {health.playlists.hidden} hidden
+              </p>
+            </div>
+            <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3">
+              <p className="text-[10px] font-mono uppercase text-[var(--bento-subtle)]">Collaborations</p>
+              <p className="text-lg font-bold text-[var(--bento-text)]">
+                {health.collaborations.acceptedRequests}/{health.collaborations.totalRequests}
+              </p>
+              <p className="text-[10px] text-[var(--bento-muted)]">
+                {health.collaborations.pendingRequests} pending invites
+              </p>
+            </div>
+            <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3">
+              <p className="text-[10px] font-mono uppercase text-[var(--bento-subtle)]">Moderation</p>
+              <p className="text-lg font-bold text-[var(--bento-text)]">
+                {health.moderation.openReports} open
+              </p>
+              <p className="text-[10px] text-[var(--bento-muted)]">
+                {health.moderation.totalReports} total reports
+              </p>
+            </div>
+          </div>
+
+          {health.warnings.length > 0 && (
+            <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 space-y-1 text-xs text-amber-300">
+              {health.warnings.map((w) => (
+                <p key={w} className="flex items-start gap-2">
+                  <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                  <span>{w}</span>
+                </p>
+              ))}
+            </div>
+          )}
+        </section>
       )}
 
       {/* 0. Artist Feed Announcements */}
@@ -443,6 +535,7 @@ export const AdminGrowthDiscoveryTab: React.FC<{
               className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-card)] px-3 py-2 text-xs text-[var(--bento-text)]"
             >
               <option value="grant">Grant</option>
+              <option value="commission">Commission</option>
               <option value="live_show">Live Show / Showcase</option>
               <option value="open_call">Open Call</option>
               <option value="sync">Sync Brief</option>
@@ -452,6 +545,13 @@ export const AdminGrowthDiscoveryTab: React.FC<{
               <option value="local_event">Local Event</option>
               <option value="development_program">Development Program</option>
             </select>
+            <input
+              type="text"
+              value={oppSourceName}
+              onChange={(e) => setOppSourceName(e.target.value)}
+              placeholder="Verification source / portal name"
+              className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-card)] px-3 py-2 text-xs text-[var(--bento-text)]"
+            />
             <input
               type="text"
               value={oppGenres}
@@ -485,7 +585,7 @@ export const AdminGrowthDiscoveryTab: React.FC<{
               value={oppSummary}
               onChange={(e) => setOppSummary(e.target.value)}
               placeholder="Summary & eligibility notes *"
-              className="md:col-span-2 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-card)] px-3 py-2 text-xs text-[var(--bento-text)]"
+              className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-card)] px-3 py-2 text-xs text-[var(--bento-text)]"
             />
             <div className="md:col-span-3 flex flex-wrap items-center justify-between gap-2 pt-1">
               <label className="inline-flex items-center gap-2 text-xs text-[var(--bento-text)] cursor-pointer">
@@ -508,20 +608,34 @@ export const AdminGrowthDiscoveryTab: React.FC<{
                 </p>
                 <p className="text-[11px] font-mono text-[var(--bento-muted)]">
                   {o.opportunityType} · Status: {o.status} · Verification: {o.verificationStatus}
+                  {o.sourceName ? ` · Source: ${o.sourceName}` : ""}
+                  {o.lastCheckedAt ? ` · Checked ${o.lastCheckedAt.slice(0, 10)}` : ""}
                 </p>
               </div>
               {canMutate && (
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      await api.adminGrowth.verifyOpportunity(o.id, o.verificationStatus !== "verified");
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <select
+                    value={o.verificationStatus}
+                    onChange={async (e) => {
+                      const nextVer = e.target.value as any;
+                      await api.adminGrowth.verifyOpportunity(
+                        o.id,
+                        nextVer === "verified",
+                        nextVer === "verified" ? "published" : nextVer === "archived" ? "archived" : "draft",
+                        { verificationStatus: nextVer }
+                      );
                       await loadAll();
                     }}
-                    className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-card)] px-2.5 py-1 text-[11px] font-bold text-emerald-400 cursor-pointer"
+                    aria-label={`Verification state for ${o.title}`}
+                    className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-card)] px-2 py-1 text-[11px] font-bold text-[var(--bento-text)]"
                   >
-                    {o.verificationStatus === "verified" ? "Unverify" : "Verify & Publish"}
-                  </button>
+                    <option value="verified">Verified</option>
+                    <option value="pending_review">Pending Review</option>
+                    <option value="unverified">Unverified</option>
+                    <option value="inactive">Inactive</option>
+                    <option value="flagged">Flagged</option>
+                    <option value="archived">Archived</option>
+                  </select>
                   <button
                     type="button"
                     onClick={async () => {
@@ -557,23 +671,32 @@ export const AdminGrowthDiscoveryTab: React.FC<{
                     <p className="font-bold text-[var(--bento-text)]">{c.displayName}</p>
                     <p className="text-[11px] text-[var(--bento-muted)]">
                       {c.verificationStatus} · {c.genres.join(", ") || "Multi-genre"}
+                      {c.lastCheckedAt ? ` · Checked ${c.lastCheckedAt.slice(0, 10)}` : ""}
                     </p>
                   </div>
                   {canMutate && (
                     <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={async () => {
+                      <select
+                        value={c.verificationStatus}
+                        onChange={async (e) => {
+                          const nextStatus = e.target.value as any;
                           await api.adminGrowth.verifyCurator(c.id, {
-                            verified: c.verificationStatus !== "verified",
+                            verified: nextStatus === "verified",
+                            verificationStatus: nextStatus,
                             featured: Boolean(c.featured),
                           });
                           await loadAll();
                         }}
-                        className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-card)] px-2.5 py-1 text-[11px] font-bold text-emerald-400 cursor-pointer"
+                        aria-label={`Verification status for ${c.displayName}`}
+                        className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-card)] px-2 py-1 text-[11px] font-bold text-[var(--bento-text)]"
                       >
-                        {c.verificationStatus === "verified" ? "Suspend" : "Verify Curator"}
-                      </button>
+                        <option value="verified">Verified</option>
+                        <option value="pending_review">Pending Review</option>
+                        <option value="unverified">Unverified</option>
+                        <option value="inactive">Inactive</option>
+                        <option value="flagged">Flagged</option>
+                        <option value="suspended">Suspended</option>
+                      </select>
                     </div>
                   )}
                 </div>

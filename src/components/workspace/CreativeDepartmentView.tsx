@@ -35,7 +35,11 @@ function mapSectionToSubTab(initialSection: string): ArtistSubTab {
   ) {
     return "promotion-deliverables";
   }
-  if (initialSection === "opportunities") {
+  if (
+    initialSection === "opportunities" ||
+    initialSection === "playlists" ||
+    initialSection === "collaborations"
+  ) {
     return "opportunities";
   }
   return "releases";
@@ -62,6 +66,8 @@ export function CreativeDepartmentView({
         ...(activeReleaseId ? { releaseId: activeReleaseId } : {}),
         releaseTab: "creative",
       });
+    } else if (initialSection === "playlists" || initialSection === "collaborations") {
+      setWorkspaceNavIntent({ growthTab: initialSection });
     }
   }, [activeReleaseId, initialSection, setWorkspaceNavIntent]);
 

@@ -13,11 +13,13 @@ import {
   generateArticleRepurposeKit,
   isArticlePubliclyVisible,
   runEditorialAiAssist,
+  sanitizeBlogCoverUrl,
   sanitizeExternalUrl,
   sanitizeMultilineText,
   sanitizePlainText,
   selectEligibleNativePromotions,
 } from "../domain/cultureEngine";
+import { toPublicKhSessionEpisode } from "../domain/khSessionsService";
 import { isValidEmailFormat, validateBoundedString } from "../security/guards";
 import type {
   CultureEditorialStage,
@@ -95,10 +97,24 @@ export function registerCultureRoutes(apiRouter: Router, deps: CultureRouteDeps)
       const trackParam = String(req.query.track || "all");
       const identity: "artist" | "brand" | "all" =
         trackParam === "artist" || trackParam === "brand" ? trackParam : "all";
-      const posts = db.getCmsBlogPosts(true);
-      const radar = db.getCultureRadarItems(true);
-      const challenges = db.getCultureChallenges(true);
-      const drops = db.getCultureResourceDrops(true);
+      const allPosts = db.getCmsBlogPosts(true);
+      // Artist-only platform (ADR-020): filter obsolete customer-facing Brand/Business tracks
+      // from the default public KH Culture feed while preserving historical DB records intact.
+      const posts = allPosts.filter(
+        (p) =>
+          trackParam === "include_legacy_all"
+            ? true
+            : p.pillar !== "brand" && p.franchise !== "fix_this_brand"
+      );
+      const radar = db
+        .getCultureRadarItems(true)
+        .filter((item) => (trackParam === "include_legacy_all" ? true : item.track !== "brand"));
+      const challenges = db
+        .getCultureChallenges(true)
+        .filter((item) => (trackParam === "include_legacy_all" ? true : item.track !== "brand" && item.franchiseId !== "fix_this_brand"));
+      const drops = db
+        .getCultureResourceDrops(true)
+        .filter((item) => (trackParam === "include_legacy_all" ? true : item.track !== "brand"));
       const ps = db.getPlatformSettings();
       const prefs = user ? db.getUserCulturePreferences(user.id) : null;
       const recommended = buildCultureRecommendations({
@@ -110,13 +126,27 @@ export function registerCultureRoutes(apiRouter: Router, deps: CultureRouteDeps)
         limit: 6,
       });
 
+      const publishedSessions = db
+        .getKhSessionEpisodes({ onlyPublished: true })
+        .map((ep) => {
+          const character = ep.artistCharacterId
+            ? db.getKhSessionCharacterById(ep.artistCharacterId)
+            : undefined;
+          return toPublicKhSessionEpisode(ep, character);
+        })
+        .filter((e): e is NonNullable<typeof e> => e !== null);
+
+      const artistFranchises = CULTURE_FRANCHISES.filter((f) => f.id !== "fix_this_brand");
+
       res.json({
         success: true,
-        franchises: CULTURE_FRANCHISES,
+        franchises: artistFranchises,
         posts,
         radar,
         challenges,
         drops,
+        sessions: publishedSessions,
+        publishedSessionsCount: publishedSessions.length,
         recommended,
         preferences: prefs,
         systemNoticeBanner: ps.systemNoticeBanner?.enabled ? ps.systemNoticeBanner : null,
@@ -159,10 +189,60 @@ export function registerCultureRoutes(apiRouter: Router, deps: CultureRouteDeps)
       }
     );
 
+    let linkedArtist: { stageName: string; slug: string; location?: string; genre?: string; avatarUrl?: string } | null = null;
+    let linkedRelease: { title: string; slug: string; releaseType?: string; releaseDate?: string; coverUrl?: string } | null = null;
+
+    if (article.artistSlug) {
+      const fullArtist = db.getCmsBlogPostBySlug(article.slug, false);
+      const wsId = fullArtist?.sourceWorkspaceId;
+      if (wsId) {
+        const dna = db.getArtistDNA(wsId);
+        if (dna && dna.publicEnabled && dna.publicSlug) {
+          linkedArtist = {
+            stageName: dna.stageName || dna.artistName || "Artist",
+            slug: dna.publicSlug,
+            location: dna.location || dna.originCity,
+            genre: dna.primaryGenre || dna.genre,
+            avatarUrl: dna.avatarUrl,
+          };
+        }
+      }
+      if (!linkedArtist) {
+        linkedArtist = { stageName: article.tags?.[0] || "Artist", slug: article.artistSlug };
+      }
+    }
+    const rawInternalPost = db.getCmsBlogPostBySlug(article.slug, false);
+    if (!linkedArtist && rawInternalPost?.sourceWorkspaceId) {
+      const dna = db.getArtistDNA(rawInternalPost.sourceWorkspaceId);
+      if (dna && dna.publicEnabled && dna.publicSlug) {
+        linkedArtist = {
+          stageName: dna.stageName || dna.artistName || "Artist",
+          slug: dna.publicSlug,
+          location: dna.location || dna.originCity,
+          genre: dna.primaryGenre || dna.genre,
+          avatarUrl: dna.avatarUrl,
+        };
+      }
+    }
+    if (rawInternalPost?.sourceWorkspaceId && rawInternalPost?.sourceReleaseId) {
+      const rel = db.getReleases(rawInternalPost.sourceWorkspaceId).find((r) => r.id === rawInternalPost.sourceReleaseId) as any;
+      if (rel && rel.publicEnabled && rel.publicSlug && rel.archived !== true) {
+        linkedRelease = {
+          title: rel.title,
+          slug: rel.publicSlug,
+          releaseType: rel.releaseType,
+          releaseDate: rel.releaseDate,
+          coverUrl: rel.coverStatus === "approved" ? rel.coverUrl : undefined,
+        };
+      }
+    }
+
     res.json({
       success: true,
       article,
       relatedArticles,
+      linkedArtist,
+      linkedRelease,
       nativePromotion: nativePromotions[0] || null,
     });
   });
@@ -704,6 +784,39 @@ export function registerCultureRoutes(apiRouter: Router, deps: CultureRouteDeps)
       const nextStatus: "published" | "draft" =
         nextStage === "published" || nextStage === "scheduled" ? "published" : "draft";
 
+      if (nextStatus === "published") {
+        // Prevent duplicate published slugs
+        const dupSlug = db
+          .getCmsBlogPosts(false)
+          .find((p) => p.id !== existing.id && p.slug === existing.slug && p.status === "published");
+        if (dupSlug) {
+          return res.status(409).json({
+            error: "Another published editorial item already uses this canonical slug.",
+            code: "DUPLICATE_PUBLISHED_SLUG",
+          });
+        }
+        // Validate cover URL safety before publishing
+        if (existing.coverImageUrl) {
+          const coverCheck = sanitizeBlogCoverUrl(existing.coverImageUrl);
+          if (!coverCheck.ok) {
+            return res.status(422).json({ error: coverCheck.error || "Unsafe cover image URL blocked from publication." });
+          }
+        }
+      }
+
+      const announcementStateUpdate =
+        existing.editorialKind === "release_announcement" || existing.autoGeneratedFromRelease
+          ? nextStage === "published"
+            ? ("published" as const)
+            : nextStage === "approved"
+            ? ("approved" as const)
+            : nextStage === "archived"
+            ? ("withdrawn" as const)
+            : nextStage === "draft"
+            ? ("rejected" as const)
+            : ("draft_pending_review" as const)
+          : existing.announcementState;
+
       const historyEntry = {
         id: `rev_${Date.now().toString(36)}`,
         stage: nextStage,
@@ -716,6 +829,10 @@ export function registerCultureRoutes(apiRouter: Router, deps: CultureRouteDeps)
       const updated = db.updateCmsBlogPost(existing.id, {
         editorialStage: nextStage,
         status: nextStatus,
+        ...(announcementStateUpdate ? { announcementState: announcementStateUpdate } : {}),
+        ...(typeof req.body?.editorialSelected === "boolean"
+          ? { editorialSelected: req.body.editorialSelected }
+          : {}),
         scheduledFor: nextStage === "scheduled" ? scheduledFor : existing.scheduledFor,
         revisionHistory: [historyEntry, ...(existing.revisionHistory || [])].slice(0, 30),
         updatedBy: req.user.id,

@@ -6,6 +6,10 @@ import {
   resolveDistributorRequirementProfile,
   type DistributorRequirementProfile,
 } from "./distributorRequirements";
+import {
+  computeDistributionLifecycleStage,
+  type DistributionReadinessStage,
+} from "../../src/utils/releaseOperations";
 
 export type ReadinessCheckStatus = "ready" | "needs_attention" | "requires_confirmation" | "not_assessed";
 
@@ -15,7 +19,8 @@ export type ReadinessCheckCategory =
   | "metadata"
   | "identifiers"
   | "rights_master"
-  | "rights_publishing";
+  | "rights_publishing"
+  | "destinations";
 
 export type IdentifierOriginStatus =
   | "missing"
@@ -94,6 +99,8 @@ export interface ReleaseDistributionReadinessReport {
   releaseType: string;
   generatedAt: string;
   overallStatus: ReadinessCheckStatus;
+  readinessStage: DistributionReadinessStage;
+  blockingReasons: string[];
   profile: DistributorRequirementProfile;
   availableProfiles: Array<{ id: string; name: string; category: string }>;
   counts: {
@@ -1535,6 +1542,52 @@ export function inspectReleaseDistributionReadiness(params: {
   }
 
   // ---------------------------------------------------------------------------
+  // 5C. DESTINATIONS & DELIVERY REQUIREMENTS (DISTINCT FROM ACCOUNT CONNECTION)
+  // ---------------------------------------------------------------------------
+  const targetPlatformsCount = Array.isArray(release.targetPlatforms)
+    ? release.targetPlatforms.filter((p) => String(p || "").trim()).length
+    : 0;
+  const publicDestCount = [
+    release.dspLinks?.spotify || release.smartLinks?.spotify,
+    release.dspLinks?.appleMusic || release.smartLinks?.appleMusic,
+    release.dspLinks?.youtube || release.smartLinks?.youtubeMusic || release.smartLinks?.youtube,
+    release.dspLinks?.audiomack || release.smartLinks?.audiomack,
+    release.dspLinks?.boomplay || release.smartLinks?.boomplay,
+  ].filter((u) => typeof u === "string" && u.trim().length > 0).length;
+
+  checks.push({
+    id: "destinations_delivery_scope",
+    category: "destinations",
+    title: "Destination & Delivery Requirements",
+    status:
+      targetPlatformsCount > 0 || publicDestCount > 0
+        ? "ready"
+        : "requires_confirmation",
+    critical: false,
+    summary:
+      publicDestCount > 0
+        ? `${publicDestCount} public streaming destination link(s) saved. Note: public links are separate from distributor audio delivery.`
+        : targetPlatformsCount > 0
+        ? `${targetPlatformsCount} target store(s) selected for preparation. No distributor audio delivery is active until a partner is configured.`
+        : "No target DSP stores selected yet. Choose target destinations during distribution prep.",
+    whyItMatters:
+      "Connecting an artist account, saving public store URLs, and delivering masters via an accredited distributor are separate workflows.",
+    whatNeedsCorrection:
+      targetPlatformsCount === 0 && publicDestCount === 0
+        ? "Select target platforms (e.g. Spotify, Apple Music, YouTube Music) or attach verified public links once live."
+        : undefined,
+    whereToFix: {
+      screenLabel: "Releases · Destinations & Links",
+      sectionTarget: "releases",
+      releaseTab: "links",
+      actionHint: "Manage public streaming URLs separately from distributor delivery.",
+    },
+    distributorDependency: "distributor_specific",
+    distributorNote:
+      "Store delivery requires an accredited distributor partner configured server-side; promo assets never trigger distribution.",
+  });
+
+  // ---------------------------------------------------------------------------
   // 6. AGGREGATE COUNTS & HONEST OVERALL STATUS ROLLUP
   // ---------------------------------------------------------------------------
   const counts = {
@@ -1559,6 +1612,40 @@ export function inspectReleaseDistributionReadiness(params: {
     overallStatus = "requires_confirmation";
   }
 
+  const blockingReasons = checks
+    .filter((c) => c.status === "needs_attention" || (c.critical && c.status === "not_assessed"))
+    .map((c) => `${c.title}: ${c.summary}`);
+
+  const hasValidationError = checks.some((c) => {
+    if (c.status !== "needs_attention") return false;
+    // Distinguish format/technical validation errors from missing inputs
+    const lower = `${c.id} ${c.summary}`.toLowerCase();
+    return (
+      lower.includes("invalid") ||
+      lower.includes("unreadable") ||
+      lower.includes("lossy") ||
+      lower.includes("format") ||
+      lower.includes("aspect") ||
+      lower.includes("dimension") ||
+      lower.includes("mismatch") ||
+      lower.includes("corrupt") ||
+      lower.includes("cmyk") ||
+      lower.includes("webp") ||
+      lower.includes("instead of 100%") ||
+      lower.includes("total ")
+    );
+  });
+  const hasMissingInfo = checks.some(
+    (c) =>
+      (c.status === "needs_attention" || (c.critical && c.status === "requires_confirmation") || (c.critical && c.status === "not_assessed"))
+  );
+
+  const readinessStage = computeDistributionLifecycleStage({
+    distributionStatus: release.distributionStatus,
+    hasValidationError,
+    hasMissingInfo,
+  });
+
   return {
     releaseId: release.id,
     workspaceId: release.workspaceId,
@@ -1566,6 +1653,8 @@ export function inspectReleaseDistributionReadiness(params: {
     releaseType: release.releaseType,
     generatedAt: new Date().toISOString(),
     overallStatus,
+    readinessStage,
+    blockingReasons,
     profile,
     availableProfiles: listDistributorRequirementProfiles().map((p) => ({
       id: p.id,

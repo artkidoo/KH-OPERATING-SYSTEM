@@ -21,6 +21,7 @@ import type {
 import { BrandLogoPreloader } from "../skeletons/ModuleSkeletons";
 import { computeFactualReleaseReadiness } from "../../utils/releaseOperations";
 import { AttentionBeacon } from "./AttentionBeacon";
+import { ArtistGrowthCommandCenter } from "./ArtistGrowthCommandCenter";
 
 type CatalogProductItem = {
   id: string;
@@ -644,6 +645,12 @@ export function ArtistHome({
           </button>
         ))}
       </section>
+
+      {/* 5. CONNECTED GROWTH & CAREER ECOSYSTEM */}
+      <ArtistGrowthCommandCenter
+        onNotify={onNotify}
+        onNavigateTarget={handleNavigateTarget}
+      />
 
       {/* Fast Logo Preloader for Cold Hydrate */}
       {initialLoading && !currentRelease && catalogProducts.length === 0 && (

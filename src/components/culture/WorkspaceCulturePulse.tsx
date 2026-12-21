@@ -4,6 +4,7 @@ import { api } from "../../services/api";
 import type { CultureRecommendationItem, NativePromotionPlacement } from "../../types";
 import { EditorialThumbnail } from "./EditorialThumbnail";
 import { NativePromotionSlot } from "./NativePromotionSlot";
+import { ArtistCulturePanel } from "../workspace/ArtistCulturePanel";
 
 interface WorkspaceCulturePulseProps {
   identity: "artist";
@@ -110,6 +111,7 @@ export const WorkspaceCulturePulse: React.FC<WorkspaceCulturePulseProps> = ({
           </div>
         </div>
       )}
+      {workspaceId && <ArtistCulturePanel workspaceId={workspaceId} />}
     </div>
   );
 };

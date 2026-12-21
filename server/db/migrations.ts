@@ -1813,8 +1813,98 @@ export function runDomainMigrations(data: DatabaseSchema): MigrationReport {
     appliedSteps.push("migrate_v28_unified_artist_document_library");
   }
 
+  // ---------------------------------------------------------------------------
+  // V29: Release & Distribution Infrastructure (Phase 1)
+  // Additive, non-destructive initialization of distribution_submissions and
+  // distribution_events collections for distributor-ready submission tracking,
+  // idempotency, retry history, and signed webhook audit logging.
+  // ---------------------------------------------------------------------------
+  let v29Touched = false;
+  if (!Array.isArray((data as any).distribution_submissions)) {
+    (data as any).distribution_submissions = [];
+    v29Touched = true;
+  }
+  if (!Array.isArray((data as any).distribution_events)) {
+    (data as any).distribution_events = [];
+    v29Touched = true;
+  }
+  if (v29Touched) {
+    changed = true;
+    appliedSteps.push("migrate_v29_release_distribution_infrastructure");
+  }
+
+  // ---------------------------------------------------------------------------
+  // V30: KH Culture & KH Sessions (Phase 2)
+  // Additive, non-destructive initialization of kh_session_episodes and
+  // kh_session_characters collections plus a pending host character record
+  // (never invents founder likeness without an approved reference).
+  // ---------------------------------------------------------------------------
+  let v30Touched = false;
+  if (!Array.isArray((data as any).kh_session_episodes)) {
+    (data as any).kh_session_episodes = [];
+    v30Touched = true;
+  }
+  if (!Array.isArray((data as any).kh_session_characters)) {
+    (data as any).kh_session_characters = [];
+    v30Touched = true;
+  }
+  if (!(data.platform_settings as any).khSessionsHost) {
+    (data.platform_settings as any).khSessionsHost = {
+      characterName: "KH Sessions Host",
+      roleLabel: "KeedoHub Founder & Host",
+      visualStyleNotes:
+        "Consistent illustrated editorial animation identity aligned with KeedoHub Obsidian & Signal Red direction. Awaiting explicitly supplied founder reference.",
+      wardrobeNotes: "Signature studio jacket, clean minimalist silhouette, consistent frame palette.",
+      poses: ["Seated Interview Host", "Active Listening Nod", "Closing Sign-Off"],
+      expressions: ["Focused", "Engaged", "Reflective"],
+      approvalStatus: "pending_reference",
+      updatedAt: new Date().toISOString(),
+    };
+    v30Touched = true;
+  }
+  if (v30Touched) {
+    changed = true;
+    appliedSteps.push("migrate_v30_kh_culture_sessions");
+  }
+
+  // ---------------------------------------------------------------------------
+  // V31: Artist Growth & Career Ecosystem (Phase 3)
+  // Additive, non-destructive initialization of collaboration_requests and
+  // verification metadata defaults (lastCheckedAt / sourceName) on existing rows.
+  // ---------------------------------------------------------------------------
+  let v31Touched = false;
+  if (!Array.isArray((data as any).collaboration_requests)) {
+    (data as any).collaboration_requests = [];
+    v31Touched = true;
+  }
+  const nowIsoV31 = new Date().toISOString();
+  if (Array.isArray((data as any).curator_profiles)) {
+    for (const c of (data as any).curator_profiles) {
+      if (c && c.verificationStatus === "verified" && !c.lastCheckedAt) {
+        c.lastCheckedAt = c.verifiedAt || c.updatedAt || nowIsoV31;
+        v31Touched = true;
+      }
+    }
+  }
+  if (Array.isArray((data as any).artist_opportunities)) {
+    for (const o of (data as any).artist_opportunities) {
+      if (o && o.verificationStatus === "verified" && !o.lastCheckedAt) {
+        o.lastCheckedAt = o.verifiedAt || o.updatedAt || nowIsoV31;
+        v31Touched = true;
+      }
+      if (o && !o.sourceName && o.organizer) {
+        o.sourceName = o.organizer;
+        v31Touched = true;
+      }
+    }
+  }
+  if (v31Touched) {
+    changed = true;
+    appliedSteps.push("migrate_v31_artist_growth_ecosystem");
+  }
+
   return {
-    version: 28,
+    version: 31,
     appliedSteps,
     changed,
     stats,

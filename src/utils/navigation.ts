@@ -155,13 +155,20 @@ export function getTabFromPath(path: string): ActiveTab {
   if (normalized === "/portfolio" || normalized.startsWith("/portfolio/")) {
     return "portfolio";
   }
-  if (normalized.startsWith("/journal/") || normalized.startsWith("/blog/")) {
+  if (
+    normalized.startsWith("/journal/") ||
+    normalized.startsWith("/blog/") ||
+    normalized === "/culture" ||
+    normalized.startsWith("/culture/") ||
+    normalized === "/sessions" ||
+    normalized.startsWith("/sessions/")
+  ) {
     return "journal";
   }
   if (/^\/artist\/[^/]+$/.test(normalized)) {
     return "public-artist";
   }
-  if (/^\/r\/[^/]+$/.test(normalized)) {
+  if (/^\/r\/[^/]+(?:\/press-kit)?$/.test(normalized)) {
     return "public-release";
   }
   if (/^\/brand\/[^/]+$/.test(normalized)) {
@@ -206,6 +213,8 @@ export function getTabFromPath(path: string): ActiveTab {
       return "trending";
     case "/journal":
     case "/blog":
+    case "/culture":
+    case "/sessions":
       return "journal";
     case "/portfolio":
       return "portfolio";

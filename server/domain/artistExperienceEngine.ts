@@ -104,15 +104,24 @@ export function buildArtistCareerJourney(db: any, workspaceId: string): ArtistCa
   const hasFans = fans.length > 0;
   const hasSupportCta = Boolean(dna.supportCta?.url);
 
+  const collabRequests = db.getCollaborationRequests ? db.getCollaborationRequests(workspaceId) : [];
+  const acceptedCollabs = collabRequests.filter((r: any) => r.status === "accepted");
+  const publishedSessions = db.getKhSessionEpisodes
+    ? db.getKhSessionEpisodes({ workspaceId, onlyPublished: true })
+    : [];
+
   const openCollab = Boolean(dna.openToCollaborations);
   const hasCollabRoles = Array.isArray(dna.collaborationRoles) && dna.collaborationRoles.length > 0;
-  const hasPlaylistOrCredit = playlists.length > 0 || releases.some((r: any) => (r.credits || []).length > 0);
+  const hasPlaylistOrCredit =
+    playlists.length > 0 ||
+    acceptedCollabs.length > 0 ||
+    releases.some((r: any) => (r.credits || []).length > 0);
 
   const hasShows = Array.isArray(dna.upcomingShows) && dna.upcomingShows.length > 0;
   const hasAnnouncements = Array.isArray(dna.announcements) && dna.announcements.length > 0;
 
   const hasSavedOrAppliedOpp = oppApps.length > 0;
-  const hasStudioCollaboration = requests.length > 0 || jobs.length > 0;
+  const hasStudioCollaboration = requests.length > 0 || jobs.length > 0 || publishedSessions.length > 0;
 
   const nowMs = Date.now();
   const recentActivityCount = activityLogs.filter((l: any) => {
@@ -264,14 +273,17 @@ export function buildArtistCareerJourney(db: any, workspaceId: string): ArtistCa
       [
         { label: "Open to collaborations opt-in set", done: openCollab },
         { label: "Collaboration roles or creative note defined", done: hasCollabRoles || Boolean(dna.collaborationNote) },
-        { label: "Collaborator credits or curated playlist active", done: hasPlaylistOrCredit },
+        { label: "Accepted collaboration, credits, or curated playlist active", done: hasPlaylistOrCredit },
       ],
-      openCollab
+      acceptedCollabs.length > 0
+        ? `${acceptedCollabs.length} active collaboration connection${acceptedCollabs.length === 1 ? "" : "s"}${openCollab ? " · Public directory enabled" : ""}.`
+        : openCollab
         ? `Discoverable for ${(dna.collaborationRoles || []).join(", ") || "artist collaborations"}.`
-        : "Opt in to collaboration discovery or log release credits cleanly.",
-      "Clear roles, split readiness, and public creative notes attract aligned producers and vocalists.",
-      "Set collaboration preferences",
-      "profile"
+        : "Opt in to collaboration discovery or connect with collaborators in Growth Network.",
+      "Clear roles, split readiness, and active connections attract aligned producers and vocalists.",
+      "Open Collaborations Directory",
+      "creative-department",
+      "opportunities"
     ),
     makeDim(
       8,
@@ -404,10 +416,14 @@ export function buildPersonalizedArtistFeed(
 
   const items: ArtistFeedItem[] = [];
 
-  // 1. Verified Opportunities
-  const opportunities = (db.getArtistOpportunities({ publishedOnly: true }) || []).filter(
-    (o: any) => o.status === "published" && o.verificationStatus === "verified"
-  );
+  // 1. Verified Opportunities (strictly exclude expired deadlines)
+  const todayStr = new Date().toISOString().slice(0, 10);
+  const opportunities = (db.getArtistOpportunities({ publishedOnly: true }) || []).filter((o: any) => {
+    if (o.status !== "published" || o.verificationStatus !== "verified") return false;
+    const deadlineDay = o.deadline ? String(o.deadline).trim().slice(0, 10) : "";
+    if (/^\d{4}-\d{2}-\d{2}$/.test(deadlineDay) && deadlineDay < todayStr) return false;
+    return true;
+  });
   const apps = new Set((db.getArtistOpportunityApplications(workspaceId) || []).map((a: any) => a.opportunityId));
 
   for (const opp of opportunities.slice(0, 12)) {
@@ -757,8 +773,40 @@ export function buildPersonalizedArtistFeed(
     });
   }
 
+  // 6. Published KH Sessions Episodes (never drafts or archived episodes)
+  const khEpisodes = (db.getKhSessionEpisodes ? db.getKhSessionEpisodes({ onlyPublished: true }) : []).slice(0, 5);
+  for (const ep of khEpisodes) {
+    const itemId = `session:${ep.id}`;
+    items.push({
+      id: itemId,
+      category: "guide_update",
+      categoryLabel: "KH Sessions",
+      title: ep.title,
+      subtitle: `KH Sessions${ep.episodeNumber ? ` · Ep. ${ep.episodeNumber}` : ""} · ${ep.artistName}`,
+      summary: ep.description || `Animated artist conversation with ${ep.artistName}.`,
+      whyRecommended:
+        ep.workspaceId === workspaceId
+          ? "Your published KH Sessions feature is live on KH / CULTURE."
+          : "Published KH Sessions interview offering real behind-the-release perspective.",
+      matchSignals: [
+        "KH Sessions",
+        ep.workspaceId === workspaceId ? "Your Episode" : ep.artistName,
+        ep.durationLabel || "Interview",
+      ].filter(Boolean) as string[],
+      relevanceScore: ep.featured ? 90 : 81,
+      ctaLabel: "Watch Episode",
+      internalPath: `/sessions/${encodeURIComponent(ep.slug)}`,
+      isSaved: savedSet.has(itemId),
+      isDismissed: dismissedFeedIds.has(itemId),
+      createdAt: ep.publishedAt || ep.updatedAt || ep.createdAt,
+    });
+  }
+
+  // Deduplicate items cleanly by ID before computing visibility and counts
+  const dedupedItems = Array.from(new Map(items.map((item) => [item.id, item])).values());
+
   // Filter visibility & sort cleanly (pinned -> saved/score -> recency)
-  const visibleItems = items.filter((item) => options?.includeDismissed || !item.isDismissed);
+  const visibleItems = dedupedItems.filter((item) => options?.includeDismissed || !item.isDismissed);
 
   const categoryCounts: Record<"all" | ArtistFeedCategory, number> = {
     all: visibleItems.length,
@@ -795,7 +843,7 @@ export function buildPersonalizedArtistFeed(
     },
     items: filtered.slice(0, 30),
     savedCount: visibleItems.filter((it) => it.isSaved).length,
-    dismissedCount: items.filter((it) => it.isDismissed).length,
+    dismissedCount: dedupedItems.filter((it) => it.isDismissed).length,
     categoryCounts,
     evaluatedAt: new Date().toISOString(),
   };
@@ -883,6 +931,39 @@ export function evaluateAndEmitReturnNudges(
           userId,
         });
         if (n) emitted.push(n);
+      }
+    }
+
+    // Tracked opportunity approaching deadline (within 5 days)
+    const oppApps = db.getArtistOpportunityApplications ? db.getArtistOpportunityApplications(workspaceId) : [];
+    const opps = db.getArtistOpportunities ? db.getArtistOpportunities({ publishedOnly: true }) : [];
+    const oppMap = new Map<string, any>(opps.map((o: any) => [o.id, o]));
+    for (const app of oppApps) {
+      if (app.status !== "saved" && app.status !== "applied") continue;
+      const opp = oppMap.get(app.opportunityId);
+      if (!opp || !opp.deadline) continue;
+      const daysToDeadline = Math.ceil((new Date(opp.deadline).getTime() - now.getTime()) / 86400000);
+      if (daysToDeadline >= 0 && daysToDeadline <= 5) {
+        const fp = `return_opp_deadline_${opp.id}_${dateStamp}`;
+        if (!alreadyHasFingerprint(fp)) {
+          const n = db.emitOperationalNotification(workspaceId, {
+            eventType: "opportunityAlerts",
+            fingerprint: fp,
+            title: `Opportunity deadline in ${daysToDeadline === 0 ? "today" : `${daysToDeadline}d`}: ${opp.title}`,
+            message: `${opp.organizer} closes on ${String(opp.deadline).slice(0, 10)}. Review your saved submission or follow-up notes.`,
+            category: "opportunity",
+            severity: daysToDeadline <= 2 ? "high" : "medium",
+            type: "info",
+            actionTab: "creative-department",
+            actionLabel: "Open Opportunities",
+            entityType: "opportunity",
+            entityId: opp.id,
+            entityTitle: opp.title,
+            userId,
+          });
+          if (n) emitted.push(n);
+          break;
+        }
       }
     }
   }

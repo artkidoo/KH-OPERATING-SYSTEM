@@ -3,12 +3,15 @@ import { useAuth } from "../../context/AuthContext";
 import { useWorkspace } from "../../context/WorkspaceContext";
 import { api } from "../../services/api";
 import type { ArtistOpportunityItem } from "../../types";
+import { ArtistDiscoveryNetworkPanel } from "./ArtistDiscoveryNetworkPanel";
 import {
   Award,
   Bookmark,
   ExternalLink,
   FileText,
   Flag,
+  Handshake,
+  ListMusic,
   Send,
   CheckCircle2,
   Clock,
@@ -34,6 +37,7 @@ function safeExternalUrl(raw?: string): string | null {
 const OPPORTUNITY_TYPES = [
   { id: "all", label: "All Types" },
   { id: "grant", label: "Grants" },
+  { id: "commission", label: "Commissions" },
   { id: "live_show", label: "Live Shows" },
   { id: "open_call", label: "Open Calls" },
   { id: "sync", label: "Sync Licensing" },
@@ -52,7 +56,22 @@ export function ArtistOpportunitiesPanel({
   onNavigateSection: (sec: string) => void;
 }) {
   const { activeWorkspace } = useAuth();
-  const { artistDNA, activeRelease, releases, assets, refreshWorkspace } = useWorkspace();
+  const {
+    artistDNA,
+    activeRelease,
+    releases,
+    assets,
+    refreshWorkspace,
+    workspaceNavIntent,
+    setWorkspaceNavIntent,
+  } = useWorkspace();
+  const [panelMode, setPanelMode] = useState<"opportunities" | "playlists" | "collaborations">(
+    workspaceNavIntent?.growthTab === "playlists"
+      ? "playlists"
+      : workspaceNavIntent?.growthTab === "collaborations"
+      ? "collaborations"
+      : "opportunities"
+  );
   const [opportunities, setOpportunities] = useState<ArtistOpportunityItem[]>([]);
   const [readiness, setReadiness] = useState({ hasBio: false, hasRelease: false, hasAssets: false });
   const [loading, setLoading] = useState(true);
@@ -61,6 +80,7 @@ export function ArtistOpportunitiesPanel({
   const [stageFilter, setStageFilter] = useState<
     "all" | "saved" | "applied" | "shortlisted" | "closed"
   >("all");
+  const [includeExpired, setIncludeExpired] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [trackingOppId, setTrackingOppId] = useState<string | null>(null);
   const [trackDraft, setTrackDraft] = useState<{
@@ -81,6 +101,13 @@ export function ArtistOpportunitiesPanel({
   const [reportReason, setReportReason] = useState("");
   const [reportBusy, setReportBusy] = useState(false);
 
+  useEffect(() => {
+    if (workspaceNavIntent?.growthTab === "playlists" || workspaceNavIntent?.growthTab === "collaborations") {
+      setPanelMode(workspaceNavIntent.growthTab);
+      setWorkspaceNavIntent(null);
+    }
+  }, [workspaceNavIntent, setWorkspaceNavIntent]);
+
   const loadOpportunities = useCallback(async () => {
     if (!activeWorkspace?.id) return;
     setLoading(true);
@@ -88,6 +115,7 @@ export function ArtistOpportunitiesPanel({
       const res = await api.opportunities.list(activeWorkspace.id, {
         type: typeFilter,
         q: searchQuery.trim() || undefined,
+        includeExpired,
       });
       setOpportunities(res.opportunities || []);
       if (res.readiness) setReadiness(res.readiness);
@@ -96,7 +124,7 @@ export function ArtistOpportunitiesPanel({
     } finally {
       setLoading(false);
     }
-  }, [activeWorkspace?.id, typeFilter, searchQuery]);
+  }, [activeWorkspace?.id, typeFilter, searchQuery, includeExpired]);
 
   useEffect(() => {
     void loadOpportunities();
@@ -237,6 +265,40 @@ export function ArtistOpportunitiesPanel({
 
   return (
     <div className="space-y-5 max-w-6xl mx-auto">
+      {/* Ecosystem Mode Switcher inside Creative Dept Opportunities */}
+      <div className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-2.5 flex flex-wrap items-center gap-2">
+        {(
+          [
+            { id: "opportunities", label: "Verified Opportunities", icon: <Award className="w-3.5 h-3.5" /> },
+            { id: "playlists", label: "Playlists & Curators", icon: <ListMusic className="w-3.5 h-3.5" /> },
+            { id: "collaborations", label: "Collaborations", icon: <Handshake className="w-3.5 h-3.5" /> },
+          ] as const
+        ).map((m) => (
+          <button
+            key={m.id}
+            type="button"
+            onClick={() => setPanelMode(m.id)}
+            className={`min-h-[40px] inline-flex items-center gap-1.5 rounded-xl px-4 text-xs font-bold cursor-pointer transition-colors ${
+              panelMode === m.id
+                ? "bg-theme-accent text-white"
+                : "border border-[var(--bento-border)] bg-[var(--bento-elevated)] text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
+            }`}
+          >
+            {m.icon}
+            <span>{m.label}</span>
+          </button>
+        ))}
+      </div>
+
+      {panelMode !== "opportunities" && activeWorkspace?.id ? (
+        <ArtistDiscoveryNetworkPanel
+          workspaceId={activeWorkspace.id}
+          releases={releases}
+          initialTab={panelMode}
+          onNotify={onNotify}
+        />
+      ) : (
+        <>
       {/* Header + Readiness Checklist */}
       <div className="rounded-3xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-5 sm:p-7 space-y-4">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -370,6 +432,14 @@ export function ArtistOpportunitiesPanel({
               ))}
             </select>
           </div>
+          <label className="inline-flex items-center gap-2 text-[11px] text-[var(--bento-muted)] cursor-pointer">
+            <input
+              type="checkbox"
+              checked={includeExpired}
+              onChange={(e) => setIncludeExpired(e.target.checked)}
+            />
+            <span>Show expired listings alongside tracked deadlines</span>
+          </label>
         </div>
       </div>
 
@@ -442,9 +512,26 @@ export function ArtistOpportunitiesPanel({
 
                   <div className="flex flex-wrap items-center gap-2 text-[11px] text-[var(--bento-subtle)]">
                     {opp.location && <span>{opp.location}</span>}
+                    {opp.sourceName && <span>· Source: {opp.sourceName}</span>}
+                    {opp.lastCheckedAt && (
+                      <span className="font-mono">· Checked {opp.lastCheckedAt.slice(0, 10)}</span>
+                    )}
                     {opp.deadline && (
-                      <span className="inline-flex items-center gap-1 font-mono">
-                        <Clock className="w-3 h-3" /> Deadline: {opp.deadline}
+                      <span
+                        className={`inline-flex items-center gap-1 font-mono ${
+                          opp.expiryStatus === "expired"
+                            ? "text-rose-400"
+                            : opp.expiryStatus === "closing_soon"
+                            ? "text-amber-400"
+                            : ""
+                        }`}
+                      >
+                        <Clock className="w-3 h-3" />
+                        {opp.expiryStatus === "expired"
+                          ? `Expired (${opp.deadline})`
+                          : opp.expiryStatus === "closing_soon"
+                          ? `Closing Soon (${opp.deadline})`
+                          : `Deadline: ${opp.deadline}`}
                       </span>
                     )}
                     {opp.applicationState?.followUpDate && (
@@ -706,6 +793,8 @@ export function ArtistOpportunitiesPanel({
             </div>
           </form>
         </div>
+      )}
+        </>
       )}
     </div>
   );

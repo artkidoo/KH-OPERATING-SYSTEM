@@ -4,8 +4,11 @@ export type CanonicalDistributionStatus =
   | "not_submitted"
   | "submitted"
   | "processing"
+  | "accepted"
+  | "scheduled"
   | "live"
   | "rejected"
+  | "failed"
   | "delayed";
 
 export type ReleaseDistributionStatus =
@@ -13,14 +16,28 @@ export type ReleaseDistributionStatus =
   | "not_started"
   | "pending_delivery";
 
+export type DistributionReadinessStage =
+  | "missing_info"
+  | "validation_error"
+  | "ready_for_distribution"
+  | "submitted"
+  | "accepted"
+  | "rejected"
+  | "scheduled"
+  | "live"
+  | "failed";
+
 export const VALID_DISTRIBUTION_STATUSES = new Set<string>([
   "not_started",
   "not_submitted",
   "pending_delivery",
   "submitted",
   "processing",
+  "accepted",
+  "scheduled",
   "live",
   "rejected",
+  "failed",
   "delayed",
 ]);
 
@@ -53,6 +70,20 @@ export const DISTRIBUTION_STATUS_OPTIONS: Array<{
     tone: "info",
   },
   {
+    value: "accepted",
+    label: "Accepted",
+    shortLabel: "Accepted",
+    description: "Distributor accepted the package for store delivery.",
+    tone: "info",
+  },
+  {
+    value: "scheduled",
+    label: "Scheduled",
+    shortLabel: "Scheduled",
+    description: "Release delivery is scheduled for release date.",
+    tone: "info",
+  },
+  {
     value: "delayed",
     label: "Delayed",
     shortLabel: "Delayed",
@@ -67,6 +98,13 @@ export const DISTRIBUTION_STATUS_OPTIONS: Array<{
     tone: "danger",
   },
   {
+    value: "failed",
+    label: "Failed / Action Required",
+    shortLabel: "Failed",
+    description: "Delivery attempt failed or requires intervention.",
+    tone: "danger",
+  },
+  {
     value: "live",
     label: "Live",
     shortLabel: "Live",
@@ -75,11 +113,66 @@ export const DISTRIBUTION_STATUS_OPTIONS: Array<{
   },
 ];
 
+export const READINESS_STAGE_LABELS: Record<
+  DistributionReadinessStage,
+  { label: string; tone: "neutral" | "info" | "warning" | "success" | "danger"; description: string }
+> = {
+  missing_info: {
+    label: "Missing Information",
+    tone: "warning",
+    description: "Core release metadata, cover artwork, master audio, or required fields are incomplete.",
+  },
+  validation_error: {
+    label: "Validation Error",
+    tone: "danger",
+    description: "One or more assets or identifiers failed technical validation and must be corrected.",
+  },
+  ready_for_distribution: {
+    label: "Ready for Distribution Prep",
+    tone: "success",
+    description: "Preflight validation passed. Ready to prepare or submit once a distributor is connected.",
+  },
+  submitted: {
+    label: "Submitted",
+    tone: "info",
+    description: "Submitted to distributor; awaiting review and store ingestion.",
+  },
+  accepted: {
+    label: "Accepted",
+    tone: "info",
+    description: "Accepted by distributor for store delivery.",
+  },
+  scheduled: {
+    label: "Scheduled",
+    tone: "info",
+    description: "Confirmed and scheduled for store release date.",
+  },
+  rejected: {
+    label: "Rejected",
+    tone: "danger",
+    description: "Rejected by distributor; inspect blocking notes before resubmitting.",
+  },
+  failed: {
+    label: "Failed / Requires Attention",
+    tone: "danger",
+    description: "Submission or delivery failed; review operational events and retry when resolved.",
+  },
+  live: {
+    label: "Live",
+    tone: "success",
+    description: "Live with verified public release destination.",
+  },
+};
+
 export function normalizeDistributionStatus(raw?: string | null): CanonicalDistributionStatus {
   const value = String(raw || "").trim().toLowerCase();
   switch (value) {
     case "live":
       return "live";
+    case "scheduled":
+      return "scheduled";
+    case "accepted":
+      return "accepted";
     case "processing":
       return "processing";
     case "submitted":
@@ -88,6 +181,8 @@ export function normalizeDistributionStatus(raw?: string | null): CanonicalDistr
       return "processing";
     case "rejected":
       return "rejected";
+    case "failed":
+      return "failed";
     case "delayed":
       return "delayed";
     case "not_started":
@@ -103,6 +198,28 @@ export function getDistributionStatusMeta(raw?: string | null) {
     DISTRIBUTION_STATUS_OPTIONS.find((opt) => opt.value === normalized) ||
     DISTRIBUTION_STATUS_OPTIONS[0]
   );
+}
+
+/**
+ * Computes canonical distribution readiness/lifecycle stage strictly from
+ * backend distribution status and technical readiness checks.
+ * Promo assets alone NEVER advance a release to submitted/accepted/scheduled/live.
+ */
+export function computeDistributionLifecycleStage(params: {
+  distributionStatus?: string | null;
+  hasValidationError: boolean;
+  hasMissingInfo: boolean;
+}): DistributionReadinessStage {
+  const status = normalizeDistributionStatus(params.distributionStatus);
+  if (status === "live") return "live";
+  if (status === "scheduled") return "scheduled";
+  if (status === "accepted") return "accepted";
+  if (status === "rejected") return "rejected";
+  if (status === "failed") return "failed";
+  if (status === "submitted" || status === "processing" || status === "delayed") return "submitted";
+  if (params.hasValidationError) return "validation_error";
+  if (params.hasMissingInfo) return "missing_info";
+  return "ready_for_distribution";
 }
 
 export interface ReleaseLinkMapLike {

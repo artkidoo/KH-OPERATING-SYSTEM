@@ -67,6 +67,7 @@ import { FeatureFlagsTab } from "./FeatureFlagsTab";
 import { PlatformSettingsTab } from "./PlatformSettingsTab";
 import { DocumentTemplateManagementTab } from "./DocumentTemplateManagementTab";
 import { ProductionConfigTab } from "./ProductionConfigTab";
+import { AdminDistributionPanel } from "./AdminDistributionPanel";
 import { BillingAdminTab } from "./BillingAdminTab";
 import { ArtistArtworkAdminPanel } from "./ArtistArtworkAdminPanel";
 import { CmsAdminTab } from "./CmsAdminTab";
@@ -77,6 +78,7 @@ import { SystemInventoryTab } from "./SystemInventoryTab";
 import { LifecycleCommandTab } from "./LifecycleCommandTab";
 import { AdminGrowthDiscoveryTab } from "./AdminGrowthDiscoveryTab";
 import { CultureGrowthStudio } from "./CultureGrowthStudio";
+import { AdminKhSessionsPanel } from "./AdminKhSessionsPanel";
 import { ProductionCenter } from "../ProductionCenter";
 import { hasAdminAccess, hasFullAdminAccess, getEffectiveAdminRole } from "../../utils/adminAccess";
 import { OpsConsole, OpsSection } from "./OpsConsole";
@@ -256,7 +258,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   // Sub-selector states for consolidated views
   const [studioToolView, setStudioToolView] = useState<
-    "artist-artwork" | "document-templates" | "production-config" | "audio"
+    "artist-artwork" | "document-templates" | "production-config" | "audio" | "distribution-ops"
   >("artist-artwork");
   const [publicSiteView, setPublicSiteView] = useState<"homepage" | "seo" | "portfolio">("homepage");
   const [platformSettingsView, setPlatformSettingsView] = useState<"settings" | "feature-flags" | "activity">("settings");
@@ -1567,6 +1569,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         { id: "document-templates" as const, label: "Document Templates", icon: FileText },
                         { id: "production-config" as const, label: "Production Configuration", icon: Sliders },
                         { id: "audio" as const, label: "Audio QA Inspector", icon: AudioLines },
+                        { id: "distribution-ops" as const, label: "Distribution Ops", icon: Globe },
                       ].map((t) => {
                         const Icon = t.icon;
                         const active = studioToolView === t.id;
@@ -1576,7 +1579,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             type="button"
                             onClick={() => {
                               setStudioToolView(t.id);
-                              navigateAdmin(t.id);
+                              if (t.id !== "distribution-ops") {
+                                navigateAdmin(t.id);
+                              }
                             }}
                             className={`px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
                               active
@@ -1615,6 +1620,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         currentUserRole={effectiveRole}
                         onSelectSection={(sec) => navigateAdmin(sec)}
                       />
+                    )}
+                    {studioToolView === "distribution-ops" && (
+                      <AdminDistributionPanel currentUserRole={effectiveRole} />
                     )}
                   </div>
                 )}
@@ -1723,14 +1731,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 )}
 
                 {activeSubTab === "culture-community" && (
-                  <CultureGrowthStudio
-                    currentUserRole={effectiveRole}
-                    posts={[]}
-                    onPostsUpdated={() => {}}
-                    onRefreshStats={fetchOverviewStats}
-                    initialTab="submissions"
-                    hideTabStrip={false}
-                  />
+                  <div className="space-y-5">
+                    <AdminKhSessionsPanel currentUserRole={effectiveRole} />
+                    <div className="pt-4 border-t border-theme-main">
+                      <CultureGrowthStudio
+                        currentUserRole={effectiveRole}
+                        posts={[]}
+                        onPostsUpdated={() => {}}
+                        onRefreshStats={fetchOverviewStats}
+                        initialTab="submissions"
+                        hideTabStrip={false}
+                      />
+                    </div>
+                  </div>
                 )}
 
                 {(activeSubTab === "public-site" ||

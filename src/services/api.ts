@@ -4635,6 +4635,11 @@ export const api = {
         `/api/public/releases/${encodeURIComponent(slug)}`
       );
     },
+    getPublicReleasePressKit: async (slug: string) => {
+      return request<{ success: boolean; pressKit: any }>(
+        `/api/public/releases/${encodeURIComponent(slug)}/press-kit`
+      );
+    },
     getPublicBrandBySlug: async (slug: string) => {
       return request<{ success: boolean; brand: any }>(
         `/api/public/brands/${encodeURIComponent(slug)}`
@@ -4669,6 +4674,8 @@ export const api = {
         radar: CultureRadarItem[];
         challenges: CultureChallengeBrief[];
         drops: CultureResourceDrop[];
+        sessions?: import("../types").PublicKhSessionEpisode[];
+        publishedSessionsCount?: number;
         recommended: CultureRecommendationItem[];
         preferences: UserCulturePreferences | null;
         systemNoticeBanner: { enabled: boolean; type: "info" | "warning" | "critical"; text: string } | null;
@@ -4680,6 +4687,8 @@ export const api = {
         success: boolean;
         article: CmsBlogPost;
         relatedArticles: CmsBlogPost[];
+        linkedArtist?: { stageName: string; slug: string; location?: string; genre?: string; avatarUrl?: string } | null;
+        linkedRelease?: { title: string; slug: string; releaseType?: string; releaseDate?: string; coverUrl?: string } | null;
         nativePromotion: NativePromotionCampaign | null;
       }>(`/api/public/culture/articles/${encodeURIComponent(slug)}${qs}`);
     },
@@ -6355,6 +6364,18 @@ export const api = {
             shares: number;
           };
         };
+        audienceProvenance?: {
+          identifiedConsentedSubscribers: { provenance: "keedohub_measured_subscriber"; count: number };
+          anonymousFollowers: { provenance: "keedohub_measured_anonymous"; count: number };
+          measuredPageVisitors30d: { provenance: "keedohub_measured_visitor_event"; count: number };
+          smartLinkClicks30d: { provenance: "keedohub_measured_link_click"; count: number };
+        };
+        releaseComparisons?: import("../types").ReleasePerformanceComparisonItem[];
+        unavailableExternalPlatforms?: Array<{
+          platform: string;
+          status: "unavailable";
+          reason: string;
+        }>;
       }>(`/api/workspaces/${encodeURIComponent(workspaceId)}/growth/attribution`);
     },
 
@@ -6381,6 +6402,43 @@ export const api = {
       );
     },
 
+    getCuratorDiscovery: async (
+      workspaceId: string,
+      params?: { q?: string; genre?: string; mood?: string }
+    ) => {
+      const qs = new URLSearchParams();
+      if (params?.q) qs.set("q", params.q);
+      if (params?.genre) qs.set("genre", params.genre);
+      if (params?.mood) qs.set("mood", params.mood);
+      const qStr = qs.toString() ? `?${qs.toString()}` : "";
+      return request<{
+        success: boolean;
+        curators: Array<
+          CuratorProfile & {
+            playlistCount: number;
+            playlists: Array<{
+              id: string;
+              slug: string;
+              title: string;
+              genres: string[];
+              moodTags?: string[];
+              playlistKind: string;
+              sponsored?: boolean;
+              sponsorLabel?: string;
+              acceptingSubmissions?: boolean;
+              verificationStatus?: string;
+              lastCheckedAt?: string;
+              officialDestinationUrl?: string;
+            }>;
+          }
+        >;
+        playlists: DiscoveryPlaylist[];
+        editorialPlaylists: DiscoveryPlaylist[];
+        sponsoredPlaylists: DiscoveryPlaylist[];
+        nonGuaranteeNotice: string;
+      }>(`/api/workspaces/${encodeURIComponent(workspaceId)}/discovery/curators-playlists${qStr}`);
+    },
+
     discoverCollaborators: async (
       workspaceId: string,
       params?: { q?: string; genre?: string; role?: string; location?: string }
@@ -6403,8 +6461,56 @@ export const api = {
           collaborationRoles: string[];
           collaborationNote?: string;
           followerCount: number;
+          connectionStatus?: "pending" | "accepted" | "declined" | "withdrawn" | null;
+          connectionRequestId?: string | null;
         }>;
       }>(`/api/workspaces/${encodeURIComponent(workspaceId)}/collaborations/discover${qStr}`);
+    },
+
+    listCollabRequests: async (workspaceId: string) => {
+      return request<{
+        success: boolean;
+        incoming: import("../types").CollaborationRequestItem[];
+        outgoing: import("../types").CollaborationRequestItem[];
+      }>(`/api/workspaces/${encodeURIComponent(workspaceId)}/collaborations/requests`);
+    },
+
+    sendCollabRequest: async (
+      workspaceId: string,
+      payload: {
+        recipientWorkspaceId: string;
+        collaborationType: string;
+        projectTitle?: string;
+        message: string;
+        releaseId?: string;
+        sharedContact?: string;
+      }
+    ) => {
+      return request<{
+        success: boolean;
+        request: import("../types").CollaborationRequestItem;
+      }>(`/api/workspaces/${encodeURIComponent(workspaceId)}/collaborations/requests`, {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+    },
+
+    respondCollabRequest: async (
+      workspaceId: string,
+      requestId: string,
+      payload: {
+        action: "accept" | "decline" | "withdraw";
+        responseNote?: string;
+        sharedContact?: string;
+      }
+    ) => {
+      return request<{
+        success: boolean;
+        request: import("../types").CollaborationRequestItem;
+      }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/collaborations/requests/${encodeURIComponent(requestId)}/respond`,
+        { method: "POST", body: JSON.stringify(payload) }
+      );
     },
   },
 
@@ -6424,6 +6530,15 @@ export const api = {
         totalActive: number;
         totalUnsubscribed: number;
         followerCount: number;
+        distinctTags?: Array<{ tag: string; count: number }>;
+        sourceBreakdown?: Array<{ source: string; count: number }>;
+        audienceProvenance?: {
+          identifiedConsentedSubscribers: number;
+          anonymousFollowers: number;
+          measuredPageVisitors30d: number;
+          measuredSmartLinkClicks30d: number;
+          unavailableExternalPlatforms: Array<{ platform: string; reason: string }>;
+        };
         freeLimit: number;
         hasPaidEntitlement: boolean;
       }>(`/api/workspaces/${encodeURIComponent(workspaceId)}/fans${qStr}`);
@@ -6565,10 +6680,11 @@ export const api = {
   },
 
   opportunities: {
-    list: async (workspaceId: string, params?: { type?: string; q?: string }) => {
+    list: async (workspaceId: string, params?: { type?: string; q?: string; includeExpired?: boolean }) => {
       const qs = new URLSearchParams();
       if (params?.type && params.type !== "all") qs.set("type", params.type);
       if (params?.q) qs.set("q", params.q);
+      if (params?.includeExpired) qs.set("includeExpired", "true");
       const qStr = qs.toString() ? `?${qs.toString()}` : "";
       return request<{
         success: boolean;
@@ -6598,7 +6714,7 @@ export const api = {
     reportConcern: async (
       workspaceId: string,
       payload: {
-        targetType: "opportunity" | "playlist" | "curator" | "artist_page" | "artist" | "submission";
+        targetType: "opportunity" | "playlist" | "curator" | "artist_page" | "artist" | "submission" | "collaboration" | "collaborator";
         targetId: string;
         targetTitle?: string;
         targetLabel?: string;
@@ -6704,7 +6820,7 @@ export const api = {
     },
 
     reportConcern: async (payload: {
-      targetType: "opportunity" | "playlist" | "curator" | "artist_page" | "artist" | "submission";
+      targetType: "opportunity" | "playlist" | "curator" | "artist_page" | "artist" | "submission" | "collaboration" | "collaborator";
       targetId: string;
       targetTitle?: string;
       reason: string;
@@ -6756,16 +6872,75 @@ export const api = {
       );
     },
 
-    verifyOpportunity: async (id: string, verified: boolean, status?: string) => {
+    getHealth: async () => {
+      return request<{
+        success: boolean;
+        health: {
+          opportunities: {
+            total: number;
+            published: number;
+            verified: number;
+            pendingReview: number;
+            expiredPublished: number;
+          };
+          curators: {
+            total: number;
+            verified: number;
+            pendingReview: number;
+            flaggedOrSuspended: number;
+            staleVerificationCount: number;
+          };
+          playlists: {
+            total: number;
+            active: number;
+            editorial: number;
+            sponsored: number;
+            hidden: number;
+          };
+          moderation: {
+            openReports: number;
+            totalReports: number;
+          };
+          collaborations: {
+            pendingRequests: number;
+            acceptedRequests: number;
+            totalRequests: number;
+          };
+          attribution: {
+            events30d: number;
+            consentedFansTotal: number;
+          };
+          warnings: string[];
+        };
+      }>("/api/admin/growth/health");
+    },
+
+    verifyOpportunity: async (
+      id: string,
+      verified: boolean,
+      status?: string,
+      extras?: {
+        verificationStatus?: "verified" | "pending_review" | "unverified" | "inactive" | "flagged" | "archived";
+        sourceName?: string;
+      }
+    ) => {
       return request<{ success: boolean; opportunity: ArtistOpportunityItem }>(
         `/api/admin/growth/opportunities/${encodeURIComponent(id)}/verify`,
-        { method: "POST", body: JSON.stringify({ verified, status }) }
+        { method: "POST", body: JSON.stringify({ verified, status, ...(extras || {}) }) }
       );
     },
 
     verifyCurator: async (
       curatorId: string,
-      payload: { verified: boolean; featured?: boolean; verificationNote?: string }
+      payload: {
+        verified?: boolean;
+        verificationStatus?: "pending" | "pending_review" | "verified" | "suspended" | "unverified" | "inactive" | "flagged";
+        featured?: boolean;
+        verificationNote?: string;
+        verificationNotes?: string;
+        officialSubmissionUrl?: string;
+        contactRequirement?: string;
+      }
     ) => {
       return request<{ success: boolean; curator: CuratorProfile }>(
         `/api/admin/growth/curators/${encodeURIComponent(curatorId)}/verify`,
@@ -6784,6 +6959,7 @@ export const api = {
         isSponsored?: boolean;
         sponsorLabel?: string;
         status?: "active" | "hidden" | "archived";
+        verificationStatus?: "verified" | "pending_review" | "unverified" | "inactive" | "flagged";
       }
     ) => {
       return request<{ success: boolean; playlist: DiscoveryPlaylist }>(
@@ -7019,5 +7195,374 @@ export const api = {
       );
     },
   },
+
+  releaseDistribution: {
+    getProviders: async (workspaceId: string) => {
+      return request<{
+        success: boolean;
+        providers: import("../types").DistributorProviderStatusView[];
+        requirements: Array<{ envVar: string; label: string; required: boolean; description: string }>;
+      }>(`/api/workspaces/${encodeURIComponent(workspaceId)}/distribution/providers`);
+    },
+
+    getReleaseDistribution: async (workspaceId: string, releaseId: string, profile?: string) => {
+      const qs = profile ? `?profile=${encodeURIComponent(profile)}` : "";
+      return request<{
+        success: boolean;
+        distribution: {
+          releaseId: string;
+          distributionStatus: string;
+          readinessStage: import("../utils/releaseOperations").DistributionReadinessStage;
+          distributionPath: string;
+          distributionProviderId: string;
+          distributionExternalId: string | null;
+          distributionSubmittedAt: string | null;
+          distributionScheduledFor: string | null;
+          distributionLastError: string | null;
+          blockingReasons: string[];
+          provider: import("../types").DistributorProviderStatusView;
+          providers: import("../types").DistributorProviderStatusView[];
+          latestSubmission: import("../types").DistributionSubmissionView | null;
+          submissions: import("../types").DistributionSubmissionView[];
+          events: import("../types").DistributionEventView[];
+          report: import("../types").ReleaseDistributionReadinessReport;
+        };
+      }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/releases/${encodeURIComponent(releaseId)}/distribution${qs}`
+      );
+    },
+
+    prepareSubmission: async (workspaceId: string, releaseId: string, payload?: { providerId?: string; profileId?: string }) => {
+      return request<{
+        success: boolean;
+        reused: boolean;
+        submission: import("../types").DistributionSubmissionView;
+        readinessStage: import("../utils/releaseOperations").DistributionReadinessStage;
+      }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/releases/${encodeURIComponent(releaseId)}/distribution/prepare`,
+        { method: "POST", body: JSON.stringify(payload || {}) }
+      );
+    },
+
+    submitRelease: async (workspaceId: string, releaseId: string, payload?: { providerId?: string; profileId?: string }) => {
+      return request<{
+        success: boolean;
+        deduplicated: boolean;
+        submission: import("../types").DistributionSubmissionView;
+      }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/releases/${encodeURIComponent(releaseId)}/distribution/submit`,
+        { method: "POST", body: JSON.stringify(payload || {}) }
+      );
+    },
+
+    retrySubmission: async (workspaceId: string, releaseId: string, submissionId?: string) => {
+      return request<{
+        success: boolean;
+        deduplicated: boolean;
+        submission: import("../types").DistributionSubmissionView;
+      }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/releases/${encodeURIComponent(releaseId)}/distribution/retry`,
+        { method: "POST", body: JSON.stringify({ submissionId }) }
+      );
+    },
+
+    getPressKit: async (workspaceId: string, releaseId: string) => {
+      return request<{
+        success: boolean;
+        config: import("../types").ReleasePressKitConfig;
+        publicReleaseEnabled: boolean;
+        publicSlug: string | null;
+        availablePromoAssets: Array<{ key: string; label: string; url: string; width?: number; height?: number }>;
+        preview: any;
+      }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/releases/${encodeURIComponent(releaseId)}/press-kit`
+      );
+    },
+
+    updatePressKit: async (
+      workspaceId: string,
+      releaseId: string,
+      config: Partial<import("../types").ReleasePressKitConfig>
+    ) => {
+      return request<{
+        success: boolean;
+        config: import("../types").ReleasePressKitConfig;
+        publicReleaseEnabled: boolean;
+        publicSlug: string | null;
+        availablePromoAssets: Array<{ key: string; label: string; url: string; width?: number; height?: number }>;
+        preview: any;
+      }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/releases/${encodeURIComponent(releaseId)}/press-kit`,
+        { method: "PUT", body: JSON.stringify(config) }
+      );
+    },
+
+    getIntelligence: async (workspaceId: string, releaseId: string) => {
+      return request<{
+        success: boolean;
+        intelligence: import("../types").ReleasePostReleaseIntelligence;
+      }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/releases/${encodeURIComponent(releaseId)}/intelligence`
+      );
+    },
+
+    adminGetOverview: async () => {
+      return request<{
+        success: boolean;
+        summary: {
+          totalReleases: number;
+          stageCounts: Record<string, number>;
+          totalSubmissions: number;
+          failedSubmissions: number;
+          pressKitsEnabled: number;
+          publicSmartLinksEnabled: number;
+        };
+        providers: import("../types").DistributorProviderStatusView[];
+        releases: Array<{
+          id: string;
+          workspaceId: string;
+          workspaceName: string;
+          title: string;
+          artistName: string;
+          releaseType: string;
+          releaseDate: string;
+          distributionStatus: string;
+          readinessStage: string;
+          blockingCount: number;
+          publicEnabled: boolean;
+          publicSlug?: string;
+          pressKitEnabled: boolean;
+          distributionProviderId?: string;
+          distributionExternalId?: string;
+          distributionLastError?: string;
+          latestSubmissionId?: string;
+          latestSubmissionStatus?: string;
+          latestSubmissionRetryable?: boolean;
+          updatedAt: string;
+        }>;
+        recentEvents: import("../types").DistributionEventView[];
+      }>("/api/admin/distribution/overview");
+    },
+
+    adminRetrySubmission: async (releaseId: string, submissionId?: string) => {
+      return request<{
+        success: boolean;
+        deduplicated: boolean;
+        submission: import("../types").DistributionSubmissionView;
+      }>(
+        `/api/admin/releases/${encodeURIComponent(releaseId)}/distribution/retry`,
+        { method: "POST", body: JSON.stringify({ submissionId }) }
+      );
+    },
+  },
+
+  khSessions: {
+    getPublicEpisodes: async () => {
+      return request<{
+        success: boolean;
+        episodes: import("../types").PublicKhSessionEpisode[];
+        total: number;
+        hostSummary: {
+          characterName: string;
+          roleLabel: string;
+          approvalStatus: "pending_reference" | "reference_submitted" | "approved";
+          approvedCharacterUrl?: string;
+        };
+      }>("/api/public/culture/sessions");
+    },
+
+    getPublicEpisode: async (slug: string) => {
+      return request<{
+        success: boolean;
+        episode: import("../types").PublicKhSessionEpisode;
+        linkedArtist: { stageName: string; slug: string; location?: string; genre?: string; avatarUrl?: string } | null;
+        associatedReleases: Array<{ id: string; title: string; releaseType?: string; releaseDate?: string; slug: string; coverUrl?: string }>;
+      }>(`/api/public/culture/sessions/${encodeURIComponent(slug)}`);
+    },
+
+    getWorkspaceOverview: async (workspaceId: string) => {
+      return request<{
+        success: boolean;
+        stories: Array<{
+          id: string;
+          slug: string;
+          title: string;
+          pillarLabel: string;
+          editorialKind: string;
+          editorialStage?: string;
+          announcementState?: string;
+          status: string;
+          editorialSelected: boolean;
+          publishedAt: string;
+          sourceReleaseId?: string;
+          releaseSlug?: string;
+          artistSlug?: string;
+          updatedAt: string;
+        }>;
+        episodes: Array<{
+          id: string;
+          slug: string;
+          episodeNumber?: number;
+          title: string;
+          subtitle?: string;
+          description: string;
+          productionStage: string;
+          stageLabel: string;
+          status: string;
+          invitationResponse?: "accepted" | "declined";
+          invitationNote?: string;
+          scheduledFor?: string;
+          interviewQuestions: string[];
+          transcriptNotes?: string;
+          transcriptApprovedByArtist: boolean;
+          artistReviewStatus: "not_requested" | "pending" | "approved" | "revision_requested";
+          artistReviewNotes?: string;
+          artistCharacterId?: string;
+          coverImageUrl?: string;
+          publishedVideoUrl?: string;
+          publishedAt?: string;
+          updatedAt: string;
+        }>;
+        characters: import("../types").KhSessionCharacterRecord[];
+        capabilities: import("../types").KhSessionCapabilityReport;
+      }>(`/api/workspaces/${encodeURIComponent(workspaceId)}/culture/overview`);
+    },
+
+    respondToInvitation: async (workspaceId: string, episodeId: string, payload: { decision: "accept" | "decline"; note?: string }) => {
+      return request<{ success: boolean; episode: import("../types").KhSessionEpisodeRecord }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/culture/sessions/${encodeURIComponent(episodeId)}/respond`,
+        { method: "POST", body: JSON.stringify(payload) }
+      );
+    },
+
+    submitEpisodeReview: async (
+      workspaceId: string,
+      episodeId: string,
+      payload: { decision: "approve" | "request_revision"; notes?: string; approveTranscript?: boolean }
+    ) => {
+      return request<{ success: boolean; episode: import("../types").KhSessionEpisodeRecord }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/culture/sessions/${encodeURIComponent(episodeId)}/review`,
+        { method: "POST", body: JSON.stringify(payload) }
+      );
+    },
+
+    submitCharacterReference: async (
+      workspaceId: string,
+      payload: { characterLabel: string; referenceImageUrls: string[]; referenceNotes?: string }
+    ) => {
+      return request<{ success: boolean; character: import("../types").KhSessionCharacterRecord }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/culture/characters`,
+        { method: "POST", body: JSON.stringify(payload) }
+      );
+    },
+
+    decideCharacter: async (
+      workspaceId: string,
+      characterId: string,
+      payload: {
+        decision: "approve" | "request_revision" | "revoke";
+        note?: string;
+        likenessPermissionGranted?: boolean;
+        likenessPermissionScope?: string;
+      }
+    ) => {
+      return request<{ success: boolean; character: import("../types").KhSessionCharacterRecord }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/culture/characters/${encodeURIComponent(characterId)}/decision`,
+        { method: "POST", body: JSON.stringify(payload) }
+      );
+    },
+
+    adminGetOverview: async () => {
+      return request<{
+        success: boolean;
+        hostConfig: import("../types").KhSessionHostConfig;
+        episodes: import("../types").KhSessionEpisodeRecord[];
+        characters: import("../types").KhSessionCharacterRecord[];
+        stages: Array<{ id: string; label: string }>;
+        capabilities: import("../types").KhSessionCapabilityReport;
+      }>("/api/admin/culture/sessions/overview");
+    },
+
+    adminUpdateHost: async (patch: Partial<import("../types").KhSessionHostConfig>) => {
+      return request<{ success: boolean; hostConfig: import("../types").KhSessionHostConfig }>(
+        "/api/admin/culture/sessions/host",
+        { method: "PUT", body: JSON.stringify(patch) }
+      );
+    },
+
+    adminCreateEpisode: async (payload: {
+      workspaceId: string;
+      title: string;
+      subtitle?: string;
+      description: string;
+      episodeNumber?: number;
+      releaseId?: string;
+      scheduledFor?: string;
+      invitationNote?: string;
+      interviewQuestions?: string[];
+      usesHostCharacter?: boolean;
+    }) => {
+      return request<{ success: boolean; episode: import("../types").KhSessionEpisodeRecord }>(
+        "/api/admin/culture/sessions/episodes",
+        { method: "POST", body: JSON.stringify(payload) }
+      );
+    },
+
+    adminUpdateEpisode: async (episodeId: string, patch: Record<string, any>) => {
+      return request<{ success: boolean; episode: import("../types").KhSessionEpisodeRecord }>(
+        `/api/admin/culture/sessions/episodes/${encodeURIComponent(episodeId)}`,
+        { method: "PUT", body: JSON.stringify(patch) }
+      );
+    },
+
+    adminTransitionStage: async (episodeId: string, stage: string, note?: string) => {
+      return request<{ success: boolean; episode: import("../types").KhSessionEpisodeRecord }>(
+        `/api/admin/culture/sessions/episodes/${encodeURIComponent(episodeId)}/stage`,
+        { method: "POST", body: JSON.stringify({ stage, note }) }
+      );
+    },
+
+    adminAddAsset: async (
+      episodeId: string,
+      payload: {
+        kind: import("../types").KhSessionAssetKind;
+        title: string;
+        url: string;
+        visibility: "private" | "public";
+        approvedForPublic: boolean;
+        aspectRatio?: string;
+        durationSec?: number;
+        language?: string;
+        notes?: string;
+      }
+    ) => {
+      return request<{
+        success: boolean;
+        asset: import("../types").KhSessionAssetItem;
+        episode: import("../types").KhSessionEpisodeRecord;
+      }>(`/api/admin/culture/sessions/episodes/${encodeURIComponent(episodeId)}/assets`, {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+    },
+
+    adminUploadCharacterConcept: async (
+      characterId: string,
+      payload: { conceptImageUrl: string; styleNotes?: string; note?: string }
+    ) => {
+      return request<{ success: boolean; character: import("../types").KhSessionCharacterRecord }>(
+        `/api/admin/culture/sessions/characters/${encodeURIComponent(characterId)}/concept`,
+        { method: "POST", body: JSON.stringify(payload) }
+      );
+    },
+
+    adminRevokeCharacter: async (characterId: string, note?: string) => {
+      return request<{ success: boolean; character: import("../types").KhSessionCharacterRecord }>(
+        `/api/admin/culture/sessions/characters/${encodeURIComponent(characterId)}/revoke`,
+        { method: "POST", body: JSON.stringify({ note }) }
+      );
+    },
+  },
 };
+
 

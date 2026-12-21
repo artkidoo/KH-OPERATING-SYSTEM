@@ -51,6 +51,9 @@ interface PublicReleasePayload {
   dspLinks?: Record<string, string | undefined>;
   collaboratorCredits?: Array<{ id: string; name: string; role: string; handle?: string; platform?: string }>;
   smartLinks: Record<string, string>;
+  destinationVerification?: Record<string, { source: "artist_supplied" | "provider_verified"; verificationStatus: "unverified" | "verified" | "mismatch" }>;
+  pressKitEnabled?: boolean;
+  pressKitUrl?: string;
   artistPublicSlug?: string;
   artistBio?: string;
   location?: string;
@@ -560,6 +563,8 @@ export const PublicReleasePage: React.FC<{
                           : dsp === "distributor"
                             ? "Official Store"
                             : dsp;
+                  const ver = release.destinationVerification?.[dsp];
+                  const isVerified = ver?.source === "provider_verified" && ver?.verificationStatus === "verified";
                   return (
                     <a
                       key={dsp}
@@ -569,23 +574,52 @@ export const PublicReleasePage: React.FC<{
                       onClick={() => handleTrackSmartLink(dsp, "smart_link_click")}
                       className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] hover:border-zinc-500 text-xs font-semibold text-[var(--bento-text)] capitalize transition-colors"
                     >
-                      {displayLabel}
+                      <span>{displayLabel}</span>
+                      {isVerified && (
+                        <Check className="w-3 h-3 text-emerald-400" aria-label="Verified store destination" />
+                      )}
                       <ArrowUpRight className="w-3 h-3 text-[var(--bento-muted)]" />
                     </a>
                   );
                 })}
+                {release.pressKitEnabled && release.pressKitUrl && (
+                  <button
+                    type="button"
+                    onClick={() => onNavigatePath(release.pressKitUrl!)}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-red-800/40 bg-red-950/20 hover:bg-red-950/35 text-xs font-semibold text-red-200 transition-colors cursor-pointer"
+                  >
+                    <span>Official Press Kit</span>
+                    <ArrowUpRight className="w-3 h-3" />
+                  </button>
+                )}
               </div>
             </div>
           ) : (
-            <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)]/70 px-4 py-3 text-xs text-[var(--bento-muted)] leading-relaxed">
-              <span className="font-semibold text-[var(--bento-text)]">Streaming links coming soon.</span>{" "}
-              {normalizedDist === "submitted" || normalizedDist === "processing"
-                ? "This release has been submitted for distribution and links will appear here once approved by stores."
-                : normalizedDist === "delayed"
-                  ? "Distribution delivery is currently delayed. Check back or subscribe below for the live link."
-                  : release.releaseDate
-                    ? `Scheduled for ${release.releaseDate} — streaming links will appear here once this release goes live.`
-                    : "Streaming links will appear here once this release goes live."}
+            <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)]/70 px-4 py-3 text-xs text-[var(--bento-muted)] leading-relaxed space-y-2">
+              <div>
+                <span className="font-semibold text-[var(--bento-text)]">Streaming links coming soon.</span>{" "}
+                {normalizedDist === "submitted" || normalizedDist === "processing"
+                  ? "This release has been submitted for distribution and links will appear here once approved by stores."
+                  : normalizedDist === "accepted" || normalizedDist === "scheduled"
+                    ? `This release is ${normalizedDist} for store delivery${release.releaseDate ? ` (${release.releaseDate})` : ""}.`
+                    : normalizedDist === "delayed"
+                      ? "Distribution delivery is currently delayed. Check back or subscribe below for the live link."
+                      : normalizedDist === "failed" || normalizedDist === "rejected"
+                        ? "Streaming links are not yet published for this release. Check back for updates."
+                        : release.releaseDate
+                          ? `Scheduled for ${release.releaseDate} — streaming links will appear here once this release goes live.`
+                          : "Streaming links will appear here once this release goes live."}
+              </div>
+              {release.pressKitEnabled && release.pressKitUrl && (
+                <button
+                  type="button"
+                  onClick={() => onNavigatePath(release.pressKitUrl!)}
+                  className="inline-flex items-center gap-1 text-xs font-bold text-red-400 hover:text-red-300 cursor-pointer"
+                >
+                  <span>Open Official Press Kit</span>
+                  <ArrowUpRight className="w-3 h-3" />
+                </button>
+              )}
             </div>
           )}
 

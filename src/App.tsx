@@ -163,6 +163,11 @@ const PublicArtistPage = lazyWithRetry(() =>
 const PublicReleasePage = lazyWithRetry(() =>
   import("./components/pages/PublicReleasePage").then((m) => ({ default: m.PublicReleasePage }))
 );
+const PublicReleasePressKitPage = lazyWithRetry(() =>
+  import("./components/pages/PublicReleasePressKitPage").then((m) => ({
+    default: m.PublicReleasePressKitPage,
+  }))
+);
 const CommandPalette = lazyWithRetry(() =>
   import("./components/CommandPalette").then((m) => ({ default: m.CommandPalette }))
 );
@@ -695,9 +700,13 @@ function MainAppContent() {
               <PublicArtistPage onNavigatePath={navigatePath} onNavigateTab={setActiveTab} />
             )}
 
-            {activeTab === "public-release" && (
-              <PublicReleasePage onNavigatePath={navigatePath} onNavigateTab={setActiveTab} />
-            )}
+            {activeTab === "public-release" &&
+              (typeof window !== "undefined" &&
+              /^\/r\/[^/]+\/press-kit\/?$/i.test(window.location.pathname) ? (
+                <PublicReleasePressKitPage onNavigatePath={navigatePath} onNavigateTab={setActiveTab} />
+              ) : (
+                <PublicReleasePage onNavigatePath={navigatePath} onNavigateTab={setActiveTab} />
+              ))}
 
 
                 </>

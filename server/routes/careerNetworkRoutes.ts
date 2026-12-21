@@ -4,6 +4,7 @@ import { db, type ArtistOpportunityRecord, type GrowthTrackingEventRecord } from
 import { validateHttpUrl } from "../domain/artistGrowthEngine";
 import { isGeminiConfigured } from "../ai/geminiClient";
 import { getPaymentProviderStatuses } from "../billing/paymentProviders";
+import { buildArtistGrowthIntelligence } from "../domain/artistGrowthIntelligence";
 
 interface CareerNetworkRouteDeps {
   requireAuth: (req: AuthenticatedRequest, res: Response, next: NextFunction) => any;
@@ -98,13 +99,41 @@ export function registerCareerNetworkRoutes(
         .map((s) => String(s).trim().toLowerCase());
       const artistLocation = String(dna?.location || "").toLowerCase();
 
+      const todayStr = new Date().toISOString().slice(0, 10);
+      const includeExpired = String(req.query.includeExpired || "") === "true";
+      const appByOppId = new Map(apps.map((a) => [a.opportunityId, a]));
+
       const opps = db
         .getArtistOpportunities({ publishedOnly: true })
         .filter((opp) => opp.verificationStatus === "verified")
+        .map((opp) => {
+          const deadlineDay = opp.deadline ? String(opp.deadline).trim().slice(0, 10) : "";
+          let expiryStatus: "active" | "closing_soon" | "expired" = "active";
+          if (/^\d{4}-\d{2}-\d{2}$/.test(deadlineDay)) {
+            if (deadlineDay < todayStr) {
+              expiryStatus = "expired";
+            } else {
+              const diffDays = Math.round(
+                (Date.parse(`${deadlineDay}T00:00:00Z`) - Date.parse(`${todayStr}T00:00:00Z`)) / 86400000
+              );
+              if (diffDays <= 7) expiryStatus = "closing_soon";
+            }
+          }
+          return {
+            ...opp,
+            sourceName: opp.sourceName || opp.organizer,
+            lastCheckedAt: opp.lastCheckedAt || opp.verifiedAt || opp.updatedAt,
+            expiryStatus,
+          };
+        })
         .filter((opp) => {
+          const hasApp = appByOppId.has(opp.id);
+          if (opp.expiryStatus === "expired" && !includeExpired && !hasApp) {
+            return false;
+          }
           if (typeFilter !== "all" && opp.opportunityType !== typeFilter) return false;
           if (q) {
-            const hay = [opp.title, opp.organizer, opp.summary, opp.location, ...opp.genres, ...opp.tags]
+            const hay = [opp.title, opp.organizer, opp.sourceName, opp.summary, opp.location, ...opp.genres, ...opp.tags]
               .filter(Boolean)
               .join(" ")
               .toLowerCase();
@@ -154,7 +183,7 @@ export function registerCareerNetworkRoutes(
             reasons.push("Complete Artist DNA bio and active release to improve readiness");
           }
 
-          const applicationState = apps.find((a) => a.opportunityId === opp.id) || null;
+          const applicationState = appByOppId.get(opp.id) || null;
           return {
             ...opp,
             matchScore: Math.min(100, score),
@@ -257,13 +286,18 @@ export function registerCareerNetworkRoutes(
     (req: AuthenticatedRequest, res: Response) => {
       const b = req.body || {};
       const rawTargetType = String(b.targetType || "");
-      const targetTypeMap: Record<string, "opportunity" | "playlist" | "curator" | "artist_page" | "submission"> = {
+      const targetTypeMap: Record<
+        string,
+        "opportunity" | "playlist" | "curator" | "artist_page" | "submission" | "collaboration" | "collaborator"
+      > = {
         opportunity: "opportunity",
         playlist: "playlist",
         curator: "curator",
         artist: "artist_page",
         artist_page: "artist_page",
         submission: "submission",
+        collaboration: "collaboration",
+        collaborator: "collaborator",
       };
       const targetType = targetTypeMap[rawTargetType];
       const targetId = typeof b.targetId === "string" ? b.targetId.trim() : "";
@@ -291,13 +325,18 @@ export function registerCareerNetworkRoutes(
   apiRouter.post("/public/moderation/report", rateLimitPublic, (req: Request, res: Response) => {
     const b = req.body || {};
     const rawTargetType = String(b.targetType || "");
-    const targetTypeMap: Record<string, "opportunity" | "playlist" | "curator" | "artist_page" | "submission"> = {
+    const targetTypeMap: Record<
+      string,
+      "opportunity" | "playlist" | "curator" | "artist_page" | "submission" | "collaboration" | "collaborator"
+    > = {
       opportunity: "opportunity",
       playlist: "playlist",
       curator: "curator",
       artist: "artist_page",
       artist_page: "artist_page",
       submission: "submission",
+      collaboration: "collaboration",
+      collaborator: "collaborator",
     };
     const targetType = targetTypeMap[rawTargetType];
     const targetId = typeof b.targetId === "string" ? b.targetId.trim() : "";
@@ -452,6 +491,10 @@ export function registerCareerNetworkRoutes(
         { views: 0, likes: 0, saves: 0, clicks: 0, shares: 0 }
       );
 
+      const intel = buildArtistGrowthIntelligence(db, workspaceId);
+      const fans = db.getArtistFans(workspaceId).filter((f) => f.status !== "unsubscribed");
+      const followers = db.getArtistFollowCount(workspaceId);
+
       return res.json({
         success: true,
         measuredEvents: {
@@ -474,6 +517,14 @@ export function registerCareerNetworkRoutes(
           releases: releaseEntered,
           content: contentEntered,
         },
+        audienceProvenance: {
+          identifiedConsentedSubscribers: fans.length,
+          anonymousFollowers: followers,
+          anonymousPageViews: byEventType.page_view,
+          smartLinkClicks: byEventType.smart_link_click,
+        },
+        releaseComparisons: intel?.releaseComparisons || [],
+        unavailableExternalPlatforms: intel?.progress.unavailable || [],
       });
     }
   );
@@ -674,6 +725,8 @@ export function registerCareerNetworkRoutes(
       const role = String(req.query.role || "").trim().toLowerCase();
       const location = String(req.query.location || "").trim().toLowerCase();
 
+      const existingReqs = db.getCollaborationRequests(workspaceId);
+
       const collaborators: any[] = [];
       for (const ws of db.getAllWorkspaces()) {
         if (ws.id === workspaceId || ws.status === "suspended" || ws.identityType === "brand") {
@@ -703,6 +756,12 @@ export function registerCareerNetworkRoutes(
           if (!hay.includes(q)) continue;
         }
 
+        const activeRelation = existingReqs.find(
+          (r) =>
+            (r.senderWorkspaceId === ws.id || r.recipientWorkspaceId === ws.id) &&
+            (r.status === "pending" || r.status === "accepted")
+        );
+
         collaborators.push({
           workspaceId: ws.id,
           slug: dna.publicSlug || ws.slug || ws.id,
@@ -713,10 +772,249 @@ export function registerCareerNetworkRoutes(
           collaborationRoles: roles,
           collaborationNote: dna.collaborationNote,
           followerCount: db.getArtistFollowCount(ws.id),
+          connectionStatus: activeRelation ? activeRelation.status : "none",
+          connectionRequestId: activeRelation?.id,
         });
       }
 
       return res.json({ success: true, collaborators });
+    }
+  );
+
+  // --- 5B. Collaboration Requests Workflow (Privacy-First, Opt-In Contact Sharing) ---
+  apiRouter.get(
+    "/workspaces/:workspaceId/collaborations/requests",
+    requireAuth,
+    requireWorkspaceAccess,
+    requireWorkspaceIdentity("artist"),
+    (req: AuthenticatedRequest, res: Response) => {
+      const workspaceId = req.params.workspaceId;
+      const requests = db
+        .getCollaborationRequests(workspaceId)
+        .filter((r) => r.status !== "hidden_by_moderation")
+        .map((r) => {
+          const direction = r.recipientWorkspaceId === workspaceId ? "incoming" : "outgoing";
+          // Hide shared contact info until mutual acceptance unless owned by the caller's own workspace
+          const canSeeSenderContact =
+            r.senderWorkspaceId === workspaceId || r.status === "accepted";
+          const canSeeRecipientContact =
+            r.recipientWorkspaceId === workspaceId || r.status === "accepted";
+          return {
+            ...r,
+            direction,
+            senderSharedContact: canSeeSenderContact ? r.senderSharedContact : undefined,
+            recipientSharedContact: canSeeRecipientContact ? r.recipientSharedContact : undefined,
+          };
+        });
+      return res.json({
+        success: true,
+        requests,
+        incoming: requests.filter((r) => r.direction === "incoming"),
+        outgoing: requests.filter((r) => r.direction === "outgoing"),
+      });
+    }
+  );
+
+  apiRouter.post(
+    "/workspaces/:workspaceId/collaborations/requests",
+    requireAuth,
+    requireWorkspaceAccess,
+    requireWorkspaceIdentity("artist"),
+    (req: AuthenticatedRequest, res: Response) => {
+      const workspaceId = req.params.workspaceId;
+      if (!canEditWorkspaceContent(req.user!, workspaceId)) {
+        return res.status(403).json({ error: "Forbidden: Insufficient permissions to send collaboration requests" });
+      }
+      const b = req.body || {};
+      const recipientWorkspaceId =
+        typeof (b.recipientWorkspaceId ?? b.toWorkspaceId) === "string"
+          ? String(b.recipientWorkspaceId ?? b.toWorkspaceId).trim()
+          : "";
+      const collaborationType =
+        typeof (b.collaborationType ?? b.roleNeeded) === "string"
+          ? String(b.collaborationType ?? b.roleNeeded).trim().slice(0, 80)
+          : "";
+      const message = typeof b.message === "string" ? b.message.trim().slice(0, 1000) : "";
+      if (!recipientWorkspaceId || recipientWorkspaceId === workspaceId) {
+        return res.status(400).json({ error: "A valid target collaborator workspaceId is required" });
+      }
+      if (!collaborationType || message.length < 10) {
+        return res.status(400).json({ error: "collaborationType and a clear message (min 10 chars) are required" });
+      }
+
+      const recipientWs = db.getWorkspaceById(recipientWorkspaceId);
+      const recipientDna = db.getArtistDNA(recipientWorkspaceId);
+      if (
+        !recipientWs ||
+        recipientWs.status === "suspended" ||
+        recipientWs.identityType === "brand" ||
+        !recipientDna?.publicEnabled ||
+        !recipientDna?.openToCollaborations
+      ) {
+        return res.status(404).json({ error: "Target collaborator is not available or not accepting collaboration requests" });
+      }
+
+      const duplicate = db.getCollaborationRequests(workspaceId).find(
+        (r) =>
+          r.status === "pending" &&
+          ((r.senderWorkspaceId === workspaceId && r.recipientWorkspaceId === recipientWorkspaceId) ||
+            (r.senderWorkspaceId === recipientWorkspaceId && r.recipientWorkspaceId === workspaceId))
+      );
+      if (duplicate) {
+        return res.status(409).json({ error: "A pending collaboration request already exists between these artists" });
+      }
+
+      let linkedReleaseTitle: string | undefined;
+      const releaseId = typeof b.releaseId === "string" && b.releaseId.trim() ? b.releaseId.trim() : undefined;
+      if (releaseId) {
+        const rel = db.getReleases(workspaceId).find((r) => r.id === releaseId && !r.archived);
+        if (!rel) return res.status(400).json({ error: "Selected release does not belong to this workspace" });
+        linkedReleaseTitle = rel.title;
+      }
+
+      const senderWs = db.getWorkspaceById(workspaceId);
+      const senderDna = db.getArtistDNA(workspaceId);
+      const senderArtistName = senderDna?.stageName || senderDna?.artistName || senderWs?.name || "Artist";
+      const recipientArtistName = recipientDna?.stageName || recipientDna?.artistName || recipientWs.name;
+
+      const requestRecord = db.createCollaborationRequest({
+        senderWorkspaceId: workspaceId,
+        senderArtistName,
+        senderArtistSlug: senderDna?.publicEnabled ? senderDna.publicSlug : undefined,
+        recipientWorkspaceId,
+        recipientArtistName,
+        recipientArtistSlug: recipientDna.publicSlug,
+        collaborationType,
+        projectTitle: typeof b.projectTitle === "string" && b.projectTitle.trim() ? b.projectTitle.trim().slice(0, 120) : undefined,
+        message,
+        releaseId,
+        releaseTitle: linkedReleaseTitle,
+        senderSharedContact:
+          typeof b.sharedContact === "string" && b.sharedContact.trim()
+            ? b.sharedContact.trim().slice(0, 140)
+            : undefined,
+        createdBy: req.user!.id,
+      });
+
+      db.logActivity(
+        workspaceId,
+        req.user!.id,
+        req.user!.email,
+        "SEND_COLLABORATION_REQUEST",
+        "collaboration",
+        requestRecord.id,
+        `Sent ${collaborationType} collaboration invitation to ${recipientArtistName}`
+      );
+      if (typeof db.emitOperationalNotification === "function") {
+        db.emitOperationalNotification(recipientWorkspaceId, {
+          eventType: "opportunityAlerts",
+          fingerprint: `collab_req_${requestRecord.id}`,
+          title: `Collaboration request from ${senderArtistName}`,
+          message: `${senderArtistName} invited you for ${collaborationType}. Review and accept or decline in Opportunities → Collaborations.`,
+          category: "opportunity",
+          severity: "medium",
+          type: "info",
+          actionTab: "creative-department",
+          actionLabel: "Review Invitation",
+          entityType: "collaboration",
+          entityId: requestRecord.id,
+          entityTitle: senderArtistName,
+        });
+      }
+
+      return res.status(201).json({ success: true, request: { ...requestRecord, direction: "outgoing" } });
+    }
+  );
+
+  apiRouter.post(
+    "/workspaces/:workspaceId/collaborations/requests/:requestId/respond",
+    requireAuth,
+    requireWorkspaceAccess,
+    requireWorkspaceIdentity("artist"),
+    (req: AuthenticatedRequest, res: Response) => {
+      const { workspaceId, requestId } = req.params;
+      if (!canEditWorkspaceContent(req.user!, workspaceId)) {
+        return res.status(403).json({ error: "Forbidden: Insufficient permissions to update collaboration request" });
+      }
+      const existing = db.getCollaborationRequestById(requestId);
+      if (
+        !existing ||
+        (existing.senderWorkspaceId !== workspaceId && existing.recipientWorkspaceId !== workspaceId)
+      ) {
+        return res.status(404).json({ error: "Collaboration request not found in this workspace" });
+      }
+      if (existing.status !== "pending") {
+        return res.status(409).json({ error: `Collaboration request is already ${existing.status}` });
+      }
+
+      const action = String(req.body?.action || "");
+      if (!["accept", "decline", "withdraw"].includes(action)) {
+        return res.status(400).json({ error: "action must be accept, decline, or withdraw" });
+      }
+      if (action === "withdraw" && existing.senderWorkspaceId !== workspaceId) {
+        return res.status(403).json({ error: "Only the sender workspace can withdraw a pending invitation" });
+      }
+      if ((action === "accept" || action === "decline") && existing.recipientWorkspaceId !== workspaceId) {
+        return res.status(403).json({ error: "Only the recipient workspace can accept or decline an invitation" });
+      }
+
+      const mappedStatus =
+        action === "accept" ? "accepted" : action === "decline" ? "declined" : "withdrawn";
+      const responseNote =
+        typeof req.body?.responseNote === "string" && req.body.responseNote.trim()
+          ? req.body.responseNote.trim().slice(0, 500)
+          : undefined;
+      const recipientSharedContact =
+        action === "accept" && typeof req.body?.sharedContact === "string" && req.body.sharedContact.trim()
+          ? req.body.sharedContact.trim().slice(0, 140)
+          : undefined;
+
+      const updated = db.respondCollaborationRequest(existing.id, {
+        status: mappedStatus,
+        responseNote,
+        recipientSharedContact,
+        respondedBy: req.user!.id,
+      });
+
+      db.logActivity(
+        workspaceId,
+        req.user!.id,
+        req.user!.email,
+        "RESPOND_COLLABORATION_REQUEST",
+        "collaboration",
+        existing.id,
+        `${mappedStatus} collaboration request (${existing.collaborationType})`
+      );
+
+      if ((action === "accept" || action === "decline") && typeof db.emitOperationalNotification === "function") {
+        db.emitOperationalNotification(existing.senderWorkspaceId, {
+          eventType: "opportunityAlerts",
+          fingerprint: `collab_res_${existing.id}_${mappedStatus}`,
+          title: `${existing.recipientArtistName} ${mappedStatus} your collaboration request`,
+          message:
+            mappedStatus === "accepted"
+              ? `Your ${existing.collaborationType} collaboration is now active.${recipientSharedContact ? " Contact info was shared in Collaborations." : ""}`
+              : responseNote || `Your ${existing.collaborationType} invitation was declined.`,
+          category: "opportunity",
+          severity: mappedStatus === "accepted" ? "medium" : "low",
+          type: mappedStatus === "accepted" ? "success" : "info",
+          actionTab: "creative-department",
+          actionLabel: "Open Collaborations",
+          entityType: "collaboration",
+          entityId: existing.id,
+          entityTitle: existing.recipientArtistName,
+        });
+      }
+
+      return res.json({
+        success: true,
+        request: updated
+          ? {
+              ...updated,
+              direction: updated.recipientWorkspaceId === workspaceId ? "incoming" : "outgoing",
+            }
+          : null,
+      });
     }
   );
 
@@ -734,6 +1032,124 @@ export function registerCareerNetworkRoutes(
         playlists: db.getPlaylists({ includeArchived: true }),
         submissions: db.getPlaylistSubmissions(),
         reports: db.getModerationReports(),
+      });
+    }
+  );
+
+  apiRouter.get(
+    "/admin/growth/health",
+    requireAuth,
+    requireAdmin(["super_admin", "admin", "support"]),
+    (_req: AuthenticatedRequest, res: Response) => {
+      const todayStr = new Date().toISOString().slice(0, 10);
+      const staleMs = 90 * 86400000;
+      const nowMs = Date.now();
+      const isStaleCheck = (iso?: string) => {
+        if (!iso) return true;
+        const ts = Date.parse(iso);
+        return Number.isNaN(ts) || nowMs - ts > staleMs;
+      };
+
+      const opportunities = db.getArtistOpportunities({ publishedOnly: false });
+      const expiredStillPublished = opportunities.filter((o) => {
+        if (o.status !== "published") return false;
+        const d = o.deadline ? String(o.deadline).trim().slice(0, 10) : "";
+        return /^\d{4}-\d{2}-\d{2}$/.test(d) && d < todayStr;
+      });
+      const oppsMissingSourceOrCheck = opportunities.filter(
+        (o) => o.status === "published" && (!o.sourceName || isStaleCheck(o.lastCheckedAt || o.verifiedAt))
+      );
+
+      const curators = db.getCuratorProfiles({ verifiedOnly: false });
+      const curatorsStaleCheck = curators.filter(
+        (c) => c.verificationStatus === "verified" && isStaleCheck(c.lastCheckedAt || c.verifiedAt)
+      );
+
+      const playlists = db.getPlaylists({ includeArchived: true });
+      const reports = db.getModerationReports();
+      const openReports = reports.filter((r) => r.status === "open");
+      const openReportsByType: Record<string, number> = {};
+      for (const r of openReports) {
+        openReportsByType[r.targetType] = (openReportsByType[r.targetType] || 0) + 1;
+      }
+
+      const collabs = db.getCollaborationRequests ? db.getCollaborationRequests() : [];
+      const trackingEvents = db.getGrowthTrackingEvents();
+      const weekAgoMs = nowMs - 7 * 86400000;
+      const trackingEvents7d = trackingEvents.filter((e) => new Date(e.createdAt).getTime() >= weekAgoMs).length;
+
+      const warnings: Array<{ code: string; severity: "warning" | "info"; message: string }> = [];
+      if (expiredStillPublished.length > 0) {
+        warnings.push({
+          code: "EXPIRED_OPPORTUNITIES_PUBLISHED",
+          severity: "warning",
+          message: `${expiredStillPublished.length} published opportunit${expiredStillPublished.length === 1 ? "y has" : "ies have"} passed deadline (${todayStr}).`,
+        });
+      }
+      if (openReports.length > 0) {
+        warnings.push({
+          code: "OPEN_MODERATION_REPORTS",
+          severity: "warning",
+          message: `${openReports.length} moderation report${openReports.length === 1 ? "" : "s"} awaiting review.`,
+        });
+      }
+      if (curatorsStaleCheck.length > 0 || oppsMissingSourceOrCheck.length > 0) {
+        warnings.push({
+          code: "STALE_VERIFICATION_CHECKS",
+          severity: "info",
+          message: `${curatorsStaleCheck.length} verified curator(s) and ${oppsMissingSourceOrCheck.length} published opportunity listing(s) need fresh source verification checks (>90 days).`,
+        });
+      }
+
+      return res.json({
+        success: true,
+        health: {
+          opportunities: {
+            total: opportunities.length,
+            publishedVerified: opportunities.filter(
+              (o) => o.status === "published" && o.verificationStatus === "verified"
+            ).length,
+            expiredStillPublished: expiredStillPublished.length,
+            staleVerificationCount: oppsMissingSourceOrCheck.length,
+          },
+          curators: {
+            total: curators.length,
+            verified: curators.filter((c) => c.verificationStatus === "verified").length,
+            pendingReview: curators.filter(
+              (c) => c.verificationStatus === "pending" || c.verificationStatus === "pending_review"
+            ).length,
+            inactiveOrFlagged: curators.filter(
+              (c) =>
+                c.verificationStatus === "inactive" ||
+                c.verificationStatus === "flagged" ||
+                c.verificationStatus === "suspended"
+            ).length,
+            staleVerificationCount: curatorsStaleCheck.length,
+          },
+          playlists: {
+            total: playlists.length,
+            activePublic: playlists.filter((p) => p.status === "active" && p.visibility === "public").length,
+            sponsored: playlists.filter((p) => Boolean(p.sponsored)).length,
+            hidden: playlists.filter((p) => p.status === "hidden").length,
+          },
+          moderation: {
+            totalReports: reports.length,
+            openReports: openReports.length,
+            openByType: openReportsByType,
+          },
+          collaborations: {
+            total: collabs.length,
+            pending: collabs.filter((c) => c.status === "pending").length,
+            accepted: collabs.filter((c) => c.status === "accepted").length,
+            hiddenByModeration: collabs.filter((c) => c.status === "hidden_by_moderation").length,
+          },
+          attribution: {
+            totalMeasuredEvents: trackingEvents.length,
+            measuredEvents7d: trackingEvents7d,
+          },
+          warnings,
+          checkedAt: new Date().toISOString(),
+        },
       });
     }
   );
@@ -756,7 +1172,13 @@ export function registerCareerNetworkRoutes(
       const urlCheck = validateHttpUrl(b.applicationUrl, "applicationUrl");
       if ("error" in urlCheck) return res.status(400).json({ error: urlCheck.error });
 
-      const isVerified = b.verified === true || b.verificationStatus === "verified";
+      const validStatuses = ["unverified", "verified", "pending_review", "inactive", "flagged", "archived"] as const;
+      const requestedVerStatus = validStatuses.includes(b.verificationStatus)
+        ? b.verificationStatus
+        : b.verified === true
+        ? "verified"
+        : "unverified";
+      const isVerified = requestedVerStatus === "verified";
       const cfg = db.getGrowthEngineConfig();
       const status: ArtistOpportunityRecord["status"] =
         b.status && ["draft", "published", "archived"].includes(b.status)
@@ -770,10 +1192,15 @@ export function registerCareerNetworkRoutes(
         : Array.isArray(b.genreTags)
         ? b.genreTags
         : [];
+      const now = new Date().toISOString();
 
       const opp = db.createArtistOpportunity({
         title,
         organizer,
+        sourceName:
+          typeof b.sourceName === "string" && b.sourceName.trim()
+            ? b.sourceName.trim().slice(0, 140)
+            : organizer,
         opportunityType: b.opportunityType || b.type || "open_call",
         summary,
         eligibilityNotes:
@@ -783,9 +1210,11 @@ export function registerCareerNetworkRoutes(
         deadline: typeof b.deadline === "string" ? b.deadline.trim().slice(0, 30) : undefined,
         applicationUrl: urlCheck.value,
         actionLabel: typeof b.actionLabel === "string" ? b.actionLabel.trim().slice(0, 60) : undefined,
-        verificationStatus: isVerified ? "verified" : "unverified",
+        verificationStatus: requestedVerStatus,
         verifiedBy: isVerified ? req.user!.id : undefined,
-        verifiedAt: isVerified ? new Date().toISOString() : undefined,
+        verifiedAt: isVerified ? now : undefined,
+        lastCheckedAt: now,
+        lastCheckedBy: req.user!.id,
         status,
         readinessRequirements: Array.isArray(b.readinessRequirements)
           ? b.readinessRequirements.map((v: any) => String(v).trim()).filter(Boolean)
@@ -819,11 +1248,15 @@ export function registerCareerNetworkRoutes(
       const urlCheck = validateHttpUrl(b.applicationUrl, "applicationUrl");
       if ("error" in urlCheck) return res.status(400).json({ error: urlCheck.error });
 
-      const patch: Partial<ArtistOpportunityRecord> = {};
+      const patch: Partial<ArtistOpportunityRecord> = {
+        lastCheckedAt: new Date().toISOString(),
+        lastCheckedBy: req.user!.id,
+      };
       if (typeof b.title === "string" && b.title.trim()) patch.title = b.title.trim().slice(0, 140);
       if (typeof (b.organizer || b.organizerName) === "string") {
         patch.organizer = String(b.organizer || b.organizerName).trim().slice(0, 120);
       }
+      if (typeof b.sourceName === "string") patch.sourceName = b.sourceName.trim().slice(0, 140);
       if (b.opportunityType || b.type) patch.opportunityType = b.opportunityType || b.type;
       if (typeof b.summary === "string") patch.summary = b.summary.trim().slice(0, 800);
       if (typeof b.eligibilityNotes === "string") {
@@ -836,8 +1269,15 @@ export function registerCareerNetworkRoutes(
       if (typeof b.deadline === "string") patch.deadline = b.deadline.trim().slice(0, 30);
       if (b.applicationUrl !== undefined) patch.applicationUrl = urlCheck.value;
       if (b.status && ["draft", "published", "archived"].includes(b.status)) patch.status = b.status;
-      if (b.verificationStatus && ["unverified", "verified", "flagged", "archived"].includes(b.verificationStatus)) {
+      if (
+        b.verificationStatus &&
+        ["unverified", "verified", "pending_review", "inactive", "flagged", "archived"].includes(b.verificationStatus)
+      ) {
         patch.verificationStatus = b.verificationStatus;
+        if (b.verificationStatus === "verified") {
+          patch.verifiedBy = req.user!.id;
+          patch.verifiedAt = new Date().toISOString();
+        }
       }
 
       const updated = db.updateArtistOpportunity(req.params.id, patch);
@@ -885,17 +1325,30 @@ export function registerCareerNetworkRoutes(
     requireAuth,
     requireAdmin(["super_admin", "admin"]),
     (req: AuthenticatedRequest, res: Response) => {
-      const verified = req.body?.verified !== false;
+      const validStatuses = ["unverified", "verified", "pending_review", "inactive", "flagged", "archived"] as const;
+      const verificationStatus: ArtistOpportunityRecord["verificationStatus"] = validStatuses.includes(
+        req.body?.verificationStatus
+      )
+        ? req.body.verificationStatus
+        : req.body?.verified === false
+        ? "unverified"
+        : "verified";
+      const isVerified = verificationStatus === "verified";
       const status =
         req.body?.status && ["draft", "published", "archived"].includes(req.body.status)
           ? req.body.status
-          : verified
+          : isVerified
           ? "published"
+          : verificationStatus === "inactive" || verificationStatus === "flagged" || verificationStatus === "archived"
+          ? "archived"
           : "draft";
+      const now = new Date().toISOString();
       const updated = db.updateArtistOpportunity(req.params.id, {
-        verificationStatus: verified ? "verified" : "unverified",
-        verifiedBy: verified ? req.user!.id : undefined,
-        verifiedAt: verified ? new Date().toISOString() : undefined,
+        verificationStatus,
+        verifiedBy: isVerified ? req.user!.id : undefined,
+        verifiedAt: isVerified ? now : undefined,
+        lastCheckedAt: now,
+        lastCheckedBy: req.user!.id,
         status,
       });
       if (!updated) return res.status(404).json({ error: "Opportunity not found" });
@@ -920,13 +1373,40 @@ export function registerCareerNetworkRoutes(
     requireAuth,
     requireAdmin(["super_admin", "admin"]),
     (req: AuthenticatedRequest, res: Response) => {
-      const verified = req.body?.verified !== false;
+      const validStatuses = [
+        "verified",
+        "unverified",
+        "pending",
+        "pending_review",
+        "inactive",
+        "flagged",
+        "suspended",
+      ] as const;
+      const targetStatus = validStatuses.includes(req.body?.verificationStatus)
+        ? req.body.verificationStatus
+        : req.body?.verified === false
+        ? "suspended"
+        : "verified";
       const featured = typeof req.body?.featured === "boolean" ? req.body.featured : undefined;
+      const subUrlCheck = validateHttpUrl(req.body?.officialSubmissionUrl, "officialSubmissionUrl");
+      if ("error" in subUrlCheck) return res.status(400).json({ error: subUrlCheck.error });
+
       const updated = db.verifyCuratorProfile(
         req.params.curatorId,
-        verified ? "verified" : "suspended",
+        targetStatus,
         req.user!.id,
-        featured
+        featured,
+        {
+          verificationNotes:
+            typeof req.body?.verificationNotes === "string"
+              ? req.body.verificationNotes.trim().slice(0, 400)
+              : undefined,
+          officialSubmissionUrl: subUrlCheck.value,
+          contactRequirement:
+            typeof req.body?.contactRequirement === "string"
+              ? req.body.contactRequirement.trim().slice(0, 240)
+              : undefined,
+        }
       );
       if (!updated) return res.status(404).json({ error: "Curator profile not found" });
 
@@ -961,12 +1441,22 @@ export function registerCareerNetworkRoutes(
           : b.isEditorial === false
           ? "artist_curated"
           : undefined;
+      const urlCheck = validateHttpUrl(b.officialDestinationUrl, "officialDestinationUrl");
+      if ("error" in urlCheck) return res.status(400).json({ error: urlCheck.error });
 
+      const validPlVerStatuses = ["unverified", "verified", "pending_review", "inactive", "flagged", "archived"];
       const updated = db.updatePlaylist(req.params.playlistId, {
         ...(nextEditorial !== undefined ? { playlistKind: nextEditorial } : {}),
         ...(nextFeatured !== undefined ? { featured: nextFeatured } : {}),
         ...(nextSponsored !== undefined ? { sponsored: nextSponsored } : {}),
         ...(b.sponsorLabel !== undefined ? { sponsorLabel: String(b.sponsorLabel || "").trim().slice(0, 80) } : {}),
+        ...(b.verificationStatus && validPlVerStatuses.includes(b.verificationStatus)
+          ? { verificationStatus: b.verificationStatus, lastCheckedAt: new Date().toISOString() }
+          : {}),
+        ...(b.submissionRequirements !== undefined
+          ? { submissionRequirements: String(b.submissionRequirements || "").trim().slice(0, 300) }
+          : {}),
+        ...(b.officialDestinationUrl !== undefined ? { officialDestinationUrl: urlCheck.value } : {}),
         ...(b.status !== undefined && ["active", "hidden", "archived"].includes(b.status) ? { status: b.status } : {}),
         ...(b.visibility !== undefined && ["public", "private"].includes(b.visibility)
           ? { visibility: b.visibility }
@@ -988,6 +1478,7 @@ export function registerCareerNetworkRoutes(
           featured: updated.featured,
           sponsored: updated.sponsored,
           status: updated.status,
+          verificationStatus: updated.verificationStatus,
         },
       });
       return res.json({ success: true, playlist: updated });
@@ -1024,9 +1515,18 @@ export function registerCareerNetworkRoutes(
         if (resolved.targetType === "opportunity") {
           db.updateArtistOpportunity(resolved.targetId, { status: "archived", verificationStatus: "flagged" });
         } else if (resolved.targetType === "playlist") {
-          db.updatePlaylist(resolved.targetId, { status: "hidden" });
+          db.updatePlaylist(resolved.targetId, { status: "hidden", verificationStatus: "flagged" });
         } else if (resolved.targetType === "curator") {
-          db.verifyCuratorProfile(resolved.targetId, "suspended", req.user!.id, false);
+          db.verifyCuratorProfile(resolved.targetId, "flagged", req.user!.id, false);
+        } else if (resolved.targetType === "collaboration") {
+          db.respondCollaborationRequest(resolved.targetId, {
+            status: "hidden_by_moderation",
+            resolvedBy: req.user!.id,
+            respondedBy: req.user!.id,
+            responseNote: resolved.resolutionNote || "Hidden by platform moderation",
+          } as any);
+        } else if (resolved.targetType === "collaborator") {
+          db.updateArtistDNA(resolved.targetId, { openToCollaborations: false });
         }
       }
 

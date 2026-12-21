@@ -58,6 +58,8 @@ import { registerCultureRoutes } from "./routes/cultureRoutes";
 import { registerLifecycleRoutes } from "./routes/lifecycleRoutes";
 import { registerArtistArtworkRoutes } from "./ai/artistArtworkRoutes";
 import { registerGrowthEngineRoutes, sanitizeContentPerformancePayload } from "./routes/growthEngineRoutes";
+import { registerReleaseDistributionRoutes } from "./routes/releaseDistributionRoutes";
+import { registerKhSessionsRoutes } from "./routes/khSessionsRoutes";
 import { registerAudienceDiscoveryRoutes } from "./routes/audienceDiscoveryRoutes";
 import { registerCareerNetworkRoutes } from "./routes/careerNetworkRoutes";
 import { registerArtistExperienceRoutes } from "./routes/artistExperienceRoutes";
@@ -2381,6 +2383,13 @@ apiRouter.post("/workspaces/:workspaceId/releases", requireAuth, requireWorkspac
     "archivedAt",
     "archiveReason",
     "archivedBy",
+    "distributionReadinessStage",
+    "distributionProviderId",
+    "distributionExternalId",
+    "distributionSubmittedAt",
+    "distributionVerifiedAt",
+    "distributionVerifiedBy",
+    "distributionLastError",
   ];
   for (const field of serverDerivedCreateFields) {
     if (req.body && field in req.body) {
@@ -3084,6 +3093,13 @@ function handleUpdateRelease(req: AuthenticatedRequest, res: Response) {
     "archivedAt",
     "archiveReason",
     "archivedBy",
+    "distributionReadinessStage",
+    "distributionProviderId",
+    "distributionExternalId",
+    "distributionSubmittedAt",
+    "distributionVerifiedAt",
+    "distributionVerifiedBy",
+    "distributionLastError",
   ];
   for (const field of serverDerivedFields) {
     if (req.body && field in req.body) {
@@ -20174,6 +20190,23 @@ registerArtistExperienceRoutes(apiRouter, {
   requireWorkspaceIdentity,
   requireAdmin,
   canEditWorkspaceContent,
+});
+
+registerReleaseDistributionRoutes(apiRouter, {
+  requireAuth,
+  requireWorkspaceAccess,
+  requireWorkspaceIdentity,
+  requireAdmin,
+  canEditWorkspaceContent,
+  canManageWorkspace,
+});
+
+registerKhSessionsRoutes(apiRouter, {
+  requireAuth,
+  requireWorkspaceAccess,
+  requireWorkspaceIdentity,
+  requireAdmin,
+  isFullSystemAdmin,
 });
 
 
