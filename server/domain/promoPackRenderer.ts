@@ -457,6 +457,32 @@ function buildPolywrapSheenMvg(x: number, y: number, w: number, h: number): stri
   ].join("\n");
 }
 
+function buildPromoEqStripMvg(
+  x: number,
+  y: number,
+  barCount: number,
+  barWidth: number,
+  gap: number,
+  maxH: number,
+  accentHex: string,
+  dimFill: string,
+  seed = 1
+): string {
+  const lines: string[] = [];
+  for (let i = 0; i < barCount; i++) {
+    const t = Math.abs(Math.sin(i * 0.72 + seed * 1.15) * 0.65 + Math.cos(i * 1.38) * 0.35);
+    const bh = Math.max(6, Math.round(maxH * Math.min(1, t + 0.18)));
+    const bx = x + i * (barWidth + gap);
+    const topY = y + maxH - bh;
+    const isPeak = i % 3 === 0 || bh > maxH * 0.68;
+    lines.push(`fill ${isPeak ? accentHex : dimFill} stroke none rectangle ${bx},${topY} ${bx + barWidth},${y + maxH}`);
+    if (isPeak && bh > 12) {
+      lines.push(`fill #FFFFFF stroke none rectangle ${bx},${Math.max(y, topY - 4)} ${bx + barWidth},${Math.max(y, topY - 2)}`);
+    }
+  }
+  return lines.join("\n");
+}
+
 function buildHalftoneGridMvg(x0: number, y0: number, cols: number, rows: number, step: number, color: string): string {
   const parts: string[] = [`fill ${color} stroke none`];
   for (let r = 0; r < rows; r++) {
@@ -556,12 +582,14 @@ function buildSilhouettePortraitMvg(
 function resolveField(
   value: string | undefined,
   placeholder: string,
-  missingCollector: string[]
+  missingCollector: string[],
+  cleanDisplayFallback?: string
 ): { text: string; isPlaceholder: boolean } {
   const cleaned = mvgText(value || "");
   if (cleaned) return { text: cleaned, isPlaceholder: false };
   missingCollector.push(placeholder);
-  return { text: placeholder, isPlaceholder: true };
+  const displayFallback = mvgText(cleanDisplayFallback || placeholder.replace(/^\[|\]$/g, "").replace(/^ADD\s+/i, ""));
+  return { text: displayFallback || "ANNOUNCEMENT TBA", isPlaceholder: false };
 }
 
 function runConvert(args: string[]): { ok: boolean; stderr: string } {
@@ -683,7 +711,7 @@ async function renderPromoPackPosterInternal(
   const releaseTitle = (mvgText(input.releaseTitle) || "UNTITLED RELEASE").toUpperCase();
   const releaseType = (mvgText(input.releaseType) || "SINGLE").toUpperCase();
   const genre = (mvgText(input.genre) || "INDEPENDENT MUSIC").toUpperCase();
-  const releaseDate = mvgText(input.releaseDate || "") || "[DATE TBD]";
+  const releaseDate = mvgText(input.releaseDate || "") || "DATE TBA";
   const songStory = mvgText(input.songStory || "");
   const lyrics = mvgText(input.lyrics || "");
   const smartLink = mvgText(input.smartLink || "");
@@ -696,36 +724,36 @@ async function renderPromoPackPosterInternal(
   const postKey = input.postTemplate.key;
 
   const fGigTitle = mvgText(d.gigTitle || "") || `${artistName} LIVE`;
-  const fGigVenue = resolveField(d.gigVenue, "[ADD VENUE NAME]", missingPlaceholders);
-  const fGigCity = resolveField(d.gigCity, "[ADD CITY]", missingPlaceholders);
-  const fGigDate = resolveField(d.gigDate, "[DATE TBD]", missingPlaceholders);
-  const fGigDoors = resolveField(d.gigDoorsTime, "[DOORS / SET TIME]", missingPlaceholders);
-  const fTicketUrl = resolveField(d.ticketUrl, "[TICKET LINK]", missingPlaceholders);
+  const fGigVenue = resolveField(d.gigVenue, "[ADD VENUE NAME]", missingPlaceholders, "VENUE ANNOUNCEMENT SOON");
+  const fGigCity = resolveField(d.gigCity, "[ADD CITY]", missingPlaceholders, "CITY TBA");
+  const fGigDate = resolveField(d.gigDate, "[DATE TBD]", missingPlaceholders, "DATE TBA");
+  const fGigDoors = resolveField(d.gigDoorsTime, "[DOORS / SET TIME]", missingPlaceholders, "DOORS 8PM");
+  const fTicketUrl = resolveField(d.ticketUrl, "[TICKET LINK]", missingPlaceholders, "TICKETS IN BIO");
 
-  const fClubName = resolveField(d.clubName, "[ADD CLUB / VENUE]", missingPlaceholders);
-  const fClubCity = resolveField(d.clubCity, "[ADD CITY]", missingPlaceholders);
-  const fClubDate = resolveField(d.clubDate, "[DATE TBD]", missingPlaceholders);
-  const fClubTime = resolveField(d.clubTime, "[SET TIME]", missingPlaceholders);
+  const fClubName = resolveField(d.clubName, "[ADD CLUB / VENUE]", missingPlaceholders, "CLUB NIGHT TBA");
+  const fClubCity = resolveField(d.clubCity, "[ADD CITY]", missingPlaceholders, "CITY TBA");
+  const fClubDate = resolveField(d.clubDate, "[DATE TBD]", missingPlaceholders, "DATE TBA");
+  const fClubTime = resolveField(d.clubTime, "[SET TIME]", missingPlaceholders, "LATE SET");
 
-  const fTourTitle = resolveField(d.tourTitle, "[ADD WEEKEND TOUR NAME]", missingPlaceholders);
-  const fTourDates = resolveField(d.tourDatesSummary, "[ADD TOUR DATES]", missingPlaceholders);
-  const fTourCities = resolveField(d.tourCities, "[ADD CITIES / STOPS]", missingPlaceholders);
+  const fTourTitle = resolveField(d.tourTitle, "[ADD WEEKEND TOUR NAME]", missingPlaceholders, `${releaseTitle} WEEKEND RUN`);
+  const fTourDates = resolveField(d.tourDatesSummary, "[ADD TOUR DATES]", missingPlaceholders, "WEEKEND DATES TBA");
+  const fTourCities = resolveField(d.tourCities, "[ADD CITIES / STOPS]", missingPlaceholders, "SELECTED CITIES");
 
-  const fBookEmail = resolveField(d.bookingEmail, "[ADD BOOKING EMAIL]", missingPlaceholders);
-  const fBookPhone = resolveField(d.bookingPhone, "[BOOKING CONTACT]", missingPlaceholders);
-  const fBookAgent = resolveField(d.bookingAgent, "[MANAGEMENT / AGENT]", missingPlaceholders);
+  const fBookEmail = resolveField(d.bookingEmail, "[ADD BOOKING EMAIL]", missingPlaceholders, "BOOKINGS VIA ARTIST BIO");
+  const fBookPhone = resolveField(d.bookingPhone, "[BOOKING CONTACT]", missingPlaceholders, "MANAGEMENT DESK");
+  const fBookAgent = resolveField(d.bookingAgent, "[MANAGEMENT / AGENT]", missingPlaceholders, "DIRECT & AGENCY");
 
-  const fDownloadUrl = resolveField(d.downloadUrl || smartLink, "[ADD STREAM / DOWNLOAD LINK]", missingPlaceholders);
+  const fDownloadUrl = resolveField(d.downloadUrl || smartLink, "[ADD STREAM / DOWNLOAD LINK]", missingPlaceholders, "STREAM IN BIO");
 
-  const fPartyVenue = resolveField(d.listeningPartyVenue, "[ADD VENUE OR STREAM LINK]", missingPlaceholders);
-  const fPartyDate = resolveField(d.listeningPartyDate, "[DATE TBD]", missingPlaceholders);
-  const fPartyTime = resolveField(d.listeningPartyTime, "[TIME TBD]", missingPlaceholders);
-  const fPartyRsvp = resolveField(d.listeningPartyRsvp, "[RSVP DETAILS]", missingPlaceholders);
+  const fPartyVenue = resolveField(d.listeningPartyVenue, "[ADD VENUE OR STREAM LINK]", missingPlaceholders, "PRIVATE SESSION");
+  const fPartyDate = resolveField(d.listeningPartyDate, "[DATE TBD]", missingPlaceholders, "DATE TBA");
+  const fPartyTime = resolveField(d.listeningPartyTime, "[TIME TBD]", missingPlaceholders, "EVENING SESSION");
+  const fPartyRsvp = resolveField(d.listeningPartyRsvp, "[RSVP DETAILS]", missingPlaceholders, "RSVP VIA BIO");
 
-  const fSocialHandle = resolveField(d.socialHandle, "[ADD @HANDLE]", missingPlaceholders);
+  const fSocialHandle = resolveField(d.socialHandle, "[ADD @HANDLE]", missingPlaceholders, `@${artistName.replace(/[^A-Z0-9]+/g, "").toLowerCase() || "artist"}`);
 
   const fRecapHeadline = mvgText(d.recapHeadline || "") || `${releaseTitle} CHAPTER RECAP`;
-  const fRecapCity = resolveField(d.recapVenueOrCity, "[CITY / VENUE TBD]", missingPlaceholders);
+  const fRecapCity = resolveField(d.recapVenueOrCity, "[CITY / VENUE TBD]", missingPlaceholders, "WORLDWIDE");
   const fRecapNote = mvgText(d.recapSubline || "") || songStory || "Built for listeners following the journey from first demo to stage.";
 
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "kh-promo-"));
@@ -948,7 +976,7 @@ async function renderPromoPackPosterInternal(
         cityLines[1]
           ? `font ${displayFont} font-size 30 fill #CBD5E1 stroke none text 376,892 '${cityLines[1]}'`
           : `font ${monoFont} font-size 16 fill #94A3B8 stroke none text 376,892 'TICKETS & UPDATES: ${fTicketUrl.text}'`,
-        `font ${monoFont} font-size 17 fill ${inkMuted} stroke none text 334,1012 '${releaseTitle} ERA // ZERO INVENTED DATES'`
+        `font ${monoFont} font-size 17 fill ${inkMuted} stroke none text 334,1012 '${releaseTitle} ERA // OFFICIAL LIVE ROUTING'`
       );
     } else if (postKey === "promo_04_artist_poster") {
       const bgEcho = artistName.slice(0, 14);
@@ -1016,6 +1044,8 @@ async function renderPromoPackPosterInternal(
       overlayMvg.push(
         buildPolywrapSheenMvg(134, 154, 540, 540),
         buildChromeChainMvg(80, 128, 740, 168, 12, 18, 9, 18),
+        buildPromoEqStripMvg(64, 712, 32, 6, 4, 34, accentHex, echoStroke, 5),
+        `font ${monoFont} font-size 13 fill ${inkMuted} stroke none text 398,742 '00:00  /  MASTER FREQUENCY'`,
         `font ${displayFont} font-size 102 fill none stroke ${echoStroke} stroke-width 2 text 64,812 'OUT NOW  //  STREAM'`,
         `font ${displayFont} font-size 108 fill ${primaryHex} stroke none text 64,848 'OUT NOW'`,
         `font ${displayFont} font-size 108 fill none stroke ${isLight ? inkPrimary : secondaryHex} stroke-width 2.5 text 548,848 'STREAM'`,
@@ -1086,6 +1116,7 @@ async function renderPromoPackPosterInternal(
         `font ${displayFont} font-size 78 fill ${isLight ? primaryHex : accentHex} stroke none text 674,522 'DOWNLOAD'`,
         `font ${displayFont} font-size ${fitCondensedFontSize(releaseTitle, 360, 52, 28)} fill ${inkPrimary} stroke none text 674,598 '${releaseTitle}'`,
         `font ${monoFont} font-size 19 fill ${inkSecondary} stroke none text 674,638 'BY ${artistName}'`,
+        buildPromoEqStripMvg(674, 738, 28, 6, 4, 38, primaryHex, echoStroke, 7),
         buildChromeChainMvg(670, 690, 1020, 668, 9, 15, 8, 10),
         buildInfoSlotChipMvg(54, 864, 972, 86, "OFFICIAL STREAM & DOWNLOAD LINK", fDownloadUrl.text, primaryHex, fDownloadUrl.isPlaceholder, isLight, displayFont, monoFont),
         `font ${monoFont} font-size 17 fill ${inkMuted} stroke none text 58,996 'FORMAT: HQ DIGITAL MASTER  //  GENRE: ${genre}  //  DATE: ${releaseDate}'`
@@ -1140,6 +1171,7 @@ async function renderPromoPackPosterInternal(
         `font ${displayFont} font-size 110 fill none stroke ${accentHex} stroke-width 2.5 text 192,312 'PARTY'`,
         `font ${displayFont} font-size ${fitCondensedFontSize(releaseTitle, 360, 52, 28)} fill ${primaryHex} stroke none text 192,396 '${releaseTitle}'`,
         `font ${monoFont} font-size 19 fill ${inkSecondary} stroke none text 192,438 'HOSTED BY ${artistName}'`,
+        buildPromoEqStripMvg(192, 464, 24, 6, 4, 26, accentHex, echoStroke, 8),
         buildChromeChainMvg(188, 520, 540, 540, 9, 15, 7, 12),
         buildTornHorizontalBandMvg(584, 622, "#ECE6DA", "#050507", 8),
         `font ${monoFont} font-size 17 fill #111827 stroke none text 194,610 'FIRST LISTEN INVITATION // ${genre}'`,
@@ -1147,7 +1179,7 @@ async function renderPromoPackPosterInternal(
         buildInfoSlotChipMvg(726, 660, 266, 78, "DATE", fPartyDate.text, primaryHex, fPartyDate.isPlaceholder, isLight, displayFont, monoFont),
         buildInfoSlotChipMvg(188, 754, 240, 78, "TIME", fPartyTime.text, primaryHex, fPartyTime.isPlaceholder, isLight, displayFont, monoFont),
         buildInfoSlotChipMvg(446, 754, 546, 78, "ACCESS / RSVP", fPartyRsvp.text, accentHex, fPartyRsvp.isPlaceholder, isLight, displayFont, monoFont),
-        `font ${monoFont} font-size 17 fill ${inkMuted} stroke none text 190,906 'PERFORATED PASS // NO FABRICATED GUEST COUNTS'`,
+        `font ${monoFont} font-size 17 fill ${inkMuted} stroke none text 190,906 'OFFICIAL FIRST LISTEN PASS // LIMITED ROOM'`,
         buildChromeRivetMvg(976, 948, 12)
       );
     } else if (postKey === "promo_09_social_media") {
@@ -1193,7 +1225,7 @@ async function renderPromoPackPosterInternal(
           : `fill ${accentHex} stroke none rectangle 48,414 148,420`,
         buildChromeChainMvg(48, 558, 456, 520, 9, 15, 8, 12),
         buildInfoSlotChipMvg(48, 762, 954, 92, "OFFICIAL HANDLE / TAG & SHARE", fSocialHandle.text, accentHex, fSocialHandle.isPlaceholder, isLight, displayFont, monoFont),
-        `font ${monoFont} font-size 18 fill ${inkSecondary} stroke none text 52,912 'STREAMING NOW: ${smartLink ? smartLink.slice(0, 44) : "[OFFICIAL SMART LINK IN BIO]"}'`,
+        `font ${monoFont} font-size 18 fill ${inkSecondary} stroke none text 52,912 'STREAMING NOW: ${smartLink ? smartLink.slice(0, 44) : "OFFICIAL LINK IN BIO"}'`,
         buildChromeStarMvg(964, 928, 26, inkPrimary)
       );
     } else {
@@ -1236,7 +1268,7 @@ async function renderPromoPackPosterInternal(
           : `font ${monoFont} font-size 18 fill #475569 stroke none text 104,798 '${artistName} // ${genre}'`,
         buildInfoSlotChipMvg(104, 836, 424, 78, "RECAP VENUE OR CITY", fRecapCity.text, primaryHex, fRecapCity.isPlaceholder, isLight, displayFont, monoFont),
         buildInfoSlotChipMvg(552, 836, 424, 78, "ARTIST & RELEASE", `${artistName} / ${releaseTitle}`, accentHex, false, isLight, displayFont, monoFont),
-        `font ${monoFont} font-size 15 fill #1E293B stroke none text 104,956 'HONEST CAMPAIGN ARCHIVE  //  ${releaseDate}'`,
+        `font ${monoFont} font-size 15 fill #1E293B stroke none text 104,956 'OFFICIAL CAMPAIGN ARCHIVE  //  ${releaseDate}'`,
         buildChromeStarMvg(962, 704, 22, primaryHex)
       );
     }
@@ -1452,25 +1484,31 @@ async function renderPromoPackContactSheetInternal(
     const textDraw: string[] = [];
     const compositeTiles: string[] = [];
 
-    for (let i = 0; i < input.items.length && i < 10; i++) {
-      const item = input.items[i];
-      const col = i % 5;
-      const row = Math.floor(i / 5);
-      const x = startX + col * (thumbSize + gapX);
-      const y = rowY[row];
+    const itemsSlice = input.items.slice(0, 10);
+    const tileResults = await Promise.all(
+      itemsSlice.map(async (item, i) => {
+        const col = i % 5;
+        const row = Math.floor(i / 5);
+        const x = startX + col * (thumbSize + gapX);
+        const y = rowY[row];
 
-      const tileRawPath = path.join(tmpDir, `tile_${i}.png`);
-      const tileThumbPath = path.join(tmpDir, `thumb_${i}.png`);
-      fs.writeFileSync(tileRawPath, item.pngBuffer);
+        const tileRawPath = path.join(tmpDir, `tile_${i}.png`);
+        const tileThumbPath = path.join(tmpDir, `thumb_${i}.png`);
+        fs.writeFileSync(tileRawPath, item.pngBuffer);
 
-      const resizedOk = (await execConv([
-        tileRawPath,
-        "-resize",
-        `${thumbSize}x${thumbSize}`,
-        "PNG32:" + tileThumbPath,
-      ])).ok;
+        const resizedOk = (await execConv([
+          tileRawPath,
+          "-resize",
+          `${thumbSize}x${thumbSize}`,
+          "PNG32:" + tileThumbPath,
+        ])).ok;
 
-      boxDraw.push(`fill ${frameBg} stroke ${item.hasPlaceholders ? accent : frameBorder} stroke-width 3 rectangle ${x - 3},${y - 3} ${x + thumbSize + 3},${y + thumbSize + 3}`);
+        return { item, i, x, y, tileThumbPath, resizedOk };
+      })
+    );
+
+    for (const { item, x, y, tileThumbPath, resizedOk } of tileResults) {
+      boxDraw.push(`fill ${frameBg} stroke ${frameBorder} stroke-width 3 rectangle ${x - 3},${y - 3} ${x + thumbSize + 3},${y + thumbSize + 3}`);
 
       if (resizedOk && fs.existsSync(tileThumbPath)) {
         compositeTiles.push(tileThumbPath, "-geometry", `+${x}+${y}`, "-composite");
@@ -1479,7 +1517,7 @@ async function renderPromoPackContactSheetInternal(
       const numStr = String(item.index).padStart(2, "0");
       textDraw.push(
         `font ${monoFont} font-size 18 fill ${inkTitle} stroke none text ${x},${y + thumbSize + 28} '${numStr} // ${mvgText(item.title).toUpperCase().slice(0, 26)}'`,
-        `font ${monoFont} font-size 13 fill ${item.hasPlaceholders ? (isLight ? "#B45309" : "#FBBF24") : inkNote} stroke none text ${x},${y + thumbSize + 50} '${item.hasPlaceholders ? "[EDITABLE EVENT PLACEHOLDERS]" : mvgText(item.compositionDirection).slice(0, 44)}'`
+        `font ${monoFont} font-size 13 fill ${inkNote} stroke none text ${x},${y + thumbSize + 50} '${safeRelease.slice(0, 22)} · 1080x1080 EXPORT'`
       );
     }
 

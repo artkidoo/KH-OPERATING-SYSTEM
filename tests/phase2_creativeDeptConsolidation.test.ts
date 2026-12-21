@@ -185,12 +185,10 @@ describe("PHASE 2 — CREATIVE DEPARTMENT & CANONICAL RELEASE CONSOLIDATION", ()
       assert.equal(releasesSrc.includes(retired), false, `ReleasesView must not expose ${retired}`);
     }
 
-    const readinessSrc = fs.readFileSync(
-      path.resolve(process.cwd(), "src/components/workspace/ReleaseDistributionReadinessPanel.tsx"),
-      "utf8"
-    );
-    assert.equal(readinessSrc.includes("Open Artwork Studio"), false);
-    assert.ok(readinessSrc.includes("Open Creative &amp; Rollout"));
+    assert.equal(releasesSrc.includes("Distribution & Readiness"), false);
+    assert.equal(releasesSrc.includes("Destinations & Press Kit"), false);
+    assert.equal(releasesSrc.includes("ReleaseIntelligencePanel"), false);
+    assert.equal(releasesSrc.includes("ReleaseDistributionReadinessPanel"), false);
 
     // Phase 1 underlying career/feed modules remain preserved while removed from Home sub-navigation
     const homeSrc = fs.readFileSync(

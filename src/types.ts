@@ -872,6 +872,10 @@ export interface CampaignDeliverableItem {
   videoDurationSeconds?: number;
   videoSizeBytes?: number;
   videoHasAudio?: boolean;
+  audioSection?: AudioSectionPreset;
+  audioStartSeconds?: number;
+  motionPreset?: MotionPreset;
+  imageCropMode?: ImageCropMode;
   exportFormats: Array<'png' | 'txt' | 'json' | 'mp4'>;
   qcPassed?: boolean;
   qcChecks?: Array<{ id: string; label: string; passed: boolean; detail: string }>;
@@ -958,8 +962,43 @@ export interface PromoPackPostItem {
   internalFounderNote?: string;
   internalQcNotes?: string[];
   deliveredAssetId?: string;
+  videoStatus?: 'rendered_mp4' | 'poster_only';
+  videoHasAudio?: boolean;
+  videoPreviewUrl?: string;
+  videoWidth?: number;
+  videoHeight?: number;
+  videoDurationSeconds?: number;
+  videoSizeBytes?: number;
+  audioSection?: AudioSectionPreset;
+  audioStartSeconds?: number;
+  motionPreset?: MotionPreset;
+  imageCropMode?: ImageCropMode;
   updatedAt: string;
 }
+
+export type AudioSectionPreset =
+  | 'intro'
+  | 'verse'
+  | 'pre_chorus'
+  | 'chorus'
+  | 'drop'
+  | 'bridge'
+  | 'outro'
+  | 'custom';
+
+export type MotionPreset =
+  | 'slow_push'
+  | 'detail_macro_pan'
+  | 'vinyl_spin_split'
+  | 'beat_pulse_cut'
+  | 'widescreen_glide';
+
+export type ImageCropMode =
+  | 'full_frame'
+  | 'detail_upper'
+  | 'detail_center'
+  | 'detail_lower'
+  | 'split_diptych';
 
 export interface ReleasePromoPack {
   enabled: boolean;
@@ -1040,6 +1079,12 @@ export interface ReleaseCampaignPackage {
   }>;
   deliverables: CampaignDeliverableItem[];
   promoPack?: ReleasePromoPack | null;
+  masterAudioInfo?: {
+    assetId?: string;
+    durationSeconds?: number;
+    hasAudio: boolean;
+    rightsCleared: boolean;
+  };
   unlockedDeliverableCount?: number;
   unlockedPromoCount?: number;
   lockedDeliverables?: Array<{
@@ -7548,6 +7593,10 @@ export interface DistributorProviderStatusView {
   configured: boolean;
   supportsLiveSubmission: boolean;
   connectionStatus: 'connected' | 'connection_unavailable' | 'misconfigured';
+  preferredProviderId?: string;
+  preferredProviderName?: string;
+  partnershipRequired?: boolean;
+  manualHandoffUrl?: string;
   capabilities: {
     submitRelease: boolean;
     fetchStatus: boolean;

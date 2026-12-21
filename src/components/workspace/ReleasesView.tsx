@@ -5,7 +5,6 @@ import { api } from "../../services/api";
 import {
   Plus,
   Calendar,
-  Layers,
   ArrowLeft,
   ArrowRight,
   CheckCircle2,
@@ -17,6 +16,7 @@ import {
   MessageSquare,
   Upload,
   Play,
+  Square,
   FileAudio,
   Archive,
   Edit3,
@@ -30,36 +30,19 @@ import {
 } from "lucide-react";
 import {
   ArtistReleasePlan,
-  CanonicalRolloutStage,
   Release,
-  ReleaseDeliverableStatus,
   ReleaseTrack,
 } from "../../types";
 import {
-  DeliverablesGridSkeleton,
   ReleasesListGridSkeleton,
-  useDelayedLoading,
 } from "../skeletons/ModuleSkeletons";
 import { ReleaseCampaignKitPanel } from "./ReleaseCampaignKitPanel";
-import { ReleaseDistributionControlCard } from "./ReleaseDistributionControlCard";
-import { ReleaseDistributionReadinessPanel } from "./ReleaseDistributionReadinessPanel";
-import { ReleaseDestinationsPanel } from "./ReleaseDestinationsPanel";
-import { ReleasePressKitPanel } from "./ReleasePressKitPanel";
-import { ReleaseIntelligencePanel } from "./ReleaseIntelligencePanel";
-import { BundlePackThumbnail } from "./BundlePackThumbnail";
 import { resolveCanonicalReleaseCover } from "../../utils/canonicalCover";
 import { GenreSelector } from "./GenreSelector";
 import { computeFactualReleaseReadiness } from "../../utils/releaseOperations";
 import { AttentionBeacon } from "./AttentionBeacon";
 
 type ReleaseStatusFilter = "all" | "draft" | "upcoming" | "active" | "released" | "archived";
-
-const STAGE_META: { id: CanonicalRolloutStage; label: string; subtitle: string }[] = [
-  { id: "foundation", label: "1. Foundation", subtitle: "Artwork, messaging, creative setup" },
-  { id: "pre_release", label: "2. Pre-release", subtitle: "Announcements, teasers, pre-saves" },
-  { id: "release_day", label: "3. Release Day", subtitle: "Launch visuals, vertical clips, link assets" },
-  { id: "post_release", label: "4. Post-release", subtitle: "Lyric moments, performance snippets, stories" },
-];
 
 export function hasReleaseCoreAudio(release: Release): boolean {
   return Boolean(
@@ -332,16 +315,12 @@ export function ReleasesView({
   const [selectedReleaseId, setSelectedReleaseId] = useState<string | null>(
     workspaceNavIntent?.releaseId || activeReleaseId || null
   );
-  const [detailTab, setDetailTab] = useState<"campaign" | "readiness" | "destinations" | "intelligence">("campaign");
-  const [showCompletedStageItems, setShowCompletedStageItems] = useState(false);
   const [showManageMenu, setShowManageMenu] = useState(false);
   const manageMenuRef = useRef<HTMLDivElement | null>(null);
 
   // Consolidated Launch & Plan State
   const [releasePlan, setReleasePlan] = useState<ArtistReleasePlan | null>(null);
-  const [isLoadingPlan, setIsLoadingPlan] = useState(false);
   const activeFetchSeqRef = useRef(0);
-  const [requestingKey, setRequestingKey] = useState<string | null>(null);
 
   // Lifecycle & Deletion modals
   const [showEditForm, setShowEditForm] = useState(false);
@@ -374,9 +353,33 @@ export function ReleasesView({
   const [audioUploadProgress, setAudioUploadProgress] = useState(0);
   const [audioError, setAudioError] = useState<string | null>(null);
   const [playingTrackId, setPlayingTrackId] = useState<string | null>(null);
-  const [audioStreamUrl, setAudioStreamUrl] = useState<string | null>(null);
   const [audioStreamLoadingId, setAudioStreamLoadingId] = useState<string | null>(null);
   const audioFileInputRef = useRef<HTMLInputElement | null>(null);
+  const releaseAudioRef = useRef<HTMLAudioElement | null>(null);
+  const audioPlayRequestSeqRef = useRef(0);
+
+  const stopCardAudioPlayback = useCallback(() => {
+    audioPlayRequestSeqRef.current += 1;
+    if (releaseAudioRef.current) {
+      try {
+        releaseAudioRef.current.pause();
+        releaseAudioRef.current.currentTime = 0;
+        releaseAudioRef.current.removeAttribute("src");
+        releaseAudioRef.current.load();
+      } catch {
+        // ignore audio reset error
+      }
+      releaseAudioRef.current = null;
+    }
+    setPlayingTrackId(null);
+    setAudioStreamLoadingId(null);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      stopCardAudioPlayback();
+    };
+  }, [stopCardAudioPlayback, activeWorkspace?.id]);
 
   // New Release Modal State (pre-filled from Artist DNA)
   const [isNewReleaseModalOpen, setIsNewReleaseModalOpen] = useState(false);
@@ -590,16 +593,9 @@ export function ReleasesView({
       return;
     }
     const fetchSeq = ++activeFetchSeqRef.current;
-    setIsLoadingPlan(true);
-    try {
-      const planRes = await api.releases.getPlan(activeWorkspace.id, selectedRelease.id).catch(() => null);
-      if (activeFetchSeqRef.current !== fetchSeq) return;
-      setReleasePlan(planRes?.plan || null);
-    } finally {
-      if (activeFetchSeqRef.current === fetchSeq) {
-        setIsLoadingPlan(false);
-      }
-    }
+    const planRes = await api.releases.getPlan(activeWorkspace.id, selectedRelease.id).catch(() => null);
+    if (activeFetchSeqRef.current !== fetchSeq) return;
+    setReleasePlan(planRes?.plan || null);
   }, [activeWorkspace?.id, selectedRelease?.id, selectedRelease?.updatedAt, viewMode]);
 
   useEffect(() => {
@@ -612,10 +608,9 @@ export function ReleasesView({
     setShowRevisionInput(false);
     setAudioError(null);
     setCoverError(null);
-    setPlayingTrackId(null);
-    setAudioStreamUrl(null);
+    stopCardAudioPlayback();
     setAudioUploadProgress(0);
-  }, [loadReleaseWorkspaceData]);
+  }, [loadReleaseWorkspaceData, stopCardAudioPlayback]);
 
   const releaseTracks: ReleaseTrack[] = useMemo(() => {
     if (!selectedRelease) return [];
@@ -687,8 +682,7 @@ export function ReleasesView({
           },
         });
       }
-      setPlayingTrackId(null);
-      setAudioStreamUrl(null);
+      stopCardAudioPlayback();
       await refreshWorkspace();
       await loadReleaseWorkspaceData();
       onNotify(
@@ -707,25 +701,46 @@ export function ReleasesView({
     }
   };
 
-  const handlePlayTrack = async (track: ReleaseTrack) => {
-    if (!activeWorkspace?.id || !track.audioAssetId) return;
-    if (playingTrackId === track.id && audioStreamUrl) {
-      setPlayingTrackId(null);
-      setAudioStreamUrl(null);
+  const handleToggleAudioPlayback = async (targetKey: string, assetId: string) => {
+    if (!activeWorkspace?.id || !assetId) return;
+    if (playingTrackId === targetKey) {
+      stopCardAudioPlayback();
       return;
     }
-    setAudioStreamLoadingId(track.id);
+
+    stopCardAudioPlayback();
+    const seq = ++audioPlayRequestSeqRef.current;
+    setAudioStreamLoadingId(targetKey);
     setAudioError(null);
     try {
-      const res = await api.releases.getMasterAudioStreamUrl(activeWorkspace.id, track.audioAssetId);
-      setPlayingTrackId(track.id);
-      setAudioStreamUrl(res.streamUrl);
+      const res = await api.releases.getMasterAudioStreamUrl(activeWorkspace.id, assetId);
+      if (audioPlayRequestSeqRef.current !== seq) return;
+      const audio = new Audio(res.streamUrl);
+      releaseAudioRef.current = audio;
+      audio.onended = () => {
+        if (releaseAudioRef.current === audio) {
+          stopCardAudioPlayback();
+        }
+      };
+      audio.onerror = () => {
+        if (releaseAudioRef.current === audio) {
+          stopCardAudioPlayback();
+          onNotify("Unable to play master audio preview.", "error");
+        }
+      };
+      setPlayingTrackId(targetKey);
+      await audio.play();
     } catch (err: any) {
-      const msg = err?.message || "Could not authorize private audio playback";
-      setAudioError(msg);
-      onNotify(msg, "error");
+      if (audioPlayRequestSeqRef.current === seq) {
+        stopCardAudioPlayback();
+        const msg = err?.message || "Could not authorize private audio playback";
+        setAudioError(msg);
+        onNotify(msg, "error");
+      }
     } finally {
-      setAudioStreamLoadingId(null);
+      if (audioPlayRequestSeqRef.current === seq) {
+        setAudioStreamLoadingId(null);
+      }
     }
   };
 
@@ -859,50 +874,6 @@ export function ReleasesView({
       onNotify(msg, "error");
     } finally {
       setRequestingDetailCover(false);
-    }
-  };
-
-  // --- Deliverable Commissioning (non-cover items) ---
-  const handleRequestDeliverable = async (item: ArtistReleasePlan["deliverables"][number]) => {
-    if (!selectedRelease) return;
-    if (item.isCoverMilestone) {
-      coverInputRef.current?.click();
-      return;
-    }
-    if (!item.unlocked) {
-      onNotify(
-        item.lockReason || "Upload or approve Cover Artwork first to unlock visual rollout deliverables.",
-        "error"
-      );
-      return;
-    }
-    const linkedAudioId = releaseTracks[0]?.audioAssetId || selectedRelease.masterAudioAssetId;
-    setRequestingKey(item.key);
-    try {
-      await submitStudioRequest({
-        title: `${item.title}: ${selectedRelease.title}`,
-        serviceId: item.serviceId,
-        serviceName: item.serviceName,
-        requestType: item.key,
-        releaseId: selectedRelease.id,
-        releaseAssetKey: item.key,
-        ...(linkedAudioId ? { sourceAudioAssetId: linkedAudioId } : {}),
-        deadline: item.targetDate || selectedRelease.releaseDate,
-        briefDetails: `${item.rationale}\n\nRelease: "${selectedRelease.title}" (${selectedRelease.releaseType})\nArtist: ${selectedRelease.artistName}\nFormat: ${item.format}\nBrief Guidance: ${item.briefHint}`,
-        priority: "high",
-        metadata: {
-          releaseId: selectedRelease.id,
-          releaseTitle: selectedRelease.title,
-          releaseAssetKey: item.key,
-          ...(linkedAudioId ? { sourceAudioAssetId: linkedAudioId } : {}),
-        },
-      } as any);
-      onNotify(`Requested "${item.title}" for "${selectedRelease.title}".`, "success");
-      await loadReleaseWorkspaceData();
-    } catch (err: any) {
-      onNotify(err?.message || "Failed to request deliverable", "error");
-    } finally {
-      setRequestingKey(null);
     }
   };
 
@@ -1205,55 +1176,7 @@ export function ReleasesView({
     }
   };
 
-  const formatDeliverableStatus = (
-    st: ReleaseDeliverableStatus | string | undefined,
-    opts?: { unlocked?: boolean; includedByTier?: boolean }
-  ) => {
-    if (!opts?.unlocked && (st === "not_requested" || !st)) {
-      return {
-        label: "Needs Input",
-        cls: "bg-amber-500/15 text-amber-300 border-amber-500/30",
-      };
-    }
-    switch (st) {
-      case "delivered":
-      case "approved":
-        return {
-          label: "Approved / Final",
-          cls: "bg-emerald-500/15 text-emerald-400 border-emerald-500/30",
-        };
-      case "awaiting_review":
-        return {
-          label: "Locked — Pending Admin Approval",
-          cls: "bg-amber-500/15 text-amber-300 border-amber-500/30",
-        };
-      case "revision_requested":
-        return {
-          label: "Needs Input",
-          cls: "bg-rose-500/15 text-rose-400 border-rose-500/30",
-        };
-      case "in_production":
-      case "requested":
-        return {
-          label: "In Progress",
-          cls: "bg-sky-500/15 text-sky-400 border-sky-500/30",
-        };
-      default:
-        return opts?.includedByTier
-          ? {
-              label: "In Progress",
-              cls: "bg-sky-500/12 text-sky-300 border-sky-500/25",
-            }
-          : {
-              label: "Available",
-              cls: "bg-[var(--bento-elevated)] text-[var(--bento-muted)] border-[var(--bento-border)]",
-            };
-    }
-  };
-
   const isPlanSwitching = Boolean(selectedRelease && releasePlan?.releaseId !== selectedRelease.id);
-  const showDelayedPlanSkeleton = useDelayedLoading(isLoadingPlan && (!releasePlan || isPlanSwitching), 90);
-  const showPlanSkeleton = (isLoadingPlan && isPlanSwitching) || showDelayedPlanSkeleton;
   const activeReleasePlan = isPlanSwitching ? null : releasePlan;
   const activeCoverJob = activeReleasePlan?.activeJobs.find(
     (j) => j.id === activeReleasePlan?.coverMilestone?.latestJobId
@@ -1276,14 +1199,6 @@ export function ReleasesView({
   const selectedFactualReadiness = selectedRelease
     ? computeFactualReleaseReadiness(selectedRelease, assets)
     : null;
-
-  const deliverablesByStage = useMemo(() => {
-    const items = (activeReleasePlan?.deliverables || []).filter((d) => !d.isCoverMilestone);
-    return STAGE_META.map((stage) => ({
-      ...stage,
-      items: items.filter((d) => (d.stage || "pre_release") === stage.id),
-    }));
-  }, [activeReleasePlan?.deliverables]);
 
   return (
     <div className="workspace-page space-y-5 sm:space-y-6 max-w-6xl mx-auto">
@@ -1437,6 +1352,17 @@ export function ReleasesView({
                     ? "text-amber-400"
                     : "text-[var(--bento-muted)]";
 
+                const tracksArr = Array.isArray(release.tracks) ? release.tracks : [];
+                const primaryTrackAssetId =
+                  tracksArr.find((t: any) => t?.audioAssetId || t?.assetId)?.audioAssetId ||
+                  (tracksArr.find((t: any) => t?.assetId) as any)?.assetId ||
+                  release.masterAudioAssetId ||
+                  release.audioAssetId ||
+                  "";
+                const cardAudioKey = `card_${release.id}`;
+                const isCardAudioPlaying = playingTrackId === cardAudioKey;
+                const isCardAudioLoading = audioStreamLoadingId === cardAudioKey;
+
                 return (
                   <article
                     key={release.id}
@@ -1495,14 +1421,42 @@ export function ReleasesView({
                       </div>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => openReleaseDetail(release)}
-                      className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-theme-accent px-4 py-2.5 min-h-[40px] text-xs font-bold text-white cursor-pointer whitespace-nowrap hover:brightness-110 transition-all"
-                    >
-                      <span>Open Release</span>
-                      <ArrowRight className="w-3.5 h-3.5 shrink-0" />
-                    </button>
+                    <div className="flex items-center gap-2">
+                      {primaryTrackAssetId && (
+                        <button
+                          type="button"
+                          disabled={isCardAudioLoading}
+                          onClick={() => void handleToggleAudioPlayback(cardAudioKey, primaryTrackAssetId)}
+                          aria-label={isCardAudioPlaying ? `Stop audio for ${release.title}` : `Play audio for ${release.title}`}
+                          className={`inline-flex items-center justify-center gap-1.5 rounded-xl border px-3.5 py-2.5 min-h-[40px] text-xs font-bold cursor-pointer whitespace-nowrap shrink-0 transition-colors disabled:opacity-60 ${
+                            isCardAudioPlaying
+                              ? "border-[var(--accent-border)] bg-[var(--accent-light)] text-[var(--accent-pill-text)]"
+                              : "border-[var(--bento-border)] bg-[var(--bento-elevated)] hover:bg-[var(--bento-card)] text-[var(--bento-text)]"
+                          }`}
+                        >
+                          {isCardAudioPlaying ? (
+                            <Square className="w-3 h-3 fill-current shrink-0" />
+                          ) : (
+                            <Play className="w-3.5 h-3.5 fill-current shrink-0" />
+                          )}
+                          <span>
+                            {isCardAudioLoading
+                              ? "Loading..."
+                              : isCardAudioPlaying
+                              ? "Stop"
+                              : "Play"}
+                          </span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => openReleaseDetail(release)}
+                        className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-theme-accent px-4 py-2.5 min-h-[40px] text-xs font-bold text-white cursor-pointer whitespace-nowrap hover:brightness-110 transition-all"
+                      >
+                        <span>Open Release</span>
+                        <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+                      </button>
+                    </div>
                   </article>
                 );
               })}
@@ -1614,6 +1568,21 @@ export function ReleasesView({
                             <RefreshCw className="w-3.5 h-3.5 text-[var(--bento-muted)]" />
                             <span>Reschedule Date</span>
                           </button>
+
+                          {releaseTracks.length > 0 && (
+                            <button
+                              type="button"
+                              disabled={audioUploading}
+                              onClick={() => {
+                                setShowManageMenu(false);
+                                audioFileInputRef.current?.click();
+                              }}
+                              className="w-full flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-medium text-[var(--bento-text)] hover:bg-[var(--bento-elevated)] cursor-pointer text-left disabled:opacity-50"
+                            >
+                              <Upload className="w-3.5 h-3.5 text-[var(--bento-muted)]" />
+                              <span>{audioUploading ? `Uploading (${audioUploadProgress}%)` : "Add Audio Track"}</span>
+                            </button>
+                          )}
 
                           {selectedRelease.status === "postponed" ? (
                             <button
@@ -1821,13 +1790,50 @@ export function ReleasesView({
                   </p>
                 </div>
 
-                <div className="bg-[var(--bento-bg)]/60 px-3 py-2.5">
-                  <p className="font-mono text-[9px] uppercase tracking-[0.14em] text-[var(--bento-subtle)]">
-                    Master Tracks
-                  </p>
-                  <p className="mt-0.5 font-mono text-xs font-semibold text-[var(--bento-text)] tabular-nums">
-                    {releaseTracks.length} track{releaseTracks.length === 1 ? "" : "s"}
-                  </p>
+                <div className="bg-[var(--bento-bg)]/60 px-3 py-2.5 flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="font-mono text-[9px] uppercase tracking-[0.14em] text-[var(--bento-subtle)]">
+                      Master Audio
+                    </p>
+                    <p className="mt-0.5 font-mono text-xs font-semibold text-[var(--bento-text)] tabular-nums truncate">
+                      {releaseTracks.length} track{releaseTracks.length === 1 ? "" : "s"}
+                    </p>
+                  </div>
+                  {releaseTracks[0]?.audioAssetId && (
+                    <button
+                      type="button"
+                      disabled={audioStreamLoadingId === `detail_${selectedRelease.id}`}
+                      onClick={() =>
+                        void handleToggleAudioPlayback(
+                          `detail_${selectedRelease.id}`,
+                          releaseTracks[0].audioAssetId!
+                        )
+                      }
+                      aria-label={
+                        playingTrackId === `detail_${selectedRelease.id}`
+                          ? `Stop ${selectedRelease.title} audio`
+                          : `Play ${selectedRelease.title} audio`
+                      }
+                      className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-bold cursor-pointer whitespace-nowrap shrink-0 transition-colors disabled:opacity-60 ${
+                        playingTrackId === `detail_${selectedRelease.id}`
+                          ? "border-[var(--accent-border)] bg-[var(--accent-light)] text-[var(--accent-pill-text)]"
+                          : "border-[var(--bento-border)] bg-[var(--bento-card)] hover:bg-[var(--bento-elevated)] text-[var(--bento-text)]"
+                      }`}
+                    >
+                      {playingTrackId === `detail_${selectedRelease.id}` ? (
+                        <Square className="w-2.5 h-2.5 fill-current shrink-0" />
+                      ) : (
+                        <Play className="w-3 h-3 fill-current shrink-0" />
+                      )}
+                      <span>
+                        {audioStreamLoadingId === `detail_${selectedRelease.id}`
+                          ? "..."
+                          : playingTrackId === `detail_${selectedRelease.id}`
+                          ? "Stop"
+                          : "Play"}
+                      </span>
+                    </button>
+                  )}
                 </div>
 
                 <div className="bg-[var(--bento-bg)]/60 px-3 py-2.5">
@@ -2154,94 +2160,7 @@ export function ReleasesView({
           {/* FOCUSED RELEASE CREATIVE & ROLLOUT VIEW                           */}
           {/* ================================================================= */}
           <div className="space-y-5">
-            {/* Compact Phase 1 Release & Distribution Navigation */}
-            <div className="flex flex-wrap items-center gap-1.5 border-b border-[var(--bento-border)] pb-3">
-              {[
-                { id: "campaign" as const, label: "Campaign & Rollout" },
-                { id: "readiness" as const, label: "Distribution & Readiness" },
-                { id: "destinations" as const, label: "Destinations & Press Kit" },
-                { id: "intelligence" as const, label: "Intelligence" },
-              ].map((t) => {
-                const active = detailTab === t.id;
-                return (
-                  <button
-                    key={t.id}
-                    type="button"
-                    onClick={() => setDetailTab(t.id)}
-                    className={`rounded-xl px-3.5 py-2 text-xs font-bold transition-colors cursor-pointer ${
-                      active
-                        ? "bg-[#FF1E1E] text-white"
-                        : "border border-[var(--bento-border)] bg-[var(--bento-card)] text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
-                    }`}
-                  >
-                    {t.label}
-                  </button>
-                );
-              })}
-            </div>
-
-            {detailTab === "readiness" && activeWorkspace?.id && (
-              <div className="space-y-4">
-                <ReleaseDistributionControlCard
-                  workspaceId={activeWorkspace.id}
-                  releaseId={selectedRelease.id}
-                  onNotify={onNotify}
-                  onUpdated={async () => {
-                    await refreshWorkspace();
-                    await loadReleaseWorkspaceData();
-                  }}
-                />
-                <ReleaseDistributionReadinessPanel
-                  workspaceId={activeWorkspace.id}
-                  release={selectedRelease}
-                  onNotify={onNotify}
-                  onNavigateSection={(sec) => onNavigateSection?.(sec)}
-                  onSelectReleaseTab={(tab) => {
-                    if (tab === "links") setDetailTab("destinations");
-                    else if (tab === "results") setDetailTab("intelligence");
-                    else if (tab === "readiness") setDetailTab("readiness");
-                    else setDetailTab("campaign");
-                  }}
-                  onRefresh={async () => {
-                    await refreshWorkspace();
-                    await loadReleaseWorkspaceData();
-                  }}
-                />
-              </div>
-            )}
-
-            {detailTab === "destinations" && activeWorkspace?.id && (
-              <div className="space-y-4">
-                <ReleaseDestinationsPanel
-                  workspaceId={activeWorkspace.id}
-                  release={selectedRelease}
-                  onNotify={onNotify}
-                  onUpdated={async () => {
-                    await refreshWorkspace();
-                    await loadReleaseWorkspaceData();
-                  }}
-                />
-                <ReleasePressKitPanel
-                  workspaceId={activeWorkspace.id}
-                  release={selectedRelease}
-                  onNotify={onNotify}
-                  onUpdated={async () => {
-                    await refreshWorkspace();
-                    await loadReleaseWorkspaceData();
-                  }}
-                />
-              </div>
-            )}
-
-            {detailTab === "intelligence" && activeWorkspace?.id && (
-              <ReleaseIntelligencePanel
-                workspaceId={activeWorkspace.id}
-                releaseId={selectedRelease.id}
-                onSelectTab={(tab) => setDetailTab(tab)}
-              />
-            )}
-
-            {detailTab === "campaign" && activeWorkspace?.id && (
+            {activeWorkspace?.id && (
               <ReleaseCampaignKitPanel
                 key={selectedRelease.id}
                 workspaceId={activeWorkspace.id}
@@ -2255,7 +2174,7 @@ export function ReleasesView({
             )}
 
             {/* Cover Proof Review or Revision Proof History (shown strictly when proofs exist) */}
-            {detailTab === "campaign" && coverJob &&
+            {coverJob &&
               (coverMilestoneStatus === "awaiting_review" ||
                 coverMilestoneStatus === "revision_requested" ||
                 canonicalCover.revisionProofs.length > 0) && (
@@ -2340,261 +2259,6 @@ export function ReleasesView({
                   )}
                 </div>
               )}
-
-            {/* Master Audio Tracks Strip */}
-            {releaseTracks.length > 0 && (
-              <div className="bento-card p-5 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <h3 className="text-sm font-bold text-[var(--bento-text)] flex items-center gap-2">
-                      <FileAudio className="w-4 h-4 text-[var(--accent-pill-text)]" />
-                      <span>Master Audio ({releaseTracks.length} track{releaseTracks.length === 1 ? "" : "s"})</span>
-                    </h3>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={audioUploading}
-                    onClick={() => audioFileInputRef.current?.click()}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-3 py-1.5 text-xs font-bold text-[var(--bento-text)] cursor-pointer disabled:opacity-50"
-                  >
-                    <Upload className="w-3.5 h-3.5" />
-                    <span>{audioUploading ? `Uploading (${audioUploadProgress}%)` : "Add Audio Track"}</span>
-                  </button>
-                </div>
-
-                {audioError && (
-                  <p className="text-xs text-rose-400">{audioError}</p>
-                )}
-
-                <div className="divide-y divide-[var(--bento-border)]">
-                  {releaseTracks.map((tr) => (
-                    <div key={tr.id} className="py-2.5 first:pt-0 last:pb-0 flex flex-col gap-2">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <button
-                            type="button"
-                            disabled={audioStreamLoadingId === tr.id}
-                            onClick={() => void handlePlayTrack(tr)}
-                            className="w-8 h-8 rounded-lg bg-[var(--bento-elevated)] border border-[var(--bento-border)] flex items-center justify-center text-[var(--accent-pill-text)] cursor-pointer shrink-0"
-                            title={playingTrackId === tr.id ? "Stop" : "Play preview"}
-                          >
-                            <Play className="w-3.5 h-3.5" />
-                          </button>
-                          <div className="min-w-0">
-                            <p className="text-xs font-bold text-[var(--bento-text)] truncate">
-                              {tr.trackNumber}. {tr.title}
-                            </p>
-                            <p className="text-[10px] font-mono text-[var(--bento-subtle)]">
-                              {tr.format || "AUDIO"} · {formatAudioBytes(tr.sizeBytes)}
-                            </p>
-                          </div>
-                        </div>
-                      </div>
-                      {playingTrackId === tr.id && audioStreamUrl && (
-                        <audio controls autoPlay src={audioStreamUrl} className="w-full h-8" />
-                      )}
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* Categorized Release Rollout Deliverables (Pre-staged by phase, preserving pack thumbnails) */}
-            {(() => {
-              const allStageItems = deliverablesByStage.flatMap((stageGroup) =>
-                stageGroup.items.map((item) => ({
-                  ...item,
-                  stageLabel: stageGroup.label,
-                }))
-              );
-              const activeStages = deliverablesByStage
-                .map((stageGroup) => ({
-                  ...stageGroup,
-                  items: stageGroup.items.filter(
-                    (it) => it.status !== "approved" && it.status !== "delivered"
-                  ),
-                }))
-                .filter((g) => g.items.length > 0);
-              const completedStageItems = allStageItems.filter(
-                (it) => it.status === "approved" || it.status === "delivered"
-              );
-
-              if (allStageItems.length === 0 && !showPlanSkeleton) return null;
-
-              return (
-                <div className="bento-card p-5 space-y-5">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div>
-                      <h3 className="text-base font-bold text-[var(--bento-text)] flex items-center gap-2">
-                        <Layers className="w-4 h-4 text-[var(--accent-pill-text)]" />
-                        <span>Release Rollout Deliverables &amp; Studio Add-Ons</span>
-                      </h3>
-                      <p className="text-xs text-[var(--bento-muted)]">
-                        Plan-included deliverables are pre-staged by rollout phase. Missing inputs or pending approvals are shown clearly below.
-                      </p>
-                    </div>
-
-                    {completedStageItems.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => setShowCompletedStageItems((v) => !v)}
-                        className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-3 py-1.5 text-xs font-bold text-[var(--bento-muted)] hover:text-[var(--bento-text)] cursor-pointer shrink-0"
-                      >
-                        {showCompletedStageItems
-                          ? "Hide Completed"
-                          : `Completed (${completedStageItems.length})`}
-                      </button>
-                    )}
-                  </div>
-
-                  {showPlanSkeleton ? (
-                    <DeliverablesGridSkeleton count={4} />
-                  ) : (
-                    <>
-                      {activeStages.map((stageGroup) => (
-                        <div key={stageGroup.id} className="space-y-2.5">
-                          <div className="flex items-baseline justify-between gap-2 border-b border-[var(--bento-border)] pb-1.5">
-                            <h4 className="text-xs font-bold uppercase tracking-wider text-[var(--bento-text)]">
-                              {stageGroup.label}
-                            </h4>
-                            <span className="text-[11px] text-[var(--bento-subtle)]">
-                              {stageGroup.subtitle}
-                            </span>
-                          </div>
-
-                          <div className="grid grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-3.5">
-                            {stageGroup.items.map((item) => {
-                              const badge = formatDeliverableStatus(item.status, {
-                                unlocked: item.unlocked,
-                                includedByTier: item.includedByTier,
-                              });
-                              const isLocked = !item.unlocked;
-                              const isBusy = requestingKey === item.key;
-                              const inStudioPipeline =
-                                item.status === "in_production" ||
-                                item.status === "requested" ||
-                                item.status === "awaiting_review" ||
-                                item.status === "revision_requested";
-
-                              return (
-                                <div
-                                  key={item.key}
-                                  className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-2.5 sm:p-3.5 flex flex-col justify-between gap-2 sm:gap-3 min-w-0"
-                                >
-                                  <div className="space-y-2 sm:space-y-2.5 min-w-0">
-                                    <BundlePackThumbnail
-                                      title={item.title}
-                                      subtitle={item.format || item.offsetLabel}
-                                      badgeText={stageGroup.label}
-                                      countLabel={badge.label}
-                                      compact
-                                    />
-                                    <div className="space-y-1">
-                                      <div className="flex items-center justify-between gap-1.5">
-                                        <span className="text-[9px] sm:text-[10px] font-mono text-[var(--bento-subtle)] truncate">
-                                          {item.offsetLabel}
-                                        </span>
-                                        <span
-                                          className={`rounded-md px-1.5 sm:px-2 py-0.5 text-[9px] font-mono font-bold border shrink-0 whitespace-nowrap ${badge.cls}`}
-                                        >
-                                          {badge.label}
-                                        </span>
-                                      </div>
-                                      <p className="text-[10px] sm:text-[11px] text-[var(--bento-muted)] line-clamp-2">
-                                        {isLocked && item.lockReason
-                                          ? item.lockReason
-                                          : item.status === "awaiting_review"
-                                          ? "Pending admin/artist final proof approval before release."
-                                          : item.whyItMatters || item.rationale}
-                                      </p>
-                                    </div>
-                                  </div>
-
-                                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-2 pt-2 border-t border-[var(--bento-border)]">
-                                    <span className="text-[10px] text-[var(--bento-subtle)] truncate">
-                                      {item.includedByTier ? "Included in Plan" : item.entitlementNote}
-                                    </span>
-
-                                    {inStudioPipeline ? (
-                                      <button
-                                        type="button"
-                                        onClick={() => onNavigateSection?.("promotion-deliverables")}
-                                        className="w-full sm:w-auto inline-flex items-center justify-center gap-1 rounded-lg bg-[var(--bento-elevated)] px-2.5 py-1.5 sm:py-1 text-[10px] font-bold text-[var(--accent-pill-text)] cursor-pointer shrink-0 whitespace-nowrap"
-                                      >
-                                        <span>
-                                          {item.status === "awaiting_review"
-                                            ? "Review Proof"
-                                            : "Open in Vault"}
-                                        </span>
-                                        <ArrowRight className="w-3 h-3" />
-                                      </button>
-                                    ) : isLocked ? (
-                                      <button
-                                        type="button"
-                                        onClick={() => coverInputRef.current?.click()}
-                                        className="w-full sm:w-auto inline-flex items-center justify-center rounded-lg border border-amber-500/35 bg-amber-500/10 px-2.5 py-1.5 sm:py-1 text-[10px] font-bold text-amber-300 cursor-pointer shrink-0 whitespace-nowrap"
-                                      >
-                                        Upload Cover
-                                      </button>
-                                    ) : (
-                                      <button
-                                        type="button"
-                                        onClick={() => void handleRequestDeliverable(item)}
-                                        disabled={isBusy}
-                                        className="w-full sm:w-auto inline-flex items-center justify-center rounded-lg px-2.5 py-1.5 sm:py-1 text-[10px] font-bold border bg-[var(--bento-card)] hover:bg-[var(--accent-light)] border-[var(--bento-border)] hover:border-[var(--accent-border)] text-[var(--bento-text)] cursor-pointer shrink-0 whitespace-nowrap"
-                                      >
-                                        {isBusy
-                                          ? "Preparing..."
-                                          : item.includedByTier
-                                          ? "Open Brief"
-                                          : "Commission Asset"}
-                                      </button>
-                                    )}
-                                  </div>
-                                </div>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      ))}
-
-                      {showCompletedStageItems && completedStageItems.length > 0 && (
-                        <div className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-4 space-y-2.5">
-                          <p className="text-xs font-bold text-[var(--bento-text)]">
-                            Approved / Final Deliverables ({completedStageItems.length})
-                          </p>
-                          <div className="divide-y divide-[var(--bento-border)]">
-                            {completedStageItems.map((item) => (
-                              <div
-                                key={item.key}
-                                className="py-2 flex items-center justify-between gap-2 text-xs"
-                              >
-                                <div className="min-w-0">
-                                  <p className="font-bold text-[var(--bento-text)] truncate">
-                                    {item.title}
-                                  </p>
-                                  <p className="text-[10px] font-mono text-[var(--bento-subtle)]">
-                                    {item.stageLabel} · {item.format}
-                                  </p>
-                                </div>
-                                <button
-                                  type="button"
-                                  onClick={() => onNavigateSection?.("promotion-deliverables")}
-                                  className="inline-flex items-center gap-1 rounded-lg bg-[var(--bento-elevated)] px-2.5 py-1 text-[10px] font-bold text-[var(--accent-pill-text)] cursor-pointer shrink-0"
-                                >
-                                  <span>Open in Vault</span>
-                                  <ArrowRight className="w-3 h-3" />
-                                </button>
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-                    </>
-                  )}
-                </div>
-              );
-            })()}
           </div>
         </div>
       )}

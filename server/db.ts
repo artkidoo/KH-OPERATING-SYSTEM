@@ -4,6 +4,7 @@ import crypto from "crypto";
 import dotenv from "dotenv";
 import { createEmptyDatabase, getDatabaseStore, resolvePersistenceConfig } from "./db/persistence";
 import { runDomainMigrations } from "./db/migrations";
+import { emitAdminNotificationChange, emitWorkspaceNotificationChange } from "./notifications/liveNotificationHub";
 import {
   canAcceptClientApproval,
   canAcceptRevision,
@@ -5299,6 +5300,7 @@ export class Database {
     };
     this.data.releases.unshift(release);
     this.save();
+    emitWorkspaceNotificationChange(workspaceId);
     return release;
   }
 
@@ -5926,8 +5928,6 @@ export class Database {
       collaboratorCredits: Array<{ id: string; name: string; role: string; handle?: string; platform?: string }>;
       smartLinks: Record<string, string>;
       destinationVerification: Record<string, { source: "artist_supplied" | "provider_verified"; verificationStatus: "unverified" | "verified" | "mismatch" }>;
-      pressKitEnabled: boolean;
-      pressKitUrl?: string;
       artistPublicSlug?: string;
       artistBio?: string;
       location?: string;
@@ -5995,7 +5995,6 @@ export class Database {
       }
     }
     const resolvedSlug = rel.publicSlug || normSlug;
-    const pressKitEnabled = Boolean(rel.pressKitConfig?.enabled);
 
     return {
       release: {
@@ -6029,8 +6028,6 @@ export class Database {
           : [],
         smartLinks: mergedSmartLinks,
         destinationVerification,
-        pressKitEnabled,
-        ...(pressKitEnabled ? { pressKitUrl: `/r/${encodeURIComponent(resolvedSlug)}/press-kit` } : {}),
         artistPublicSlug: artistSlug,
         artistBio: dna?.bio || undefined,
         location: dna?.location || undefined,
@@ -7242,6 +7239,7 @@ export class Database {
     };
     this.data.document_requests.push(req);
     this.save();
+    emitAdminNotificationChange();
     return req;
   }
 
@@ -7251,6 +7249,7 @@ export class Database {
     if (!req) throw new Error('Document request not found');
     Object.assign(req, stripImmutableFields(updates), { updatedAt: new Date().toISOString() });
     this.save();
+    emitAdminNotificationChange();
     return req;
   }
 
@@ -8171,6 +8170,9 @@ export class Database {
       this.data.notification_outbox = this.data.notification_outbox.slice(0, 500);
     }
     this.save();
+    if (record.status === "failed") {
+      emitAdminNotificationChange();
+    }
   }
 
   public updateNotificationOutboxRecord(
@@ -8230,10 +8232,13 @@ export class Database {
     }
 
     const existing = this.data.notifications.find(
-      (n) => n.workspaceId === workspaceId && n.fingerprint === params.fingerprint && !n.resolved
+      (n) => n.workspaceId === workspaceId && n.fingerprint === params.fingerprint
     );
     const now = new Date().toISOString();
     if (existing) {
+      if (existing.resolved) {
+        return existing;
+      }
       existing.title = params.title;
       existing.message = params.message;
       existing.read = false;
@@ -8242,6 +8247,7 @@ export class Database {
       if (params.actionLabel) existing.actionLabel = params.actionLabel;
       if (params.link) existing.link = params.link;
       this.save();
+      emitWorkspaceNotificationChange(workspaceId);
       return existing;
     }
 
@@ -8267,6 +8273,7 @@ export class Database {
     };
     this.data.notifications.unshift(notif);
     this.save();
+    emitWorkspaceNotificationChange(workspaceId);
     return notif;
   }
 
@@ -8280,7 +8287,10 @@ export class Database {
         changed = true;
       }
     }
-    if (changed) this.save();
+    if (changed) {
+      this.save();
+      emitWorkspaceNotificationChange(workspaceId);
+    }
   }
 
   public addNotification(
@@ -8304,14 +8314,18 @@ export class Database {
     };
     this.data.notifications.unshift(notif);
     this.save();
+    emitWorkspaceNotificationChange(workspaceId);
     return notif;
   }
 
   public markNotificationRead(notifId: string, workspaceId: string): boolean {
     const notif = this.data.notifications.find((n) => n.id === notifId && n.workspaceId === workspaceId);
     if (notif) {
-      notif.read = true;
-      this.save();
+      if (!notif.read) {
+        notif.read = true;
+        this.save();
+        emitWorkspaceNotificationChange(workspaceId);
+      }
       return true;
     }
     return false;
@@ -8518,6 +8532,7 @@ export class Database {
     this.data.creative_requests.unshift(request);
     this.ensureProductionJobs();
     this.save();
+    emitAdminNotificationChange();
     return request;
   }
 
@@ -8611,6 +8626,7 @@ export class Database {
     }
 
     this.save();
+    emitWorkspaceNotificationChange(workspaceId);
     return quote;
   }
 
@@ -8729,6 +8745,7 @@ export class Database {
     }
 
     this.save();
+    emitWorkspaceNotificationChange(workspaceId);
     return { quote, project: createdProject };
   }
 
@@ -8805,6 +8822,7 @@ export class Database {
     };
     this.data.studio_deliverables.push(del);
     this.save();
+    emitWorkspaceNotificationChange(workspaceId);
     return del;
   }
 
@@ -8826,6 +8844,7 @@ export class Database {
     }
 
     this.save();
+    emitWorkspaceNotificationChange(workspaceId);
     return del;
   }
 
@@ -9081,6 +9100,7 @@ export class Database {
     project.tasks.push(newTask);
     project.updatedAt = new Date().toISOString();
     this.save();
+    emitWorkspaceNotificationChange(workspaceId);
     return newTask;
   }
 
@@ -9110,6 +9130,7 @@ export class Database {
 
     if (!foundTask) throw new Error("Task not found");
     this.save();
+    emitWorkspaceNotificationChange(workspaceId);
     return foundTask;
   }
 
@@ -11328,6 +11349,7 @@ export class Database {
 
     map[adminUserId] = Array.from(nextRead).slice(-250);
     this.updatePlatformSettings({ adminAlertReads: map });
+    emitAdminNotificationChange();
     return notifications.filter((n) => !nextRead.has(n.id)).length;
   }
 
@@ -13831,6 +13853,7 @@ export class Database {
     }
 
     this.persist();
+    emitAdminNotificationChange();
     return ticket;
   }
 
@@ -13851,6 +13874,7 @@ export class Database {
 
     this.data.support_tickets.unshift(newTicket);
     this.persist();
+    emitAdminNotificationChange();
     return newTicket;
   }
 
@@ -14352,6 +14376,7 @@ export class Database {
     }
 
     this.save();
+    emitAdminNotificationChange();
     return newJob;
   }
 
@@ -14440,6 +14465,8 @@ export class Database {
     }
 
     this.save();
+    emitWorkspaceNotificationChange(job.workspaceId);
+    emitAdminNotificationChange();
     return job;
   }
 

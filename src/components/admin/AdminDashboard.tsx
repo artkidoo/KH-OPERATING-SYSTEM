@@ -53,6 +53,7 @@ import {
 } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
 import { api } from "../../services/api";
+import { subscribeToNotificationStream } from "../../services/notificationStream";
 import { AdminOverviewStats, SystemAdminRole } from "../../types";
 import { AuthModal } from "../AuthModal";
 import { KeedohubLogo } from "../KeedohubLogo";
@@ -67,7 +68,6 @@ import { FeatureFlagsTab } from "./FeatureFlagsTab";
 import { PlatformSettingsTab } from "./PlatformSettingsTab";
 import { DocumentTemplateManagementTab } from "./DocumentTemplateManagementTab";
 import { ProductionConfigTab } from "./ProductionConfigTab";
-import { AdminDistributionPanel } from "./AdminDistributionPanel";
 import { BillingAdminTab } from "./BillingAdminTab";
 import { ArtistArtworkAdminPanel } from "./ArtistArtworkAdminPanel";
 import { CmsAdminTab } from "./CmsAdminTab";
@@ -258,7 +258,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   // Sub-selector states for consolidated views
   const [studioToolView, setStudioToolView] = useState<
-    "artist-artwork" | "document-templates" | "production-config" | "audio" | "distribution-ops"
+    "artist-artwork" | "document-templates" | "production-config" | "audio"
   >("artist-artwork");
   const [publicSiteView, setPublicSiteView] = useState<"homepage" | "seo" | "portfolio">("homepage");
   const [platformSettingsView, setPlatformSettingsView] = useState<"settings" | "feature-flags" | "activity">("settings");
@@ -397,18 +397,73 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     if (!hasAdminAccess(effectiveRole)) return;
     const controller = new AbortController();
     void fetchOverviewStats();
-    const timer = setInterval(() => void fetchAdminUnreadCount(controller.signal), 30000);
-    let debounceTimer: ReturnType<typeof setTimeout> | null = null;
-    const onChanged = () => {
-      if (debounceTimer) clearTimeout(debounceTimer);
-      debounceTimer = setTimeout(() => void fetchAdminUnreadCount(controller.signal), 300);
+
+    let latestReqId = 0;
+    const runFetchAdminUnread = async () => {
+      const reqId = ++latestReqId;
+      try {
+        const res = await api.admin.notifications.list({ signal: controller.signal });
+        if (!controller.signal.aborted && reqId === latestReqId) {
+          setAdminUnreadCount(res.unreadCount ?? 0);
+        }
+      } catch {
+        // Ignore transient fetch errors
+      }
     };
+
+    let streamConnected = false;
+    let fallbackTimer: ReturnType<typeof setInterval> | null = null;
+    const resetFallbackTimer = () => {
+      if (fallbackTimer) clearInterval(fallbackTimer);
+      const intervalMs = streamConnected ? 10000 : 3000;
+      fallbackTimer = setInterval(() => void runFetchAdminUnread(), intervalMs);
+    };
+    resetFallbackTimer();
+
+    let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+    const onChanged = (event: Event) => {
+      const custom = event as CustomEvent<{ source?: string; count?: number; mode?: string } | undefined>;
+      if (custom?.detail?.source === "sse") return;
+      if (custom?.detail?.mode === "admin" && typeof custom?.detail?.count === "number") {
+        latestReqId++;
+        setAdminUnreadCount(custom.detail.count);
+        return;
+      }
+      if (debounceTimer) clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(() => void runFetchAdminUnread(), 50);
+    };
+    const onFocus = () => void runFetchAdminUnread();
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") {
+        void runFetchAdminUnread();
+      }
+    };
+
+    const unsubscribeStream = subscribeToNotificationStream({
+      url: "/api/admin/notifications/stream",
+      onUpdate: () => {
+        void runFetchAdminUnread();
+        window.dispatchEvent(
+          new CustomEvent("keedohub:notifications-changed", { detail: { source: "sse" } })
+        );
+      },
+      onStatusChange: (connected) => {
+        streamConnected = connected;
+        resetFallbackTimer();
+      },
+    });
+
     window.addEventListener("keedohub:notifications-changed", onChanged);
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVisibility);
     return () => {
+      unsubscribeStream();
       controller.abort();
       if (debounceTimer) clearTimeout(debounceTimer);
-      clearInterval(timer);
+      if (fallbackTimer) clearInterval(fallbackTimer);
       window.removeEventListener("keedohub:notifications-changed", onChanged);
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [effectiveRole]);
 
@@ -1569,7 +1624,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         { id: "document-templates" as const, label: "Document Templates", icon: FileText },
                         { id: "production-config" as const, label: "Production Configuration", icon: Sliders },
                         { id: "audio" as const, label: "Audio QA Inspector", icon: AudioLines },
-                        { id: "distribution-ops" as const, label: "Distribution Ops", icon: Globe },
                       ].map((t) => {
                         const Icon = t.icon;
                         const active = studioToolView === t.id;
@@ -1579,9 +1633,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             type="button"
                             onClick={() => {
                               setStudioToolView(t.id);
-                              if (t.id !== "distribution-ops") {
-                                navigateAdmin(t.id);
-                              }
+                              navigateAdmin(t.id);
                             }}
                             className={`px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
                               active
@@ -1620,9 +1672,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         currentUserRole={effectiveRole}
                         onSelectSection={(sec) => navigateAdmin(sec)}
                       />
-                    )}
-                    {studioToolView === "distribution-ops" && (
-                      <AdminDistributionPanel currentUserRole={effectiveRole} />
                     )}
                   </div>
                 )}
@@ -2110,6 +2159,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         isOpen={isAdminNotifOpen}
         onClose={() => setIsAdminNotifOpen(false)}
         mode="admin"
+        onUnreadCountChange={setAdminUnreadCount}
         onAdminNavigate={(targetTab, jobId) => {
           if (jobId) {
             setPendingJobId(jobId);

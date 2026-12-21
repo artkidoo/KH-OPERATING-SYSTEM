@@ -196,7 +196,7 @@ describe("KeedoHub Production Excellence & Deployment Readiness", () => {
     releaseId = releaseRes.json.release.id;
 
     // Store verified cover PNG in storage
-    const coverStorage = await import("../server/storage/campaignObjectStorage");
+    const coverStorage = await import("../server/audio/campaignObjectStorage");
     const coverFileName = `${releaseId}_master_cover.png`;
     coverStorage.storeCampaignMediaSync({
       fileName: coverFileName,
@@ -465,7 +465,7 @@ describe("KeedoHub Production Excellence & Deployment Readiness", () => {
   });
 
   it("4. Verifies persistent object storage, draft pruning, S3 cache hydration, and private token gating", async () => {
-    const objectStorage = await import("../server/storage/campaignObjectStorage");
+    const objectStorage = await import("../server/audio/campaignObjectStorage");
 
     // 1. Atomic POSIX write + metadata sidecar
     const testFileName = "test_object_storage_poster.png";

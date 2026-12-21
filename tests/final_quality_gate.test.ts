@@ -36,7 +36,7 @@ let setActiveStore: typeof import("../server/db/persistence").setActiveStore;
 let resetRateLimitBuckets: typeof import("../server/security/guards").resetRateLimitBuckets;
 let CreativeBrainService: typeof import("../server/ai/creativeBrainService").CreativeBrainService;
 let executeBrainTool: typeof import("../server/ai/creativeBrainService").executeBrainTool;
-let campaignStorage: typeof import("../server/storage/campaignObjectStorage");
+let campaignStorage: typeof import("../server/audio/campaignObjectStorage");
 
 let server: http.Server;
 let baseUrl = "";
@@ -177,7 +177,7 @@ describe("KEEDOHUB — FINAL QUALITY GATE & REGRESSION VERIFICATION", () => {
     const brainMod = await import("../server/ai/creativeBrainService");
     CreativeBrainService = brainMod.CreativeBrainService;
     executeBrainTool = brainMod.executeBrainTool;
-    campaignStorage = await import("../server/storage/campaignObjectStorage");
+    campaignStorage = await import("../server/audio/campaignObjectStorage");
     const { createApiApp } = await import("../server/app");
     await db.initialize();
     const app = await createApiApp();

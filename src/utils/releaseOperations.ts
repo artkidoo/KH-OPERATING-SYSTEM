@@ -787,34 +787,38 @@ export function formatPlatformCaptionPack(input: {
         artistTag.length > 1 ? artistTag : "",
         genreTag.length > 1 ? genreTag : "",
         locationTag.length > 2 ? locationTag : "",
+        isPre ? "#PreSaveNow" : "#OutNow",
         "#NewMusic",
       ].filter((h) => h.length > 1)
     )
-  ).slice(0, 6);
+  ).slice(0, 7);
 
-  const coreBase = String(input.baseCaption || "").trim() ||
+  const storyExcerpt = input.songStory ? String(input.songStory).trim().slice(0, 120) : "";
+  const coreBase =
+    String(input.baseCaption || "").trim() ||
     `"${cleanTitle}" by ${cleanArtist}${input.releaseDate ? ` (${input.releaseDate})` : ""}.${
-      input.songStory ? ` ${String(input.songStory).trim().slice(0, 120)}` : ""
+      storyExcerpt ? ` ${storyExcerpt}` : ""
     }`;
 
   const linkSuffix = link ? ` ${cta}: ${link}` : "";
   const igBase = coreBase.includes(link || "__none__") ? coreBase : `${coreBase}${linkSuffix}`;
+  const igText = `${igBase.trim()}\n\n${hashtags.join(" ")}`.trim();
   const shortHook = isPre
-    ? `"${cleanTitle}" arrives ${input.releaseDate || "soon"} — ${cleanArtist}.`
-    : `"${cleanTitle}" by ${cleanArtist} is out.${cleanGenre ? ` (${cleanGenre})` : ""}`;
-  const xText = `${shortHook}${linkSuffix}`.slice(0, 260);
-  const tiktokText = `${input.deliverableTitle}: ${shortHook} ${hashtags.slice(0, 4).join(" ")}`.trim();
+    ? `"${cleanTitle}" drops ${input.releaseDate || "soon"} — ${cleanArtist}.`
+    : `"${cleanTitle}" by ${cleanArtist} is OUT NOW.${cleanGenre ? ` (${cleanGenre})` : ""}`;
+  const xText = `${shortHook}${linkSuffix} ${hashtags.slice(0, 3).join(" ")}`.trim().slice(0, 275);
+  const tiktokText = `${shortHook} Save this sound & tag someone who needs it tonight. ${hashtags.slice(0, 5).join(" ")}`.trim();
   const youtubeText = `${cleanArtist} — ${cleanTitle} (${input.deliverableTitle})${
-    input.songStory ? `\n\n${String(input.songStory).trim().slice(0, 220)}` : ""
-  }${link ? `\n\n${cta}: ${link}` : ""}`.trim();
+    storyExcerpt ? `\n\n${storyExcerpt}` : ""
+  }${link ? `\n\n${cta}: ${link}` : ""}\n\n${hashtags.slice(0, 6).join(" ")}`.trim();
 
   return {
     cta,
     hashtags,
     platformCaptions: {
-      instagram: igBase.trim(),
+      instagram: igText,
       tiktok: tiktokText,
-      x: xText.trim(),
+      x: xText,
       youtube: youtubeText,
     },
   };

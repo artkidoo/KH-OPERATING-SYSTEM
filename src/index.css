@@ -623,11 +623,6 @@ html.light select {
   gap: 1.25rem;
   grid-template-columns: 240px minmax(0, 1fr);
 }
-@media (min-width: 1280px) {
-  .workspace-shell-grid {
-    grid-template-columns: 240px minmax(0, 1fr) 280px;
-  }
-}
 .workspace-sidebar,
 .workspace-toolbar,
 .workspace-main,

@@ -37,6 +37,7 @@ interface NotificationCenterModalProps {
   onNavigateTab?: (tab: ActiveTab | string, sectionOrEntityId?: string) => void;
   onAdminNavigate?: (targetTab: string, jobId?: string) => void;
   onOpenAuth?: (mode: "login" | "signup") => void;
+  onUnreadCountChange?: (count: number) => void;
 }
 
 const PREFERENCE_ROWS: Array<{
@@ -148,9 +149,9 @@ function getCategoryIcon(category?: string, severity?: string) {
   }
 }
 
-function emitNotificationsChanged() {
+function emitNotificationsChanged(detail?: { count?: number; mode?: "workspace" | "admin" }) {
   if (typeof window !== "undefined") {
-    window.dispatchEvent(new CustomEvent("keedohub:notifications-changed"));
+    window.dispatchEvent(new CustomEvent("keedohub:notifications-changed", { detail }));
   }
 }
 
@@ -162,6 +163,7 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
   onNavigateTab,
   onAdminNavigate,
   onOpenAuth,
+  onUnreadCountChange,
 }) => {
   const isAdminMode = mode === "admin";
   const [workspaceNotifs, setWorkspaceNotifs] = useState<NotificationItem[]>([]);
@@ -176,19 +178,27 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
   const activeFetchControllerRef = useRef<AbortController | null>(null);
 
   const loadNotifications = useCallback(
-    async (signal?: AbortSignal) => {
+    async (signal?: AbortSignal, options?: { silent?: boolean }) => {
+      const silent = Boolean(options?.silent);
       if (typeof navigator !== "undefined" && navigator.onLine === false) {
-        setLoadError("You appear to be offline. Check your connection and retry.");
+        if (!silent) {
+          setLoadError("You appear to be offline. Check your connection and retry.");
+        }
         return;
       }
 
       if (isAdminMode) {
         try {
-          setIsLoading(true);
-          setLoadError(null);
+          if (!silent) {
+            setIsLoading(true);
+            setLoadError(null);
+          }
           const res = await api.admin.notifications.list({ signal });
           if (!signal?.aborted) {
-            setAdminNotifs(res.notifications || []);
+            const list = res.notifications || [];
+            setAdminNotifs(list);
+            const nextUnread = typeof res.unreadCount === "number" ? res.unreadCount : list.filter((n) => !n.read).length;
+            onUnreadCountChange?.(nextUnread);
           }
         } catch (err) {
           if (signal?.aborted) return;
@@ -196,7 +206,7 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
             (err instanceof DOMException && err.name === "AbortError") ||
             (err instanceof Error && err.name === "AbortError");
           const isTransientNetwork = err instanceof TypeError;
-          if (!isAbort) {
+          if (!isAbort && !silent) {
             if (isTransientNetwork) {
               setLoadError("Connection temporarily interrupted. Click refresh to reload.");
             } else {
@@ -205,18 +215,26 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
             }
           }
         } finally {
-          if (!signal?.aborted) setIsLoading(false);
+          if (!signal?.aborted && !silent) setIsLoading(false);
         }
         return;
       }
 
       if (!workspaceId) return;
       try {
-        setIsLoading(true);
-        setLoadError(null);
+        if (!silent) {
+          setIsLoading(true);
+          setLoadError(null);
+        }
         const res = await api.workflow.getNotifications(workspaceId, undefined, { signal });
         if (!signal?.aborted) {
-          setWorkspaceNotifs(res.notifications || []);
+          const list = res.notifications || [];
+          setWorkspaceNotifs(list);
+          const nextUnread =
+            typeof res.unreadCount === "number"
+              ? res.unreadCount
+              : list.filter((n) => !n.read && !n.resolved).length;
+          onUnreadCountChange?.(nextUnread);
         }
       } catch (err) {
         if (signal?.aborted) return;
@@ -224,7 +242,7 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
           (err instanceof DOMException && err.name === "AbortError") ||
           (err instanceof Error && err.name === "AbortError");
         const isTransientNetwork = err instanceof TypeError;
-        if (!isAbort) {
+        if (!isAbort && !silent) {
           if (isTransientNetwork) {
             setLoadError("Connection temporarily interrupted. Click refresh to reload.");
           } else {
@@ -233,10 +251,10 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
           }
         }
       } finally {
-        if (!signal?.aborted) setIsLoading(false);
+        if (!signal?.aborted && !silent) setIsLoading(false);
       }
     },
-    [isAdminMode, workspaceId]
+    [isAdminMode, workspaceId, onUnreadCountChange]
   );
 
   const loadPreferences = useCallback(async (signal?: AbortSignal) => {
@@ -267,10 +285,33 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
     const controller = new AbortController();
     activeFetchControllerRef.current = controller;
     void loadNotifications(controller.signal);
+
+    let pollController: AbortController | null = null;
+    const silentRefresh = () => {
+      if (showPreferences) return;
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      pollController?.abort();
+      pollController = new AbortController();
+      activeFetchControllerRef.current = pollController;
+      void loadNotifications(pollController.signal, { silent: true });
+    };
+    const timer = setInterval(silentRefresh, 10000);
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") silentRefresh();
+    };
+    window.addEventListener("focus", silentRefresh);
+    window.addEventListener("keedohub:notifications-changed", silentRefresh);
+    document.addEventListener("visibilitychange", onVisibility);
+
     return () => {
       controller.abort();
+      pollController?.abort();
+      clearInterval(timer);
+      window.removeEventListener("focus", silentRefresh);
+      window.removeEventListener("keedohub:notifications-changed", silentRefresh);
+      document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [isOpen, loadNotifications]);
+  }, [isOpen, loadNotifications, showPreferences]);
 
   const handleManualRefresh = () => {
     if (isLoading) return;
@@ -321,13 +362,21 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
 
   const handleMarkWorkspaceRead = async (notifId: string) => {
     if (!workspaceId) return;
+    activeFetchControllerRef.current?.abort();
+    const prevSnapshot = workspaceNotifs;
+    const nextList = workspaceNotifs.map((n) => (n.id === notifId ? { ...n, read: true } : n));
+    const nextCount = nextList.filter((n) => !n.read && !n.resolved).length;
+    setWorkspaceNotifs(nextList);
+    onUnreadCountChange?.(nextCount);
+    emitNotificationsChanged({ count: nextCount, mode: "workspace" });
     try {
       await api.workflow.markNotificationRead(workspaceId, notifId);
-      setWorkspaceNotifs((prev) =>
-        prev.map((n) => (n.id === notifId ? { ...n, read: true } : n))
-      );
-      emitNotificationsChanged();
+      emitNotificationsChanged({ count: nextCount, mode: "workspace" });
     } catch (err) {
+      setWorkspaceNotifs(prevSnapshot);
+      const prevCount = prevSnapshot.filter((n) => !n.read && !n.resolved).length;
+      onUnreadCountChange?.(prevCount);
+      emitNotificationsChanged({ count: prevCount, mode: "workspace" });
       console.error("Failed to mark read", err);
     }
   };
@@ -335,57 +384,88 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
   const handleResolveWorkspace = async (notifId: string, e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
     if (!workspaceId) return;
+    activeFetchControllerRef.current?.abort();
+    const prevSnapshot = workspaceNotifs;
+    const resolvedAt = new Date().toISOString();
+    const nextList = workspaceNotifs.map((n) =>
+      n.id === notifId ? { ...n, resolved: true, read: true, resolvedAt } : n
+    );
+    const nextCount = nextList.filter((n) => !n.read && !n.resolved).length;
+    setWorkspaceNotifs(nextList);
+    onUnreadCountChange?.(nextCount);
+    emitNotificationsChanged({ count: nextCount, mode: "workspace" });
     try {
       await api.workflow.markNotificationResolved(workspaceId, notifId);
-      setWorkspaceNotifs((prev) =>
-        prev.map((n) =>
-          n.id === notifId
-            ? { ...n, resolved: true, read: true, resolvedAt: new Date().toISOString() }
-            : n
-        )
-      );
-      emitNotificationsChanged();
+      emitNotificationsChanged({ count: nextCount, mode: "workspace" });
     } catch (err) {
+      setWorkspaceNotifs(prevSnapshot);
+      const prevCount = prevSnapshot.filter((n) => !n.read && !n.resolved).length;
+      onUnreadCountChange?.(prevCount);
+      emitNotificationsChanged({ count: prevCount, mode: "workspace" });
       console.error("Failed to resolve notification", err);
     }
   };
 
   const handleMarkAllRead = async () => {
+    activeFetchControllerRef.current?.abort();
     if (isAdminMode) {
+      const prevSnapshot = adminNotifs;
+      setAdminNotifs((prev) => prev.map((n) => ({ ...n, read: true })));
+      onUnreadCountChange?.(0);
+      emitNotificationsChanged({ count: 0, mode: "admin" });
       try {
         await api.admin.notifications.markRead({ all: true });
-        setAdminNotifs((prev) => prev.map((n) => ({ ...n, read: true })));
-        emitNotificationsChanged();
+        emitNotificationsChanged({ count: 0, mode: "admin" });
       } catch (err) {
+        setAdminNotifs(prevSnapshot);
+        const prevCount = prevSnapshot.filter((n) => !n.read).length;
+        onUnreadCountChange?.(prevCount);
+        emitNotificationsChanged({ count: prevCount, mode: "admin" });
         console.error("Failed to mark admin notifications read", err);
       }
       return;
     }
 
     if (!workspaceId) return;
+    const prevSnapshot = workspaceNotifs;
+    setWorkspaceNotifs((prev) => prev.map((n) => ({ ...n, read: true })));
+    onUnreadCountChange?.(0);
+    emitNotificationsChanged({ count: 0, mode: "workspace" });
     try {
       await api.workflow.markAllNotificationsRead(workspaceId);
-      setWorkspaceNotifs((prev) => prev.map((n) => ({ ...n, read: true })));
-      emitNotificationsChanged();
+      emitNotificationsChanged({ count: 0, mode: "workspace" });
     } catch (err) {
+      setWorkspaceNotifs(prevSnapshot);
+      const prevCount = prevSnapshot.filter((n) => !n.read && !n.resolved).length;
+      onUnreadCountChange?.(prevCount);
+      emitNotificationsChanged({ count: prevCount, mode: "workspace" });
       console.error("Failed to mark all read", err);
     }
   };
 
   const handleDismissAll = async () => {
     if (isAdminMode || !workspaceId) return;
+    activeFetchControllerRef.current?.abort();
+    const prevSnapshot = workspaceNotifs;
+    const resolvedAt = new Date().toISOString();
+    setWorkspaceNotifs((prev) =>
+      prev.map((n) => ({
+        ...n,
+        resolved: true,
+        read: true,
+        resolvedAt: n.resolvedAt || resolvedAt,
+      }))
+    );
+    onUnreadCountChange?.(0);
+    emitNotificationsChanged({ count: 0, mode: "workspace" });
     try {
       await api.workflow.dismissAllNotifications(workspaceId);
-      setWorkspaceNotifs((prev) =>
-        prev.map((n) => ({
-          ...n,
-          resolved: true,
-          read: true,
-          resolvedAt: new Date().toISOString(),
-        }))
-      );
-      emitNotificationsChanged();
+      emitNotificationsChanged({ count: 0, mode: "workspace" });
     } catch (err) {
+      setWorkspaceNotifs(prevSnapshot);
+      const prevCount = prevSnapshot.filter((n) => !n.read && !n.resolved).length;
+      onUnreadCountChange?.(prevCount);
+      emitNotificationsChanged({ count: prevCount, mode: "workspace" });
       console.error("Failed to dismiss all", err);
     }
   };
@@ -463,15 +543,23 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
 
   const handleAdminItemClick = (item: AdminNotificationItem) => {
     if (!item.read) {
+      const prevSnapshot = adminNotifs;
+      const nextList = adminNotifs.map((n) => (n.id === item.id ? { ...n, read: true } : n));
+      const nextCount = nextList.filter((n) => !n.read).length;
+      setAdminNotifs(nextList);
+      onUnreadCountChange?.(nextCount);
+      emitNotificationsChanged({ count: nextCount, mode: "admin" });
       void api.admin.notifications
         .markRead({ ids: [item.id] })
         .then(() => {
-          setAdminNotifs((prev) =>
-            prev.map((n) => (n.id === item.id ? { ...n, read: true } : n))
-          );
-          emitNotificationsChanged();
+          emitNotificationsChanged({ count: nextCount, mode: "admin" });
         })
-        .catch(() => undefined);
+        .catch(() => {
+          setAdminNotifs(prevSnapshot);
+          const prevCount = prevSnapshot.filter((n) => !n.read).length;
+          onUnreadCountChange?.(prevCount);
+          emitNotificationsChanged({ count: prevCount, mode: "admin" });
+        });
     }
     onClose();
     onAdminNavigate?.(item.targetTab, item.jobId);

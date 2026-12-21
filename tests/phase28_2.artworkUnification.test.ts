@@ -8,7 +8,6 @@ test("Phase 28.2 / Phase 2 — Artwork Studio Admin-Only & Canonical Cover CTA",
     "/src/components/workspace/CreativeDepartmentView.tsx",
     "/src/components/workspace/ReleasesView.tsx",
     "/src/components/workspace/ArtistHome.tsx",
-    "/src/components/workspace/ReleaseDistributionReadinessPanel.tsx",
   ];
 
   for (const filePath of artistFacingFiles) {

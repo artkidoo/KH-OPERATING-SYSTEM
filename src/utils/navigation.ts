@@ -168,7 +168,7 @@ export function getTabFromPath(path: string): ActiveTab {
   if (/^\/artist\/[^/]+$/.test(normalized)) {
     return "public-artist";
   }
-  if (/^\/r\/[^/]+(?:\/press-kit)?$/.test(normalized)) {
+  if (/^\/r\/[^/]+$/.test(normalized)) {
     return "public-release";
   }
   if (/^\/brand\/[^/]+$/.test(normalized)) {

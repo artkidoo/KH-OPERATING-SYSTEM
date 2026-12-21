@@ -52,8 +52,6 @@ interface PublicReleasePayload {
   collaboratorCredits?: Array<{ id: string; name: string; role: string; handle?: string; platform?: string }>;
   smartLinks: Record<string, string>;
   destinationVerification?: Record<string, { source: "artist_supplied" | "provider_verified"; verificationStatus: "unverified" | "verified" | "mismatch" }>;
-  pressKitEnabled?: boolean;
-  pressKitUrl?: string;
   artistPublicSlug?: string;
   artistBio?: string;
   location?: string;
@@ -582,16 +580,6 @@ export const PublicReleasePage: React.FC<{
                     </a>
                   );
                 })}
-                {release.pressKitEnabled && release.pressKitUrl && (
-                  <button
-                    type="button"
-                    onClick={() => onNavigatePath(release.pressKitUrl!)}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-red-800/40 bg-red-950/20 hover:bg-red-950/35 text-xs font-semibold text-red-200 transition-colors cursor-pointer"
-                  >
-                    <span>Official Press Kit</span>
-                    <ArrowUpRight className="w-3 h-3" />
-                  </button>
-                )}
               </div>
             </div>
           ) : (
@@ -610,16 +598,6 @@ export const PublicReleasePage: React.FC<{
                           ? `Scheduled for ${release.releaseDate} — streaming links will appear here once this release goes live.`
                           : "Streaming links will appear here once this release goes live."}
               </div>
-              {release.pressKitEnabled && release.pressKitUrl && (
-                <button
-                  type="button"
-                  onClick={() => onNavigatePath(release.pressKitUrl!)}
-                  className="inline-flex items-center gap-1 text-xs font-bold text-red-400 hover:text-red-300 cursor-pointer"
-                >
-                  <span>Open Official Press Kit</span>
-                  <ArrowUpRight className="w-3 h-3" />
-                </button>
-              )}
             </div>
           )}
 

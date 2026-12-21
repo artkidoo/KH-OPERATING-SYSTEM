@@ -1,7 +1,6 @@
 import React, { useEffect, useState, Suspense } from "react";
 import { ActiveTab } from "../../types";
 import { WorkspaceModuleSkeleton } from "../skeletons/ModuleSkeletons";
-import { NativePromotionSlot } from "../culture/NativePromotionSlot";
 import { lazyWithRetry } from "../../utils/lazyWithRetry";
 import { useWorkspace } from "../../context/WorkspaceContext";
 import {
@@ -61,6 +60,9 @@ export function CreativeDepartmentView({
 
   useEffect(() => {
     setArtistTab(mapSectionToSubTab(initialSection));
+  }, [initialSection]);
+
+  useEffect(() => {
     if (initialSection === "content") {
       setWorkspaceNavIntent({
         ...(activeReleaseId ? { releaseId: activeReleaseId } : {}),
@@ -132,16 +134,6 @@ export function CreativeDepartmentView({
           />
         )}
       </Suspense>
-
-      <NativePromotionSlot
-        placement="creative_dept"
-        audience="artist"
-        identityTrack="artist"
-        surfacePath="/workspace/creative-department"
-        compact
-        onNavigateSection={onNavigateSection}
-        onNavigateTab={onNavigateTab}
-      />
     </div>
   );
 }

@@ -231,10 +231,6 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
     () => (data?.availablePlans || []).filter((p) => p.availability === "active"),
     [data?.availablePlans]
   );
-  const upcomingCatalogPlans = useMemo(
-    () => (data?.availablePlans || []).filter((p) => p.availability === "coming_soon"),
-    [data?.availablePlans]
-  );
 
   const selectedProviderMeta = useMemo(
     () => providers.find((p) => p.provider === selectedProvider),
@@ -720,28 +716,6 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
                 );
               })}
             </div>
-
-            {upcomingCatalogPlans.length > 0 && (
-              <div className="space-y-2 pt-2">
-                <h3 className="text-[11px] font-bold uppercase tracking-wider text-[var(--bento-muted)]">
-                  Scheduled Expansion Tiers (Not Yet Self-Serve)
-                </h3>
-                <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
-                  {upcomingCatalogPlans.map((exp) => (
-                    <div
-                      key={exp.plan}
-                      className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-3 space-y-1 opacity-85"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-bold text-[var(--bento-text)] truncate">{exp.label}</span>
-                        <span className="text-[10px] font-semibold text-[var(--bento-muted)]">Soon</span>
-                      </div>
-                      <p className="text-[11px] text-[var(--bento-muted)] line-clamp-2">{exp.tagline}</p>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
           </div>
         )}
       </section>
@@ -810,7 +784,7 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
                   </div>
                 )}
 
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-[var(--bento-border)]">
+                <div className="grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-[var(--bento-border)]">
                   {[
                     {
                       title: "Included in Current Plan",
@@ -823,10 +797,6 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
                     {
                       title: "Bespoke Studio Production",
                       items: discovery.breakdown.bespokeStudioServices,
-                    },
-                    {
-                      title: "Expansion Roadmap",
-                      items: discovery.breakdown.futureExpansionRoadmap,
                     },
                   ].map((col) => (
                     <div

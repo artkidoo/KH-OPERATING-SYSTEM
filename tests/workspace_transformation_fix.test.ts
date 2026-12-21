@@ -353,7 +353,8 @@ describe("Artist Workspace Transformation & Product Connection Fix", () => {
     assert.ok(artistHomeSrc.includes("resolveCanonicalReleaseCover"));
     assert.ok(artistHomeSrc.includes("computeFactualReleaseReadiness"));
     assert.ok(artistHomeSrc.includes("Evergreen Content Engine"));
-    assert.ok(artistHomeSrc.includes("Work Desk"));
+    assert.ok(artistHomeSrc.includes("Opportunity Highlight"));
+    assert.ok(!artistHomeSrc.includes("Work Desk"));
 
     const dnaSrc = fs.readFileSync(
       path.join(process.cwd(), "src/components/workspace/ArtistProfileView.tsx"),

@@ -608,6 +608,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         setReleases(isArtist ? releasesRes.releases || [] : []);
         setCreativeRequests(reqRes.requests || []);
         setNotifications(notifRes.notifications || []);
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(new CustomEvent("keedohub:notifications-changed"));
+        }
       } catch (err) {
         console.error("[WorkspaceContext] Error fetching workspace entities:", err);
       } finally {

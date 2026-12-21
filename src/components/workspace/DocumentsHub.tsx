@@ -38,51 +38,66 @@ import {
 } from "../../utils/documentExport";
 import { DocumentsGallerySkeleton } from "../skeletons/ModuleSkeletons";
 
-type ArtistDocCategory =
-  | "all"
-  | "contracts_splits"
-  | "clearances_rights"
-  | "release_press";
+type ArtistDocCategory = "contracts_rights" | "press_kits";
 
 const ARTIST_DOC_CATEGORIES: Array<{
   id: ArtistDocCategory;
   label: string;
+  description: string;
 }> = [
-  { id: "all", label: "All" },
-  { id: "contracts_splits", label: "Contracts & Splits" },
-  { id: "clearances_rights", label: "Clearances & Rights" },
-  { id: "release_press", label: "Release & Press" },
+  {
+    id: "contracts_rights",
+    label: "Contracts & Rights",
+    description: "Agreements, split sheets, clearances and rights documents.",
+  },
+  {
+    id: "press_kits",
+    label: "Press Kits",
+    description: "Artist bios, press sheets and release pitch materials.",
+  },
 ];
 
 function mapTemplateToDocGroup(
   tplOrMeta?:
     | Pick<BusinessDocumentTemplate, "id" | "name" | "category" | "documentType">
     | { id?: string; name?: string; category?: string; documentType?: string }
-): Exclude<ArtistDocCategory, "all"> {
+): ArtistDocCategory {
   const id = String(tplOrMeta?.id || "").toLowerCase();
   const name = String(tplOrMeta?.name || "").toLowerCase();
   const docType = String(tplOrMeta?.documentType || "").toLowerCase();
   const cat = String(tplOrMeta?.category || "").toLowerCase();
 
   if (
-    id.includes("collaboration") ||
-    id.includes("tour-rider") ||
-    name.includes("clearance") ||
-    name.includes("rights") ||
-    name.includes("rider") ||
-    name.includes("license") ||
-    docType === "nda" ||
-    docType === "delivery-note" ||
-    cat === "finance"
+    id.includes("press") ||
+    id.includes("epk") ||
+    id.includes("bio") ||
+    id.includes("pitch") ||
+    id.includes("one-sheet") ||
+    name.includes("press") ||
+    name.includes("epk") ||
+    name.includes("bio") ||
+    name.includes("one-sheet") ||
+    name.includes("pitch")
   ) {
-    return "clearances_rights";
+    return "press_kits";
   }
 
   if (
+    id.includes("collaboration") ||
+    id.includes("tour-rider") ||
     id.includes("split") ||
     id.includes("management") ||
     id.includes("performance") ||
     id.includes("booking") ||
+    name.includes("clearance") ||
+    name.includes("rights") ||
+    name.includes("rider") ||
+    name.includes("license") ||
+    name.includes("split") ||
+    name.includes("agreement") ||
+    name.includes("contract") ||
+    docType === "nda" ||
+    docType === "delivery-note" ||
     docType === "split-sheet" ||
     docType === "contract" ||
     docType === "service-agreement" ||
@@ -90,22 +105,16 @@ function mapTemplateToDocGroup(
     docType === "proposal" ||
     cat === "legal" ||
     cat === "sales" ||
-    name.includes("split") ||
-    name.includes("agreement") ||
-    name.includes("contract")
+    cat === "finance"
   ) {
-    return "contracts_splits";
+    return "contracts_rights";
   }
 
-  return "release_press";
+  return "press_kits";
 }
 
-function getArtistCategoryLabel(
-  group: Exclude<ArtistDocCategory, "all">
-): string {
-  if (group === "contracts_splits") return "Contracts & Splits";
-  if (group === "clearances_rights") return "Clearances & Rights";
-  return "Release & Press";
+function getArtistCategoryLabel(group: ArtistDocCategory): string {
+  return group === "contracts_rights" ? "Contracts & Rights" : "Press Kits";
 }
 
 function getCleanRequestStatus(status: string): { label: string; cls: string } {
@@ -140,7 +149,8 @@ export function DocumentsHub({
   );
   const [loading, setLoading] = useState(true);
 
-  const [categoryFilter, setCategoryFilter] = useState<ArtistDocCategory>("all");
+  const [categoryFilter, setCategoryFilter] = useState<ArtistDocCategory | null>(null);
+  const [showPrefilledFields, setShowPrefilledFields] = useState(false);
 
   // Collapsible disclosure state
   const [openActiveRequests, setOpenActiveRequests] = useState(true);
@@ -208,7 +218,7 @@ export function DocumentsHub({
         | Pick<BusinessDocumentTemplate, "id" | "name" | "category" | "documentType">
         | { id?: string; name?: string; category?: string; documentType?: string }
     ) => {
-      if (categoryFilter === "all") return true;
+      if (!categoryFilter) return true;
       return mapTemplateToDocGroup(meta) === categoryFilter;
     },
     [categoryFilter]
@@ -219,9 +229,20 @@ export function DocumentsHub({
     [releases]
   );
 
+  const categoryCounts = useMemo(() => {
+    const counts: Record<ArtistDocCategory, number> = {
+      contracts_rights: 0,
+      press_kits: 0,
+    };
+    for (const tpl of templates) {
+      counts[mapTemplateToDocGroup(tpl)] += 1;
+    }
+    return counts;
+  }, [templates]);
+
   const filteredTemplates = useMemo(
-    () => templates.filter((tpl) => matchesCategory(tpl)),
-    [templates, matchesCategory]
+    () => (categoryFilter ? templates.filter((tpl) => matchesCategory(tpl)) : []),
+    [templates, categoryFilter, matchesCategory]
   );
 
   const filteredGeneratedDocs = useMemo(
@@ -238,7 +259,7 @@ export function DocumentsHub({
 
   const filteredLegacyDocs = useMemo(
     () =>
-      categoryFilter === "all" || categoryFilter === "contracts_splits"
+      !categoryFilter || categoryFilter === "contracts_rights"
         ? legacyDocs
         : [],
     [legacyDocs, categoryFilter]
@@ -315,6 +336,7 @@ export function DocumentsHub({
     setSelectedReleaseId(nextRelId);
     setFieldValues(nextRelId ? applyReleaseFields(initial, tpl, nextRelId) : initial);
     setRequestDetails("");
+    setShowPrefilledFields(false);
     setInspectTemplate(tpl);
   };
 
@@ -470,16 +492,16 @@ export function DocumentsHub({
   return (
     <div className="mx-auto max-w-7xl px-3 sm:px-4 py-4 sm:py-6 space-y-5 animate-fadeIn">
       {/* Unified Page Header */}
-      <header className="bento-card p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+      <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[var(--bento-border)] pb-5">
         <div className="min-w-0 space-y-1">
-          <div className="font-mono text-[10px] uppercase tracking-[0.16em] text-[var(--accent-pill-text)] font-semibold">
+          <div className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#FF1E1E] font-bold">
             Documents
           </div>
           <h1 className="text-2xl sm:text-3xl font-bold text-[var(--bento-text)] tracking-tight">
-            Contracts, Rights &amp; Press Kits
+            Document Centre
           </h1>
           <p className="text-xs text-[var(--bento-muted)] max-w-2xl leading-relaxed">
-            Clean artist agreements, split sheets, clearances, and release press kits synced with your Artist DNA.
+            Contracts, rights documents, and press kits prefilled from your Artist DNA.
           </p>
         </div>
 
@@ -489,7 +511,7 @@ export function DocumentsHub({
             <button
               type="button"
               onClick={() => onNavigateSection("profile")}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3.5 py-2 text-xs font-semibold text-amber-600 dark:text-amber-300 hover:bg-amber-500/20 cursor-pointer whitespace-nowrap shrink-0 self-start lg:self-auto"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3.5 py-2 text-xs font-semibold text-amber-400 hover:bg-amber-500/20 cursor-pointer whitespace-nowrap shrink-0 self-start sm:self-auto"
             >
               <AlertCircle className="w-3.5 h-3.5 shrink-0" />
               <span>
@@ -502,30 +524,50 @@ export function DocumentsHub({
           )}
       </header>
 
-      {/* Clean Unified Category Filter Bar */}
-      <div
-        role="group"
-        aria-label="Filter documents by category"
-        className="flex flex-wrap items-center gap-1.5"
+      {/* Primary 2-Card Category Grid */}
+      <section
+        aria-label="Primary document categories"
+        className="grid grid-cols-1 md:grid-cols-2 gap-4"
       >
         {ARTIST_DOC_CATEGORIES.map((cat) => {
           const active = categoryFilter === cat.id;
+          const count = categoryCounts[cat.id];
           return (
             <button
               key={cat.id}
               type="button"
-              onClick={() => setCategoryFilter(cat.id)}
-              className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+              aria-pressed={active}
+              onClick={() => {
+                setCategoryFilter((prev) => (prev === cat.id ? null : cat.id));
+                setOpenLibrary(true);
+              }}
+              className={`rounded-xl border p-5 sm:p-6 text-left transition-colors cursor-pointer flex flex-col justify-between gap-4 ${
                 active
-                  ? "bg-theme-accent text-white"
-                  : "bg-[var(--bento-card)] border border-[var(--bento-border)] text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
+                  ? "border-[#FF1E1E] bg-[#0C0C0C]"
+                  : "border-[var(--bento-border)] bg-[#0B0B0B] hover:border-[#FF1E1E]/40"
               }`}
             >
-              {cat.label}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <FileText className="w-4 h-4 text-[#FF1E1E] shrink-0" />
+                  <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-[var(--bento-subtle)] tabular-nums">
+                    {count} {count === 1 ? "template" : "templates"}
+                  </span>
+                </div>
+                <h2 className="text-lg font-bold text-[var(--bento-text)] tracking-tight">
+                  {cat.label}
+                </h2>
+                <p className="text-xs text-[var(--bento-muted)] leading-relaxed">
+                  {cat.description}
+                </p>
+              </div>
+              <span className="text-xs font-bold text-[var(--bento-text)]">
+                {active ? "Showing templates" : `Open ${cat.label}`}
+              </span>
             </button>
           );
         })}
-      </div>
+      </section>
 
       {loading ? (
         <DocumentsGallerySkeleton />
@@ -1038,26 +1080,22 @@ export function DocumentsHub({
           )}
 
           {/* HONEST EMPTY STATE */}
-          {nothingVisible && (
+          {nothingVisible && categoryFilter !== null && (
             <div className="bento-card p-10 text-center space-y-2.5">
               <FileText className="mx-auto w-8 h-8 text-[var(--bento-muted)]" />
               <h2 className="text-sm font-bold text-[var(--bento-text)]">
                 No documents in this category
               </h2>
               <p className="text-xs text-[var(--bento-muted)] max-w-md mx-auto">
-                {categoryFilter === "all"
-                  ? "No document templates or approved deliverables are assigned to this workspace yet."
-                  : "Switch categories or view all documents to inspect available templates and requests."}
+                Switch categories to inspect available templates and requests.
               </p>
-              {categoryFilter !== "all" && (
-                <button
-                  type="button"
-                  onClick={() => setCategoryFilter("all")}
-                  className="mt-1 inline-flex items-center gap-1.5 rounded-xl border border-[var(--bento-border)] px-3.5 py-2 text-xs font-semibold text-[var(--bento-text)] hover:bg-[var(--bento-elevated)] cursor-pointer"
-                >
-                  Show All Documents
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={() => setCategoryFilter(null)}
+                className="mt-1 inline-flex items-center gap-1.5 rounded-xl border border-[var(--bento-border)] px-3.5 py-2 text-xs font-semibold text-[var(--bento-text)] hover:bg-[var(--bento-elevated)] cursor-pointer"
+              >
+                Close Category
+              </button>
             </div>
           )}
         </div>
@@ -1246,12 +1284,17 @@ export function DocumentsHub({
                   </div>
                 )}
 
-                <div className="space-y-3">
-                  <div className="font-bold text-[var(--bento-text)]">
-                    Document Details
-                  </div>
-                  {(inspectTemplate.fields || []).map(
-                    (field: BusinessDocumentField) => {
+                <div className="space-y-4">
+                  {(() => {
+                    const allFields = inspectTemplate.fields || [];
+                    const prefilledFields = allFields.filter(
+                      (f) => f.binding && String(fieldValues[f.key] || "").trim().length > 0
+                    );
+                    const specificFields = allFields.filter(
+                      (f) => !(f.binding && String(fieldValues[f.key] || "").trim().length > 0)
+                    );
+
+                    const renderField = (field: BusinessDocumentField) => {
                       const locked = field.editableByUser === false;
                       return (
                         <div key={field.key} className="space-y-1">
@@ -1264,9 +1307,9 @@ export function DocumentsHub({
                             </span>
                             <span className="font-mono text-[10px] text-[var(--bento-muted)]">
                               {locked
-                                ? "Verified Lock"
-                                : field.autoFill
-                                ? "Synced / Editable"
+                                ? "Verified"
+                                : field.binding && fieldValues[field.key]
+                                ? "From Artist DNA"
                                 : "Document Field"}
                             </span>
                           </label>
@@ -1328,8 +1371,67 @@ export function DocumentsHub({
                           )}
                         </div>
                       );
-                    }
-                  )}
+                    };
+
+                    return (
+                      <>
+                        {prefilledFields.length > 0 && (
+                          <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)]/60 p-3.5 space-y-2.5">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[11px] font-bold text-[var(--bento-text)]">
+                                Prefilled from Artist DNA ({prefilledFields.length})
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => setShowPrefilledFields((prev) => !prev)}
+                                className="text-[11px] font-semibold text-[#FF1E1E] hover:underline cursor-pointer"
+                              >
+                                {showPrefilledFields ? "Hide" : "Confirm or Edit"}
+                              </button>
+                            </div>
+                            {!showPrefilledFields ? (
+                              <div className="grid grid-cols-1 gap-1.5 text-[11px]">
+                                {prefilledFields.map((f) => (
+                                  <div
+                                    key={f.key}
+                                    className="flex items-baseline justify-between gap-3"
+                                  >
+                                    <span className="text-[var(--bento-muted)] shrink-0">
+                                      {f.label}
+                                    </span>
+                                    <span className="text-[var(--bento-text)] font-medium truncate text-right">
+                                      {fieldValues[f.key]}
+                                    </span>
+                                  </div>
+                                ))}
+                              </div>
+                            ) : (
+                              <div className="space-y-3 pt-1">
+                                {prefilledFields.map(renderField)}
+                              </div>
+                            )}
+                          </div>
+                        )}
+
+                        <div className="space-y-3">
+                          <div className="font-bold text-[var(--bento-text)]">
+                            Document-Specific Details
+                          </div>
+                          {specificFields.length > 0 ? (
+                            specificFields.map(renderField)
+                          ) : (
+                            <p className="text-[11px] text-[var(--bento-muted)]">
+                              All required fields were prefilled from your Artist DNA. Review and confirm above before submitting.
+                            </p>
+                          )}
+                        </div>
+
+                        <p className="text-[11px] text-[var(--bento-subtle)] border-l-2 border-[var(--bento-border)] pl-3 leading-relaxed">
+                          Artist DNA prefills general artist details only. Legal identity, ownership, rights, publishing splits, terms, and signatures are never invented or assumed—confirm them directly for each document.
+                        </p>
+                      </>
+                    );
+                  })()}
 
                   <div className="space-y-1 pt-2 border-t border-[var(--bento-border)]">
                     <label className="block font-semibold text-[var(--bento-text)]">

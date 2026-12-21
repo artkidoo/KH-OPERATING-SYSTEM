@@ -352,9 +352,8 @@ describe("PHASE 3 — WORKSPACE FINALIZATION, DOCUMENTS, MEMBERSHIP, RBAC & KH C
     assert.equal(docsSrc.includes("Custom Request"), false, "Must remove obsolete Custom Request button");
     assert.equal(docsSrc.includes("Browse Document Gallery"), false, "Must remove obsolete tab button");
     assert.ok(
-      docsSrc.includes("Contracts & Splits") &&
-        docsSrc.includes("Clearances & Rights") &&
-        docsSrc.includes("Release & Press")
+      docsSrc.includes("Contracts & Rights") &&
+        docsSrc.includes("Press Kits")
     );
 
     const membershipSrc = fs.readFileSync(

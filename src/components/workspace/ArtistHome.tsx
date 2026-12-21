@@ -8,9 +8,11 @@ import {
 import {
   ArrowRight,
   Calendar,
+  Compass,
   Disc3,
   Fingerprint,
   Plus,
+  Sparkles,
 } from "lucide-react";
 
 import type {
@@ -21,7 +23,6 @@ import type {
 import { BrandLogoPreloader } from "../skeletons/ModuleSkeletons";
 import { computeFactualReleaseReadiness } from "../../utils/releaseOperations";
 import { AttentionBeacon } from "./AttentionBeacon";
-import { ArtistGrowthCommandCenter } from "./ArtistGrowthCommandCenter";
 
 type CatalogProductItem = {
   id: string;
@@ -75,7 +76,6 @@ export function ArtistHome({
 }) {
   const {
     releases,
-    projects,
     assets,
     artistDNA: contextArtistDNA,
     loadArtistDNA,
@@ -249,11 +249,6 @@ export function ArtistHome({
       onClick: () => handleNavigateTarget("releases", "creative", currentRelease.id),
     };
   }, [currentRelease, coverStatus, featuredCoverResolution.canonicalUrl, handleNavigateTarget]);
-
-  const activeProjectsList = useMemo(
-    () => projects.filter((p) => p.status !== "completed").slice(0, 3),
-    [projects]
-  );
 
   return (
     <div className="workspace-page max-w-6xl mx-auto space-y-6">
@@ -527,14 +522,19 @@ export function ArtistHome({
         )}
       </section>
 
-      {/* 3. FOCUSED COMMAND STRIP (Attention, Evergreen Summary & Opportunity Highlight) */}
-      <section aria-label="Workspace Command Center" className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        {/* Card A: Evergreen Content Engine Shortcut (No duplicate 8-card grid!) */}
+      {/* 3. FOCUSED COMMAND STRIP (Evergreen Content Engine & Opportunity Highlight) */}
+      <section aria-label="Workspace Command Center" className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        {/* Card A: Evergreen Content Engine Shortcut */}
         <div className="bento-card p-5 flex flex-col justify-between gap-4">
-          <div className="space-y-1.5">
-            <p className="font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-[var(--accent-pill-text)]">
-              Creative Dept
-            </p>
+          <div className="space-y-2">
+            <div className="flex items-center gap-2.5">
+              <span className="w-8 h-8 rounded-xl bg-[var(--accent-light)] border border-[var(--accent-border)] text-[var(--accent-pill-text)] flex items-center justify-center shrink-0">
+                <Sparkles className="w-4 h-4" />
+              </span>
+              <p className="font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-[var(--accent-pill-text)]">
+                Creative Dept
+              </p>
+            </div>
             <h2 className="font-['Space_Grotesk'] text-base font-bold text-[var(--bento-text)]">
               Evergreen Content Engine
             </h2>
@@ -560,37 +560,17 @@ export function ArtistHome({
           </button>
         </div>
 
-        {/* Card B: Active Work & Approvals Shortcut (No duplicate asset lists!) */}
+        {/* Card B: Single Relevant Opportunity Highlight */}
         <div className="bento-card p-5 flex flex-col justify-between gap-4">
-          <div className="space-y-1.5">
-            <p className="font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-[var(--accent-pill-text)]">
-              My Work
-            </p>
-            <h2 className="font-['Space_Grotesk'] text-base font-bold text-[var(--bento-text)]">
-              Work Desk &amp; Approvals
-            </h2>
-            <p className="text-xs text-[var(--bento-muted)] leading-relaxed">
-              {activeProjectsList.length > 0
-                ? `${activeProjectsList.length} active project${activeProjectsList.length === 1 ? "" : "s"} in motion. Review studio proofs and non-release deliverables.`
-                : "Track studio requests, proofs, feedback, and non-release delivered assets in one place."}
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => handleNavigateTarget("my-work")}
-            className="w-full inline-flex items-center justify-between rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] hover:border-[var(--accent-border)] px-3.5 py-2.5 text-xs font-bold text-[var(--bento-text)] cursor-pointer transition-colors"
-          >
-            <span>Open Work Desk</span>
-            <ArrowRight className="w-3.5 h-3.5 shrink-0" />
-          </button>
-        </div>
-
-        {/* Card C: Single Relevant Opportunity Highlight (Canonical home stays in Creative Dept) */}
-        <div className="bento-card p-5 flex flex-col justify-between gap-4">
-          <div className="space-y-1.5">
-            <p className="font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-[var(--accent-pill-text)]">
-              Opportunity Highlight
-            </p>
+          <div className="space-y-2">
+            <div className="flex items-center gap-2.5">
+              <span className="w-8 h-8 rounded-xl bg-[var(--accent-light)] border border-[var(--accent-border)] text-[var(--accent-pill-text)] flex items-center justify-center shrink-0">
+                <Compass className="w-4 h-4" />
+              </span>
+              <p className="font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-[var(--accent-pill-text)]">
+                Opportunity Highlight
+              </p>
+            </div>
             {opportunities[0] ? (
               <>
                 <h2 className="font-['Space_Grotesk'] text-base font-bold text-[var(--bento-text)] line-clamp-1">
@@ -623,35 +603,6 @@ export function ArtistHome({
         </div>
       </section>
 
-      {/* 4. QUICK DESTINATION SHORTCUTS */}
-      <section aria-label="Workspace Shortcuts" className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-        {[
-          { label: "Releases", sub: `${activeReleases.length} active`, target: "releases" },
-          { label: "Library", sub: "Non-release files", target: "library" },
-          { label: "Documents", sub: "Contracts & press", target: "documents" },
-          { label: "Membership", sub: "Plan & access", target: "membership" },
-        ].map((item) => (
-          <button
-            key={item.target}
-            type="button"
-            onClick={() => handleNavigateTarget(item.target)}
-            className="bento-card p-3.5 text-left hover:border-[var(--accent-border)] transition-colors cursor-pointer space-y-0.5"
-          >
-            <p className="text-xs font-bold text-[var(--bento-text)] flex items-center justify-between">
-              <span>{item.label}</span>
-              <ArrowRight className="w-3 h-3 text-[var(--bento-subtle)]" />
-            </p>
-            <p className="font-mono text-[10px] text-[var(--bento-subtle)]">{item.sub}</p>
-          </button>
-        ))}
-      </section>
-
-      {/* 5. CONNECTED GROWTH & CAREER ECOSYSTEM */}
-      <ArtistGrowthCommandCenter
-        onNotify={onNotify}
-        onNavigateTarget={handleNavigateTarget}
-      />
-
       {/* Fast Logo Preloader for Cold Hydrate */}
       {initialLoading && !currentRelease && catalogProducts.length === 0 && (
         <BrandLogoPreloader compact label="Loading Artist Home" delayMs={80} />
@@ -660,4 +611,3 @@ export function ArtistHome({
   );
 }
 export default ArtistHome;
-

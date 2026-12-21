@@ -10,6 +10,11 @@ import {
   AdminProductionCampaignEntry,
   PromoPackDetails,
   PromoPackPostKey,
+  PromoPackPostItem,
+  CampaignDeliverableItem,
+  AudioSectionPreset,
+  MotionPreset,
+  ImageCropMode,
   ReleasePromoPack,
   ArtistReleasePlan,
   ReleaseAiRecommendations,
@@ -454,8 +459,9 @@ export async function apiRequest<T>(endpoint: string, options: RequestInit = {})
     }
 
     const cacheKey = `${token || "anon"}:${endpoint}`;
+    const skipClientCache = options.cache === "no-store";
     // Attach If-None-Match if we have a valid cached entry for conditional GET
-    if (isGet && clientEtagCache.has(cacheKey)) {
+    if (isGet && !skipClientCache && clientEtagCache.has(cacheKey)) {
       const cached = clientEtagCache.get(cacheKey)!;
       if (cached.etag && !headers["If-None-Match"]) {
         headers["If-None-Match"] = cached.etag;
@@ -491,8 +497,19 @@ export async function apiRequest<T>(endpoint: string, options: RequestInit = {})
       if (cached && cached.data !== undefined) {
         return cached.data as T;
       }
-      // If 304 was returned without a cached body, do NOT fabricate empty data.
-      throw new Error(`HTTP 304 Not Modified received without cached client data for ${endpoint}`);
+      // Retry once without If-None-Match if browser returned 304 after client cache invalidation
+      const freshHeaders = { ...headers };
+      delete freshHeaders["If-None-Match"];
+      response = await fetch(endpoint, {
+        ...options,
+        cache: "no-store",
+        headers: freshHeaders,
+      });
+      if (response.status === 304) {
+        throw new Error(
+          `HTTP 304 Not Modified received without cached client data for ${endpoint}`
+        );
+      }
     }
 
     if (!response.ok) {
@@ -524,7 +541,7 @@ export async function apiRequest<T>(endpoint: string, options: RequestInit = {})
     }
 
     // Cache successful GET response if ETag header is present
-    if (isGet) {
+    if (isGet && !skipClientCache) {
       const etagHeader = response.headers.get("ETag");
       if (etagHeader) {
         clientEtagCache.set(cacheKey, {
@@ -1431,26 +1448,6 @@ export const api = {
       );
     },
 
-    getDistributionReadiness: async (
-      workspaceId: string,
-      releaseId: string,
-      profileId?: string
-    ) => {
-      const qs = profileId ? `?profile=${encodeURIComponent(profileId)}` : "";
-      return request<{
-        report: import("../types").ReleaseDistributionReadinessReport;
-        permissions: { canEditRelease: boolean; canManageRights: boolean };
-      }>(
-        `/api/workspaces/${encodeURIComponent(workspaceId)}/releases/${encodeURIComponent(releaseId)}/distribution-readiness${qs}`
-      );
-    },
-
-    getDistributionProfiles: async (workspaceId: string) => {
-      return request<{ profiles: import("../types").DistributorRequirementProfile[] }>(
-        `/api/workspaces/${encodeURIComponent(workspaceId)}/distribution/profiles`
-      );
-    },
-
     reschedule: async (workspaceId: string, releaseId: string, releaseDate: string) => {
       return request<{ release: Release }>(
         `/api/workspaces/${encodeURIComponent(workspaceId)}/releases/${encodeURIComponent(releaseId)}/reschedule`,
@@ -1624,6 +1621,76 @@ export const api = {
     ) => {
       const url = `/api/workspaces/${encodeURIComponent(workspaceId)}/releases/${encodeURIComponent(releaseId)}/promo-pack/${encodeURIComponent(postKey)}/export`;
       await downloadAuthorizedFile(url, `${releaseId}_${postKey}_1080x1080.png`);
+    },
+
+    downloadPromoPackPostMp4: async (
+      workspaceId: string,
+      releaseId: string,
+      postKey: PromoPackPostKey | string
+    ) => {
+      const url = `/api/workspaces/${encodeURIComponent(workspaceId)}/releases/${encodeURIComponent(releaseId)}/promo-pack/${encodeURIComponent(postKey)}/export?format=mp4`;
+      await downloadAuthorizedFile(url, `${releaseId}_${postKey}_motion.mp4`);
+    },
+
+    renderCampaignDeliverableMotion: async (
+      workspaceId: string,
+      releaseId: string,
+      deliverableKey: string,
+      payload: {
+        audioSection?: AudioSectionPreset;
+        startSeconds?: number;
+        durationSeconds?: number;
+        motionPreset?: MotionPreset;
+        imageCropMode?: ImageCropMode;
+        showWaveform?: boolean;
+        variantId?: string;
+        overrides?: {
+          themeMode?: "dna" | "obsidian" | "ivory";
+          accentColor?: string;
+          primaryColor?: string;
+          headline?: string;
+          releaseDate?: string;
+          cta?: string;
+        };
+      }
+    ) => {
+      return request<{
+        success: boolean;
+        campaignPackage: ReleaseCampaignPackage;
+        deliverable: CampaignDeliverableItem;
+      }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/releases/${encodeURIComponent(releaseId)}/campaign-kit/${encodeURIComponent(deliverableKey)}/render-motion`,
+        {
+          method: "POST",
+          body: JSON.stringify(payload),
+        }
+      );
+    },
+
+    renderPromoPackPostMotion: async (
+      workspaceId: string,
+      releaseId: string,
+      postKey: PromoPackPostKey | string,
+      payload: {
+        audioSection?: AudioSectionPreset;
+        startSeconds?: number;
+        durationSeconds?: number;
+        motionPreset?: MotionPreset;
+        imageCropMode?: ImageCropMode;
+        showWaveform?: boolean;
+      }
+    ) => {
+      return request<{
+        success: boolean;
+        campaignPackage: ReleaseCampaignPackage;
+        post: PromoPackPostItem;
+      }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/releases/${encodeURIComponent(releaseId)}/promo-pack/${encodeURIComponent(postKey)}/render-motion`,
+        {
+          method: "POST",
+          body: JSON.stringify(payload),
+        }
+      );
     },
 
     uploadMasterAudio: (
@@ -3256,39 +3323,46 @@ export const api = {
         const q = params.toString();
         if (q) url += `?${q}`;
       }
-      return request<{ notifications: NotificationItem[] }>(url, options?.signal ? { signal: options.signal } : {});
+      return request<{ notifications: NotificationItem[]; unreadCount?: number }>(url, {
+        cache: "no-store",
+        ...(options?.signal ? { signal: options.signal } : {}),
+      });
     },
 
     markNotificationRead: async (workspaceId: string, notifId: string) => {
-      invalidateClientCache((k) => k.includes("/workflow/notifications") || k.includes("/notifications"));
-      return request<{ success: boolean }>(
+      const res = await request<{ success: boolean }>(
         `/api/workspaces/${encodeURIComponent(workspaceId)}/workflow/notifications/${encodeURIComponent(notifId)}/read`,
         { method: "POST" }
       );
+      invalidateClientCache((k) => k.includes("/workflow/notifications") || k.includes("/notifications"));
+      return res;
     },
 
     markNotificationResolved: async (workspaceId: string, notifId: string) => {
-      invalidateClientCache((k) => k.includes("/workflow/notifications") || k.includes("/notifications"));
-      return request<{ success: boolean; notification: NotificationItem }>(
+      const res = await request<{ success: boolean; notification: NotificationItem }>(
         `/api/workspaces/${encodeURIComponent(workspaceId)}/workflow/notifications/${encodeURIComponent(notifId)}/resolve`,
         { method: "POST" }
       );
+      invalidateClientCache((k) => k.includes("/workflow/notifications") || k.includes("/notifications"));
+      return res;
     },
 
     markAllNotificationsRead: async (workspaceId: string) => {
-      invalidateClientCache((k) => k.includes("/workflow/notifications") || k.includes("/notifications"));
-      return request<{ success: boolean; count: number }>(
+      const res = await request<{ success: boolean; count: number }>(
         `/api/workspaces/${encodeURIComponent(workspaceId)}/workflow/notifications/mark-all-read`,
         { method: "POST" }
       );
+      invalidateClientCache((k) => k.includes("/workflow/notifications") || k.includes("/notifications"));
+      return res;
     },
 
     dismissAllNotifications: async (workspaceId: string) => {
-      invalidateClientCache((k) => k.includes("/workflow/notifications") || k.includes("/notifications"));
-      return request<{ success: boolean; count: number }>(
+      const res = await request<{ success: boolean; count: number }>(
         `/api/workspaces/${encodeURIComponent(workspaceId)}/workflow/notifications/dismiss-all`,
         { method: "POST" }
       );
+      invalidateClientCache((k) => k.includes("/workflow/notifications") || k.includes("/notifications"));
+      return res;
     },
 
     getDeadlines: async (workspaceId: string) => {
@@ -3844,18 +3918,19 @@ export const api = {
       list: async (options?: { signal?: AbortSignal }) => {
         return request<{ success: boolean; notifications: AdminNotificationItem[]; unreadCount: number }>(
           "/api/admin/notifications",
-          { signal: options?.signal }
+          { cache: "no-store", ...(options?.signal ? { signal: options.signal } : {}) }
         );
       },
       markRead: async (payload: { ids?: string[]; all?: boolean }) => {
-        invalidateClientCache((k) => k.includes("/admin/notifications"));
-        return request<{ success: boolean; unreadCount: number }>(
+        const res = await request<{ success: boolean; unreadCount: number }>(
           "/api/admin/notifications/read",
           {
             method: "POST",
             body: JSON.stringify(payload),
           }
         );
+        invalidateClientCache((k) => k.includes("/admin/notifications"));
+        return res;
       },
       getHealth: async () => {
         return request<{ success: boolean; health: any; outboxRecords: any[] }>(
@@ -4633,11 +4708,6 @@ export const api = {
     getPublicReleaseBySlug: async (slug: string) => {
       return request<{ success: boolean; release: any }>(
         `/api/public/releases/${encodeURIComponent(slug)}`
-      );
-    },
-    getPublicReleasePressKit: async (slug: string) => {
-      return request<{ success: boolean; pressKit: any }>(
-        `/api/public/releases/${encodeURIComponent(slug)}/press-kit`
       );
     },
     getPublicBrandBySlug: async (slug: string) => {
@@ -7192,166 +7262,6 @@ export const api = {
       return request<{ success: boolean; drafts: ContentItem[] }>(
         `/api/workspaces/${encodeURIComponent(workspaceId)}/connected-music/releases/${encodeURIComponent(releaseId)}/campaign-drafts`,
         { method: "POST" }
-      );
-    },
-  },
-
-  releaseDistribution: {
-    getProviders: async (workspaceId: string) => {
-      return request<{
-        success: boolean;
-        providers: import("../types").DistributorProviderStatusView[];
-        requirements: Array<{ envVar: string; label: string; required: boolean; description: string }>;
-      }>(`/api/workspaces/${encodeURIComponent(workspaceId)}/distribution/providers`);
-    },
-
-    getReleaseDistribution: async (workspaceId: string, releaseId: string, profile?: string) => {
-      const qs = profile ? `?profile=${encodeURIComponent(profile)}` : "";
-      return request<{
-        success: boolean;
-        distribution: {
-          releaseId: string;
-          distributionStatus: string;
-          readinessStage: import("../utils/releaseOperations").DistributionReadinessStage;
-          distributionPath: string;
-          distributionProviderId: string;
-          distributionExternalId: string | null;
-          distributionSubmittedAt: string | null;
-          distributionScheduledFor: string | null;
-          distributionLastError: string | null;
-          blockingReasons: string[];
-          provider: import("../types").DistributorProviderStatusView;
-          providers: import("../types").DistributorProviderStatusView[];
-          latestSubmission: import("../types").DistributionSubmissionView | null;
-          submissions: import("../types").DistributionSubmissionView[];
-          events: import("../types").DistributionEventView[];
-          report: import("../types").ReleaseDistributionReadinessReport;
-        };
-      }>(
-        `/api/workspaces/${encodeURIComponent(workspaceId)}/releases/${encodeURIComponent(releaseId)}/distribution${qs}`
-      );
-    },
-
-    prepareSubmission: async (workspaceId: string, releaseId: string, payload?: { providerId?: string; profileId?: string }) => {
-      return request<{
-        success: boolean;
-        reused: boolean;
-        submission: import("../types").DistributionSubmissionView;
-        readinessStage: import("../utils/releaseOperations").DistributionReadinessStage;
-      }>(
-        `/api/workspaces/${encodeURIComponent(workspaceId)}/releases/${encodeURIComponent(releaseId)}/distribution/prepare`,
-        { method: "POST", body: JSON.stringify(payload || {}) }
-      );
-    },
-
-    submitRelease: async (workspaceId: string, releaseId: string, payload?: { providerId?: string; profileId?: string }) => {
-      return request<{
-        success: boolean;
-        deduplicated: boolean;
-        submission: import("../types").DistributionSubmissionView;
-      }>(
-        `/api/workspaces/${encodeURIComponent(workspaceId)}/releases/${encodeURIComponent(releaseId)}/distribution/submit`,
-        { method: "POST", body: JSON.stringify(payload || {}) }
-      );
-    },
-
-    retrySubmission: async (workspaceId: string, releaseId: string, submissionId?: string) => {
-      return request<{
-        success: boolean;
-        deduplicated: boolean;
-        submission: import("../types").DistributionSubmissionView;
-      }>(
-        `/api/workspaces/${encodeURIComponent(workspaceId)}/releases/${encodeURIComponent(releaseId)}/distribution/retry`,
-        { method: "POST", body: JSON.stringify({ submissionId }) }
-      );
-    },
-
-    getPressKit: async (workspaceId: string, releaseId: string) => {
-      return request<{
-        success: boolean;
-        config: import("../types").ReleasePressKitConfig;
-        publicReleaseEnabled: boolean;
-        publicSlug: string | null;
-        availablePromoAssets: Array<{ key: string; label: string; url: string; width?: number; height?: number }>;
-        preview: any;
-      }>(
-        `/api/workspaces/${encodeURIComponent(workspaceId)}/releases/${encodeURIComponent(releaseId)}/press-kit`
-      );
-    },
-
-    updatePressKit: async (
-      workspaceId: string,
-      releaseId: string,
-      config: Partial<import("../types").ReleasePressKitConfig>
-    ) => {
-      return request<{
-        success: boolean;
-        config: import("../types").ReleasePressKitConfig;
-        publicReleaseEnabled: boolean;
-        publicSlug: string | null;
-        availablePromoAssets: Array<{ key: string; label: string; url: string; width?: number; height?: number }>;
-        preview: any;
-      }>(
-        `/api/workspaces/${encodeURIComponent(workspaceId)}/releases/${encodeURIComponent(releaseId)}/press-kit`,
-        { method: "PUT", body: JSON.stringify(config) }
-      );
-    },
-
-    getIntelligence: async (workspaceId: string, releaseId: string) => {
-      return request<{
-        success: boolean;
-        intelligence: import("../types").ReleasePostReleaseIntelligence;
-      }>(
-        `/api/workspaces/${encodeURIComponent(workspaceId)}/releases/${encodeURIComponent(releaseId)}/intelligence`
-      );
-    },
-
-    adminGetOverview: async () => {
-      return request<{
-        success: boolean;
-        summary: {
-          totalReleases: number;
-          stageCounts: Record<string, number>;
-          totalSubmissions: number;
-          failedSubmissions: number;
-          pressKitsEnabled: number;
-          publicSmartLinksEnabled: number;
-        };
-        providers: import("../types").DistributorProviderStatusView[];
-        releases: Array<{
-          id: string;
-          workspaceId: string;
-          workspaceName: string;
-          title: string;
-          artistName: string;
-          releaseType: string;
-          releaseDate: string;
-          distributionStatus: string;
-          readinessStage: string;
-          blockingCount: number;
-          publicEnabled: boolean;
-          publicSlug?: string;
-          pressKitEnabled: boolean;
-          distributionProviderId?: string;
-          distributionExternalId?: string;
-          distributionLastError?: string;
-          latestSubmissionId?: string;
-          latestSubmissionStatus?: string;
-          latestSubmissionRetryable?: boolean;
-          updatedAt: string;
-        }>;
-        recentEvents: import("../types").DistributionEventView[];
-      }>("/api/admin/distribution/overview");
-    },
-
-    adminRetrySubmission: async (releaseId: string, submissionId?: string) => {
-      return request<{
-        success: boolean;
-        deduplicated: boolean;
-        submission: import("../types").DistributionSubmissionView;
-      }>(
-        `/api/admin/releases/${encodeURIComponent(releaseId)}/distribution/retry`,
-        { method: "POST", body: JSON.stringify({ submissionId }) }
       );
     },
   },

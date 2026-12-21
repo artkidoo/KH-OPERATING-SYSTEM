@@ -6,7 +6,6 @@ import {
   Clock,
   Copy,
   Download,
-  Edit3,
   Eye,
   FileText,
   Film,
@@ -14,6 +13,7 @@ import {
   Layers,
   Loader2,
   Palette,
+  Play,
   RotateCcw,
   Share2,
   ShieldCheck,
@@ -25,7 +25,6 @@ import { api, getStoredToken } from "../../services/api";
 import { useWorkspace } from "../../context/WorkspaceContext";
 import {
   CampaignDeliverableItem,
-  PromoPackDetails,
   PromoPackPostItem,
   Release,
   ReleaseCampaignPackage,
@@ -38,33 +37,12 @@ import {
   resolveSafeTimezone,
 } from "../../utils/releaseOperations";
 
-const ARTIST_PROMO_FIELDS: Array<{ key: keyof PromoPackDetails; label: string; placeholder: string }> = [
-  { key: "gigTitle", label: "Next Gig Headline", placeholder: "Show or event headline" },
-  { key: "gigVenue", label: "Gig Venue Name", placeholder: "Confirmed venue" },
-  { key: "gigCity", label: "Gig City", placeholder: "City" },
-  { key: "gigDate", label: "Gig Date", placeholder: "e.g. FRI NOV 28" },
-  { key: "gigDoorsTime", label: "Doors / Set Time", placeholder: "e.g. DOORS 8PM" },
-  { key: "ticketUrl", label: "Ticket Link", placeholder: "tickets link" },
-  { key: "clubName", label: "Nightclub / Venue", placeholder: "Confirmed club" },
-  { key: "clubCity", label: "Club City", placeholder: "City" },
-  { key: "clubDate", label: "Club Night Date", placeholder: "e.g. SAT DEC 06" },
-  { key: "clubTime", label: "Club Set Time", placeholder: "e.g. 11:30 PM – 2:00 AM" },
-  { key: "tourTitle", label: "Weekend Tour Title", placeholder: "Weekend run title" },
-  { key: "tourDatesSummary", label: "Weekend Tour Dates", placeholder: "e.g. DEC 12 – 14" },
-  { key: "tourCities", label: "Tour Cities", placeholder: "e.g. Abuja • Accra • Lagos" },
-  { key: "bookingEmail", label: "Booking Email", placeholder: "bookings@..." },
-  { key: "bookingPhone", label: "Booking Phone / WhatsApp", placeholder: "Direct rep phone" },
-  { key: "bookingAgent", label: "Management / Agent", placeholder: "Agent or rep" },
-  { key: "downloadUrl", label: "Mixtape / Download URL", placeholder: "Official download / smart link" },
-  { key: "listeningPartyVenue", label: "Listening Party Venue", placeholder: "Venue or stream" },
-  { key: "listeningPartyDate", label: "Listening Party Date", placeholder: "e.g. THU NOV 20" },
-  { key: "listeningPartyTime", label: "Listening Party Time", placeholder: "e.g. 7:00 PM" },
-  { key: "listeningPartyRsvp", label: "Listening Party RSVP", placeholder: "RSVP link or note" },
-  { key: "socialHandle", label: "Official @Handle", placeholder: "@artistname" },
-  { key: "recapHeadline", label: "Recap Headline", placeholder: "Real milestone headline" },
-  { key: "recapVenueOrCity", label: "Recap Venue / City", placeholder: "City or venue" },
-  { key: "recapSubline", label: "Recap Highlight Note", placeholder: "Authentic story note" },
-];
+function formatSecondsTimecode(sec: number): string {
+  const safe = Math.max(0, Math.floor(sec));
+  const m = Math.floor(safe / 60);
+  const s = safe % 60;
+  return `${m}:${String(s).padStart(2, "0")}`;
+}
 
 export function ReleaseCampaignKitPanel({
   workspaceId,
@@ -81,14 +59,17 @@ export function ReleaseCampaignKitPanel({
   const [pkg, setPkg] = useState<ReleaseCampaignPackage | null>(
     release.campaignPackage || null
   );
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !release.campaignPackage);
   const [requesting, setRequesting] = useState(false);
   const [setupError, setSetupError] = useState<string | null>(null);
+  const [prepSecondsRemaining, setPrepSecondsRemaining] = useState(20);
   const autoSetupAttempted = useRef(false);
   const callbacksRef = useRef({ onNotify, onUpdated });
   callbacksRef.current = { onNotify, onUpdated };
   const [viewMode, setViewMode] = useState<"kit" | "promo_pack">("kit");
-  const [stageFilter, setStageFilter] = useState<"all" | "pre_release" | "launch" | "post_release" | "streaming_motion">("all");
+  const [stageFilter, setStageFilter] = useState<
+    "pre_release" | "launch" | "streaming_motion" | "post_release"
+  >("pre_release");
   const [showPostedHistory, setShowPostedHistory] = useState(false);
   const [selectedVariantByKey, setSelectedVariantByKey] = useState<Record<string, string>>({});
   const [captionPlatformByKey, setCaptionPlatformByKey] = useState<Record<string, string>>({});
@@ -111,9 +92,6 @@ export function ReleaseCampaignKitPanel({
   >({});
   const [exportingZip, setExportingZip] = useState(false);
   const [previewPromoPost, setPreviewPromoPost] = useState<PromoPackPostItem | null>(null);
-  const [showPromoDetails, setShowPromoDetails] = useState(false);
-  const [savingPromoDetails, setSavingPromoDetails] = useState(false);
-  const [promoDetailsForm, setPromoDetailsForm] = useState<PromoPackDetails>({});
 
   const dnaAccentHex = useMemo(() => {
     const raw =
@@ -171,10 +149,6 @@ export function ReleaseCampaignKitPanel({
       });
     };
   }, []);
-
-  useEffect(() => {
-    setPromoDetailsForm(pkg?.promoPack?.promoDetails || {});
-  }, [pkg?.promoPack?.updatedAt]);
 
   useEffect(() => {
     if (artistDNA?.timezone) {
@@ -250,8 +224,22 @@ export function ReleaseCampaignKitPanel({
     release.coverStatus !== "approved" &&
     release.coverStatus !== "delivered";
 
+  const isPreparingKit = !pkg && (loading || requesting) && !setupError && !isCoverPending;
+
+  useEffect(() => {
+    if (!isPreparingKit) {
+      setPrepSecondsRemaining(20);
+      return;
+    }
+    setPrepSecondsRemaining(requesting ? 18 : 12);
+    const id = window.setInterval(() => {
+      setPrepSecondsRemaining((prev) => (prev > 0 ? prev - 1 : 0));
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [isPreparingKit, requesting]);
+
   const loadCampaignKit = useCallback(async () => {
-    setLoading(true);
+    setLoading((prev) => (pkg ? false : true));
     try {
       const res = await api.releases.getCampaignKit(workspaceId, release.id);
       const existingPackage = res.campaignPackage || null;
@@ -387,7 +375,7 @@ export function ReleaseCampaignKitPanel({
     }
   };
 
-  const handleSharePromo = async (post: PromoPackPostItem) => {
+  const handleSharePromo = async (post: PromoPackPostItem, preferredFormat?: "png" | "mp4") => {
     const canonical = resolveCanonicalReleaseLinks(release);
     const captionPack = formatPlatformCaptionPack({
       deliverableTitle: post.title,
@@ -403,13 +391,18 @@ export function ReleaseCampaignKitPanel({
     const shareText = `${captionPack.platformCaptions.instagram}\n\n${captionPack.hashtags.join(" ")}`.trim();
     setSharingKey(post.key);
     try {
+      const useMp4 =
+        preferredFormat === "mp4" ||
+        (preferredFormat !== "png" && post.videoStatus === "rendered_mp4");
+      const fmt = useMp4 ? "mp4" : "png";
+      const mime = useMp4 ? "video/mp4" : "image/png";
       const exportUrl = `/api/workspaces/${encodeURIComponent(workspaceId)}/releases/${encodeURIComponent(
         release.id
-      )}/promo-pack/${encodeURIComponent(post.key)}/export`;
+      )}/promo-pack/${encodeURIComponent(post.key)}/export?format=${fmt}`;
       const file = await fetchAssetFile(
         exportUrl,
-        `${release.title.replace(/[^a-z0-9]+/gi, "_")}_${post.key}.png`,
-        "image/png"
+        `${release.title.replace(/[^a-z0-9]+/gi, "_")}_${post.key}.${fmt}`,
+        mime
       );
       const outcome = await performNativeAssetShare({
         title: `${release.title} — ${post.title}`,
@@ -419,11 +412,11 @@ export function ReleaseCampaignKitPanel({
       });
       if (outcome.cancelled) return;
       if (outcome.method === "native_file") {
-        onNotify("Opened native share sheet with 1080×1080 poster.", "success");
+        onNotify(`Opened native share sheet with ${useMp4 ? "Motion MP4 reel" : "1080×1080 poster"}.`, "success");
         return;
       }
       await handleCopy(shareText, "Promo caption & hashtags", `share_${post.key}`);
-      await handleDownloadPromo("post", post);
+      await handleDownloadPromo(useMp4 ? "post_mp4" : "post", post);
     } finally {
       setSharingKey(null);
     }
@@ -483,17 +476,19 @@ export function ReleaseCampaignKitPanel({
           : undefined;
       await api.releases.downloadCampaignZipExport(workspaceId, release.id, {
         stage: stageFilter,
-        includeAllFormats: stageFilter !== "all",
+        includeAllFormats: true,
         overrides: {
           themeMode: posterThemeMode !== "dna" ? posterThemeMode : undefined,
           accentColor,
         },
       });
-      const label =
-        stageFilter === "all"
-          ? "Full campaign kit ZIP"
-          : `${stageFilter.replace(/_/g, " ")} ZIP pack (all 3 formats)`;
-      onNotify(`Downloaded ${label}.`, "success");
+      const stageLabels: Record<typeof stageFilter, string> = {
+        pre_release: "Pre-Release",
+        launch: "Release Day",
+        streaming_motion: "Streaming & Motion",
+        post_release: "Post-Release",
+      };
+      onNotify(`Downloaded ${stageLabels[stageFilter]} ZIP pack (all 3 formats).`, "success");
     } catch (err: any) {
       onNotify(err?.message || "Failed to export ZIP archive", "error");
     } finally {
@@ -501,24 +496,8 @@ export function ReleaseCampaignKitPanel({
     }
   };
 
-  const handleSavePromoDetails = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSavingPromoDetails(true);
-    try {
-      const res = await api.releases.updatePromoPackDetails(workspaceId, release.id, promoDetailsForm);
-      setPkg(res.campaignPackage);
-      setShowPromoDetails(false);
-      onNotify("Updated show & promo details across all 10 1080×1080 designs.", "success");
-      await onUpdated?.();
-    } catch (err: any) {
-      onNotify(err?.message || "Failed to update promo pack details", "error");
-    } finally {
-      setSavingPromoDetails(false);
-    }
-  };
-
   const handleDownloadPromo = async (
-    kind: "contact_sheet" | "post",
+    kind: "contact_sheet" | "post" | "post_mp4",
     post?: PromoPackPostItem
   ) => {
     const dlKey = `artist_promo_${kind}_${post?.key || "all"}`;
@@ -527,6 +506,9 @@ export function ReleaseCampaignKitPanel({
       if (kind === "contact_sheet") {
         await api.releases.downloadPromoPackContactSheet(workspaceId, release.id);
         onNotify("Downloaded 10-Post Promo Pack Contact Sheet PNG.", "success");
+      } else if (post && kind === "post_mp4") {
+        await api.releases.downloadPromoPackPostMp4(workspaceId, release.id, post.key);
+        onNotify(`Downloaded #${post.index} ${post.title} (Motion MP4 Reel).`, "success");
       } else if (post) {
         await api.releases.downloadPromoPackPostPng(workspaceId, release.id, post.key);
         onNotify(`Downloaded #${post.index} ${post.title} (1080×1080 PNG).`, "success");
@@ -543,30 +525,95 @@ export function ReleaseCampaignKitPanel({
     return [...pkg.deliverables].sort((a, b) => a.scheduledDate.localeCompare(b.scheduledDate));
   }, [pkg]);
 
-  const activeDeliverables = useMemo(
-    () =>
-      deliverables.filter((d) => {
-        if (d.artistStatus === "posted") return false;
-        if (stageFilter !== "all") {
-          const st = (d.stage || "").toLowerCase();
-          if (stageFilter === "pre_release" && !st.includes("pre")) return false;
-          if (stageFilter === "launch" && !st.includes("launch") && !st.includes("release_day")) return false;
-          if (stageFilter === "post_release" && !st.includes("post")) return false;
-          if (stageFilter === "streaming_motion") {
-            const k = (d.key || "").toLowerCase();
-            const isStreamingMotion =
-              k.includes("spotify_canvas") ||
-              k.includes("apple_music_motion") ||
-              k.includes("visualizer") ||
-              k.includes("streaming") ||
-              d.videoStatus === "rendered_mp4";
-            if (!isStreamingMotion) return false;
-          }
-        }
-        return true;
-      }),
-    [deliverables, stageFilter]
+  const matchesStage = useCallback(
+    (
+      d: CampaignDeliverableItem,
+      stage: "pre_release" | "launch" | "streaming_motion" | "post_release"
+    ): boolean => {
+      const st = (d.stage || "").toLowerCase();
+      if (stage === "pre_release") return st.includes("pre") || st.includes("foundation");
+      if (stage === "launch") return st.includes("launch") || st.includes("release_day");
+      if (stage === "post_release") return st.includes("post");
+      const k = (d.key || "").toLowerCase();
+      return (
+        k === "spotify_canvas_vertical_loop" ||
+        k === "apple_music_motion_artwork" ||
+        k === "visualizer_short_loop" ||
+        k === "streaming_canvas_banners" ||
+        k === "youtube_visualizer_thumb"
+      );
+    },
+    []
   );
+
+  const getPriorityRank = useCallback(
+    (
+      d: CampaignDeliverableItem,
+      stage: "pre_release" | "launch" | "streaming_motion" | "post_release"
+    ): number => {
+      const baseKey = (d.key || "").toLowerCase().replace(/_slide_\d+$/, "");
+      const map: Record<string, number> =
+        stage === "streaming_motion"
+          ? {
+              spotify_canvas_vertical_loop: 1,
+              apple_music_motion_artwork: 2,
+              visualizer_short_loop: 3,
+              streaming_canvas_banners: 4,
+              youtube_visualizer_thumb: 5,
+            }
+          : {
+              // Pre-Release (Foundation + Pre-Release rollout priority)
+              presave_smartlink_hero: 1,
+              release_date_announcement: 2,
+              pre_save_24h_reminder: 3,
+              teaser_reel_storyboard_1: 4,
+              countdown_7day_story: 5,
+              dsp_curator_pitch_pack: 6,
+              sound_dna_story_carousel: 7,
+              cover_art_direction: 8,
+              press_onesheet_bio: 9,
+              // Release Day priority
+              out_now_hero_poster: 1,
+              streaming_canvas_banners: 2,
+              youtube_visualizer_thumb: 3,
+              spotify_canvas_vertical_loop: 4,
+              apple_music_motion_artwork: 5,
+              visualizer_short_loop: 6,
+              // Post-Release priority
+              fan_thank_you_card: 1,
+              lyric_spotlight_quote: 2,
+              performance_session_storyboard: 3,
+              storytelling_track_breakdown: 4,
+              listener_milestone_reaction: 5,
+              month_one_recap_bridge: 6,
+            };
+      return map[baseKey] ?? 99;
+    },
+    []
+  );
+
+  const stageCounts = useMemo(() => {
+    const unposted = deliverables.filter((d) => d.artistStatus !== "posted");
+    return {
+      pre_release: unposted.filter((d) => matchesStage(d, "pre_release")).length,
+      launch: unposted.filter((d) => matchesStage(d, "launch")).length,
+      streaming_motion: unposted.filter((d) => matchesStage(d, "streaming_motion")).length,
+      post_release: unposted.filter((d) => matchesStage(d, "post_release")).length,
+    };
+  }, [deliverables, matchesStage]);
+
+  const activeDeliverables = useMemo(() => {
+    const filtered = deliverables.filter(
+      (d) => d.artistStatus !== "posted" && matchesStage(d, stageFilter)
+    );
+    return filtered.sort((a, b) => {
+      const rankDiff = getPriorityRank(a, stageFilter) - getPriorityRank(b, stageFilter);
+      if (rankDiff !== 0) return rankDiff;
+      const keyDiff = a.key.localeCompare(b.key);
+      if (keyDiff !== 0) return keyDiff;
+      return a.scheduledDate.localeCompare(b.scheduledDate);
+    });
+  }, [deliverables, stageFilter, matchesStage, getPriorityRank]);
 
   const postedDeliverables = useMemo(
     () => deliverables.filter((d) => d.artistStatus === "posted"),
@@ -584,6 +631,12 @@ export function ReleaseCampaignKitPanel({
         release.coverStatus === "awaiting_review" ||
         release.coverStatus === "revision_requested");
 
+    const maxCountdown = requesting ? 18 : 12;
+    const progressPct = Math.min(
+      95,
+      Math.max(12, Math.round(((maxCountdown - prepSecondsRemaining) / maxCountdown) * 90) + 12)
+    );
+
     return (
       <div className="bento-card p-5 space-y-3.5" aria-live="polite">
         <div className="flex items-start gap-3">
@@ -597,15 +650,18 @@ export function ReleaseCampaignKitPanel({
             </span>
           </div>
           <div className="min-w-0 flex-1 space-y-1.5">
-            <p className="font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-[var(--accent-pill-text)] flex items-center gap-2">
-              <span>Release campaign · {release.title}</span>
-              {(requesting || loading) && !setupError && !isCoverPending && (
-                <span className="inline-flex items-center gap-1 text-[var(--bento-subtle)]">
-                  <AttentionBeacon tone="red" size="xs" />
-                  <span>Assembling</span>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-[var(--accent-pill-text)] flex items-center gap-2">
+                <span>Release campaign · {release.title}</span>
+              </p>
+              {isPreparingKit && (
+                <span className="font-mono text-[11px] font-bold text-[var(--accent-pill-text)] tabular-nums">
+                  {prepSecondsRemaining > 0
+                    ? `Preparing · ~${prepSecondsRemaining}s`
+                    : "Finalizing renders…"}
                 </span>
               )}
-            </p>
+            </div>
             <h3 className="text-sm font-bold text-[var(--bento-text)]">
               {setupError
                 ? "Campaign setup needs attention"
@@ -616,7 +672,7 @@ export function ReleaseCampaignKitPanel({
                 : isCoverPending
                 ? "Cover Artwork required before rollout begins"
                 : requesting || loading
-                ? "Building your campaign kit & 10-post promo pack"
+                ? "Preparing Campaign Kit (23) & 10-Post Promo Pack"
                 : "Campaign kit is being prepared"}
             </h3>
             <p className="text-xs leading-relaxed text-[var(--bento-muted)]">
@@ -630,16 +686,27 @@ export function ReleaseCampaignKitPanel({
                   : "Your Cover Artwork request is in Artwork Studio. This release stays paused until the cover drops—or upload/use an available dropped cover above to resume immediately."
                 : isCoverPending
                 ? "Upload a Cover Artwork file, pick an available dropped cover, or request Studio Cover Artwork above. Your campaign kit and promo pack will assemble automatically once cover artwork is set."
-                : "Rendering your pre-release, release-day, post-release assets and 10-post promo suite from your cover art and Artist DNA. This runs in parallel and unlocks right here as soon as it finishes."}
+                : "Our creative engine is rendering your 1080×1080 campaign artboards, 10-post promo suite, split-audio motion reels, and captions in parallel."}
             </p>
-            {(requesting || loading) && !setupError && !isCoverPending && (
-              <div className="pt-1 space-y-1.5">
+            {isPreparingKit && (
+              <div className="pt-1.5 space-y-2">
                 <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--bento-elevated)]">
-                  <div className="h-full w-2/3 rounded-full bg-[var(--accent-color)] animate-pulse motion-reduce:animate-none" />
+                  <div
+                    className="h-full rounded-full bg-[var(--accent-color)] transition-all duration-700"
+                    style={{ width: `${progressPct}%` }}
+                  />
                 </div>
-                <p className="font-mono text-[10px] text-[var(--bento-subtle)]">
-                  Creating graphics, platform captions, and promo posters in parallel…
-                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5 font-mono text-[10px] text-[var(--bento-subtle)]">
+                  <span className={progressPct >= 15 ? "text-[var(--bento-text)] font-semibold" : ""}>
+                    1. Syncing Artist DNA
+                  </span>
+                  <span className={progressPct >= 40 ? "text-[var(--bento-text)] font-semibold" : ""}>
+                    2. Rendering 1080×1080 Suite
+                  </span>
+                  <span className={progressPct >= 70 ? "text-[var(--bento-text)] font-semibold" : ""}>
+                    3. Mixing Audio Motion Reels
+                  </span>
+                </div>
               </div>
             )}
             {setupError && !isCoverPending && (
@@ -871,27 +938,28 @@ export function ReleaseCampaignKitPanel({
 
       {viewMode === "kit" && (
         <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Campaign rollout stages">
             {(
               [
-                { id: "all", label: "All Active" },
-                { id: "pre_release", label: "Pre-Release" },
-                { id: "launch", label: "Release Day" },
-                { id: "streaming_motion", label: "Streaming & Motion" },
-                { id: "post_release", label: "Post-Release" },
+                { id: "pre_release", label: "Pre-Release", count: stageCounts.pre_release },
+                { id: "launch", label: "Release Day", count: stageCounts.launch },
+                { id: "streaming_motion", label: "Streaming & Motion", count: stageCounts.streaming_motion },
+                { id: "post_release", label: "Post-Release", count: stageCounts.post_release },
               ] as const
             ).map((cat) => (
               <button
                 key={cat.id}
                 type="button"
+                role="tab"
+                aria-selected={stageFilter === cat.id}
                 onClick={() => setStageFilter(cat.id)}
-                className={`rounded-lg px-2.5 py-1 text-[11px] font-bold cursor-pointer whitespace-nowrap ${
+                className={`rounded-lg px-2.5 py-1 text-[11px] font-bold cursor-pointer whitespace-nowrap tabular-nums transition-colors ${
                   stageFilter === cat.id
                     ? "bg-theme-accent text-white"
                     : "border border-[var(--bento-border)] bg-[var(--bento-bg)] text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
                 }`}
               >
-                {cat.label}
+                {cat.label} ({cat.count})
               </button>
             ))}
           </div>
@@ -910,13 +978,9 @@ export function ReleaseCampaignKitPanel({
             )}
             <button
               type="button"
-              disabled={exportingZip || deliverables.length === 0}
+              disabled={exportingZip || activeDeliverables.length === 0}
               onClick={() => void handleDownloadZip()}
-              title={
-                stageFilter === "all"
-                  ? "Download all campaign assets and briefs as a ZIP pack"
-                  : "Download this stage in 4:5, 1:1, and 9:16 with briefs as a ZIP pack"
-              }
+              title="Download this stage in 1:1 (1080×1080), 4:5, and 9:16 with briefs as a ZIP pack"
               className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-2.5 py-1 text-[11px] font-bold text-[var(--bento-text)] hover:border-[var(--accent-color)] cursor-pointer disabled:opacity-50 whitespace-nowrap"
             >
               {exportingZip ? (
@@ -924,13 +988,7 @@ export function ReleaseCampaignKitPanel({
               ) : (
                 <Archive className="w-3.5 h-3.5 text-[var(--accent-color)]" />
               )}
-              <span>
-                {exportingZip
-                  ? "Building ZIP…"
-                  : stageFilter === "all"
-                  ? "Export ZIP"
-                  : "Export Stage ZIP"}
-              </span>
+              <span>{exportingZip ? "Building ZIP…" : "Export Stage ZIP"}</span>
             </button>
           </div>
         </div>
@@ -939,136 +997,70 @@ export function ReleaseCampaignKitPanel({
       {/* 10-Post 1080x1080 Artist Promo Pack View */}
       {viewMode === "promo_pack" && pkg.promoPack ? (
         <div className="space-y-4">
-          <div className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-4 space-y-3">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="space-y-1">
-                <h4 className="text-sm font-bold text-[var(--bento-text)]">
-                  {pkg.promoPack.posts.length >= (pkg.promoPack.qcSummary?.totalPosts || 10)
-                    ? "Complete 10-Post Artist Promo Pack · 1080×1080 Square Exports"
-                    : `Artist Promo Pack · ${pkg.promoPack.posts.length}/10 Approved Posters Unlocked`}
-                </h4>
-                <p className="text-xs text-[var(--bento-muted)]">
-                  {pkg.promoPack.posts.length >= (pkg.promoPack.qcSummary?.totalPosts || 10)
-                    ? "Preview, copy captions, share, or download any design individually at full 1080×1080 resolution or grab the contact sheet."
-                    : `${pkg.lockedPromoCount || (10 - pkg.promoPack.posts.length)} poster(s) still awaiting Admin approval. Approved posters below are ready to preview and download now.`}
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setShowPromoDetails((v) => !v)}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-3 py-2 text-xs font-bold text-[var(--bento-text)] cursor-pointer"
-                >
-                  <Edit3 className="w-3.5 h-3.5" />
-                  <span>{showPromoDetails ? "Close Details Form" : "Add Real Show / Tour Details"}</span>
-                </button>
-                {pkg.promoPack.posts.length >= (pkg.promoPack.qcSummary?.totalPosts || 10) && (
-                  <button
-                    type="button"
-                    disabled={Boolean(downloadingKey)}
-                    onClick={() => void handleDownloadPromo("contact_sheet")}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-3 py-2 text-xs font-bold text-[var(--bento-text)] cursor-pointer disabled:opacity-50"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    <span>Contact Sheet</span>
-                  </button>
-                )}
-              </div>
+          <div className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="space-y-1">
+              <h4 className="text-sm font-bold text-[var(--bento-text)]">
+                {pkg.promoPack.posts.length >= (pkg.promoPack.qcSummary?.totalPosts || 10)
+                  ? "10-Post Artist Promo Pack · 1080×1080 Default"
+                  : `Artist Promo Pack · ${pkg.promoPack.posts.length}/10 Ready`}
+              </h4>
+              <p className="text-xs text-[var(--bento-muted)]">
+                {pkg.promoPack.posts.length >= (pkg.promoPack.qcSummary?.totalPosts || 10)
+                  ? "Preview, copy captions & hashtags, share reels, or download at crisp 1080×1080 resolution."
+                  : `${pkg.lockedPromoCount || (10 - pkg.promoPack.posts.length)} poster(s) still awaiting Admin approval. Ready designs below can be previewed and shared now.`}
+              </p>
             </div>
-
-            {pkg.promoPack.honestNotices.length > 0 && (
-              <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-3 text-[11px] text-[var(--bento-muted)] space-y-1">
-                {pkg.promoPack.honestNotices.map((n, idx) => (
-                  <p key={idx}>• {n}</p>
-                ))}
-              </div>
-            )}
-
-            {showPromoDetails && (
-              <form onSubmit={handleSavePromoDetails} className="rounded-xl border border-[var(--accent-border)] bg-[var(--bento-elevated)] p-4 space-y-3">
-                <p className="text-xs font-bold text-[var(--bento-text)]">
-                  Update Verified Show, Club, Tour &amp; Booking Details (Blank fields remain editable placeholders)
-                </p>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-                  {ARTIST_PROMO_FIELDS.map((field) => (
-                    <div key={field.key}>
-                      <label className="block text-[10px] font-mono uppercase text-[var(--bento-subtle)] mb-1">
-                        {field.label}
-                      </label>
-                      <input
-                        type="text"
-                        value={(promoDetailsForm[field.key] as string) || ""}
-                        onChange={(e) =>
-                          setPromoDetailsForm((prev) => ({
-                            ...prev,
-                            [field.key]: e.target.value,
-                          }))
-                        }
-                        placeholder={field.placeholder}
-                        className="w-full rounded-lg border border-[var(--bento-border)] bg-[var(--bento-input)] px-2.5 py-1.5 text-xs text-[var(--bento-text)]"
-                      />
-                    </div>
-                  ))}
-                </div>
-                <div className="flex justify-end gap-2 pt-2 border-t border-[var(--bento-border)]">
-                  <button
-                    type="button"
-                    onClick={() => setShowPromoDetails(false)}
-                    className="rounded-lg border border-[var(--bento-border)] px-3 py-1.5 text-xs font-semibold text-[var(--bento-muted)] cursor-pointer"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={savingPromoDetails}
-                    className="rounded-lg bg-theme-accent px-4 py-1.5 text-xs font-bold text-white cursor-pointer disabled:opacity-50"
-                  >
-                    {savingPromoDetails ? "Updating All 10 Designs..." : "Apply Details & Refresh Pack"}
-                  </button>
-                </div>
-              </form>
+            {pkg.promoPack.posts.length >= (pkg.promoPack.qcSummary?.totalPosts || 10) && (
+              <button
+                type="button"
+                disabled={Boolean(downloadingKey)}
+                onClick={() => void handleDownloadPromo("contact_sheet")}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-3 py-2 text-xs font-bold text-[var(--bento-text)] cursor-pointer disabled:opacity-50 shrink-0 whitespace-nowrap"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Contact Sheet</span>
+              </button>
             )}
           </div>
 
-          {/* Contact Sheet Preview (shown when all 10 posters are unlocked) */}
-          {pkg.promoPack.contactSheetUrl &&
-            pkg.promoPack.posts.length >= (pkg.promoPack.qcSummary?.totalPosts || 10) && (
-              <div className="rounded-2xl border border-[var(--bento-border)] bg-black overflow-hidden">
-                <img
-                  src={pkg.promoPack.contactSheetUrl}
-                  alt={`${release.title} 10-Post Contact Sheet`}
-                  className="w-full h-auto object-contain"
-                />
-              </div>
-            )}
-
           {/* 10 Promo Post Cards (Compact Entry Cards) */}
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 sm:gap-3.5 items-stretch">
-            {pkg.promoPack.posts.map((post) => (
+            {pkg.promoPack.posts.map((post, idx) => (
               <article
                 key={post.key}
-                className="h-full rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-2.5 sm:p-3 flex flex-col justify-between gap-2.5 min-w-0 hover:border-[var(--accent-border)] transition-colors"
+                className="group h-full rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-2.5 sm:p-3 flex flex-col justify-between gap-2.5 min-w-0 hover:border-[var(--accent-border)] transition-colors"
               >
                 <div className="space-y-2 min-w-0">
                   <button
                     type="button"
                     onClick={() => setPreviewPromoPost(post)}
-                    className="w-full aspect-square rounded-xl border border-[var(--bento-border)] bg-[#141418] overflow-hidden cursor-pointer hover:opacity-95 block"
+                    className="relative w-full aspect-square rounded-xl border border-[var(--bento-border)] bg-[#141418] overflow-hidden cursor-pointer hover:opacity-95 block"
                     title={`Preview ${post.title}`}
                   >
                     <img
                       src={post.visualPreviewUrl}
                       alt={post.title}
-                      className="w-full h-full object-contain"
+                      loading={idx < 5 ? "eager" : "lazy"}
+                      decoding="async"
+                      className={`w-full h-full object-contain transition-transform duration-700 ${
+                        post.videoStatus === "rendered_mp4" ? "group-hover:scale-105" : ""
+                      }`}
                     />
+                    {post.videoStatus === "rendered_mp4" && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute bottom-2 right-2 inline-flex h-7 w-7 items-center justify-center rounded-full bg-black/75 border border-white/25 text-white"
+                      >
+                        <Play className="w-3 h-3 fill-current" />
+                      </span>
+                    )}
                   </button>
                   <div className="space-y-1 min-w-0">
                     <div className="flex items-center justify-between gap-1.5 font-mono text-[9px] sm:text-[10px] uppercase tracking-[0.06em]">
                       <span className="text-[var(--accent-pill-text)] font-bold truncate">
-                        Instagram · 1080×1080
-                      </span>
-                      <span className={post.hasPlaceholders ? "text-amber-400 font-bold shrink-0" : "text-emerald-400 font-bold shrink-0"}>
-                        {post.hasPlaceholders ? "Editable" : "Ready"}
+                        {post.videoStatus === "rendered_mp4"
+                          ? "Motion Reel · 1080×1080"
+                          : "1080×1080 · 1:1"}
                       </span>
                     </div>
                     <h5 className="font-['Space_Grotesk'] text-xs font-bold text-[var(--bento-text)] leading-snug line-clamp-2 min-h-[2.4em]">
@@ -1076,6 +1068,9 @@ export function ReleaseCampaignKitPanel({
                     </h5>
                     <p className="text-[10px] font-mono text-[var(--bento-subtle)] tabular-nums truncate">
                       Poster #{String(post.index).padStart(2, "0")}
+                      {post.videoStatus === "rendered_mp4" && post.audioSection
+                        ? ` · ${post.audioSection.replace(/_/g, " ").toUpperCase()} MP4`
+                        : ""}
                     </p>
                   </div>
                 </div>
@@ -1091,6 +1086,20 @@ export function ReleaseCampaignKitPanel({
               </article>
             ))}
           </div>
+
+          {/* Contact Sheet Preview (lazy-loaded below the 10-post grid) */}
+          {pkg.promoPack.contactSheetUrl &&
+            pkg.promoPack.posts.length >= (pkg.promoPack.qcSummary?.totalPosts || 10) && (
+              <div className="rounded-2xl border border-[var(--bento-border)] bg-black overflow-hidden">
+                <img
+                  src={pkg.promoPack.contactSheetUrl}
+                  alt={`${release.title} 10-Post Contact Sheet`}
+                  loading="lazy"
+                  decoding="async"
+                  className="w-full h-auto object-contain"
+                />
+              </div>
+            )}
         </div>
       ) : (
         /* Compact Campaign Asset Entry Cards (Full captions, hashtags, variants, share & export live in Asset Preview modal) */
@@ -1107,13 +1116,21 @@ export function ReleaseCampaignKitPanel({
             </div>
           ) : (
             <div className="grid grid-cols-2 lg:grid-cols-3 gap-2 sm:gap-4 items-stretch">
-              {activeDeliverables.map((d) => {
+              {activeDeliverables.map((d, idx) => {
                 const primaryVar = d.platformVariants[0];
-                const platformLabel = primaryVar?.platform || "Multi-Platform";
+                const platformLabel = primaryVar?.platform || "Social Master";
+                const isMotionAsset =
+                  d.videoStatus === "rendered_mp4" ||
+                  d.deliverableKind === "storyboard" ||
+                  d.key === "spotify_canvas_vertical_loop" ||
+                  d.key === "apple_music_motion_artwork" ||
+                  d.key === "visualizer_short_loop";
                 const formatLabel =
                   d.videoStatus === "rendered_mp4"
-                    ? `MP4${d.videoDurationSeconds ? ` (${d.videoDurationSeconds}s)` : ""}`
-                    : primaryVar?.aspectRatio || d.primaryDimensions?.aspectRatio || d.deliverableKind;
+                    ? `MP4${d.videoDurationSeconds ? ` ${d.videoDurationSeconds}s` : ""}${
+                        d.audioSection ? ` · ${d.audioSection.replace(/_/g, " ").toUpperCase()}` : ""
+                      }`
+                    : `${primaryVar?.width || d.primaryDimensions?.width || 1080}×${primaryVar?.height || d.primaryDimensions?.height || 1080} · ${primaryVar?.aspectRatio || "1:1"}`;
                 const statusText =
                   d.artistStatus === "posted"
                     ? "Posted"
@@ -1130,27 +1147,43 @@ export function ReleaseCampaignKitPanel({
                 return (
                   <article
                     key={d.key}
-                    className="h-full rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-bg)] hover:border-[var(--accent-border)] transition-colors p-2 sm:p-3.5 flex flex-col justify-between gap-2 sm:gap-2.5 min-w-0"
+                    className="group h-full rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-bg)] hover:border-[var(--accent-border)] transition-colors p-2 sm:p-3.5 flex flex-col justify-between gap-2 sm:gap-2.5 min-w-0"
                   >
                     <div className="space-y-2 min-w-0">
                       <button
                         type="button"
                         onClick={() => setPreviewItem(d)}
-                        className="w-full aspect-square rounded-xl border border-[var(--bento-border)] bg-[#141418] overflow-hidden cursor-pointer block"
+                        className="relative w-full aspect-square rounded-xl border border-[var(--bento-border)] bg-[#141418] overflow-hidden cursor-pointer block"
                         title={`Preview ${d.title}`}
                       >
                         <img
                           src={d.visualPreviewUrl}
                           alt={d.title}
-                          className="w-full h-full object-contain"
+                          loading={idx < 6 ? "eager" : "lazy"}
+                          decoding="async"
+                          className={`w-full h-full object-contain transition-transform duration-700 ${
+                            isMotionAsset ? "group-hover:scale-105" : ""
+                          }`}
                         />
+                        {isMotionAsset && (
+                          <span
+                            aria-hidden="true"
+                            className="absolute bottom-2 right-2 inline-flex h-7 w-7 items-center justify-center rounded-full bg-black/75 border border-white/25 text-white"
+                          >
+                            {d.videoStatus === "rendered_mp4" ? (
+                              <Play className="w-3 h-3 fill-current" />
+                            ) : (
+                              <Film className="w-3.5 h-3.5" />
+                            )}
+                          </span>
+                        )}
                       </button>
 
                       <div className="space-y-1 min-w-0">
                         <div className="flex items-center justify-between gap-1 font-mono text-[9px] sm:text-[10px] uppercase tracking-[0.04em]">
                           <span className="text-[var(--accent-pill-text)] font-bold tabular-nums truncate">
-                            <span className="sm:hidden">{d.offsetLabel} · {d.scheduledDate.slice(5)}</span>
-                            <span className="hidden sm:inline">{d.offsetLabel} · {d.scheduledDate}</span>
+                            <span className="sm:hidden">P{idx + 1} · {d.offsetLabel} · {d.scheduledDate.slice(5)}</span>
+                            <span className="hidden sm:inline">P{idx + 1} · {d.offsetLabel} · {d.scheduledDate}</span>
                           </span>
                           <span className={`font-bold whitespace-nowrap shrink-0 ${statusTextClass}`}>
                             {statusText}
@@ -1309,19 +1342,22 @@ export function ReleaseCampaignKitPanel({
               {previewItem.videoStatus === "rendered_mp4" && previewItem.videoPreviewUrl ? (
                 <div className="w-full flex flex-col items-center gap-2">
                   <video
+                    key={previewItem.videoPreviewUrl}
                     controls
                     playsInline
+                    loop
                     preload="metadata"
                     poster={previewItem.visualPreviewUrl}
                     src={previewItem.videoPreviewUrl}
                     className="max-h-80 w-auto max-w-full rounded border border-zinc-800 bg-zinc-950"
                   />
-                  <div className="flex items-center gap-2 text-[10px] font-mono text-purple-300">
+                  <div className="flex flex-wrap items-center justify-center gap-2 text-[10px] font-mono text-purple-300 tabular-nums">
                     <Film className="w-3 h-3" />
                     <span>
                       Rendered MP4 · {previewItem.videoWidth || 720}×{previewItem.videoHeight || 1280}
                       {previewItem.videoDurationSeconds ? ` · ${previewItem.videoDurationSeconds}s` : ""}
-                      {previewItem.videoHasAudio ? " · AAC Master Audio Muxed" : " · Silent Visual Reel"}
+                      {previewItem.audioSection ? ` · ${previewItem.audioSection.replace(/_/g, " ").toUpperCase()} @ ${formatSecondsTimecode(previewItem.audioStartSeconds || 0)}` : ""}
+                      {previewItem.videoHasAudio ? " · Track Audio Muxed" : " · Silent Motion Loop"}
                     </span>
                   </div>
                 </div>
@@ -1392,7 +1428,7 @@ export function ReleaseCampaignKitPanel({
             })()}
 
             {/* Color, Theme & Inline Copy Customization */}
-            {previewItem.videoStatus !== "rendered_mp4" && (() => {
+            {(() => {
               const currentTextOverrides = textOverridesByKey[previewItem.key] || {};
               const hasAnyOverride = Boolean(
                 posterThemeMode !== "dna" ||
@@ -1760,30 +1796,149 @@ export function ReleaseCampaignKitPanel({
               </button>
             </div>
 
-            <div className="rounded-xl border border-[var(--bento-border)] bg-black p-3 flex justify-center">
-              <img
-                src={previewPromoPost.visualPreviewUrl}
-                alt={previewPromoPost.title}
-                className="max-h-96 object-contain rounded"
-              />
-            </div>
-
-            <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3 text-xs space-y-1">
-              <p className="font-bold text-[var(--bento-text)]">{previewPromoPost.compositionDirection}</p>
-              {previewPromoPost.hasPlaceholders && (
-                <p className="text-[11px] text-amber-400">
-                  Editable placeholders included cleanly: {previewPromoPost.missingPlaceholders.join(", ")}. Use &ldquo;Add Real Show / Tour Details&rdquo; to populate them anytime.
-                </p>
+            <div className="rounded-xl border border-[var(--bento-border)] bg-black p-3 flex flex-col items-center justify-center gap-2">
+              {previewPromoPost.videoStatus === "rendered_mp4" && previewPromoPost.videoPreviewUrl ? (
+                <div className="w-full flex flex-col items-center gap-2">
+                  <video
+                    key={previewPromoPost.videoPreviewUrl}
+                    controls
+                    playsInline
+                    loop
+                    preload="metadata"
+                    poster={previewPromoPost.visualPreviewUrl}
+                    src={previewPromoPost.videoPreviewUrl}
+                    className="max-h-96 w-auto max-w-full rounded border border-zinc-800 bg-zinc-950"
+                  />
+                  <div className="flex flex-wrap items-center justify-center gap-2 text-[10px] font-mono text-purple-300 tabular-nums">
+                    <Film className="w-3 h-3" />
+                    <span>
+                      Motion Reel MP4 · 1080×1080
+                      {previewPromoPost.videoDurationSeconds ? ` · ${previewPromoPost.videoDurationSeconds}s` : ""}
+                      {previewPromoPost.audioSection
+                        ? ` · ${previewPromoPost.audioSection.replace(/_/g, " ").toUpperCase()} @ ${formatSecondsTimecode(
+                            previewPromoPost.audioStartSeconds || 0
+                          )}`
+                        : ""}
+                      {previewPromoPost.videoHasAudio ? " · Track Audio Muxed" : " · Silent Visual Loop"}
+                    </span>
+                  </div>
+                </div>
+              ) : (
+                <img
+                  src={previewPromoPost.visualPreviewUrl}
+                  alt={previewPromoPost.title}
+                  className="max-h-96 object-contain rounded"
+                />
               )}
             </div>
 
+            {/* Promo Post Social Caption & Hashtags */}
+            {(() => {
+              const activePlat = captionPlatformByKey[previewPromoPost.key] || "instagram";
+              const canonical = resolveCanonicalReleaseLinks(release);
+              const captionPack = formatPlatformCaptionPack({
+                deliverableTitle: previewPromoPost.title,
+                stage: "release_day",
+                releaseTitle: release.title,
+                artistName: release.artistName,
+                genre: release.primaryGenre || release.genre,
+                releaseDate: release.releaseDate,
+                songStory: release.songStory,
+                artistLocation: artistDNA?.location,
+                canonicalLinks: canonical,
+              });
+              const activeText = captionPack.platformCaptions[activePlat] || captionPack.platformCaptions.instagram;
+              return (
+                <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-3.5 space-y-2 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-mono text-[10px] uppercase tracking-wider text-[var(--bento-subtle)]">
+                      Ready-to-Post Caption &amp; Hashtags
+                    </span>
+                    <div className="flex items-center gap-1">
+                      {(["instagram", "tiktok", "x", "youtube"] as const).map((plat) => (
+                        <button
+                          key={plat}
+                          type="button"
+                          onClick={() =>
+                            setCaptionPlatformByKey((prev) => ({ ...prev, [previewPromoPost.key]: plat }))
+                          }
+                          className={`rounded px-1.5 py-0.5 text-[9px] font-bold uppercase cursor-pointer ${
+                            activePlat === plat
+                              ? "bg-theme-accent text-white"
+                              : "border border-[var(--bento-border)] bg-[var(--bento-bg)] text-[var(--bento-subtle)]"
+                          }`}
+                        >
+                          {plat === "youtube" ? "YT" : plat === "instagram" ? "IG" : plat === "tiktok" ? "TT" : "X"}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <p className="text-[var(--bento-muted)] leading-relaxed whitespace-pre-line">{activeText}</p>
+                  {captionPack.hashtags.length > 0 && (
+                    <p className="font-mono text-[10px] text-[var(--bento-subtle)]">
+                      {captionPack.hashtags.join(" ")}
+                    </p>
+                  )}
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void handleCopy(
+                          activeText,
+                          `${activePlat.toUpperCase()} caption`,
+                          `promo_cap_${previewPromoPost.key}`
+                        )
+                      }
+                      className="inline-flex items-center gap-1 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] px-2.5 py-1 text-[10px] font-bold text-[var(--bento-text)] cursor-pointer"
+                    >
+                      {copiedId === `promo_cap_${previewPromoPost.key}` ? (
+                        <Check className="w-3 h-3 text-emerald-400" />
+                      ) : (
+                        <Copy className="w-3 h-3" />
+                      )}
+                      <span>Copy Caption</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void handleCopy(
+                          captionPack.hashtags.join(" "),
+                          "Hashtags",
+                          `promo_tag_${previewPromoPost.key}`
+                        )
+                      }
+                      className="inline-flex items-center gap-1 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] px-2.5 py-1 text-[10px] font-bold text-[var(--bento-text)] cursor-pointer"
+                    >
+                      {copiedId === `promo_tag_${previewPromoPost.key}` ? (
+                        <Check className="w-3 h-3 text-emerald-400" />
+                      ) : (
+                        <Copy className="w-3 h-3" />
+                      )}
+                      <span>Copy Hashtags</span>
+                    </button>
+                  </div>
+                </div>
+              );
+            })()}
+
             <div className="flex flex-wrap justify-between gap-2 pt-2 border-t border-[var(--bento-border)]">
               <div className="flex flex-wrap items-center gap-2">
+                {previewPromoPost.videoStatus === "rendered_mp4" && (
+                  <button
+                    type="button"
+                    disabled={Boolean(downloadingKey)}
+                    onClick={() => void handleDownloadPromo("post_mp4", previewPromoPost)}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-purple-500/40 bg-purple-500/15 px-4 py-2 text-xs font-bold text-purple-200 hover:bg-purple-500/25 cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                  >
+                    <Film className="w-3.5 h-3.5" />
+                    <span>Download Motion MP4</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   disabled={Boolean(downloadingKey)}
                   onClick={() => void handleDownloadPromo("post", previewPromoPost)}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-theme-accent px-4 py-2 text-xs font-bold text-white cursor-pointer disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-theme-accent px-4 py-2 text-xs font-bold text-white cursor-pointer disabled:opacity-50 whitespace-nowrap"
                 >
                   <Download className="w-3.5 h-3.5" />
                   <span>Download 1080×1080 PNG</span>
@@ -1792,10 +1947,10 @@ export function ReleaseCampaignKitPanel({
                   type="button"
                   disabled={sharingKey === previewPromoPost.key}
                   onClick={() => void handleSharePromo(previewPromoPost)}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-3 py-2 text-xs font-bold text-[var(--bento-text)] cursor-pointer disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-3 py-2 text-xs font-bold text-[var(--bento-text)] cursor-pointer disabled:opacity-50 whitespace-nowrap"
                 >
                   <Share2 className="w-3.5 h-3.5" />
-                  <span>Share Poster</span>
+                  <span>{previewPromoPost.videoStatus === "rendered_mp4" ? "Share Reel (MP4)" : "Share Poster"}</span>
                 </button>
               </div>
               <button

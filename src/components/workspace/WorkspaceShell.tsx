@@ -6,9 +6,7 @@ import { workspaceNavFor } from "../../utils/navigation";
 import { WorkspaceHome } from "./WorkspaceHome";
 import type { MyWorkSubTab } from "./MyWorkView";
 import { WorkspaceSectionSkeleton } from "../skeletons/ModuleSkeletons";
-import { WorkspaceVectorScene } from "./WorkspaceVectorScene";
 import { lazyWithRetry } from "../../utils/lazyWithRetry";
-import { isReleaseOwnedAsset } from "../../utils/assetOwnership";
 import { AttentionBeacon } from "./AttentionBeacon";
 
 const CreativeDepartmentView = lazyWithRetry(() =>
@@ -40,7 +38,6 @@ import {
   ChevronRight,
   Sparkles,
   Fingerprint,
-  ArrowRight,
 } from "lucide-react";
 
 export type ShellSection =
@@ -121,7 +118,7 @@ export function WorkspaceShell({
   onSectionChange?: (s: ShellSection) => void;
 }) {
   const { activeWorkspace, workspaces, switchWorkspace, user } = useAuth();
-  const { projects, creativeRequests, assets } = useWorkspace();
+  const { projects, creativeRequests } = useWorkspace();
   const [section, setSection] = React.useState<ShellSection>(initialSection);
   const [openProject, setOpenProject] = React.useState<string | null>(null);
 
@@ -268,12 +265,8 @@ export function WorkspaceShell({
   const identityTarget: ShellSection = "profile";
   const isIdentitySection = section === "profile";
 
-  const activeProjectsCount = projects.filter((p) => p.status !== "completed").length;
   const openRequestsCount = creativeRequests.filter(
     (r: any) => !["DELIVERED", "COMPLETED", "CANCELLED"].includes(String(r.lifecycleStatus || r.status || "").toUpperCase())
-  ).length;
-  const libraryAssetsCount = assets.filter(
-    (a: any) => a.archived !== true && !a.supersededByAssetId && !isReleaseOwnedAsset(a)
   ).length;
 
   if (!activeWorkspace) {
@@ -563,66 +556,6 @@ export function WorkspaceShell({
             )}
           </Suspense>
         </main>
-
-        {/* Right OS Context Dock (>=1280px) */}
-        <aside className="hidden xl:block space-y-4 h-fit sticky top-20">
-          <div className="workspace-os-glass p-4 space-y-4">
-            <div className="flex items-center justify-between border-b border-[var(--bento-border)] pb-3">
-              <div>
-                <span className="text-[10px] font-mono uppercase tracking-[0.16em] text-[var(--accent-pill-text)] font-bold block">
-                  Studio Desk
-                </span>
-                <h3 className="text-sm font-bold text-[var(--bento-text)]">Production Dock</h3>
-              </div>
-              <Sparkles className="w-4 h-4 text-[var(--accent-pill-text)]" />
-            </div>
-
-            {/* Compact Transparent OS Vector Schematic */}
-            <div className="py-1">
-              <WorkspaceVectorScene
-                variant={CREATIVE_SECTIONS.has(section) ? "creative-dept" : "my-work"}
-              />
-            </div>
-
-            <p className="text-xs leading-relaxed text-[var(--bento-muted)]">
-              Submit studio briefs, review proofs, and track non-release creative work. Release kits stay inside each release.
-            </p>
-
-            {/* Clean Unboxed Numeric Totals */}
-            <div className="grid grid-cols-3 divide-x divide-[var(--bento-border)] border-y border-[var(--bento-border)] py-2.5 text-center tabular-nums">
-              <div>
-                <p className="text-sm font-bold text-[var(--bento-text)]">{activeProjectsCount}</p>
-                <p className="text-[10px] text-[var(--bento-subtle)]">Projects</p>
-              </div>
-              <div>
-                <p className="text-sm font-bold text-[var(--bento-text)]">{openRequestsCount}</p>
-                <p className="text-[10px] text-[var(--bento-subtle)]">Requests</p>
-              </div>
-              <div>
-                <p className="text-sm font-bold text-[var(--bento-text)]">{libraryAssetsCount}</p>
-                <p className="text-[10px] text-[var(--bento-subtle)]">Library</p>
-              </div>
-            </div>
-
-            <div className="space-y-2">
-              <button
-                type="button"
-                onClick={() => navTo("requests")}
-                className="w-full px-3.5 py-2.5 rounded-lg bg-theme-accent text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-              >
-                <span>Submit Studio Brief</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => navTo("review")}
-                className="w-full px-3.5 py-2 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-elevated)] text-xs font-semibold text-[var(--bento-text)] hover:bg-[var(--bento-card-hover)] hover:border-[var(--accent-border)] transition-colors cursor-pointer"
-              >
-                Open Review Room
-              </button>
-            </div>
-          </div>
-        </aside>
 
         {/* Single Mobile Bottom Navigation (<1024px) */}
         <nav

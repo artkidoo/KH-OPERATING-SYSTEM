@@ -7,7 +7,7 @@ import { apiRouter } from "./routes";
 import { db } from "./db";
 import { getAudioStorageReadiness } from "./audio/audioStorage";
 import { resolveStoredCoverPath } from "./audio/imageInspector";
-import { hydrateCampaignMediaIfMissing } from "./storage/campaignObjectStorage";
+import { hydrateCampaignMediaIfMissing } from "./audio/campaignObjectStorage";
 import { notificationService } from "./notifications/notificationService";
 import { getGeminiProviderSummary } from "./ai/geminiClient";
 import { getPaymentProviderStatuses } from "./billing/paymentProviders";
@@ -99,7 +99,21 @@ export function createApiApp() {
 
   app.disable("x-powered-by");
   app.set("trust proxy", resolveTrustProxySetting());
-  app.use(compression());
+  app.use(
+    compression({
+      filter: (req, res) => {
+        const url = req.originalUrl || req.url || "";
+        const accept = String(req.headers.accept || "");
+        if (
+          url.includes("/notifications/stream") ||
+          accept.includes("text/event-stream")
+        ) {
+          return false;
+        }
+        return compression.filter(req, res);
+      },
+    })
+  );
 
   // Request correlation ID + sanitized API telemetry middleware
   app.use((req: Request, res: Response, next: NextFunction) => {
@@ -156,7 +170,7 @@ export function createApiApp() {
       "font-src 'self' data: https://fonts.gstatic.com",
       "img-src 'self' data: blob: https:",
       "media-src 'self' data: blob: https:",
-      "connect-src 'self' https:",
+      isProd ? "connect-src 'self' https:" : "connect-src 'self' https: wss: ws:",
       "object-src 'none'",
       "base-uri 'self'",
       "frame-ancestors 'self' https:",
@@ -267,7 +281,7 @@ export function createApiApp() {
       : "image/jpeg";
     res.setHeader("Content-Type", mime);
     res.setHeader("X-Content-Type-Options", "nosniff");
-    res.setHeader("Cache-Control", "private, max-age=3600");
+    res.setHeader("Cache-Control", "private, max-age=86400, immutable");
     res.setHeader("Accept-Ranges", "bytes");
 
     const rangeHeader = req.headers.range;

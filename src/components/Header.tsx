@@ -4,6 +4,7 @@ import { useTheme } from "../context/ThemeContext";
 import { useAuth } from "../context/AuthContext";
 import { KeedohubLogo } from "./KeedohubLogo";
 import { api, getStoredToken } from "../services/api";
+import { subscribeToNotificationStream } from "../services/notificationStream";
 import { lazyWithRetry } from "../utils/lazyWithRetry";
 
 const ThemeSelectorModal = lazyWithRetry(() =>
@@ -84,16 +85,15 @@ export const Header: React.FC<HeaderProps> = ({
     let cancelled = false;
     let activeController: AbortController | null = null;
     let changeDebounceTimer: ReturnType<typeof setTimeout> | null = null;
-    let lastFetchTime = 0;
 
-    const fetchUnread = async (isPoll = false) => {
+    let latestReqId = 0;
+
+    const fetchUnread = async () => {
       if (cancelled || !getStoredToken()) return;
       if (typeof navigator !== "undefined" && navigator.onLine === false) return;
       if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
 
-      const now = Date.now();
-      if (isPoll && now - lastFetchTime < 3000) return;
-
+      const reqId = ++latestReqId;
       activeController?.abort();
       const controller = new AbortController();
       activeController = controller;
@@ -104,9 +104,12 @@ export const Header: React.FC<HeaderProps> = ({
           { unreadOnly: true, resolved: false },
           { signal: controller.signal }
         );
-        if (!cancelled && !controller.signal.aborted && res.notifications) {
-          setUnreadNotifCount(res.notifications.length);
-          lastFetchTime = Date.now();
+        if (!cancelled && !controller.signal.aborted && reqId === latestReqId && res.notifications) {
+          const nextCount =
+            typeof res.unreadCount === "number"
+              ? res.unreadCount
+              : res.notifications.filter((n) => !n.read && !n.resolved).length;
+          setUnreadNotifCount(nextCount);
         }
       } catch (err) {
         if (cancelled || controller.signal.aborted) return;
@@ -120,32 +123,69 @@ export const Header: React.FC<HeaderProps> = ({
       }
     };
 
+    let streamConnected = false;
+    let fallbackTimer: ReturnType<typeof setInterval> | null = null;
+
+    const resetFallbackTimer = () => {
+      if (fallbackTimer) clearInterval(fallbackTimer);
+      const intervalMs = streamConnected ? 10000 : 3000;
+      fallbackTimer = setInterval(() => void fetchUnread(), intervalMs);
+    };
+
     const handleVisibility = () => {
       if (document.visibilityState === "visible") {
-        if (Date.now() - lastFetchTime >= 15000) {
-          void fetchUnread(false);
-        }
+        void fetchUnread();
       }
     };
 
-    const handleNotificationsChanged = () => {
-      if (changeDebounceTimer) clearTimeout(changeDebounceTimer);
-      changeDebounceTimer = setTimeout(() => {
-        void fetchUnread(false);
-      }, 300);
+    const handleFocus = () => {
+      void fetchUnread();
     };
 
-    void fetchUnread(false);
-    const timer = setInterval(() => void fetchUnread(true), 30000);
+    const handleNotificationsChanged = (event: Event) => {
+      const custom = event as CustomEvent<{ source?: string; count?: number; mode?: string } | undefined>;
+      if (custom?.detail?.source === "sse") return;
+      if (custom?.detail?.mode === "workspace" && typeof custom?.detail?.count === "number") {
+        latestReqId++;
+        activeController?.abort();
+        setUnreadNotifCount(custom.detail.count);
+        return;
+      }
+      if (changeDebounceTimer) clearTimeout(changeDebounceTimer);
+      changeDebounceTimer = setTimeout(() => {
+        void fetchUnread();
+      }, 50);
+    };
+
+    void fetchUnread();
+    resetFallbackTimer();
+
+    const unsubscribeStream = subscribeToNotificationStream({
+      url: `/api/workspaces/${encodeURIComponent(activeWorkspace.id)}/workflow/notifications/stream`,
+      onUpdate: () => {
+        void fetchUnread();
+        window.dispatchEvent(
+          new CustomEvent("keedohub:notifications-changed", { detail: { source: "sse" } })
+        );
+      },
+      onStatusChange: (connected) => {
+        streamConnected = connected;
+        resetFallbackTimer();
+      },
+    });
+
     document.addEventListener("visibilitychange", handleVisibility);
+    window.addEventListener("focus", handleFocus);
     window.addEventListener("keedohub:notifications-changed", handleNotificationsChanged);
 
     return () => {
       cancelled = true;
+      unsubscribeStream();
       activeController?.abort();
       if (changeDebounceTimer) clearTimeout(changeDebounceTimer);
-      clearInterval(timer);
+      if (fallbackTimer) clearInterval(fallbackTimer);
       document.removeEventListener("visibilitychange", handleVisibility);
+      window.removeEventListener("focus", handleFocus);
       window.removeEventListener("keedohub:notifications-changed", handleNotificationsChanged);
     };
   }, [user, activeWorkspace?.id]);
@@ -216,6 +256,7 @@ export const Header: React.FC<HeaderProps> = ({
             workspaceId={user ? activeWorkspace?.id : undefined}
             onNavigateTab={setActiveTab}
             onOpenAuth={(mode) => openAuthModal(mode)}
+            onUnreadCountChange={setUnreadNotifCount}
           />
         </React.Suspense>
       )}
@@ -372,7 +413,7 @@ export const Header: React.FC<HeaderProps> = ({
                 id="header-notification-center-btn"
                 type="button"
                 onClick={() => setIsNotificationModalOpen(true)}
-                className="hidden sm:flex relative w-8 h-8 sm:w-9 sm:h-9 rounded-xl text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:bg-[var(--bento-elevated)] transition-colors cursor-pointer items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-pill-text)]"
+                className="flex relative w-8 h-8 sm:w-9 sm:h-9 rounded-xl text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:bg-[var(--bento-elevated)] transition-colors cursor-pointer items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-pill-text)]"
                 title={
                   user
                     ? unreadNotifCount > 0

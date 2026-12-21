@@ -115,13 +115,13 @@ export const CAMPAIGN_TEMPLATES: CampaignDeliverableTemplate[] = [
     category: "Visual Anchor",
     deliverableKind: "graphic",
     purpose: "Defines the release visual world, palette tokens, and DSP 1:1 thumbnail anchor card for the entire rollout.",
-    compositionFamilyId: "subject_centered_hero",
+    compositionFamilyId: "monolith_vinyl_spotlight",
     layoutComposition: {
-      grid: "Square centered optical frame with 14% breathing perimeter",
-      focalPoint: "Center emblem or cover motif anchored by Artist DNA palette rim light",
-      hierarchy: ["Title lockup", "Artist signature", "Genre & release type micro-seal"],
-      safeMargins: "14% safe gutter on all sides for DSP badges and mobile crops",
-      antiCrowdingRule: "Max 3 text groups; no unprompted parental stickers or discount badges",
+      grid: "Monolith atmospheric plate with torn polywrap horizon, side-peeking pressed vinyl sleeve, and DNA specimen chips",
+      focalPoint: "Full-bleed Artist DNA graded cover art + peeking vinyl groove edge + monumental condensed title lockup",
+      hierarchy: ["VISUAL WORLD dossier tag", "Monumental Title & Artist lockup", "DNA color specimen chips & genre metadata"],
+      safeMargins: "12% breathing perimeter with polywrap sheen depth",
+      antiCrowdingRule: "Pure art direction anchor; zero promotional stickers or invented scores",
     },
     primaryDimensions: { width: 1200, height: 1200, aspectRatio: "1:1", label: "1200×1200 Preview (3000×3000 Master Spec)" },
     platformVariants: [
@@ -158,13 +158,13 @@ export const CAMPAIGN_TEMPLATES: CampaignDeliverableTemplate[] = [
     category: "Editorial & Press",
     deliverableKind: "editorial_pack",
     purpose: "Structured press dossier giving blogs, radio DJs, and booking contacts a crisp story, credits, and drop facts.",
-    compositionFamilyId: "typography_led_editorial",
+    compositionFamilyId: "editorial_press_broadsheet",
     layoutComposition: {
-      grid: "Swiss 6-column editorial sheet with top masthead bar and bottom credits ledger",
-      focalPoint: "Release title headline + artist narrative summary",
-      hierarchy: ["Press Header", "Release Title & Artist", "Tracklist / Credits & Release Date"],
-      safeMargins: "10% left/right reading columns",
-      antiCrowdingRule: "Keep copy scannable under 140 words per card",
+      grid: "Asymmetric editorial broadsheet with 3:4 high-contrast artist/cover cut, halftone stipple shadow, and ragged lower ledger",
+      focalPoint: "Monumental masthead + monochrome/duotone studio plate + song story dossier column",
+      hierarchy: ["FOR IMMEDIATE RELEASE masthead", "Duotone artist plate & monumental title", "Credits, sonic brief & drop date ledger"],
+      safeMargins: "10% print broadsheet gutters",
+      antiCrowdingRule: "Strict editorial spacing under 140 words; zero invented press quotes",
     },
     primaryDimensions: { width: 1080, height: 1350, aspectRatio: "4:5", label: "1080×1350 Editorial One-Sheet Card" },
     platformVariants: [
@@ -199,13 +199,13 @@ export const CAMPAIGN_TEMPLATES: CampaignDeliverableTemplate[] = [
     category: "Conversion",
     deliverableKind: "graphic",
     purpose: "Dedicated conversion graphic routing fans to the release pre-save / smart link across bio and story links.",
-    compositionFamilyId: "asymmetric_editorial",
+    compositionFamilyId: "wheatpaste_duotone_presave",
     layoutComposition: {
-      grid: "Split 7/5 focus zone with high-contrast action ribbon",
-      focalPoint: "Pre-save CTA pill & release title lockup",
-      hierarchy: ["PRE-SAVE NOW tag", "Release Title", "Release Date & Platform list"],
-      safeMargins: "12% top/bottom clear for IG/TikTok UI overlays",
-      antiCrowdingRule: "Single unmistakable CTA action",
+      grid: "Wheatpaste poster-on-poster tilt with masking tape hinges over halftone DNA surface and bold conversion ribbon",
+      focalPoint: "Angled taped cover plate + PRE-SAVE NOW kinetic action bar",
+      hierarchy: ["PRE-SAVE NOW beacon", "Taped cover plate & oversized title", "Release date & smart-link CTA bar"],
+      safeMargins: "12% top/bottom clear for IG/TikTok Link Stickers",
+      antiCrowdingRule: "Single unmistakable pre-save CTA without competing clutter",
     },
     primaryDimensions: { width: 1080, height: 1350, aspectRatio: "4:5", label: "1080×1350 Feed + 1080×1920 Story" },
     platformVariants: [
@@ -242,13 +242,13 @@ export const CAMPAIGN_TEMPLATES: CampaignDeliverableTemplate[] = [
     category: "Storytelling",
     deliverableKind: "carousel",
     purpose: "3-part visual breakdown introducing the influences, sonic mood, and inspiration behind the release.",
-    compositionFamilyId: "modular_grid_system",
+    compositionFamilyId: "tri_chapter_sonic_dossier",
     layoutComposition: {
-      grid: "Editorial split grid with numbered chapter markers (01 / 02 / 03)",
-      focalPoint: "Track story quote and genre/mood index",
-      hierarchy: ["Slide indicator", "Story headline", "Genre & Sonic DNA note"],
-      safeMargins: "11% horizontal padding",
-      antiCrowdingRule: "One concise idea per slide",
+      grid: "Three distinct chapter layouts: 01 Torn Window reveal, 02 35mm Filmstrip + DAW fader mixer, 03 Circular Alpha Portal + live EQ bars",
+      focalPoint: "Chapter-specific cover crop paired with sonic DNA notes and tactile audio cues",
+      hierarchy: ["Chapter 01/02/03 folio pill", "Tactile photography/EQ frame", "Sonic DNA story & genre index"],
+      safeMargins: "11% horizontal padding across 3 contiguous slides",
+      antiCrowdingRule: "One distinct composition and concise chapter note per slide",
     },
     primaryDimensions: { width: 1080, height: 1350, aspectRatio: "4:5", label: "1080×1350 Carousel Cover & Slide Guide" },
     platformVariants: [
@@ -283,13 +283,13 @@ export const CAMPAIGN_TEMPLATES: CampaignDeliverableTemplate[] = [
     category: "Launch Momentum",
     deliverableKind: "graphic",
     purpose: "High-clarity official release date reveal card built to maximize shares, saves, and calendar bookmarks.",
-    compositionFamilyId: "typography_led_editorial",
+    compositionFamilyId: "monolith_date_billboard",
     layoutComposition: {
-      grid: "Bold top-to-bottom date hierarchy over tonal DNA field",
-      focalPoint: "Official release date & track title lockup",
-      hierarchy: ["OFFICIAL ANNOUNCEMENT", "Release Title", "Date · Platforms"],
-      safeMargins: "12% outer border",
-      antiCrowdingRule: "Highlight date and title first; move credits to caption",
+      grid: "Underground gig-billboard splitting oversized date numeral over torn paper horizon and bottom atmospheric crop",
+      focalPoint: "Oversized date typography + ripped cover art collision + chrome rivets",
+      hierarchy: ["OFFICIAL RELEASE DATE seal", "Oversized Drop Date & Title", "Artist & streaming availability callout"],
+      safeMargins: "12% outer border clear of social edge crops",
+      antiCrowdingRule: "Lead with drop date and title; move extended credits to caption",
     },
     primaryDimensions: { width: 1080, height: 1350, aspectRatio: "4:5", label: "1080×1350 Announcement Poster" },
     platformVariants: [
@@ -323,13 +323,13 @@ export const CAMPAIGN_TEMPLATES: CampaignDeliverableTemplate[] = [
     category: "Curator & Editorial Pitch",
     deliverableKind: "editorial_pack",
     purpose: "Pitch-ready genre, mood, instrumentation, and editorial angle summary for Spotify for Artists and independent curators.",
-    compositionFamilyId: "typography_led_editorial",
+    compositionFamilyId: "archival_curator_dossier",
     layoutComposition: {
-      grid: "Clean metadata index card with pitch angle callout block",
-      focalPoint: "1-sentence curator pitch hook + mood/genre tags",
-      hierarchy: ["Curator Pitch Header", "Release + Genre/Mood", "Timing & Key Track Note"],
+      grid: "A&R specimen dossier combining offset macro plate, DNA swatch chips, and structured 500-char sonic brief card",
+      focalPoint: "Curator pitch brief framed beside high-contrast square cover swatch",
+      hierarchy: ["CURATOR DOSSIER header", "Release Title + Genre/Mood chips", "Factual sonic texture & rollout notes"],
       safeMargins: "10% print/digital margin",
-      antiCrowdingRule: "Concise under 500 characters for Spotify for Artists pitch limit",
+      antiCrowdingRule: "Concise under 500 characters; zero guaranteed placement claims",
     },
     primaryDimensions: { width: 1080, height: 1350, aspectRatio: "4:5", label: "1080×1350 Curator Pitch Card + Copy Brief" },
     platformVariants: [
@@ -366,13 +366,13 @@ export const CAMPAIGN_TEMPLATES: CampaignDeliverableTemplate[] = [
     category: "Short-Form Video Blueprint",
     deliverableKind: "storyboard",
     purpose: "15-second vertical video storyboard pack + cover thumbnail frame so the artist or human editor cuts a clean chorus teaser (never mislabeled as rendered MP4 video).",
-    compositionFamilyId: "kinetic_typo",
+    compositionFamilyId: "cinema_sprocket_teaser",
     layoutComposition: {
-      grid: "9:16 vertical safe zones isolating top/center lyric hook from bottom TikTok UI",
-      focalPoint: "15s audio chorus cue + opening hook frame",
-      hierarchy: ["0-2s Visual Hook", "On-screen lyric/headline", "T-4d Countdown tag"],
-      safeMargins: "Top 14% / Bottom 24% UI safe clearance",
-      antiCrowdingRule: "Max 7 words per on-screen caption cut",
+      grid: "9:16 35mm film sprocket border framing tilted studio frame, timecode ruler, and kinetic EQ teaser hook",
+      focalPoint: "15s audio chorus cue frame inside perforated filmstrip gates",
+      hierarchy: ["0-2s Hook badge & timecode", "Perforated filmstrip frame", "On-screen chorus hook line"],
+      safeMargins: "Top 14% / Bottom 24% TikTok/Reels HUD safe zone",
+      antiCrowdingRule: "Max 7 words inside visual hook frame",
     },
     primaryDimensions: { width: 1080, height: 1920, aspectRatio: "9:16", label: "1080×1920 Storyboard Keyframe + Shot Script" },
     platformVariants: [
@@ -418,13 +418,13 @@ export const CAMPAIGN_TEMPLATES: CampaignDeliverableTemplate[] = [
     category: "Countdown",
     deliverableKind: "graphic",
     purpose: "48-hour launch countdown graphic energizing core followers ahead of midnight streaming drop.",
-    compositionFamilyId: "negative_space_minimal",
+    compositionFamilyId: "giant_numeral_hourglass",
     layoutComposition: {
-      grid: "Minimalist bold numeral anchor + top/bottom release lockup",
-      focalPoint: "T-2 DAYS numeral focal mark",
-      hierarchy: ["2 DAYS LEFT", "Release Title", "Artist · Pre-save reminder"],
-      safeMargins: "14% perimeter",
-      antiCrowdingRule: "Large clean negative space around numeral",
+      grid: "Posterized oversized stencil numeral bisecting central circular cover portal with chrome star accents",
+      focalPoint: "Monumental T-2 numeral + circular cover eye",
+      hierarchy: ["T-48 HOURS / 2 DAYS numeral", "Circular cover portal", "Release title & pre-save prompt"],
+      safeMargins: "14% perimeter safe zone",
+      antiCrowdingRule: "Dramatic negative space preserving numeral punch at thumbnail scale",
     },
     primaryDimensions: { width: 1080, height: 1920, aspectRatio: "9:16", label: "1080×1920 Countdown Story" },
     platformVariants: [
@@ -458,13 +458,13 @@ export const CAMPAIGN_TEMPLATES: CampaignDeliverableTemplate[] = [
     category: "Countdown",
     deliverableKind: "graphic",
     purpose: "Release-eve story reminder driving final pre-saves before midnight DSP ingestion.",
-    compositionFamilyId: "subject_centered_hero",
+    compositionFamilyId: "midnight_alert_torn_flash",
     layoutComposition: {
-      grid: "High-contrast centered alert band on dark atmospheric backdrop",
-      focalPoint: "TOMORROW / TONIGHT badge + Release Title",
-      hierarchy: ["OUT TOMORROW", "Release Title", "Pre-save Link Cue"],
-      safeMargins: "14% safe padding for Story UI",
-      antiCrowdingRule: "Immediate glance comprehension in under 2 seconds",
+      grid: "High-tension midnight drop poster slicing torn tape/chain accents across stark macro backdrop",
+      focalPoint: "OUT TOMORROW jagged alert banner + macro art plate",
+      hierarchy: ["TONIGHT / 24H siren bar", "Macro cover bleed", "Midnight Pre-Save lock cue"],
+      safeMargins: "14% Story UI clearance",
+      antiCrowdingRule: "Instant 1-second glance comprehension",
     },
     primaryDimensions: { width: 1080, height: 1920, aspectRatio: "9:16", label: "1080×1920 Release-Eve Story" },
     platformVariants: [
@@ -500,13 +500,13 @@ export const CAMPAIGN_TEMPLATES: CampaignDeliverableTemplate[] = [
     category: "Launch Flagship",
     deliverableKind: "graphic",
     purpose: "Flagship Release Day announcement poster & story frame announcing live streaming availability across all DSPs.",
-    compositionFamilyId: "subject_centered_hero",
+    compositionFamilyId: "flagship_out_now_poster",
     layoutComposition: {
-      grid: "Commanding editorial poster with OUT NOW badge above primary release title",
-      focalPoint: "OUT NOW seal + Release Title & Artist signature",
-      hierarchy: ["OUT NOW EVERYWHERE", "Release Title", "Artist · Available Platforms"],
+      grid: "Hero vinyl-and-sleeve launch showcase anchored by full-width OUT NOW torn band, chrome seal, and platform strip",
+      focalPoint: "OUT NOW banner + peeking vinyl disc & polywrap cover art",
+      hierarchy: ["OUT NOW EVERYWHERE banner", "Pressed sleeve & vinyl visual", "Artist signature & smart-link strip"],
       safeMargins: "12% outer guard",
-      antiCrowdingRule: "Bold display typography unobstructed by secondary widgets",
+      antiCrowdingRule: "Commanding flagship hierarchy unobstructed by badges",
     },
     primaryDimensions: { width: 1080, height: 1350, aspectRatio: "4:5", label: "1080×1350 Feed + 9:16 Story + 1:1 Post" },
     platformVariants: [
@@ -543,13 +543,13 @@ export const CAMPAIGN_TEMPLATES: CampaignDeliverableTemplate[] = [
     category: "DSP & Motion Brief",
     deliverableKind: "storyboard",
     purpose: "Widescreen DSP artist header banner plus 8-second Spotify Canvas loop direction storyboard for motion editing.",
-    compositionFamilyId: "asymmetric_editorial",
+    compositionFamilyId: "widescreen_dsp_storefront",
     layoutComposition: {
-      grid: "16:9 widescreen artist header focal band aligned left/center to clear Spotify avatar crop",
-      focalPoint: "Era branding lockup + Spotify Canvas 8s loop specification",
-      hierarchy: ["Era Banner Title", "Artist Name · New Release", "Canvas Loop Cue"],
-      safeMargins: "Left 28% safe zone clear of circular DSP artist avatar",
-      antiCrowdingRule: "No text inside Spotify Canvas 9:16 playback frames",
+      grid: "16:9 horizontal storefront banner leaving left 28% clean for circular DSP artist avatar, with right-side peeking sleeve + EQ strip",
+      focalPoint: "Right-aligned cover & vinyl showcase + clean era typography",
+      hierarchy: ["Left safe avatar zone", "Era Banner Title & Release", "Streaming motion cue"],
+      safeMargins: "Left 28% clear of circular Spotify/Apple artist profile crop",
+      antiCrowdingRule: "Uncluttered widescreen negative space",
     },
     primaryDimensions: { width: 1280, height: 720, aspectRatio: "16:9", label: "1280×720 DSP Banner + 9:16 Canvas Loop Spec" },
     platformVariants: [
@@ -593,13 +593,13 @@ export const CAMPAIGN_TEMPLATES: CampaignDeliverableTemplate[] = [
     category: "Video Packaging",
     deliverableKind: "thumbnail",
     purpose: "High-contrast 16:9 YouTube official audio/visualizer thumbnail paired with SEO description & timestamps.",
-    compositionFamilyId: "typography_led_editorial",
+    compositionFamilyId: "cinema_youtube_visualizer_card",
     layoutComposition: {
-      grid: "16:9 thumbnail layout keeping bottom-right corner unobstructed for YouTube duration badge",
-      focalPoint: "High-contrast title + Artist lockup readable at 168×94 sidebar scale",
-      hierarchy: ["OFFICIAL AUDIO / VISUALIZER tag", "Release Title", "Artist Name"],
-      safeMargins: "Keep bottom-right 18% clear for timestamp pill",
-      antiCrowdingRule: "Max 4 words visible inside thumbnail frame",
+      grid: "16:9 split theater frame with left peeking vinyl & cover card, center-right bold condensed title, and full bottom spectrum rail",
+      focalPoint: "High-contrast title + Artist lockup + spectrum visualizer readable at 168x94 sidebar scale",
+      hierarchy: ["OFFICIAL AUDIO badge", "Release Title & Artist", "Spectrum EQ bar (bottom-right safe clear)"],
+      safeMargins: "Bottom-right 18% clear for YouTube duration timestamp",
+      antiCrowdingRule: "Max 4 high-impact words inside thumbnail frame",
     },
     primaryDimensions: { width: 1280, height: 720, aspectRatio: "16:9", label: "1280×720 HD YouTube Thumbnail" },
     platformVariants: [
@@ -634,13 +634,13 @@ export const CAMPAIGN_TEMPLATES: CampaignDeliverableTemplate[] = [
     category: "Streaming & Motion Pack",
     deliverableKind: "storyboard",
     purpose: "Dedicated 8-second 9:16 vertical Spotify Canvas visual loop engineered cleanly from the cover focal area.",
-    compositionFamilyId: "kinetic_typo",
+    compositionFamilyId: "spotify_canvas_pure_world",
     layoutComposition: {
-      grid: "9:16 vertical Spotify Canvas frame with clean motion safe area",
-      focalPoint: "Continuous cover focal pulse & subtle atmospheric drift",
-      hierarchy: ["Clean 9:16 Loop Frame", "Center Safe Subject Zone"],
-      safeMargins: "Bottom 22% clear for Spotify track HUD controls",
-      antiCrowdingRule: "Zero text or promotional badges inside Canvas video loop",
+      grid: "9:16 zero-HUD vertical breathing frame with upper-center atmospheric vignette spotlighting cover motif",
+      focalPoint: "Pure animated-ready focal crop with bottom 24% dark gradient breathing zone",
+      hierarchy: ["Clean Upper/Center Cover World", "Bottom 24% Spotify HUD Safe Zone"],
+      safeMargins: "Bottom 24% & Top 12% strictly clear for Spotify player overlay",
+      antiCrowdingRule: "Zero promotional text inside Spotify Canvas vertical frame",
     },
     primaryDimensions: { width: 1080, height: 1920, aspectRatio: "9:16", label: "1080×1920 8s Spotify Canvas Loop" },
     platformVariants: [
@@ -680,13 +680,13 @@ export const CAMPAIGN_TEMPLATES: CampaignDeliverableTemplate[] = [
     category: "Streaming & Motion Pack",
     deliverableKind: "storyboard",
     purpose: "1:1 + 3:4 Apple Music Motion Artwork packaging aligned to Apple animated album cover guidelines.",
-    compositionFamilyId: "asymmetric_editorial",
+    compositionFamilyId: "apple_spatial_glass_cover",
     layoutComposition: {
-      grid: "Square 1:1 album motion frame paired with 3:4 tall showcase crop",
-      focalPoint: "Subtle depth parallax & luminous atmospheric texture over cover anchor",
-      hierarchy: ["Clean Animated Cover Frame", "3:4 Tall Storefront Safe Crop"],
-      safeMargins: "Keep artist/title lockup strictly inside center 70% zone",
-      antiCrowdingRule: "No promotional URLs, badges, or extra release date stamps",
+      grid: "Clean 1:1 album motion frame with layered atmospheric aura, specular polywrap sheen, and zero external clutter",
+      focalPoint: "Full-bleed luminous cover artwork + subtle rim-light breathing space",
+      hierarchy: ["Center 70% Living Cover Zone", "Ambient Polywrap Depth Field"],
+      safeMargins: "Center 70% safe crop compatible with 1:1 and 3:4 Apple Motion tiles",
+      antiCrowdingRule: "Zero badges, URLs, or streaming logos",
     },
     primaryDimensions: { width: 1080, height: 1080, aspectRatio: "1:1", label: "1080×1080 & 3:4 Apple Motion Artwork" },
     platformVariants: [
@@ -727,13 +727,13 @@ export const CAMPAIGN_TEMPLATES: CampaignDeliverableTemplate[] = [
     category: "Streaming & Motion Pack",
     deliverableKind: "storyboard",
     purpose: "Looping 9:16 + 1:1 vertical visualizer loop ready for YouTube Shorts, Reels audio previews, and link-in-bio embeds.",
-    compositionFamilyId: "negative_space_minimal",
+    compositionFamilyId: "reactive_eq_visualizer_stage",
     layoutComposition: {
-      grid: "Minimal vertical visualizer stack framing cover center and waveform cue band",
-      focalPoint: "Audio waveform pulse + Hook lyric anchor",
-      hierarchy: ["LISTEN TO HOOK tag", "Release Title", "Waveform Cue Band"],
-      safeMargins: "10% outer guard for Shorts/Reels UI overlays",
-      antiCrowdingRule: "One focal hook line below center cover artwork",
+      grid: "9:16 vertical visualizer rig combining glowing cover tile, timecode ruler, dual-mode live EQ spectrum, and crisp hook badge",
+      focalPoint: "Floating cover art + multi-band EQ waveform rail",
+      hierarchy: ["NOW PLAYING / HOOK tag", "Floating cover & spinning detail", "Reactive Waveform EQ & Timecode"],
+      safeMargins: "Top 12% / Bottom 22% clear for Shorts & Reels UI",
+      antiCrowdingRule: "Keep lyric/hook callout crisp above bottom audio controls",
     },
     primaryDimensions: { width: 1080, height: 1920, aspectRatio: "9:16", label: "1080×1920 Looping Visualizer Short" },
     platformVariants: [
@@ -776,13 +776,13 @@ export const CAMPAIGN_TEMPLATES: CampaignDeliverableTemplate[] = [
     category: "Community",
     deliverableKind: "graphic",
     purpose: "Warm post-weekend appreciation graphic celebrating listeners and inviting playlist adds & saves.",
-    compositionFamilyId: "negative_space_minimal",
+    compositionFamilyId: "afterglow_polaroid_gratitude",
     layoutComposition: {
-      grid: "Calm editorial gratitude frame with clean breathing margins",
-      focalPoint: "Thank-you statement + release signature",
-      hierarchy: ["THANK YOU FOR LISTENING", "Release Title", "Artist Signature"],
-      safeMargins: "14% border",
-      antiCrowdingRule: "Honest gratitude — zero invented stream count milestones",
+      grid: "Warm sepia/DNA archival gratitude card featuring tilted masking-taped portrait/cover polaroid and serif appreciation note",
+      focalPoint: "Hand-taped polaroid + sincere thank-you serif lockup",
+      hierarchy: ["THANK YOU FOR LISTENING serif header", "Taped polaroid frame", "Artist signature & genuine gratitude note"],
+      safeMargins: "14% warm paper margin",
+      antiCrowdingRule: "Genuine appreciation without fabricated stream metrics",
     },
     primaryDimensions: { width: 1080, height: 1350, aspectRatio: "4:5", label: "1080×1350 Community Appreciation Card" },
     platformVariants: [
@@ -815,13 +815,13 @@ export const CAMPAIGN_TEMPLATES: CampaignDeliverableTemplate[] = [
     category: "Lyric Storytelling",
     deliverableKind: "graphic",
     purpose: "Shareable typographic quote graphic spotlighting standout lyric bars from the track to trigger saves & shares.",
-    compositionFamilyId: "typography_led_editorial",
+    compositionFamilyId: "editorial_lyric_pullquote",
     layoutComposition: {
-      grid: "Large-scale pull-quote card anchored by minimal hairline footer",
-      focalPoint: "Standout lyric quote or thematic song line",
-      hierarchy: ["Pull-quote excerpt", "Track title attribution", "Artist signature"],
-      safeMargins: "15% generous quote frame",
-      antiCrowdingRule: "Max 2–3 lines inside the pull-quote frame",
+      grid: "Bold halftone & blurred backdrop lyric broadside with monumental serif pull-quote and torn lower attribution strip",
+      focalPoint: "Authentic release lyric lines in editorial display serif",
+      hierarchy: ["Oversized quotation glyph & lyric pull-quote", "Song title attribution", "Artist signature & release date"],
+      safeMargins: "15% generous broadside margin",
+      antiCrowdingRule: "Uses verified release lyrics or thematic song story; max 3 quote lines",
     },
     primaryDimensions: { width: 1080, height: 1350, aspectRatio: "4:5", label: "1080×1350 Quote Card + 1:1 Square" },
     platformVariants: [
@@ -854,13 +854,13 @@ export const CAMPAIGN_TEMPLATES: CampaignDeliverableTemplate[] = [
     category: "Live Performance Blueprint",
     deliverableKind: "storyboard",
     purpose: "20-second acoustic/studio performance reel blueprint + vertical cover frame extending week-two engagement.",
-    compositionFamilyId: "kinetic_typo",
+    compositionFamilyId: "live_session_contact_sheet",
     layoutComposition: {
-      grid: "9:16 single-camera tripod composition frame with subtle title footer",
-      focalPoint: "Raw vocal performance center-third framing",
-      hierarchy: ["LIVE / ACOUSTIC SESSION badge", "Song Title", "Artist Name"],
-      safeMargins: "14% top/bottom clear for caption & Reels title",
-      antiCrowdingRule: "Keep performance frame authentic and minimally treated",
+      grid: "9:16 35mm contact-sheet performance guide framing high-contrast duotone artist/studio plate, perforated sprocket rails, and live vocal take notes",
+      focalPoint: "Authentic live/studio performance frame + RAW VOCAL TAKE badge",
+      hierarchy: ["LIVE / ACOUSTIC SESSION badge", "Perforated contact-sheet portrait frame", "Track title & timecode performance cue"],
+      safeMargins: "14% top/bottom clear for Reels title & captions",
+      antiCrowdingRule: "Raw live aesthetic without over-processed graphic chrome",
     },
     primaryDimensions: { width: 1080, height: 1920, aspectRatio: "9:16", label: "1080×1920 Reel Cover + Performance Shot Guide" },
     platformVariants: [
@@ -904,13 +904,13 @@ export const CAMPAIGN_TEMPLATES: CampaignDeliverableTemplate[] = [
     category: "Post-Release Momentum",
     deliverableKind: "graphic",
     purpose: "Mid-month storytelling card unpacking studio choices, collaborators, and recording inspiration behind the track.",
-    compositionFamilyId: "high_impact_typographic",
+    compositionFamilyId: "studio_daw_track_breakdown",
     layoutComposition: {
-      grid: "4:5 editorial breakdown layout pairing song cover inset with production notes",
-      focalPoint: "BEHIND THE TRACK headline + Release Title",
-      hierarchy: ["BEHIND THE TRACK", "Release Title", "Genre · Production & Story Notes"],
+      grid: "Modular studio dossier pairing cover inset, tactile DAW channel faders + frequency EQ schematic, and factual production notes",
+      focalPoint: "BEHIND THE MIX header + console fader matrix + producer/story card",
+      hierarchy: ["INSIDE THE MIX masthead", "Cover thumbnail & DAW fader schematic", "Factual sonic/production notes"],
       safeMargins: "12% perimeter guard",
-      antiCrowdingRule: "Grounded strictly in artist story notes & verified collaborator credits",
+      antiCrowdingRule: "Only verified credits, sonic descriptors, and songStory notes",
     },
     primaryDimensions: { width: 1080, height: 1350, aspectRatio: "4:5", label: "1080×1350 Storytelling Breakdown Card" },
     platformVariants: [
@@ -943,13 +943,13 @@ export const CAMPAIGN_TEMPLATES: CampaignDeliverableTemplate[] = [
     category: "Social Proof & Rotation",
     deliverableKind: "graphic",
     purpose: "Two-week social spotlight frame designed for shouting out playlist adds, DJ spins, and fan reactions.",
-    compositionFamilyId: "asymmetric_editorial",
+    compositionFamilyId: "rotation_tape_spotlight",
     layoutComposition: {
-      grid: "Split spotlight frame highlighting quote slot + release card",
-      focalPoint: "ON ROTATION / FEATURED header + reaction slot",
-      hierarchy: ["IN ROTATION", "Release Title", "Playlist / Fan Note Slot"],
-      safeMargins: "12% outer guard",
-      antiCrowdingRule: "Leaves space for artist to drop a real playlist or fan screenshot",
+      grid: "9:16 story spotlight featuring torn translucent reaction frame, diagonal rotation seal, and cover thumbnail anchor",
+      focalPoint: "IN ROTATION header + open central frame for real fan/playlist tags",
+      hierarchy: ["STILL IN ROTATION badge", "Translucent reaction screenshot slot", "Track title & share CTA"],
+      safeMargins: "12% Story UI guard",
+      antiCrowdingRule: "Never fabricates playlist names, chart spots, or stream figures",
     },
     primaryDimensions: { width: 1080, height: 1920, aspectRatio: "9:16", label: "1080×1920 Story Spotlight + 4:5 Feed" },
     platformVariants: [
@@ -982,13 +982,13 @@ export const CAMPAIGN_TEMPLATES: CampaignDeliverableTemplate[] = [
     category: "Catalog Longevity",
     deliverableKind: "graphic",
     purpose: "Three-week post-release bridge card closing the launch month and inviting followers into the artist's next chapter.",
-    compositionFamilyId: "modular_grid_system",
+    compositionFamilyId: "archival_chapter_index",
     layoutComposition: {
-      grid: "Square recap index card framing era highlights and next-step invitation",
-      focalPoint: "CHAPTER SUMMARY + Release Title lockup",
-      hierarchy: ["FIRST CHAPTER COMPLETE", "Release Title", "Artist · Keep Listening / Follow"],
+      grid: "1:1 archival catalog index pairing circular portal frame, chapter ledger grid, and next-era bridge typography",
+      focalPoint: "CHAPTER ONE COMPLETE header + circular cover eye + catalog specimen ledger",
+      hierarchy: ["CHAPTER ARCHIVE masthead", "Circular cover portal & chrome accents", "Artist era wrap & next-release follow CTA"],
       safeMargins: "12% outer guard",
-      antiCrowdingRule: "Bridges current release cleanly toward upcoming catalog",
+      antiCrowdingRule: "Honest era wrap-up linking toward upcoming artist catalog",
     },
     primaryDimensions: { width: 1080, height: 1080, aspectRatio: "1:1", label: "1080×1080 Recap Card + 4:5 Feed" },
     platformVariants: [
@@ -1023,11 +1023,21 @@ export function ensureStandardPlatformVariants(
       byRatio.set(v.aspectRatio, v);
     }
   }
-  const ig45 = byRatio.get("4:5");
   const x11 = byRatio.get("1:1");
+  const ig45 = byRatio.get("4:5");
   const tt916 = byRatio.get("9:16");
+  const wide169 = byRatio.get("16:9");
 
-  return [
+  const variants: CampaignPlatformVariantSpec[] = [
+    {
+      id: x11?.id || `std_${safePrefix}_11`,
+      platform: x11?.platform || "Instagram",
+      placement: x11?.placement || "1:1 Square Feed Master",
+      aspectRatio: "1:1",
+      width: 1080,
+      height: 1080,
+      notes: x11?.notes || "Default square social & music feed format (1080×1080)",
+    },
     {
       id: ig45?.id || `std_${safePrefix}_45`,
       platform: "Instagram",
@@ -1035,16 +1045,7 @@ export function ensureStandardPlatformVariants(
       aspectRatio: "4:5",
       width: 1080,
       height: 1350,
-      notes: ig45?.notes || "Standard Instagram feed & carousel portrait (1080×1350)",
-    },
-    {
-      id: x11?.id || `std_${safePrefix}_11`,
-      platform: "X",
-      placement: x11?.placement || "1:1 Square Timeline Card",
-      aspectRatio: "1:1",
-      width: 1080,
-      height: 1080,
-      notes: x11?.notes || "Standard square feed & timeline format (1080×1080)",
+      notes: ig45?.notes || "Instagram feed & carousel portrait (1080×1350)",
     },
     {
       id: tt916?.id || `std_${safePrefix}_916`,
@@ -1053,16 +1054,36 @@ export function ensureStandardPlatformVariants(
       aspectRatio: "9:16",
       width: 1080,
       height: 1920,
-      notes: tt916?.notes || "Standard vertical full-screen Reel/TikTok/Story (1080×1920)",
+      notes: tt916?.notes || "Vertical full-screen Reel/TikTok/Story (1080×1920)",
     },
   ];
+
+  if (wide169) {
+    variants.push({
+      id: wide169.id,
+      platform: wide169.platform || "YouTube",
+      placement: wide169.placement || "16:9 Widescreen Header",
+      aspectRatio: "16:9",
+      width: wide169.width || 1280,
+      height: wide169.height || 720,
+      notes: wide169.notes || "Widescreen header & YouTube export (1280×720)",
+    });
+  }
+
+  return variants;
 }
 
-// Standardize every campaign template to support 4:5 (1080×1350), 1:1 (1080×1080), and 9:16 (1080×1920)
+// Standardize every campaign template to default to 1:1 (1080×1080), followed by 4:5 (1080×1350) and 9:16 (1080×1920)
 for (const tpl of CAMPAIGN_TEMPLATES) {
   tpl.platformVariants = ensureStandardPlatformVariants(tpl.key, tpl.platformVariants);
-  tpl.exportSpecs.minWidth = Math.min(tpl.exportSpecs.minWidth, 1080);
-  tpl.exportSpecs.minHeight = Math.min(tpl.exportSpecs.minHeight, 1080);
+  tpl.primaryDimensions = {
+    width: 1080,
+    height: 1080,
+    aspectRatio: "1:1",
+    label: "1080×1080 Square Default (+ 4:5, 9:16)",
+  };
+  tpl.exportSpecs.minWidth = 1080;
+  tpl.exportSpecs.minHeight = 1080;
 }
 
 export function getCampaignTemplateByKey(key: string): CampaignDeliverableTemplate | undefined {

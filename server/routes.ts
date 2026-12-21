@@ -15,7 +15,12 @@ import {
 import { validateProductionConfig } from "./config/productionConfig";
 import { getAudioStorageReadiness } from "./audio/audioStorage";
 import { resolveStoredCoverPath } from "./audio/imageInspector";
-import { hydrateCampaignMediaIfMissing } from "./storage/campaignObjectStorage";
+import { hydrateCampaignMediaIfMissing } from "./audio/campaignObjectStorage";
+import {
+  emitWorkspaceNotificationChange,
+  subscribeAdminNotifications,
+  subscribeWorkspaceNotifications,
+} from "./notifications/liveNotificationHub";
 import { validateReleaseDateInput } from "./domain/artistReleaseOS";
 import { VALID_DISTRIBUTION_STATUSES, resolveCanonicalReleaseLinks } from "../src/utils/releaseOperations";
 import { getSystemConnectionsInventory, testConnectionService } from "./integrations/systemInventoryService";
@@ -58,15 +63,12 @@ import { registerCultureRoutes } from "./routes/cultureRoutes";
 import { registerLifecycleRoutes } from "./routes/lifecycleRoutes";
 import { registerArtistArtworkRoutes } from "./ai/artistArtworkRoutes";
 import { registerGrowthEngineRoutes, sanitizeContentPerformancePayload } from "./routes/growthEngineRoutes";
-import { registerReleaseDistributionRoutes } from "./routes/releaseDistributionRoutes";
 import { registerKhSessionsRoutes } from "./routes/khSessionsRoutes";
 import { registerAudienceDiscoveryRoutes } from "./routes/audienceDiscoveryRoutes";
 import { registerCareerNetworkRoutes } from "./routes/careerNetworkRoutes";
 import { registerArtistExperienceRoutes } from "./routes/artistExperienceRoutes";
 import { registerConnectedMusicRoutes } from "./music/musicRoutes";
 import { musicConnectionManager } from "./music/musicConnectionManager";
-import { inspectReleaseDistributionReadiness } from "./distribution/releaseReadinessInspector";
-import { listDistributorRequirementProfiles } from "./distribution/distributorRequirements";
 import { resolveArtworkDirections } from "./ai/illustratedArtworkEngine";
 import {
   MASTER_SELF_SERVE_TOOLS,
@@ -185,6 +187,8 @@ import {
   buildCampaignZipBuffer,
   renderCampaignVariantPngBuffer,
   type CampaignVariantRenderOverrides,
+  renderCustomCampaignDeliverableMotionAsync,
+  renderCustomPromoPackMotionAsync,
   updatePromoPackDetails,
   reviewPromoPackPost,
   approveAllPromoPackPosts,
@@ -192,6 +196,14 @@ import {
   readPromoPackContactSheetBuffer,
   readPromoPackPostPngBuffer,
 } from "./domain/releaseCampaignEngine.js";
+import {
+  VALID_AUDIO_SECTIONS,
+  VALID_IMAGE_CROP_MODES,
+  VALID_MOTION_PRESETS,
+  type AudioSectionPreset,
+  type ImageCropMode,
+  type MotionPreset,
+} from "./audio/videoRenderer.js";
 import {
   CAMPAIGN_TEMPLATE_LIBRARY_VERSION,
   CAMPAIGN_TEMPLATES,
@@ -3541,57 +3553,6 @@ apiRouter.get("/workspaces/:workspaceId/releases/:releaseId/plan", requireAuth, 
   }
 });
 
-// --- Read-Only Distribution Readiness Preflight Inspector ---
-apiRouter.get(
-  "/workspaces/:workspaceId/distribution/profiles",
-  requireAuth,
-  requireWorkspaceAccess,
-  requireWorkspaceIdentity("artist"),
-  (_req: AuthenticatedRequest, res: Response) => {
-    res.json({ profiles: listDistributorRequirementProfiles() });
-  }
-);
-
-apiRouter.get(
-  "/workspaces/:workspaceId/releases/:releaseId/distribution-readiness",
-  requireAuth,
-  requireWorkspaceAccess,
-  requireWorkspaceIdentity("artist"),
-  (req: AuthenticatedRequest, res: Response) => {
-    try {
-      const { workspaceId, releaseId } = req.params;
-      const canEdit = canEditWorkspaceContent(req.user!, workspaceId);
-      const canManage = canManageWorkspace(req.user!, workspaceId);
-      if (!canEdit && !canManage) {
-        return res.status(403).json({
-          error: "Forbidden: Private release preflight and ownership inspection is restricted to workspace owners, admins, and editors.",
-        });
-      }
-      const release = db.getReleases(workspaceId).find((r) => r.id === releaseId);
-      if (!release) {
-        return res.status(404).json({ error: "Release not found" });
-      }
-      const profileId = typeof req.query.profile === "string" ? req.query.profile : undefined;
-      const report = inspectReleaseDistributionReadiness({
-        release,
-        assets: db.getAssets(workspaceId),
-        profileId,
-        includeCollaboratorDetails: true,
-      });
-      res.json({
-        report,
-        permissions: {
-          canEditRelease: canEdit,
-          canManageRights: canManage,
-        },
-      });
-    } catch (err: any) {
-      console.error("DISTRIBUTION READINESS INSPECTOR ERROR:", err);
-      res.status(500).json({ error: err?.message || "Failed to inspect release distribution readiness" });
-    }
-  }
-);
-
 // --- Private Artist Release Master Audio Upload, Removal, & Signed Streaming ---
 apiRouter.post(
   "/workspaces/:workspaceId/releases/:releaseId/audio",
@@ -4770,17 +4731,17 @@ apiRouter.get(
       const filtered = unlockedDeliverables.filter((d) => {
         if (!stageFilter || stageFilter === "all") return true;
         const st = String(d.stage || "").toLowerCase();
-        if (stageFilter === "pre_release") return st.includes("pre");
+        if (stageFilter === "pre_release") return st.includes("pre") || st.includes("foundation");
         if (stageFilter === "launch") return st.includes("launch") || st.includes("release_day");
         if (stageFilter === "post_release") return st.includes("post");
         if (stageFilter === "streaming_motion") {
           const k = String(d.key || "").toLowerCase();
           return (
-            k.includes("spotify_canvas") ||
-            k.includes("apple_music_motion") ||
-            k.includes("visualizer") ||
-            k.includes("streaming") ||
-            d.videoStatus === "rendered_mp4"
+            k === "spotify_canvas_vertical_loop" ||
+            k === "apple_music_motion_artwork" ||
+            k === "visualizer_short_loop" ||
+            k === "streaming_canvas_banners" ||
+            k === "youtube_visualizer_thumb"
           );
         }
         return true;
@@ -4891,6 +4852,82 @@ apiRouter.get(
   }
 );
 
+apiRouter.post(
+  "/workspaces/:workspaceId/releases/:releaseId/campaign-kit/:deliverableKey/render-motion",
+  requireAuth,
+  requireWorkspaceAccess,
+  requireWorkspaceIdentity("artist"),
+  async (req: AuthenticatedRequest, res: Response) => {
+    if (!canEditWorkspaceContent(req.user!, req.params.workspaceId)) {
+      return res.status(403).json({ error: "Forbidden: Insufficient permissions to render motion reels" });
+    }
+    const { workspaceId, releaseId, deliverableKey } = req.params;
+    const body = req.body || {};
+
+    const audioSection =
+      typeof body.audioSection === "string" && VALID_AUDIO_SECTIONS.has(body.audioSection as AudioSectionPreset)
+        ? (body.audioSection as AudioSectionPreset)
+        : undefined;
+    if (body.audioSection !== undefined && !audioSection) {
+      return res.status(400).json({ error: "Invalid audioSection selection" });
+    }
+
+    const motionPreset =
+      typeof body.motionPreset === "string" && VALID_MOTION_PRESETS.has(body.motionPreset as MotionPreset)
+        ? (body.motionPreset as MotionPreset)
+        : undefined;
+    if (body.motionPreset !== undefined && !motionPreset) {
+      return res.status(400).json({ error: "Invalid motionPreset selection" });
+    }
+
+    const imageCropMode =
+      typeof body.imageCropMode === "string" && VALID_IMAGE_CROP_MODES.has(body.imageCropMode as ImageCropMode)
+        ? (body.imageCropMode as ImageCropMode)
+        : undefined;
+    if (body.imageCropMode !== undefined && !imageCropMode) {
+      return res.status(400).json({ error: "Invalid imageCropMode selection" });
+    }
+
+    const startSeconds =
+      typeof body.startSeconds === "number" && Number.isFinite(body.startSeconds)
+        ? Math.max(0, Math.min(3600, body.startSeconds))
+        : undefined;
+    const durationSeconds =
+      typeof body.durationSeconds === "number" && Number.isFinite(body.durationSeconds)
+        ? Math.max(4, Math.min(18, Math.round(body.durationSeconds)))
+        : undefined;
+    const showWaveform = typeof body.showWaveform === "boolean" ? body.showWaveform : undefined;
+    const variantId = typeof body.variantId === "string" ? body.variantId.trim() : undefined;
+    const overrides = parseCampaignOverridesFromQuery((body.overrides as Record<string, any>) || {});
+
+    try {
+      const rendered = await renderCustomCampaignDeliverableMotionAsync({
+        workspaceId,
+        releaseId,
+        deliverableKey,
+        audioSection,
+        startSeconds,
+        durationSeconds,
+        motionPreset,
+        imageCropMode,
+        showWaveform,
+        variantId,
+        overrides,
+      });
+      await db.flushPersistence();
+      return res.json({
+        success: true,
+        campaignPackage: rendered.campaignPackage,
+        deliverable: rendered.deliverable,
+      });
+    } catch (err: any) {
+      return res.status(err?.statusCode || 500).json({
+        error: err?.message || "Failed to render campaign motion MP4",
+      });
+    }
+  }
+);
+
 // --- Artist 10-Post Promo Pack Routes (Strict Pre-Approval Gate, Non-Blocking Individual Unlock) ---
 apiRouter.put(
   "/workspaces/:workspaceId/releases/:releaseId/promo-pack/details",
@@ -4975,13 +5012,86 @@ apiRouter.get(
   }
 );
 
+apiRouter.post(
+  "/workspaces/:workspaceId/releases/:releaseId/promo-pack/:postKey/render-motion",
+  requireAuth,
+  requireWorkspaceAccess,
+  requireWorkspaceIdentity("artist"),
+  async (req: AuthenticatedRequest, res: Response) => {
+    if (!canEditWorkspaceContent(req.user!, req.params.workspaceId)) {
+      return res.status(403).json({ error: "Forbidden: Insufficient permissions to render promo motion" });
+    }
+    const { workspaceId, releaseId, postKey } = req.params;
+    const body = req.body || {};
+
+    const audioSection =
+      typeof body.audioSection === "string" && VALID_AUDIO_SECTIONS.has(body.audioSection as AudioSectionPreset)
+        ? (body.audioSection as AudioSectionPreset)
+        : undefined;
+    if (body.audioSection !== undefined && !audioSection) {
+      return res.status(400).json({ error: "Invalid audioSection selection" });
+    }
+
+    const motionPreset =
+      typeof body.motionPreset === "string" && VALID_MOTION_PRESETS.has(body.motionPreset as MotionPreset)
+        ? (body.motionPreset as MotionPreset)
+        : undefined;
+    if (body.motionPreset !== undefined && !motionPreset) {
+      return res.status(400).json({ error: "Invalid motionPreset selection" });
+    }
+
+    const imageCropMode =
+      typeof body.imageCropMode === "string" && VALID_IMAGE_CROP_MODES.has(body.imageCropMode as ImageCropMode)
+        ? (body.imageCropMode as ImageCropMode)
+        : undefined;
+    if (body.imageCropMode !== undefined && !imageCropMode) {
+      return res.status(400).json({ error: "Invalid imageCropMode selection" });
+    }
+
+    const startSeconds =
+      typeof body.startSeconds === "number" && Number.isFinite(body.startSeconds)
+        ? Math.max(0, Math.min(3600, body.startSeconds))
+        : undefined;
+    const durationSeconds =
+      typeof body.durationSeconds === "number" && Number.isFinite(body.durationSeconds)
+        ? Math.max(4, Math.min(18, Math.round(body.durationSeconds)))
+        : undefined;
+    const showWaveform = typeof body.showWaveform === "boolean" ? body.showWaveform : undefined;
+
+    try {
+      const rendered = await renderCustomPromoPackMotionAsync({
+        workspaceId,
+        releaseId,
+        postKey,
+        audioSection,
+        startSeconds,
+        durationSeconds,
+        motionPreset,
+        imageCropMode,
+        showWaveform,
+      });
+      await db.flushPersistence();
+      return res.json({
+        success: true,
+        campaignPackage: rendered.campaignPackage,
+        post: rendered.post,
+      });
+    } catch (err: any) {
+      return res.status(err?.statusCode || 500).json({
+        error: err?.message || "Failed to render promo motion MP4",
+      });
+    }
+  }
+);
+
 apiRouter.get(
   "/workspaces/:workspaceId/releases/:releaseId/promo-pack/:postKey/export",
   requireAuth,
   requireWorkspaceAccess,
   requireWorkspaceIdentity("artist"),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const { workspaceId, releaseId, postKey } = req.params;
+    const format = String(req.query.format || "png").toLowerCase();
     const release = db.getReleases(workspaceId, { includeArchived: true }).find((r) => r.id === releaseId);
     if (!release || !release.campaignPackage) {
       return res.status(404).json({ error: "Campaign kit not found" });
@@ -4992,9 +5102,27 @@ apiRouter.get(
     if (pkg.status !== "delivered" && post.approvalStatus !== "approved") {
       return res.status(409).json({ error: "Promo Pack posters become downloadable after Founder approval and delivery." });
     }
+    const safePrefix = `${release.id}_${String(post.index).padStart(2, "0")}_${post.key}`.replace(/[^a-zA-Z0-9_-]/g, "_");
+    if (format === "mp4") {
+      if (post.videoStatus !== "rendered_mp4" || !post.videoPreviewUrl) {
+        return res.status(409).json({
+          error: "Promo Motion MP4 has not been rendered for this post yet. Open the Motion & Audio Studio to render it.",
+        });
+      }
+      const mp4FileName = String(post.videoPreviewUrl).replace(/^\/uploads\/covers\//, "");
+      const hydratedPath = await hydrateCampaignMediaIfMissing(mp4FileName);
+      const diskPath = hydratedPath || resolveStoredCoverPath(mp4FileName);
+      if (!diskPath || !fs.existsSync(diskPath)) {
+        return res.status(404).json({ error: "Rendered Promo MP4 file could not be found in storage." });
+      }
+      res.setHeader("Content-Type", "video/mp4");
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      res.setHeader("Content-Disposition", `attachment; filename="${safePrefix}_motion.mp4"`);
+      return res.sendFile(diskPath);
+    }
+
     const buf = readPromoPackPostPngBuffer(workspaceId, post);
     if (!buf) return res.status(404).json({ error: "Promo Pack poster PNG missing on disk" });
-    const safePrefix = `${release.id}_${String(post.index).padStart(2, "0")}_${post.key}`.replace(/[^a-zA-Z0-9_-]/g, "_");
     res.setHeader("Content-Type", "image/png");
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("Content-Disposition", `attachment; filename="${safePrefix}_1080x1080.png"`);
@@ -13284,13 +13412,75 @@ apiRouter.get(
         filtered = filtered.filter(n => n.resolved);
       }
 
-      const payload = { notifications: filtered };
-      if (handleConditionalGet(req, res, payload)) return;
+      const unreadCount = notifications.filter(n => !n.read && !n.resolved).length;
+      const payload = { notifications: filtered, unreadCount };
+      res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+      res.setHeader("Vary", "Authorization, Accept-Encoding");
       res.json(payload);
     } catch (err: any) {
       console.error("[Workflow Notifications Error]", err);
       res.status(500).json({ error: err.message || "Failed to retrieve notifications" });
     }
+  }
+);
+
+// 7b. Live SSE Stream for Workspace Notifications (header-authenticated, no token in URL)
+apiRouter.get(
+  "/workspaces/:workspaceId/workflow/notifications/stream",
+  requireAuth,
+  requireWorkspaceAccess,
+  (req: AuthenticatedRequest, res: Response) => {
+    const { workspaceId } = req.params;
+    res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+    res.setHeader("Content-Encoding", "identity");
+    res.setHeader("Cache-Control", "no-cache, no-transform");
+    res.setHeader("Connection", "keep-alive");
+    res.setHeader("X-Accel-Buffering", "no");
+    res.setHeader("Vary", "Authorization");
+    req.socket?.setTimeout?.(0);
+    req.socket?.setNoDelay?.(true);
+    res.flushHeaders?.();
+
+    let closed = false;
+    const flushable = res as Response & { flush?: () => void };
+    const safeWrite = (chunk: string) => {
+      if (closed || res.writableEnded || res.destroyed) return;
+      try {
+        res.write(chunk);
+        flushable.flush?.();
+      } catch {
+        cleanup();
+      }
+    };
+
+    safeWrite("retry: 1000\n\n: connected\n\n");
+
+    const unsubscribe = subscribeWorkspaceNotifications(workspaceId, () => {
+      safeWrite(`event: notifications\ndata: ${JSON.stringify({ ts: Date.now() })}\n\n`);
+    });
+
+    const heartbeat = setInterval(() => {
+      safeWrite(": ping\n\n");
+    }, 15000);
+    heartbeat.unref?.();
+
+    const cleanup = () => {
+      if (closed) return;
+      closed = true;
+      clearInterval(heartbeat);
+      unsubscribe();
+      if (!res.writableEnded && !res.destroyed) {
+        try {
+          res.end();
+        } catch {
+          // ignore
+        }
+      }
+    };
+
+    req.on("aborted", cleanup);
+    req.on("close", cleanup);
+    res.on("close", cleanup);
   }
 );
 
@@ -13326,6 +13516,7 @@ apiRouter.post(
       target.resolvedAt = new Date().toISOString();
       target.read = true;
       db.save();
+      emitWorkspaceNotificationChange(workspaceId);
 
       res.json({ success: true, notification: target });
     } catch (err: any) {
@@ -13343,10 +13534,17 @@ apiRouter.post(
     const { workspaceId } = req.params;
     try {
       const notifs = db.getNotifications(workspaceId);
+      let changed = false;
       for (const n of notifs) {
-        n.read = true;
+        if (!n.read) {
+          n.read = true;
+          changed = true;
+        }
       }
-      db.save();
+      if (changed) {
+        db.save();
+        emitWorkspaceNotificationChange(workspaceId);
+      }
       res.json({ success: true, count: notifs.length });
     } catch (err: any) {
       res.status(500).json({ error: err.message || "Failed to mark all read" });
@@ -13373,7 +13571,10 @@ apiRouter.post(
           count++;
         }
       }
-      db.save();
+      if (count > 0) {
+        db.save();
+        emitWorkspaceNotificationChange(workspaceId);
+      }
       res.json({ success: true, count });
     } catch (err: any) {
       res.status(500).json({ error: err.message || "Failed to dismiss notifications" });
@@ -15197,12 +15398,72 @@ apiRouter.get(
       const canAccessProduction = isFullSystemAdmin(req.user!.systemRole);
       const data = db.getAdminNotifications(req.user!.id, { canAccessProduction });
       const payload = { success: true, ...data };
-      if (handleConditionalGet(req, res, payload)) return;
+      res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+      res.setHeader("Vary", "Authorization, Accept-Encoding");
       res.json(payload);
     } catch (err: any) {
       console.error("[Admin Notifications Feed Error]", err);
       res.status(500).json({ error: "Failed to load admin notifications" });
     }
+  }
+);
+
+// Live SSE Stream for Admin Notifications (header-authenticated, no token in URL)
+apiRouter.get(
+  "/admin/notifications/stream",
+  requireAuth,
+  requireAdmin(["super_admin", "admin", "support"]),
+  (req: AuthenticatedRequest, res: Response) => {
+    res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+    res.setHeader("Content-Encoding", "identity");
+    res.setHeader("Cache-Control", "no-cache, no-transform");
+    res.setHeader("Connection", "keep-alive");
+    res.setHeader("X-Accel-Buffering", "no");
+    res.setHeader("Vary", "Authorization");
+    req.socket?.setTimeout?.(0);
+    req.socket?.setNoDelay?.(true);
+    res.flushHeaders?.();
+
+    let closed = false;
+    const flushable = res as Response & { flush?: () => void };
+    const safeWrite = (chunk: string) => {
+      if (closed || res.writableEnded || res.destroyed) return;
+      try {
+        res.write(chunk);
+        flushable.flush?.();
+      } catch {
+        cleanup();
+      }
+    };
+
+    safeWrite("retry: 1000\n\n: connected\n\n");
+
+    const unsubscribe = subscribeAdminNotifications(() => {
+      safeWrite(`event: notifications\ndata: ${JSON.stringify({ ts: Date.now() })}\n\n`);
+    });
+
+    const heartbeat = setInterval(() => {
+      safeWrite(": ping\n\n");
+    }, 15000);
+    heartbeat.unref?.();
+
+    const cleanup = () => {
+      if (closed) return;
+      closed = true;
+      clearInterval(heartbeat);
+      unsubscribe();
+      if (!res.writableEnded && !res.destroyed) {
+        try {
+          res.end();
+        } catch {
+          // ignore
+        }
+      }
+    };
+
+    req.on("aborted", cleanup);
+    req.on("close", cleanup);
+    res.on("close", cleanup);
   }
 );
 
@@ -20190,15 +20451,6 @@ registerArtistExperienceRoutes(apiRouter, {
   requireWorkspaceIdentity,
   requireAdmin,
   canEditWorkspaceContent,
-});
-
-registerReleaseDistributionRoutes(apiRouter, {
-  requireAuth,
-  requireWorkspaceAccess,
-  requireWorkspaceIdentity,
-  requireAdmin,
-  canEditWorkspaceContent,
-  canManageWorkspace,
 });
 
 registerKhSessionsRoutes(apiRouter, {

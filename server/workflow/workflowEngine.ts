@@ -1,4 +1,5 @@
 import { db, NotificationRecord, ActivityLogRecord } from "../db";
+import { emitWorkspaceNotificationChange } from "../notifications/liveNotificationHub";
 import { 
   TaskItem, 
   TaskPriority, 
@@ -21,7 +22,7 @@ export class WorkflowEngine {
     const isArtist = workspace?.identityType === 'artist';
     const existingNotifs = db.getNotifications(workspaceId);
     const existingFingerprints = new Set(
-      existingNotifs.filter(n => !n.resolved).map(n => n.fingerprint || n.id)
+      existingNotifs.map(n => n.fingerprint || n.id)
     );
 
     const now = Date.now();
@@ -372,6 +373,7 @@ export class WorkflowEngine {
         (db as any).data.notifications.unshift(n);
       }
       db.save();
+      emitWorkspaceNotificationChange(workspaceId);
     }
 
     return db.getNotifications(workspaceId) as NotificationItem[];
@@ -623,13 +625,18 @@ export class WorkflowEngine {
     // Auto-resolve any open notifications linked to this task if marked completed
     if (isCompleted) {
       const allNotifs = db.getNotifications(workspaceId);
+      let resolvedAny = false;
       for (const n of allNotifs) {
         if ((n.entityId === taskId || n.fingerprint === `task_overdue:${taskId}`) && !n.resolved) {
           n.resolved = true;
           n.resolvedAt = new Date().toISOString();
+          resolvedAny = true;
         }
       }
-      db.save();
+      if (resolvedAny) {
+        db.save();
+        emitWorkspaceNotificationChange(workspaceId);
+      }
     }
 
     // Log Activity
@@ -671,14 +678,19 @@ export class WorkflowEngine {
 
       // Auto-resolve matching notifications
       const notifs = db.getNotifications(workspaceId);
+      let resolvedAny = false;
       for (const n of notifs) {
-        if (n.entityId === entityId && n.category === 'approval') {
+        if (n.entityId === entityId && n.category === 'approval' && !n.resolved) {
           n.resolved = true;
           n.resolvedAt = new Date().toISOString();
           n.read = true;
+          resolvedAny = true;
         }
       }
-      db.save();
+      if (resolvedAny) {
+        db.save();
+        emitWorkspaceNotificationChange(workspaceId);
+      }
 
       return { success: true, entityType: 'studio_quote', entityId, status: newStatus };
     }
@@ -717,14 +729,19 @@ export class WorkflowEngine {
 
       // Auto-resolve notifications
       const notifs = db.getNotifications(workspaceId);
+      let resolvedAny = false;
       for (const n of notifs) {
-        if (n.entityId === entityId && (n.category === 'studio' || n.category === 'approval')) {
+        if (n.entityId === entityId && (n.category === 'studio' || n.category === 'approval') && !n.resolved) {
           n.resolved = true;
           n.resolvedAt = new Date().toISOString();
           n.read = true;
+          resolvedAny = true;
         }
       }
-      db.save();
+      if (resolvedAny) {
+        db.save();
+        emitWorkspaceNotificationChange(workspaceId);
+      }
 
       return { success: true, entityType: 'studio_deliverable', entityId, status: newStatus };
     }
@@ -739,14 +756,19 @@ export class WorkflowEngine {
 
       // Auto-resolve notifications
       const notifs = db.getNotifications(workspaceId);
+      let resolvedAny = false;
       for (const n of notifs) {
-        if (n.entityId === entityId && n.category === 'approval') {
+        if (n.entityId === entityId && n.category === 'approval' && !n.resolved) {
           n.resolved = true;
           n.resolvedAt = new Date().toISOString();
           n.read = true;
+          resolvedAny = true;
         }
       }
-      db.save();
+      if (resolvedAny) {
+        db.save();
+        emitWorkspaceNotificationChange(workspaceId);
+      }
 
       return { success: true, entityType: 'project_sprint', entityId, status: 'approved' };
     }

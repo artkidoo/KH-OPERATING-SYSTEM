@@ -442,4 +442,227 @@ describe("KeedoHub — Notification Request, Conditional Caching & Backlog Integ
     const res2 = evaluateAndEmitReturnNudges(db, wsId, artist.user.id);
     assert.equal(res2.createdCount, 0, "Repeated return nudge evaluation must not emit duplicate notifications");
   });
+
+  it("7. Marked-as-done workflow notifications stay resolved and never reappear on sync", async () => {
+    const artist = await createArtistSession("artist-no-resurrect@test.com", "Persistent Done");
+    const wsId = artist.workspace.id;
+
+    // Seed an overdue task so WorkflowEngine creates a synced task_overdue notification
+    const overdueDate = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString();
+    const task = db.createTask(wsId, {
+      text: "Finish album tracklist",
+      priority: "urgent",
+      deadline: overdueDate,
+    });
+
+    // First sync creates the notification
+    const first = await apiFetch(`/api/workspaces/${wsId}/workflow/notifications?resolved=false`, {
+      token: artist.token,
+    });
+    assert.equal(first.status, 200);
+    const taskNotif = first.json.notifications.find((n: any) => n.fingerprint === `task_overdue:${task.id}`);
+    assert.ok(taskNotif, "Overdue task notification should be created on initial sync");
+
+    // Mark it as done
+    const resolveRes = await apiFetch(
+      `/api/workspaces/${wsId}/workflow/notifications/${taskNotif.id}/resolve`,
+      { method: "POST", token: artist.token }
+    );
+    assert.equal(resolveRes.status, 200);
+    assert.equal(resolveRes.json.notification.resolved, true);
+
+    // Re-sync multiple times — notification MUST NOT reappear or duplicate
+    for (let i = 0; i < 3; i++) {
+      const check = await apiFetch(`/api/workspaces/${wsId}/workflow/notifications?resolved=false`, {
+        token: artist.token,
+      });
+      assert.equal(check.status, 200);
+      assert.equal(
+        check.json.notifications.filter((n: any) => n.fingerprint === `task_overdue:${task.id}`).length,
+        0,
+        "Resolved workflow notification must never come back on subsequent sync"
+      );
+    }
+
+    const allNotifs = db.getNotifications(wsId).filter((n) => n.fingerprint === `task_overdue:${task.id}`);
+    assert.equal(allNotifs.length, 1, "Must keep only the single resolved notification record");
+    assert.equal(allNotifs[0].resolved, true);
+  });
+
+  it("8. emitOperationalNotification does not resurrect a resolved notification with the same fingerprint", async () => {
+    const artist = await createArtistSession("artist-op-no-resurrect@test.com", "Op Done");
+    const wsId = artist.workspace.id;
+    const fp = "pjob_client_review:job_test_resolved";
+
+    const first = db.emitOperationalNotification(wsId, {
+      eventType: "reviewReadyAlerts",
+      fingerprint: fp,
+      title: "Deliverables Ready",
+      message: "Ready for review",
+      category: "approval",
+      severity: "high",
+    });
+    assert.ok(first);
+
+    // Resolve the notification (simulating user clicking Mark as Done)
+    const resolveRes = await apiFetch(`/api/workspaces/${wsId}/workflow/notifications/${first.id}/resolve`, {
+      method: "POST",
+      token: artist.token,
+    });
+    assert.equal(resolveRes.status, 200);
+
+    // Calling emitOperationalNotification again with the same fingerprint must NOT un-resolve or duplicate it
+    const second = db.emitOperationalNotification(wsId, {
+      eventType: "reviewReadyAlerts",
+      fingerprint: fp,
+      title: "Deliverables Ready Again",
+      message: "Attempted duplicate",
+      category: "approval",
+      severity: "high",
+    });
+    assert.ok(second);
+    assert.equal(second.id, first.id);
+    assert.equal(second.resolved, true, "Resolved notification must remain resolved");
+
+    const matching = db.getNotifications(wsId).filter((n) => n.fingerprint === fp);
+    assert.equal(matching.length, 1, "Must not create a duplicate notification for a resolved fingerprint");
+  });
+
+  it("9. SSE notification streams enforce auth/tenant checks and push instant events", async () => {
+    const artistA = await createArtistSession("artist-sse-a@test.com", "SSE Alpha");
+    const artistB = await createArtistSession("artist-sse-b@test.com", "SSE Beta");
+    const admin = await createAdminSession();
+
+    // Reject unauthenticated & cross-tenant SSE connections
+    const unauth = await fetch(`${baseUrl}/api/workspaces/${artistA.workspace.id}/workflow/notifications/stream`);
+    assert.equal(unauth.status, 401);
+
+    const crossTenant = await fetch(`${baseUrl}/api/workspaces/${artistA.workspace.id}/workflow/notifications/stream`, {
+      headers: { Authorization: `Bearer ${artistB.token}` },
+    });
+    assert.equal(crossTenant.status, 403);
+
+    const adminForbidden = await fetch(`${baseUrl}/api/admin/notifications/stream`, {
+      headers: { Authorization: `Bearer ${artistA.token}` },
+    });
+    assert.equal(adminForbidden.status, 403);
+
+    // Connect workspace SSE stream WITH gzip Accept-Encoding and verify compression is bypassed & delivery is instant (< 250ms)
+    const wsAbort = new AbortController();
+    const wsStreamRes = await fetch(`${baseUrl}/api/workspaces/${artistA.workspace.id}/workflow/notifications/stream`, {
+      headers: {
+        Authorization: `Bearer ${artistA.token}`,
+        Accept: "text/event-stream",
+        "Accept-Encoding": "gzip, deflate, br",
+      },
+      signal: wsAbort.signal,
+    });
+    assert.equal(wsStreamRes.status, 200);
+    assert.ok(wsStreamRes.headers.get("content-type")?.includes("text/event-stream"));
+    assert.equal(wsStreamRes.headers.get("content-encoding"), "identity", "SSE must never be gzip-compressed");
+    assert.ok(wsStreamRes.body);
+
+    const wsReader = wsStreamRes.body.getReader();
+    const decoder = new TextDecoder();
+    let initialBuf = "";
+    while (!initialBuf.includes(": connected")) {
+      const { done, value } = await wsReader.read();
+      if (done) break;
+      initialBuf += decoder.decode(value, { stream: true });
+    }
+    assert.ok(initialBuf.includes(": connected"), "SSE stream must emit initial connected comment");
+
+    const waitForNotifEvent = async (timeoutMs = 1500) => {
+      const start = Date.now();
+      const p = (async () => {
+        let buf = "";
+        while (!buf.includes("event: notifications")) {
+          const { done, value } = await wsReader.read();
+          if (done) break;
+          buf += decoder.decode(value, { stream: true });
+        }
+        return buf;
+      })();
+      const payload = await Promise.race([
+        p,
+        new Promise<string>((_, reject) => setTimeout(() => reject(new Error("SSE timeout")), timeoutMs)),
+      ]);
+      return { payload, elapsedMs: Date.now() - start };
+    };
+
+    const emitPromise = waitForNotifEvent();
+    db.emitOperationalNotification(artistA.workspace.id, {
+      eventType: "releaseAlerts",
+      fingerprint: "sse_instant_test_1",
+      title: "Instant Alert",
+      message: "Delivered via SSE",
+      severity: "high",
+    });
+
+    const firstEvent = await emitPromise;
+    assert.ok(firstEvent.payload.includes("event: notifications"), "Workspace SSE must push notifications event");
+    assert.ok(firstEvent.elapsedMs < 500, `Expected instant SSE delivery (<500ms), got ${firstEvent.elapsedMs}ms`);
+
+    // Verify GET returns matching unreadCount
+    const listRes = await apiFetch(`/api/workspaces/${artistA.workspace.id}/workflow/notifications`, {
+      token: artistA.token,
+    });
+    assert.equal(listRes.status, 200);
+    assert.equal(listRes.json.unreadCount, 1, "unreadCount must match active unread notifications");
+
+    // Verify underlying entity mutation (overdue task) pushes SSE immediately
+    const taskEventPromise = waitForNotifEvent();
+    db.createTask(artistA.workspace.id, {
+      text: "SSE Overdue Task",
+      priority: "urgent",
+      deadline: new Date(Date.now() - 86400000).toISOString(),
+    });
+    const taskEvent = await taskEventPromise;
+    assert.ok(taskEvent.payload.includes("event: notifications"), "Task mutation must trigger SSE push");
+
+    wsAbort.abort();
+    await wsReader.cancel().catch(() => undefined);
+
+    // Verify admin SSE stream accepts admin token, bypasses compression, and pushes on admin mark-read
+    const adminAbort = new AbortController();
+    const adminStreamRes = await fetch(`${baseUrl}/api/admin/notifications/stream`, {
+      headers: {
+        Authorization: `Bearer ${admin.token}`,
+        Accept: "text/event-stream",
+        "Accept-Encoding": "gzip, deflate, br",
+      },
+      signal: adminAbort.signal,
+    });
+    assert.equal(adminStreamRes.status, 200);
+    assert.equal(adminStreamRes.headers.get("content-encoding"), "identity");
+    assert.ok(adminStreamRes.body);
+
+    const adminReader = adminStreamRes.body.getReader();
+    let adminInit = "";
+    while (!adminInit.includes(": connected")) {
+      const { done, value } = await adminReader.read();
+      if (done) break;
+      adminInit += decoder.decode(value, { stream: true });
+    }
+    assert.ok(adminInit.includes(": connected"));
+
+    const adminEventPromise = (async () => {
+      let buf = "";
+      while (!buf.includes("event: notifications")) {
+        const { done, value } = await adminReader.read();
+        if (done) break;
+        buf += decoder.decode(value, { stream: true });
+      }
+      return buf;
+    })();
+
+    db.markAdminNotificationsRead(admin.user.id, [], false);
+    const adminEventPayload = await Promise.race([
+      adminEventPromise,
+      new Promise<string>((_, reject) => setTimeout(() => reject(new Error("Admin SSE timeout")), 1500)),
+    ]);
+    assert.ok(adminEventPayload.includes("event: notifications"), "Admin SSE must push notifications event");
+    adminAbort.abort();
+    await adminReader.cancel().catch(() => undefined);
+  });
 });
