@@ -1960,8 +1960,81 @@ export function runDomainMigrations(data: DatabaseSchema): MigrationReport {
     appliedSteps.push("migrate_v33_artist_content_studio");
   }
 
+  // ---- v34: Pro ($14.99/$149) & Premier ($24.99/$249) membership + separate release activation pricing ----
+  let v34Touched = false;
+  if (data.platform_settings && !(data.platform_settings as any).membershipProPremierMigrated_v34) {
+    const existingConfigs = Array.isArray(data.platform_settings.planConfigs)
+      ? [...data.platform_settings.planConfigs]
+      : [];
+
+    const proIdx = existingConfigs.findIndex((c: any) => c?.plan === "artist_pro");
+    if (proIdx === -1) {
+      existingConfigs.push({
+        plan: "artist_pro",
+        label: "Artist Pro",
+        blurb: "Full Artist OS for active independent artists releasing and growing consistently.",
+        storageMB: 51200,
+        generations: 1000,
+        exports: 1000,
+        productionRequests: 10,
+        revisions: 5,
+        contentStudioMonthlyLimit: 25,
+        pricing: { monthlyUSD: 14.99, annualUSD: 149, monthlyNGN: 20000, annualNGN: 200000 },
+      } as any);
+      v34Touched = true;
+    } else {
+      const curPro: any = existingConfigs[proIdx];
+      const curP = curPro?.pricing;
+      // Only update pricing if it still matches the untouched legacy default (preserve custom admin overrides)
+      if (!curP || (curP.monthlyUSD === 19 && curP.annualUSD === 190 && curP.monthlyNGN === 25000 && curP.annualNGN === 250000)) {
+        curPro.pricing = { monthlyUSD: 14.99, annualUSD: 149, monthlyNGN: 20000, annualNGN: 200000 };
+        v34Touched = true;
+      }
+      if (typeof curPro.contentStudioMonthlyLimit !== "number") {
+        curPro.contentStudioMonthlyLimit = 25;
+        v34Touched = true;
+      }
+    }
+
+    const premierIdx = existingConfigs.findIndex((c: any) => c?.plan === "artist_premier");
+    if (premierIdx === -1) {
+      existingConfigs.push({
+        plan: "artist_premier",
+        label: "Artist Premier",
+        blurb: "Higher-capacity Artist OS with expanded Content Studio allowances, priority intake, and team controls.",
+        storageMB: 153600,
+        generations: 3000,
+        exports: 3000,
+        productionRequests: 30,
+        revisions: 8,
+        contentStudioMonthlyLimit: 100,
+        pricing: { monthlyUSD: 24.99, annualUSD: 249, monthlyNGN: 34000, annualNGN: 340000 },
+      } as any);
+      v34Touched = true;
+    }
+
+    data.platform_settings.planConfigs = existingConfigs;
+
+    if (!(data.platform_settings as any).releaseActivationPricing) {
+      (data.platform_settings as any).releaseActivationPricing = {
+        single: { priceUSD: 10, priceNGN: 15000 },
+        two_track: { priceUSD: 15, priceNGN: 22500 },
+        ep: { priceUSD: 20, priceNGN: 30000 },
+        album: { priceUSD: 30, priceNGN: 45000 },
+      };
+      v34Touched = true;
+    }
+
+    (data.platform_settings as any).membershipProPremierMigrated_v34 = true;
+    v34Touched = true;
+  }
+  if (v34Touched) {
+    changed = true;
+    appliedSteps.push("migrate_v34_pro_premier_release_activation");
+  }
+
   return {
-    version: 33,
+    version: 34,
     appliedSteps,
     changed,
     stats,

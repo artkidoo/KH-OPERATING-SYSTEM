@@ -14,6 +14,8 @@ import {
   resolveVisualTokens,
 } from "../../data/documentLayoutSpecs";
 import { DocumentIdentityContextDto } from "../../services/api";
+import { ArtistEpkPublication } from "./ArtistEpkPublication";
+import { ReleaseEpkPublication } from "./ReleaseEpkPublication";
 
 interface DocumentRendererProps {
   template: BusinessDocumentTemplate;
@@ -25,6 +27,9 @@ interface DocumentRendererProps {
   watermarked?: boolean;
   documentId?: string;
   approvedAt?: string;
+  updatedAt?: string;
+  activePage?: number | "all";
+  onEditMissing?: (hint?: string) => void;
 }
 
 export const DocumentRenderer: React.FC<DocumentRendererProps> = ({
@@ -37,6 +42,9 @@ export const DocumentRenderer: React.FC<DocumentRendererProps> = ({
   watermarked = false,
   documentId,
   approvedAt,
+  updatedAt,
+  activePage = "all",
+  onEditMissing,
 }) => {
   const tokens = resolveVisualTokens(template, identityContext, designFamily);
   const archetype = resolveDocumentArchetype(template.id, template.documentType);
@@ -74,6 +82,88 @@ export const DocumentRenderer: React.FC<DocumentRendererProps> = ({
 
   // Thumbnail compact specimen preview that clearly differentiates every archetype visually
   if (isThumb) {
+    if (archetype.id === "artist-epk" || archetype.id === "artist-release-onesheet") {
+      const isRelease = archetype.id === "artist-release-onesheet";
+      const thumbImg = isRelease
+        ? (isSafeHttpOrDataImageUrl(ctx.releaseCoverUrl) ? ctx.releaseCoverUrl : "")
+        : (isSafeHttpOrDataImageUrl(ctx.logoUrl) ? ctx.logoUrl : "") ||
+          (Array.isArray(ctx.approvedImages)
+            ? ctx.approvedImages.find((im: any) => isSafeHttpOrDataImageUrl(im?.url))?.url
+            : "") ||
+          (Array.isArray(ctx.discographyItems)
+            ? ctx.discographyItems.find((d: any) => isSafeHttpOrDataImageUrl(d?.coverUrl))?.coverUrl
+            : "") ||
+          "";
+      const heroTitle = isRelease
+        ? String(values.releaseTitle || ctx.releaseTitle || "Release EPK")
+        : String(values.stageName || ctx.displayName || "Artist EPK");
+      const heroSub = isRelease
+        ? String(ctx.releaseArtistName || ctx.displayName || "")
+        : String(values.headline || ctx.tagline || ctx.sector || "Electronic Press Kit");
+      const initials = heroTitle
+        .split(/\s+/)
+        .filter(Boolean)
+        .slice(0, 2)
+        .map((w: string) => w[0]?.toUpperCase() || "")
+        .join("") || "KH";
+
+      return (
+        <div
+          className="relative overflow-hidden select-none border border-white/15 bg-[#080808] text-[#F5F2EB] aspect-[4/3] sm:aspect-[210/148] flex flex-col justify-between"
+          style={{ fontFamily: "'Plus Jakarta Sans', sans-serif" }}
+        >
+          <div className="h-[2.5px] w-full bg-[#FF1E1E] shrink-0" />
+          {thumbImg && (
+            <img
+              src={thumbImg}
+              alt={heroTitle}
+              referrerPolicy="no-referrer"
+              className="absolute inset-0 w-full h-full object-cover opacity-55"
+            />
+          )}
+          <div
+            className="absolute inset-0"
+            style={{
+              background: thumbImg
+                ? "linear-gradient(180deg, rgba(8,8,8,0.52) 0%, rgba(8,8,8,0.28) 42%, rgba(8,8,8,0.92) 100%)"
+                : "radial-gradient(circle at 80% 20%, rgba(255,30,30,0.16), transparent 55%)",
+            }}
+          />
+          {!thumbImg && (
+            <div
+              className="absolute right-3 bottom-6 text-5xl sm:text-6xl font-semibold leading-none text-white/10 pointer-events-none"
+              style={{ fontFamily: "'Cormorant Garamond', Georgia, serif" }}
+            >
+              {initials}
+            </div>
+          )}
+
+          <div className="relative z-10 px-2.5 sm:px-3 pt-2 flex items-center justify-between gap-1 font-mono text-[7px] sm:text-[8px] uppercase tracking-[0.18em]">
+            <span className="text-[#FF1E1E] font-bold truncate">
+              {isRelease ? "AR-04 · 4P" : "AR-01 · 8P"}
+            </span>
+            <span className="text-white/60 shrink-0">
+              {isRelease ? "RELEASE EPK" : "ARTIST EPK"}
+            </span>
+          </div>
+
+          <div className="relative z-10 px-2.5 sm:px-3 pb-2.5 space-y-0.5 mt-auto">
+            {heroSub && (
+              <div className="text-[8px] sm:text-[9px] text-white/70 truncate font-mono uppercase tracking-[0.12em]">
+                {heroSub}
+              </div>
+            )}
+            <div
+              className="text-base sm:text-xl font-semibold leading-[0.98] tracking-tight text-[#F5F2EB] line-clamp-2"
+              style={{ fontFamily: "'Cormorant Garamond', Georgia, serif" }}
+            >
+              {heroTitle}
+            </div>
+          </div>
+        </div>
+      );
+    }
+
     return (
       <div
         className="relative overflow-hidden rounded-lg border border-black/15 shadow-sm select-none p-3.5 text-[10px]"
@@ -201,7 +291,34 @@ export const DocumentRenderer: React.FC<DocumentRendererProps> = ({
     );
   }
 
-  // FULL BESPOKE RENDERING FOR ALL 20 MASTER TEMPLATES
+  // Flagship multi-page art-directed publications
+  if (archetype.id === "artist-epk") {
+    return (
+      <ArtistEpkPublication
+        identityContext={identityContext}
+        values={values}
+        activePage={activePage}
+        onEditMissing={onEditMissing}
+        documentId={documentId}
+        updatedAt={updatedAt || approvedAt}
+      />
+    );
+  }
+
+  if (archetype.id === "artist-release-onesheet") {
+    return (
+      <ReleaseEpkPublication
+        identityContext={identityContext}
+        values={values}
+        activePage={activePage}
+        onEditMissing={onEditMissing}
+        documentId={documentId}
+        updatedAt={updatedAt || approvedAt}
+      />
+    );
+  }
+
+  // FULL BESPOKE RENDERING FOR REMAINING TEMPLATES
   const renderLogoOrMonogram = () =>
     isSafeHttpOrDataImageUrl(ctx.logoUrl) ? (
       <img

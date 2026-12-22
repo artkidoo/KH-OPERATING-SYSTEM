@@ -325,6 +325,7 @@ export interface PlatformSettingsRecord {
   updatedBy?: string;
   // ---- Phase 3 — admin-configurable production + plans (persisted) ----
   planConfigs?: ProductionPlanConfigRecord[];
+  releaseActivationPricing?: Record<string, { priceUSD?: number; priceNGN?: number }>;
   productionConfig?: ProductionConfigRecord;
   cmsBlogInitialized?: boolean;
   brandRoomKit?: BrandRoomBrandKit;
@@ -737,6 +738,17 @@ export interface ReleaseRecord {
   coverStatus?: 'not_requested' | 'requested' | 'in_production' | 'awaiting_review' | 'revision_requested' | 'approved' | 'delivered';
   assetKitStatus?: Record<string, string>;
   campaignPackage?: any;
+  campaignActivation?: {
+    status: 'active' | 'admin_granted' | 'demo_sandbox' | 'refunded';
+    packageKey: 'single' | 'two_track' | 'ep' | 'album';
+    amountPaid?: number;
+    currency?: 'USD' | 'NGN';
+    provider?: 'paystack' | 'flutterwave' | 'manual' | 'demo';
+    reference?: string;
+    transactionId?: string;
+    activatedAt: string;
+    revokedAt?: string;
+  };
   postponedReason?: string;
   previousReleaseDate?: string;
   rescheduledAt?: string;
@@ -1924,10 +1936,11 @@ export interface ProductionConfigRecord {
 }
 
 export const DEFAULT_PRODUCTION_PLAN_CONFIGS: ProductionPlanConfigRecord[] = [
-  { plan: "artist_free", label: "Artist Free", blurb: "Workspace, projects, basic tools.", storageMB: 2048, generations: 20, exports: 20, productionRequests: 3, revisions: 2, capabilities: ["basic_workspace", "project_creation", "asset_library", "basic_creative_tools"] },
-  { plan: "artist_pro", label: "Artist Pro", blurb: "Release builder, packages, motion, EPK, bulk export.", storageMB: 51200, generations: 1000, exports: 1000, productionRequests: 100, revisions: 5, capabilities: ["basic_workspace", "project_creation", "asset_library", "basic_creative_tools", "release_builder", "advanced_templates", "motion_tools", "epk_tools", "bulk_export", "secure_sharing", "premium_templates", "advanced_storage"] },
-  { plan: "brand_free", label: "Brand Free", blurb: "Workspace, library, basic documents.", storageMB: 2048, generations: 20, exports: 20, productionRequests: 3, revisions: 2, capabilities: ["basic_workspace", "project_creation", "asset_library", "basic_creative_tools"] },
-  { plan: "brand_pro", label: "Brand Pro", blurb: "Advanced library, documents, sharing, collaboration.", storageMB: 51200, generations: 1000, exports: 1000, productionRequests: 100, revisions: 5, capabilities: ["basic_workspace", "project_creation", "asset_library", "basic_creative_tools", "advanced_templates", "advanced_documents", "bulk_export", "secure_sharing", "team_collaboration", "premium_templates", "advanced_storage"] },
+  { plan: "artist_free", label: "Artist Starter (Legacy)", blurb: "Historical free workspace tier preserved for existing records.", storageMB: 2048, generations: 20, exports: 20, productionRequests: 3, revisions: 2, capabilities: ["basic_workspace", "project_creation", "asset_library", "basic_creative_tools"] },
+  { plan: "artist_pro", label: "Artist Pro", blurb: "Full Artist OS for active independent artists releasing and growing consistently.", storageMB: 51200, generations: 1000, exports: 1000, productionRequests: 10, revisions: 5, capabilities: ["basic_workspace", "project_creation", "asset_library", "basic_creative_tools", "release_builder", "advanced_templates", "motion_tools", "epk_tools", "bulk_export", "secure_sharing", "premium_templates", "advanced_storage"] },
+  { plan: "artist_premier", label: "Artist Premier", blurb: "Higher-capacity Artist OS with expanded Content Studio allowances, priority intake, and team controls.", storageMB: 153600, generations: 3000, exports: 3000, productionRequests: 30, revisions: 8, capabilities: ["basic_workspace", "project_creation", "asset_library", "basic_creative_tools", "release_builder", "advanced_templates", "motion_tools", "epk_tools", "bulk_export", "secure_sharing", "premium_templates", "advanced_storage", "expanded_capacity", "premier_studio_collections", "team_collaboration"] },
+  { plan: "brand_free", label: "Brand Free", blurb: "Retired legacy brand workspace record.", storageMB: 2048, generations: 20, exports: 20, productionRequests: 3, revisions: 2, capabilities: ["basic_workspace", "project_creation", "asset_library", "basic_creative_tools"] },
+  { plan: "brand_pro", label: "Brand Pro", blurb: "Retired legacy brand workspace record.", storageMB: 51200, generations: 1000, exports: 1000, productionRequests: 100, revisions: 5, capabilities: ["basic_workspace", "project_creation", "asset_library", "basic_creative_tools", "advanced_templates", "advanced_documents", "bulk_export", "secure_sharing", "team_collaboration", "premium_templates", "advanced_storage"] },
   { plan: "team", label: "Team (soon)", blurb: "Shared seats + review flows.", storageMB: 204800, generations: 5000, exports: 5000, productionRequests: 500, revisions: 8, capabilities: [] },
   { plan: "agency", label: "Agency (soon)", blurb: "Multi-client production.", storageMB: 512000, generations: 20000, exports: 20000, productionRequests: 2000, revisions: 10, capabilities: [] },
   { plan: "label", label: "Label (soon)", blurb: "Roster-wide creative ops.", storageMB: 512000, generations: 20000, exports: 20000, productionRequests: 2000, revisions: 10, capabilities: [] },
@@ -2407,6 +2420,12 @@ export interface GeneratedDocumentRecord {
   downloadAllowed: boolean;
   downloadCount: number;
   lastDownloadedAt?: string;
+  sourceHash?: string;
+  sourceUpdatedAt?: string;
+  manuallyEditedKeys?: string[];
+  isSelfGenerated?: boolean;
+  refreshedAt?: string;
+  revisionNumber?: number;
   status: 'ready' | 'archived';
   createdAt: string;
   updatedAt: string;
@@ -2421,6 +2440,9 @@ export interface PaymentTransactionRecord {
   workspaceId: string;
   userId: string;
   subscriptionId?: string;
+  purchaseType?: "membership" | "release_activation";
+  releaseId?: string;
+  activationPackageKey?: "single" | "two_track" | "ep" | "album";
   planCode: CanonicalPlanCode;
   billingInterval: BillingInterval;
   provider: PaymentProviderId;
@@ -4220,7 +4242,7 @@ export class Database {
     return ws;
   }
 
-  public updateWorkspaceMembershipTier(workspaceId: string, tier: "free" | "pro"): WorkspaceRecord {
+  public updateWorkspaceMembershipTier(workspaceId: string, tier: "free" | "pro" | "premier"): WorkspaceRecord {
     const ws = this.getWorkspaceById(workspaceId);
     if (!ws) throw new Error("Workspace not found");
     ws.settings = {
@@ -5160,6 +5182,21 @@ export class Database {
     return release;
   }
 
+  public setReleaseCampaignActivation(
+    releaseId: string,
+    workspaceId: string,
+    activation: ReleaseRecord["campaignActivation"]
+  ): ReleaseRecord {
+    const release = (this.data.releases || []).find(
+      (r) => r.id === releaseId && r.workspaceId === workspaceId
+    );
+    if (!release) throw new Error("Release not found");
+    release.campaignActivation = activation;
+    release.updatedAt = new Date().toISOString();
+    this.save();
+    return release;
+  }
+
   private buildUniqueReleasePublicSlug(title: string, workspaceId: string, excludeReleaseId?: string): string {
     const base =
       String(title || "release")
@@ -5334,6 +5371,7 @@ export class Database {
       "masterAudioUploadedAt",
       "tracks",
       "campaignPackage",
+      "campaignActivation",
     ]);
     const now = new Date().toISOString();
 
@@ -7287,6 +7325,19 @@ export class Database {
       updatedAt: now,
     };
     this.data.generated_documents.push(doc);
+    this.save();
+    return doc;
+  }
+
+  public updateGeneratedDocument(
+    id: string,
+    updates: Partial<GeneratedDocumentRecord>
+  ): GeneratedDocumentRecord | undefined {
+    const doc = this.getGeneratedDocumentById(id);
+    if (!doc) return undefined;
+    Object.assign(doc, stripImmutableFields(updates), {
+      updatedAt: new Date().toISOString(),
+    });
     this.save();
     return doc;
   }
@@ -16156,7 +16207,12 @@ export class Database {
     const identity = ws.identityType === "brand" ? "brand" : "artist";
     let existing = this.data.subscriptions.find((s) => s.workspaceId === workspaceId);
     if (!existing) {
-      const nextTier: "free" | "pro" = patch.tier === "pro" ? "pro" : "free";
+      const nextTier: "free" | "pro" | "premier" =
+        patch.tier === "premier" || patch.planCode === "artist_premier"
+          ? "premier"
+          : patch.tier === "pro" || patch.planCode === "artist_pro" || patch.planCode === "brand_pro"
+          ? "pro"
+          : "free";
       existing = {
         id: "sub_" + crypto.randomUUID().substring(0, 8),
         workspaceId,
@@ -16220,7 +16276,9 @@ export class Database {
         sub.updatedAt = nowIso;
         dirty = true;
       }
-      const currentSettingsTier = (ws.settings as any)?.membershipTier === "pro" ? "pro" : "free";
+      const rawSettingsTier = (ws.settings as any)?.membershipTier;
+      const currentSettingsTier =
+        rawSettingsTier === "premier" ? "premier" : rawSettingsTier === "pro" ? "pro" : "free";
       if (currentSettingsTier !== evaluated.effectiveTier) {
         ws.settings = {
           ...(ws.settings || {}),

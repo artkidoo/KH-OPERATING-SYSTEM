@@ -54,9 +54,9 @@ export const MASTER_SELF_SERVE_TOOLS: ArtistSelfServeToolItem[] = [
     title: "30-Day Release Campaign Kit",
     category: "Release Rollout",
     description:
-      "Every active release includes your release-specific rollout deliverables, captions, and MP4 reels inside the Release Launch Room. Permanent artist templates live in Artist Content Studio.",
+      "Create and preview every release for free, then activate release-specific campaign deliverables, 10-post Promo Pack, and rollout copy per release (Single $10 · Two-Track $15 · EP $20 · Album from $30).",
     accessType: "included_in_membership",
-    accessLabel: "Included in Releases",
+    accessLabel: "From $10 / Release",
     destinationSection: "releases",
     linkedReleaseTab: "creative",
   },
@@ -351,7 +351,7 @@ export function normalizeEvergreenAccess(raw: any): EvergreenAccessConfig {
 export function evaluateEvergreenProductAccess(params: {
   product: ArtistCreativeProductItem;
   evergreenAccess?: Partial<EvergreenAccessConfig> | null;
-  effectiveTier: "free" | "pro";
+  effectiveTier: "free" | "pro" | "premier";
 }): {
   adminApproved: boolean;
   planEligible: boolean;
@@ -367,7 +367,8 @@ export function evaluateEvergreenProductAccess(params: {
   const isRevoked = access.revokedProductIds.includes(product.id);
   const isExplicitlyApproved = access.approvedProductIds.includes(product.id);
   const adminApproved = !isRevoked && (access.engineApproved || isExplicitlyApproved);
-  const planEligible = effectiveTier === "pro" || product.tierAccess === "free";
+  const isPaidTier = effectiveTier === "pro" || effectiveTier === "premier";
+  const planEligible = isPaidTier || product.tierAccess === "free";
 
   if (!adminApproved) {
     return {
@@ -390,7 +391,7 @@ export function evaluateEvergreenProductAccess(params: {
       planEligible: false,
       eligibleForPlan: false,
       accessState: "upgrade_required",
-      accessReason: "Approved for your workspace. Upgrade to Pro to unlock this Artist Content Studio item.",
+      accessReason: "Approved for your workspace. Upgrade to Pro or Premier to unlock this Artist Content Studio item.",
       accessType: "paid_product",
       actionMode: "upgrade",
       accessLabel: "Upgrade to Pro",
@@ -417,7 +418,9 @@ export function evaluateEvergreenProductAccess(params: {
       resolvedAccessType === "included_in_membership"
         ? "Included & Unlocked"
         : product.tierAccess === "pro"
-        ? "Unlocked on Pro"
+        ? effectiveTier === "premier"
+          ? "Unlocked on Premier"
+          : "Unlocked on Pro"
         : "Unlocked · Studio Service",
   };
 }

@@ -31,9 +31,11 @@ import {
   CampaignDeliverableItem,
   MotionPreset,
   Release,
+  ReleaseActivationPackageItem,
   ReleaseCampaignPackage,
 } from "../../types";
 import { BundlePackThumbnail } from "./BundlePackThumbnail";
+import { ReleaseActivationDiscoveryCard } from "./ReleaseActivationDiscoveryCard";
 import {
   formatPlatformCaptionPack,
   performNativeAssetShare,
@@ -117,6 +119,75 @@ function formatDropDate(iso: string): string {
   });
 }
 
+function CampaignAssetImage({
+  src,
+  alt,
+  className = "",
+  fallbackLabel = "Artwork loading soon",
+}: {
+  src?: string | null;
+  alt: string;
+  className?: string;
+  fallbackLabel?: string;
+}) {
+  const imgRef = useRef<HTMLImageElement | null>(null);
+  const [status, setStatus] = useState<"loading" | "loaded" | "error">(() =>
+    src ? "loading" : "error"
+  );
+
+  useEffect(() => {
+    if (!src) {
+      setStatus("error");
+      return;
+    }
+    const el = imgRef.current;
+    if (el && el.complete && el.naturalWidth > 0) {
+      setStatus("loaded");
+      return;
+    }
+    setStatus("loading");
+  }, [src]);
+
+  if (!src || status === "error") {
+    return (
+      <div className="w-full h-full flex flex-col items-center justify-center gap-1.5 bg-gradient-to-br from-[#141418] via-[#18181f] to-[#1f0d12] p-3 text-center">
+        <Palette className="w-5 h-5 text-zinc-500" />
+        <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+          {fallbackLabel}
+        </span>
+      </div>
+    );
+  }
+
+  return (
+    <div className="relative w-full h-full flex items-center justify-center">
+      {status === "loading" && (
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 bg-[#141418] animate-pulse flex flex-col items-center justify-center gap-1.5"
+        >
+          <Loader2 className="w-4 h-4 text-[var(--accent-color)] animate-spin" />
+          <span className="font-mono text-[9px] uppercase tracking-wider text-zinc-500">
+            Loading…
+          </span>
+        </div>
+      )}
+      <img
+        ref={imgRef}
+        src={src}
+        alt={alt}
+        loading="eager"
+        decoding="async"
+        onLoad={() => setStatus("loaded")}
+        onError={() => setStatus("error")}
+        className={`${className} transition-opacity duration-300 ${
+          status === "loaded" ? "opacity-100" : "opacity-0"
+        }`}
+      />
+    </div>
+  );
+}
+
 export function ReleaseCampaignKitPanel({
   workspaceId,
   release,
@@ -132,6 +203,14 @@ export function ReleaseCampaignKitPanel({
   const [pkg, setPkg] = useState<ReleaseCampaignPackage | null>(
     release.campaignPackage || null
   );
+  const [activationState, setActivationState] = useState<{
+    isActivated: boolean;
+    reason?: string;
+    statusLabel?: string;
+    packages: ReleaseActivationPackageItem[];
+    inferredPackageKey: "single" | "two_track" | "ep" | "album";
+    distributionNote?: string;
+  } | null>(null);
   const [loading, setLoading] = useState(() => !release.campaignPackage);
   const [requesting, setRequesting] = useState(false);
   const [upgradingVisuals, setUpgradingVisuals] = useState(false);
@@ -580,7 +659,21 @@ export function ReleaseCampaignKitPanel({
     try {
       const res = await api.releases.getCampaignKit(workspaceId, release.id);
       const existingPackage = res.campaignPackage || null;
+      const unlockedFlag = res.isActivated !== false;
+      setActivationState({
+        isActivated: unlockedFlag,
+        reason: res.activationAccess?.reason,
+        statusLabel: res.activationAccess?.statusLabel,
+        packages: res.activationCatalog || [],
+        inferredPackageKey: res.inferredPackageKey || "single",
+        distributionNote: res.distributionNote,
+      });
       setPkg(existingPackage);
+
+      // When a real release campaign is locked, pause here for Discovery & Activation (no auto-generation or auto-upgrade)
+      if (!unlockedFlag) {
+        return;
+      }
 
       const isStaleVersion = Boolean(
         existingPackage &&
@@ -1014,6 +1107,37 @@ export function ReleaseCampaignKitPanel({
     };
   }, [showUnlockOverlay, dismissUnlockOverlay]);
 
+  // Release Discovery & Activation UX: show package discovery & locked previews before payment
+  if (activationState && !activationState.isActivated && activationState.packages.length > 0) {
+    const safePreviews = Array.isArray((pkg as any)?.deliverables)
+      ? (pkg as any).deliverables.map((d: any) => ({
+          key: String(d.key || ""),
+          title: String(d.title || "Campaign Asset"),
+          stage: typeof d.stage === "string" ? d.stage : undefined,
+          format: typeof d.format === "string" ? d.format : undefined,
+          aspectRatio: typeof d.aspectRatio === "string" ? d.aspectRatio : undefined,
+          captionExcerpt: typeof d.captionExcerpt === "string" ? d.captionExcerpt : undefined,
+        }))
+      : [];
+    return (
+      <ReleaseActivationDiscoveryCard
+        workspaceId={workspaceId}
+        release={release}
+        packages={activationState.packages}
+        inferredPackageKey={activationState.inferredPackageKey}
+        statusReason={activationState.reason}
+        statusLabel={activationState.statusLabel}
+        distributionNote={activationState.distributionNote}
+        lockedPreviewItems={safePreviews}
+        onNotify={onNotify}
+        onActivated={async () => {
+          await loadCampaignKit();
+          await onUpdated?.();
+        }}
+      />
+    );
+  }
+
   // Campaign setup happens once cover artwork is attached/approved; if cover is pending, pause clearly.
   if (!pkg) {
     const waitingForStudioCover =
@@ -1439,12 +1563,11 @@ export function ReleaseCampaignKitPanel({
                         className="relative w-full aspect-square rounded-xl border border-[var(--bento-border)] bg-[#141418] overflow-hidden cursor-pointer block"
                         title={`Preview ${d.title}`}
                       >
-                        <img
-                          key={d.visualPreviewUrl}
+                        <CampaignAssetImage
+                          key={d.visualPreviewUrl || d.key}
                           src={d.visualPreviewUrl}
                           alt={d.title}
-                          loading="eager"
-                          decoding="async"
+                          fallbackLabel="Preview refreshing"
                           className={`w-full h-full object-contain transition-transform duration-700 ${
                             isMotionAsset ? "group-hover:scale-105" : ""
                           }`}
@@ -1654,7 +1777,7 @@ export function ReleaseCampaignKitPanel({
                       </div>
                     </div>
                   )}
-                  <img
+                  <CampaignAssetImage
                     src={(() => {
                       const selId =
                         selectedVariantByKey[previewItem.key] ||
@@ -1663,6 +1786,7 @@ export function ReleaseCampaignKitPanel({
                       return variantBlobUrls[cacheKey] || previewItem.visualPreviewUrl;
                     })()}
                     alt={previewItem.title}
+                    fallbackLabel="Preview unavailable"
                     className="max-h-80 object-contain rounded transition-all duration-200"
                   />
                 </div>

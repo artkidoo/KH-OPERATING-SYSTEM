@@ -4594,11 +4594,34 @@ export interface PlanPricingSpec {
   annualNGN: number;
 }
 
+export interface ReleaseActivationPackageItem {
+  key: 'single' | 'two_track' | 'ep' | 'album';
+  label: string;
+  trackRangeLabel: string;
+  priceUSD: number;
+  priceNGN: number;
+  isFromPrice?: boolean;
+  summary: string;
+  deliverables: string[];
+  excludesNote: string;
+}
+
+export interface ReleaseCampaignActivationState {
+  status: 'locked' | 'active' | 'admin_granted' | 'demo_sandbox' | 'legacy_unlocked' | 'refunded';
+  packageKey?: 'single' | 'two_track' | 'ep' | 'album';
+  amountPaid?: number;
+  currency?: BillingCurrency;
+  provider?: PaymentProviderId | 'manual' | 'demo';
+  reference?: string;
+  transactionId?: string;
+  activatedAt?: string;
+}
+
 export interface CatalogPlanItem {
   plan: string;
   identityType: 'artist' | 'brand' | 'shared';
-  tier: 'free' | 'pro' | 'expansion';
-  availability: 'active' | 'coming_soon';
+  tier: 'free' | 'pro' | 'premier' | 'expansion';
+  availability: 'active' | 'legacy' | 'coming_soon';
   purchasable: boolean;
   name: string;
   label: string;
@@ -4610,6 +4633,7 @@ export interface CatalogPlanItem {
   exports: number;
   productionRequests: number;
   revisions: number;
+  contentStudioMonthlyLimit?: number;
   capabilities: string[];
   features: string[];
   studioServicesNote: string;
@@ -4621,8 +4645,9 @@ export interface EvaluatedWorkspaceEntitlements {
   identityType: 'artist' | 'brand';
   freePlanCode: string;
   proPlanCode: string;
+  premierPlanCode?: string;
   effectivePlanCode: string;
-  effectiveTier: 'free' | 'pro';
+  effectiveTier: 'free' | 'pro' | 'premier';
   subscriptionStatus: SubscriptionLifecycleStatus;
   hasPaidEntitlement: boolean;
   inGracePeriod: boolean;
@@ -4637,6 +4662,7 @@ export interface EvaluatedWorkspaceEntitlements {
     exports: number;
     productionRequests: number;
     revisions: number;
+    contentStudioMonthlyLimit?: number;
   };
   entitlementReason: string;
   renewalSummary: string;
@@ -4648,7 +4674,7 @@ export interface SubscriptionState {
   userId: string;
   identityType: 'artist' | 'brand';
   planCode: string;
-  tier: 'free' | 'pro';
+  tier: 'free' | 'pro' | 'premier';
   status: SubscriptionLifecycleStatus;
   provider?: PaymentProviderId | 'manual' | 'legacy_migration';
   billingInterval?: BillingInterval;
@@ -4661,7 +4687,7 @@ export interface SubscriptionState {
   cancelledAt?: string;
   cancellationReason?: string;
   manualOverride?: {
-    tier: 'free' | 'pro';
+    tier: 'free' | 'pro' | 'premier';
     planCode: string;
     reason: string;
     grantedByUserId: string;
@@ -4696,6 +4722,7 @@ export interface PaymentTransactionItem {
   verifiedAt?: string;
   createdAt: string;
   updatedAt: string;
+  isSandbox?: boolean;
 }
 
 export interface BillingAuditLogItem {
@@ -4724,9 +4751,12 @@ export interface WorkspaceMembershipResponse {
   subscription: SubscriptionState | null;
   usage: WorkspaceUsageMetrics;
   availablePlans: CatalogPlanItem[];
+  releaseActivationPackages?: ReleaseActivationPackageItem[];
   transactions: PaymentTransactionItem[];
   auditHistory: BillingAuditLogItem[];
   providers: PaymentProviderStatusItem[];
+  sandboxPaymentsAvailable?: boolean;
+  isDemo?: boolean;
 }
 
 export interface BillingWebhookEventItem {
@@ -4745,6 +4775,7 @@ export interface BillingWebhookEventItem {
 export interface AdminBillingOverviewResponse {
   providers: PaymentProviderStatusItem[];
   catalog: CatalogPlanItem[];
+  releaseActivationPackages?: ReleaseActivationPackageItem[];
   subscriptions: Array<
     SubscriptionState & {
       workspaceName: string;
@@ -4752,7 +4783,7 @@ export interface AdminBillingOverviewResponse {
       ownerEmail: string;
       ownerName: string;
       effectivePlanCode: string;
-      effectiveTier: 'free' | 'pro';
+      effectiveTier: 'free' | 'pro' | 'premier';
       entitlementReason: string;
     }
   >;
@@ -6462,7 +6493,7 @@ export interface LifecycleWorkspaceSummary {
     followedFranchises: CultureFranchiseId[];
   };
   membershipContext: {
-    effectiveTier: "free" | "pro";
+    effectiveTier: "free" | "pro" | "premier";
     effectivePlanCode: string;
     planLabel: string;
     usage: {
@@ -6480,13 +6511,13 @@ export interface LifecycleWorkspaceSummary {
 export interface MembershipDiscoverySummary {
   workspaceId: string;
   identityType: IdentityType;
-  effectiveTier: "free" | "pro";
+  effectiveTier: "free" | "pro" | "premier";
   effectivePlanCode: string;
   plans: Array<{
     plan: string;
     name: string;
     tier: string;
-    availability: "active" | "coming_soon";
+    availability: "active" | "legacy" | "coming_soon";
     purchasable: boolean;
     tagline: string;
     storageMB: number;

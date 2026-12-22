@@ -1,14 +1,14 @@
-// PHASE 2 — Artist-only membership resolution + demo summary.
+// Artist membership resolution supporting legacy free, Pro, and Premier tiers.
 import { planForWorkspace, MembershipPlan } from "./membership";
 
-export type MembershipTier = "free" | "pro";
+export type MembershipTier = "free" | "pro" | "premier";
 
 export function resolveMembershipPlan(
   _identity: string | undefined,
   workspace: { settings?: Record<string, unknown> } | null | undefined
 ): MembershipPlan {
   const raw = (workspace?.settings as Record<string, unknown> | undefined)?.membershipTier;
-  const tier: MembershipTier = raw === "pro" ? "pro" : "free";
+  const tier: MembershipTier = raw === "premier" ? "premier" : raw === "pro" ? "pro" : "free";
   return planForWorkspace("artist", tier);
 }
 
@@ -22,7 +22,7 @@ export interface DemoSeedSummary {
 export function demoSeedFor(_identity?: string): DemoSeedSummary {
   return {
     kind: "artist",
-    projectTitle: "LIGHT",
+    projectTitle: "ENU WIRE",
     sections: ["Release Information", "Artwork", "Photos", "Social Assets", "Motion", "Press", "Copy", "Downloads"],
     highlights: ["release information", "artwork", "social assets", "press", "downloads"],
   };

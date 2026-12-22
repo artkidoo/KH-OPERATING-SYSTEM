@@ -10,14 +10,21 @@ import type {
 } from "../db";
 import {
   buildMergedPlanCatalog,
+  buildReleaseActivationCatalog,
   addBillingInterval,
   getDefaultCanonicalPlan,
   getPlanPrice,
+  getReleaseActivationPrice,
   GRACE_PERIOD_DAYS,
+  inferReleaseActivationTier,
+  isPaidPlanCode,
   isPlanValidForIdentity,
   sanitizePlanConfigUpdates,
+  sanitizeReleaseActivationPricing,
+  tierFromPlanCode,
   type BillingInterval,
   type CanonicalPlanCode,
+  type ReleaseActivationTierKey,
 } from "../domain/membershipBilling";
 import {
   buildVerifiedCallbackUrl,
@@ -45,6 +52,17 @@ function getRequestUser(req: Request): UserRecord | undefined {
   return (req as any).user;
 }
 
+function isDemoAccount(user?: UserRecord, workspaceId?: string): boolean {
+  if (user?.email?.toLowerCase().endsWith("@keedohub.demo")) return true;
+  if (workspaceId && String(workspaceId).startsWith("ws_demo_")) return true;
+  return false;
+}
+
+function isSandboxPaymentAllowed(env: NodeJS.ProcessEnv = process.env): boolean {
+  if (String(env.ALLOW_TEST_PAYMENTS || "").trim().toLowerCase() === "true") return true;
+  return env.NODE_ENV !== "production";
+}
+
 function applyVerifiedPaymentSuccess(params: {
   tx: PaymentTransactionRecord;
   providerReference?: string;
@@ -56,12 +74,9 @@ function applyVerifiedPaymentSuccess(params: {
   actorEmail: string;
   actorRole: string;
   sourceLabel: string;
-}): { tx: PaymentTransactionRecord; subscription: SubscriptionRecord } {
+}): { tx: PaymentTransactionRecord; subscription: SubscriptionRecord | null; releaseActivation?: any } {
   const nowIso = new Date().toISOString();
   const ws = db.getWorkspaceById(params.tx.workspaceId);
-  const existingSub = db.getSubscriptionByWorkspace(params.tx.workspaceId);
-  const prevPlan = existingSub?.planCode || (ws ? getDefaultCanonicalPlan(ws.identityType, "free") : "artist_free");
-  const prevStatus = existingSub?.status || "inactive";
 
   const alreadySucceeded = params.tx.status === "succeeded";
   const updatedTx =
@@ -73,13 +88,75 @@ function applyVerifiedPaymentSuccess(params: {
       failureReason: undefined,
     }) || params.tx;
 
+  // Handle separate Release Campaign Activation purchases without touching membership tier
+  if (params.tx.purchaseType === "release_activation" && params.tx.releaseId) {
+    const pkgKey: ReleaseActivationTierKey = params.tx.activationPackageKey || "single";
+    const activation = {
+      status: "active" as const,
+      packageKey: pkgKey,
+      amountPaid: params.tx.amount,
+      currency: params.tx.currency,
+      provider: params.tx.provider,
+      reference: params.tx.reference,
+      transactionId: updatedTx.id,
+      activatedAt: params.paidAt || nowIso,
+    };
+    db.setReleaseCampaignActivation(params.tx.releaseId, params.tx.workspaceId, activation);
+    db.createBillingAuditLog({
+      workspaceId: params.tx.workspaceId,
+      actorUserId: params.actorUserId,
+      actorEmail: params.actorEmail,
+      actorRole: params.actorRole,
+      action: "RELEASE_CAMPAIGN_ACTIVATED",
+      newPlan: `release_activation:${pkgKey}`,
+      newStatus: "active",
+      reason: `Verified ${params.tx.provider} release activation (${params.tx.reference}) for release ${params.tx.releaseId} via ${params.sourceLabel}.`,
+      metadata: {
+        transactionId: updatedTx.id,
+        reference: params.tx.reference,
+        releaseId: params.tx.releaseId,
+        packageKey: pkgKey,
+        amount: params.tx.amount,
+        currency: params.tx.currency,
+      },
+    });
+    if (ws) {
+      try {
+        db.logActivity(
+          ws.id,
+          params.actorUserId,
+          params.actorEmail,
+          "RELEASE_CAMPAIGN_ACTIVATED",
+          "release",
+          params.tx.releaseId,
+          `Activated ${pkgKey} release campaign kit via ${params.tx.provider}`
+        );
+      } catch {
+        // Non-fatal
+      }
+    }
+    return {
+      tx: updatedTx,
+      subscription: db.getSubscriptionByWorkspace(params.tx.workspaceId) || null,
+      releaseActivation: activation,
+    };
+  }
+
+  const existingSub = db.getSubscriptionByWorkspace(params.tx.workspaceId);
+  const prevPlan = existingSub?.planCode || (ws ? getDefaultCanonicalPlan(ws.identityType, "free") : "artist_free");
+  const prevStatus = existingSub?.status || "inactive";
+
   // Idempotent guard: if tx already activated this subscription, avoid double-extending the period
   if (alreadySucceeded && existingSub && existingSub.lastVerifiedTransactionId === params.tx.id && existingSub.status === "active") {
     return { tx: updatedTx, subscription: existingSub };
   }
 
+  const targetTier = tierFromPlanCode(params.tx.planCode);
+  const resolvedTier = targetTier === "premier" ? "premier" : "pro";
+  const sameTier = existingSub?.planCode === params.tx.planCode;
   const baseDate =
     existingSub?.status === "active" &&
+    sameTier &&
     existingSub.currentPeriodEnd &&
     new Date(existingSub.currentPeriodEnd).getTime() > Date.now()
       ? existingSub.currentPeriodEnd
@@ -89,7 +166,7 @@ function applyVerifiedPaymentSuccess(params: {
   const subscription = db.upsertWorkspaceSubscription(params.tx.workspaceId, {
     userId: params.tx.userId,
     planCode: params.tx.planCode,
-    tier: "pro",
+    tier: resolvedTier,
     status: "active",
     provider: params.tx.provider,
     billingInterval: params.tx.billingInterval,
@@ -256,7 +333,6 @@ function applyRefundOrDisputeRevocation(params: {
   actorRole: string;
 }) {
   const ws = db.getWorkspaceById(params.tx.workspaceId);
-  const sub = db.getSubscriptionByWorkspace(params.tx.workspaceId);
   const updatedTx =
     db.updatePaymentTransaction(params.tx.id, {
       status: "refunded",
@@ -264,6 +340,32 @@ function applyRefundOrDisputeRevocation(params: {
       webhookEventId: params.webhookEventId || params.tx.webhookEventId,
     }) || params.tx;
 
+  if (params.tx.purchaseType === "release_activation" && params.tx.releaseId) {
+    db.setReleaseCampaignActivation(params.tx.releaseId, params.tx.workspaceId, {
+      status: "refunded",
+      packageKey: params.tx.activationPackageKey || "single",
+      amountPaid: params.tx.amount,
+      currency: params.tx.currency,
+      provider: params.tx.provider,
+      reference: params.tx.reference,
+      transactionId: updatedTx.id,
+      activatedAt: params.tx.verifiedAt || new Date().toISOString(),
+      revokedAt: new Date().toISOString(),
+    });
+    db.createBillingAuditLog({
+      workspaceId: params.tx.workspaceId,
+      actorUserId: params.actorUserId,
+      actorEmail: params.actorEmail,
+      actorRole: params.actorRole,
+      action: "RELEASE_ACTIVATION_REFUNDED_REVOKED",
+      newStatus: "refunded",
+      reason: params.reason,
+      metadata: { reference: params.tx.reference, transactionId: updatedTx.id, releaseId: params.tx.releaseId },
+    });
+    return updatedTx;
+  }
+
+  const sub = db.getSubscriptionByWorkspace(params.tx.workspaceId);
   if (sub && ws) {
     const freePlan = getDefaultCanonicalPlan(ws.identityType, "free");
     const prevPlan = sub.planCode;
@@ -298,6 +400,9 @@ function sanitizeTransactionForCustomer(tx: PaymentTransactionRecord) {
     id: tx.id,
     reference: tx.reference,
     workspaceId: tx.workspaceId,
+    purchaseType: tx.purchaseType || "membership",
+    releaseId: tx.releaseId,
+    activationPackageKey: tx.activationPackageKey,
     planCode: tx.planCode,
     billingInterval: tx.billingInterval,
     provider: tx.provider,
@@ -308,6 +413,7 @@ function sanitizeTransactionForCustomer(tx: PaymentTransactionRecord) {
     verifiedAt: tx.verifiedAt,
     createdAt: tx.createdAt,
     updatedAt: tx.updatedAt,
+    isSandbox: Boolean(tx.metadata && (tx.metadata as Record<string, unknown>).sandbox === true),
   };
 }
 
@@ -334,13 +440,18 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
       return res.status(400).json({ error: "identityType query must be 'artist'" });
     }
     const ps = db.getPlatformSettings();
-    const plans = buildMergedPlanCatalog(ps.planConfigs, "artist");
+    const plans = buildMergedPlanCatalog(ps.planConfigs, "artist").filter(
+      (p) => p.availability === "active" && p.purchasable
+    );
+    const releaseActivationPackages = buildReleaseActivationCatalog(ps.releaseActivationPricing);
     const providers = getPaymentProviderStatuses();
     res.json({
       plans,
+      releaseActivationPackages,
       providers,
+      sandboxPaymentsAvailable: isSandboxPaymentAllowed(),
       pricingNote:
-        "Membership powers Creative OS infrastructure, storage, and structured revision allowances. Individual KeedoHub Studio bespoke production deliverables are quoted transparently per brief.",
+        "Artist Pro and Artist Premier power your ongoing Artist OS workspace, storage, and Artist Content Studio allowance. Per-release campaign kits are activated separately when you are ready to launch.",
     });
   });
 
@@ -350,6 +461,7 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
     requireAuth,
     requireWorkspaceAccess,
     (req: Request, res: Response) => {
+      const user = getRequestUser(req);
       const { workspaceId } = req.params;
       const ws = db.getWorkspaceById(workspaceId);
       if (!ws) return res.status(404).json({ error: "Workspace not found" });
@@ -359,6 +471,7 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
       const usage = db.getWorkspaceUsageMetrics(workspaceId);
       const ps = db.getPlatformSettings();
       const availablePlans = buildMergedPlanCatalog(ps.planConfigs, ws.identityType);
+      const releaseActivationPackages = buildReleaseActivationCatalog(ps.releaseActivationPricing);
       const transactions = db.getPaymentTransactions(workspaceId).map(sanitizeTransactionForCustomer);
       const auditHistory = db.getBillingAuditLogs(workspaceId).slice(0, 20).map((entry) => ({
         id: entry.id,
@@ -381,9 +494,12 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
         subscription,
         usage,
         availablePlans,
+        releaseActivationPackages,
         transactions,
         auditHistory,
         providers: getPaymentProviderStatuses(),
+        sandboxPaymentsAvailable: isSandboxPaymentAllowed(),
+        isDemo: isDemoAccount(user, workspaceId),
       });
     }
   );
@@ -397,6 +513,12 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
     async (req: Request, res: Response) => {
       const user = getRequestUser(req)!;
       const { workspaceId } = req.params;
+      if (isDemoAccount(user, workspaceId)) {
+        return res.status(403).json({
+          error: "Demo sessions cannot initiate real payments or subscriptions.",
+          code: "DEMO_PAYMENT_BLOCKED",
+        });
+      }
       if (!canManageWorkspace(user, workspaceId)) {
         return res.status(403).json({ error: "Forbidden: Only workspace owners or admins can manage billing" });
       }
@@ -419,16 +541,19 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
       if (!targetPlan) {
         return res.status(400).json({ error: `Unknown planCode '${cleanPlanCode}'` });
       }
-      if (targetPlan.availability === "coming_soon" || !targetPlan.purchasable) {
-        if (targetPlan.tier === "free") {
-          return res.status(400).json({ error: "Starter (Free) plans do not require checkout. Use downgrade if switching from Pro." });
-        }
+      if (targetPlan.availability === "coming_soon") {
         return res.status(400).json({ error: `${targetPlan.label} is not available for self-serve purchase yet.` });
       }
       if (!isPlanValidForIdentity(cleanPlanCode, ws.identityType)) {
         return res.status(403).json({
           error: `Forbidden: '${cleanPlanCode}' cannot be purchased for a ${ws.identityType} workspace.`,
         });
+      }
+      if (targetPlan.availability !== "active" || !targetPlan.purchasable) {
+        if (targetPlan.tier === "free") {
+          return res.status(400).json({ error: "Starter (Free) is a legacy reference tier and cannot be selected for checkout." });
+        }
+        return res.status(400).json({ error: `${targetPlan.label} is not available for self-serve purchase yet.` });
       }
       if (billingInterval !== "monthly" && billingInterval !== "annual") {
         return res.status(400).json({ error: "billingInterval must be 'monthly' or 'annual'" });
@@ -660,8 +785,12 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
             outcome: "succeeded",
             transaction: sanitizeTransactionForCustomer(applied.tx),
             subscription: applied.subscription,
+            releaseActivation: applied.releaseActivation,
             entitlements,
-            message: "Payment verified and Pro membership activated.",
+            message:
+              tx.purchaseType === "release_activation"
+                ? "Payment verified and release campaign kit unlocked."
+                : `Payment verified and ${applied.subscription?.tier === "premier" ? "Premier" : "Pro"} membership activated.`,
           });
         }
 
@@ -711,6 +840,607 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
           transaction: sanitizeTransactionForCustomer(tx),
         });
       }
+    }
+  );
+
+  // 4b. Separate Release Campaign Kit Activation Checkout (Single $10 / Two-Track $15 / EP $20 / Album from $30)
+  apiRouter.post(
+    "/workspaces/:workspaceId/releases/:releaseId/activation/checkout",
+    requireAuth,
+    requireWorkspaceAccess,
+    authRateLimit,
+    async (req: Request, res: Response) => {
+      const user = getRequestUser(req)!;
+      const { workspaceId, releaseId } = req.params;
+      if (isDemoAccount(user, workspaceId)) {
+        return res.status(403).json({
+          error: "Demo sessions cannot initiate real release activation payments.",
+          code: "DEMO_PAYMENT_BLOCKED",
+        });
+      }
+      if (!canManageWorkspace(user, workspaceId)) {
+        return res.status(403).json({ error: "Forbidden: Only workspace owners or admins can activate release campaigns." });
+      }
+      const ws = db.getWorkspaceById(workspaceId);
+      if (!ws || ws.identityType !== "artist") {
+        return res.status(404).json({ error: "Artist workspace not found" });
+      }
+      const release = db.getReleases(workspaceId, { includeArchived: true }).find((r) => r.id === releaseId);
+      if (!release) {
+        return res.status(404).json({ error: "Release not found" });
+      }
+      if (release.campaignActivation?.status === "active" || release.campaignActivation?.status === "admin_granted") {
+        return res.status(409).json({
+          error: "This release campaign kit is already activated.",
+          code: "ALREADY_ACTIVATED",
+          activation: release.campaignActivation,
+        });
+      }
+
+      const { packageKey, currency = "USD", provider = "paystack" } = req.body || {};
+      const ps = db.getPlatformSettings();
+      const activationCatalog = buildReleaseActivationCatalog(ps.releaseActivationPricing);
+      const inferredKey = inferReleaseActivationTier(release);
+      const chosenKey = (typeof packageKey === "string" && packageKey.trim()
+        ? packageKey.trim()
+        : inferredKey) as ReleaseActivationTierKey;
+      const targetPkg = activationCatalog.find((p) => p.key === chosenKey);
+      if (!targetPkg) {
+        return res.status(400).json({ error: "Invalid release activation packageKey." });
+      }
+      const normalizedCurrency = String(currency).toUpperCase() as BillingCurrency;
+      if (normalizedCurrency !== "USD" && normalizedCurrency !== "NGN") {
+        return res.status(400).json({ error: "currency must be 'USD' or 'NGN'" });
+      }
+      if (provider !== "paystack" && provider !== "flutterwave") {
+        return res.status(400).json({ error: "provider must be 'paystack' or 'flutterwave'" });
+      }
+
+      const serverAmount = getReleaseActivationPrice(targetPkg, normalizedCurrency);
+      const reference = generatePaymentReference("ref_rel");
+      const callbackUrl = buildVerifiedCallbackUrl({
+        requestHost: req.get("host"),
+        requestProtocol: req.protocol,
+        workspaceId,
+        provider,
+        reference,
+      });
+
+      const tx = db.createPaymentTransaction({
+        reference,
+        workspaceId,
+        userId: user.id,
+        purchaseType: "release_activation",
+        releaseId,
+        activationPackageKey: chosenKey,
+        planCode: getDefaultCanonicalPlan("artist", db.getWorkspaceEntitlements(workspaceId, false)?.effectiveTier || "pro"),
+        billingInterval: "monthly",
+        provider,
+        amount: serverAmount,
+        currency: normalizedCurrency,
+        status: "pending",
+        metadata: {
+          workspaceId,
+          releaseId,
+          releaseTitle: release.title,
+          packageKey: chosenKey,
+          purchaseType: "release_activation",
+        },
+      });
+
+      try {
+        const initRes = await initializeProviderCheckout({
+          provider,
+          reference,
+          email: user.email,
+          amount: serverAmount,
+          currency: normalizedCurrency,
+          callbackUrl,
+          metadata: {
+            workspaceId,
+            userId: user.id,
+            planCode: `release_activation:${chosenKey}`,
+            billingInterval: "monthly",
+            customerName: user.fullName,
+          },
+        });
+
+        db.createBillingAuditLog({
+          workspaceId,
+          actorUserId: user.id,
+          actorEmail: user.email,
+          actorRole: "customer",
+          action: "RELEASE_ACTIVATION_CHECKOUT_INITIATED",
+          newPlan: `release_activation:${chosenKey}`,
+          newStatus: "pending",
+          reason: `Initiated ${provider} checkout (${normalizedCurrency} ${serverAmount}) for release '${release.title}' (${chosenKey}).`,
+          metadata: { reference, transactionId: tx.id, releaseId, packageKey: chosenKey },
+        });
+
+        await db.flushPersistence();
+        return res.status(201).json({
+          reference: initRes.reference,
+          provider: initRes.provider,
+          authorizationUrl: initRes.authorizationUrl,
+          accessCode: initRes.accessCode,
+          package: targetPkg,
+          amount: serverAmount,
+          currency: normalizedCurrency,
+          transaction: sanitizeTransactionForCustomer(tx),
+        });
+      } catch (err: any) {
+        const isProviderErr = err instanceof PaymentProviderError;
+        const message = err?.message || "Payment provider checkout initialization failed.";
+        db.updatePaymentTransaction(tx.id, { status: "failed", failureReason: message });
+        return res.status(isProviderErr ? err.httpStatus : 502).json({
+          error: message,
+          code: isProviderErr ? err.code : "CHECKOUT_INIT_FAILED",
+          provider,
+          reference,
+          providers: getPaymentProviderStatuses(),
+        });
+      }
+    }
+  );
+
+  // 4c. Verify Release Campaign Kit Activation Payment
+  apiRouter.post(
+    "/workspaces/:workspaceId/releases/:releaseId/activation/verify",
+    requireAuth,
+    requireWorkspaceAccess,
+    authRateLimit,
+    async (req: Request, res: Response) => {
+      const user = getRequestUser(req)!;
+      const { workspaceId, releaseId } = req.params;
+      if (!canManageWorkspace(user, workspaceId)) {
+        return res.status(403).json({ error: "Forbidden: Only workspace owners or admins can verify release activation." });
+      }
+      const { reference, providerTransactionId } = req.body || {};
+      const tx =
+        typeof reference === "string" && reference.trim()
+          ? db.getPaymentTransactionByReference(reference.trim())
+          : db.getPaymentTransactions(workspaceId).find(
+              (t) => t.purchaseType === "release_activation" && t.releaseId === releaseId && t.status === "pending"
+            );
+      if (!tx || tx.workspaceId !== workspaceId || tx.releaseId !== releaseId || tx.purchaseType !== "release_activation") {
+        return res.status(404).json({ error: "Release activation transaction not found for this release." });
+      }
+      if (tx.status === "succeeded") {
+        const rel = db.getReleases(workspaceId, { includeArchived: true }).find((r) => r.id === releaseId);
+        return res.json({
+          verified: true,
+          outcome: "succeeded",
+          activation: rel?.campaignActivation || null,
+          transaction: sanitizeTransactionForCustomer(tx),
+          message: "Release campaign kit already activated.",
+        });
+      }
+      try {
+        const verified = await verifyProviderTransaction({
+          provider: tx.provider,
+          reference: tx.reference,
+          providerTransactionId:
+            typeof providerTransactionId === "string" && providerTransactionId.trim()
+              ? providerTransactionId.trim()
+              : undefined,
+          expectedAmount: tx.amount,
+          expectedCurrency: tx.currency,
+          expectedWorkspaceId: workspaceId,
+        });
+        if (verified.outcome === "succeeded") {
+          const applied = applyVerifiedPaymentSuccess({
+            tx,
+            providerReference: verified.providerReference,
+            paidAt: verified.paidAt,
+            actorUserId: user.id,
+            actorEmail: user.email,
+            actorRole: "customer",
+            sourceLabel: "release_activation_verify",
+          });
+          await db.flushPersistence();
+          return res.json({
+            verified: true,
+            outcome: "succeeded",
+            activation: applied.releaseActivation,
+            transaction: sanitizeTransactionForCustomer(applied.tx),
+            message: "Payment verified and release campaign kit unlocked.",
+          });
+        }
+        if (verified.outcome === "failed") {
+          const failedTx = applyFailedOrGracePayment({
+            tx,
+            reason: verified.failureReason || "Provider reported payment failure.",
+            providerReference: verified.providerReference,
+            actorUserId: user.id,
+            actorEmail: user.email,
+            actorRole: "customer",
+          });
+          await db.flushPersistence();
+          return res.status(402).json({
+            verified: false,
+            outcome: "failed",
+            error: failedTx.failureReason || "Release activation payment failed.",
+            transaction: sanitizeTransactionForCustomer(failedTx),
+          });
+        }
+        return res.status(202).json({
+          verified: false,
+          outcome: "pending",
+          message: verified.failureReason || "Payment is still pending settlement.",
+          transaction: sanitizeTransactionForCustomer(tx),
+        });
+      } catch (err: any) {
+        const isProviderErr = err instanceof PaymentProviderError;
+        return res.status(isProviderErr ? err.httpStatus : 502).json({
+          verified: false,
+          error: err?.message || "Unable to verify release activation payment.",
+          code: isProviderErr ? err.code : "VERIFY_ERROR",
+        });
+      }
+    }
+  );
+
+  // 4d. Sandbox Test Checkout for Membership (STRICTLY disabled in production unless ALLOW_TEST_PAYMENTS=true)
+  apiRouter.post(
+    "/workspaces/:workspaceId/billing/sandbox/checkout",
+    requireAuth,
+    requireWorkspaceAccess,
+    authRateLimit,
+    async (req: Request, res: Response) => {
+      if (!isSandboxPaymentAllowed()) {
+        return res.status(403).json({
+          error: "Sandbox test payments are disabled in this environment.",
+          code: "SANDBOX_DISABLED_IN_PRODUCTION",
+        });
+      }
+      const user = getRequestUser(req)!;
+      const { workspaceId } = req.params;
+      if (!canManageWorkspace(user, workspaceId)) {
+        return res.status(403).json({ error: "Forbidden: Only workspace owners or admins can manage billing" });
+      }
+      const ws = db.getWorkspaceById(workspaceId);
+      if (!ws) return res.status(404).json({ error: "Workspace not found" });
+
+      const { planCode, billingInterval = "monthly", currency = "USD", provider = "paystack" } = req.body || {};
+      if (typeof planCode !== "string" || !planCode.trim()) {
+        return res.status(400).json({ error: "planCode is required" });
+      }
+      const cleanPlanCode = planCode.trim();
+      const ps = db.getPlatformSettings();
+      const fullCatalog = buildMergedPlanCatalog(ps.planConfigs);
+      const targetPlan = fullCatalog.find((p) => p.plan === cleanPlanCode);
+      if (!targetPlan) {
+        return res.status(400).json({ error: `Unknown planCode '${cleanPlanCode}'` });
+      }
+      if (!isPlanValidForIdentity(cleanPlanCode, ws.identityType)) {
+        return res.status(403).json({
+          error: `Forbidden: '${cleanPlanCode}' cannot be purchased for a ${ws.identityType} workspace.`,
+        });
+      }
+      if (targetPlan.availability !== "active" || !targetPlan.purchasable) {
+        return res.status(400).json({ error: `${targetPlan.label} is not available for self-serve purchase.` });
+      }
+      if (billingInterval !== "monthly" && billingInterval !== "annual") {
+        return res.status(400).json({ error: "billingInterval must be 'monthly' or 'annual'" });
+      }
+      const normalizedCurrency = String(currency).toUpperCase() as BillingCurrency;
+      if (normalizedCurrency !== "USD" && normalizedCurrency !== "NGN") {
+        return res.status(400).json({ error: "currency must be 'USD' or 'NGN'" });
+      }
+      if (provider !== "paystack" && provider !== "flutterwave") {
+        return res.status(400).json({ error: "provider must be 'paystack' or 'flutterwave'" });
+      }
+
+      const serverAmount = getPlanPrice(targetPlan, billingInterval, normalizedCurrency);
+      const reference = generatePaymentReference("ref_test");
+      const existingSub = db.getSubscriptionByWorkspace(workspaceId);
+      const pendingSub =
+        existingSub && existingSub.status !== "inactive"
+          ? existingSub
+          : db.upsertWorkspaceSubscription(workspaceId, {
+              userId: user.id,
+              planCode: cleanPlanCode as CanonicalPlanCode,
+              tier: existingSub?.tier || "free",
+              status: existingSub?.status || "pending",
+              provider,
+              billingInterval,
+              currency: normalizedCurrency,
+              amount: serverAmount,
+            });
+
+      const tx = db.createPaymentTransaction({
+        reference,
+        workspaceId,
+        userId: user.id,
+        subscriptionId: pendingSub.id,
+        planCode: cleanPlanCode as CanonicalPlanCode,
+        billingInterval,
+        provider,
+        amount: serverAmount,
+        currency: normalizedCurrency,
+        status: "pending",
+        metadata: {
+          workspaceId,
+          planCode: cleanPlanCode,
+          billingInterval,
+          sandbox: true,
+          testMode: true,
+        },
+      });
+
+      db.createBillingAuditLog({
+        workspaceId,
+        actorUserId: user.id,
+        actorEmail: user.email,
+        actorRole: isDemoAccount(user, workspaceId) ? "demo" : "customer",
+        action: "SANDBOX_CHECKOUT_INITIATED",
+        newPlan: cleanPlanCode,
+        newStatus: "pending",
+        reason: `[SANDBOX TEST] Initiated simulated ${provider} checkout (${normalizedCurrency} ${serverAmount}) for ${targetPlan.name} (${billingInterval}).`,
+        metadata: { reference, transactionId: tx.id, sandbox: true },
+      });
+
+      await db.flushPersistence();
+      return res.status(201).json({
+        reference,
+        provider,
+        amount: serverAmount,
+        currency: normalizedCurrency,
+        billingInterval,
+        planCode: cleanPlanCode,
+        planName: targetPlan.name,
+        sandbox: true,
+        transaction: sanitizeTransactionForCustomer(tx),
+      });
+    }
+  );
+
+  // 4e. Complete Sandbox Test Checkout for Membership
+  apiRouter.post(
+    "/workspaces/:workspaceId/billing/sandbox/complete",
+    requireAuth,
+    requireWorkspaceAccess,
+    authRateLimit,
+    async (req: Request, res: Response) => {
+      if (!isSandboxPaymentAllowed()) {
+        return res.status(403).json({
+          error: "Sandbox test payments are disabled in this environment.",
+          code: "SANDBOX_DISABLED_IN_PRODUCTION",
+        });
+      }
+      const user = getRequestUser(req)!;
+      const { workspaceId } = req.params;
+      if (!canManageWorkspace(user, workspaceId)) {
+        return res.status(403).json({ error: "Forbidden: Only workspace owners or admins can complete test checkout" });
+      }
+      const { reference, outcome = "succeeded" } = req.body || {};
+      if (typeof reference !== "string" || !reference.trim()) {
+        return res.status(400).json({ error: "reference is required" });
+      }
+      const tx = db.getPaymentTransactionByReference(reference.trim());
+      if (!tx || tx.workspaceId !== workspaceId || tx.purchaseType === "release_activation") {
+        return res.status(404).json({ error: "Sandbox membership transaction not found for this workspace." });
+      }
+      if (!tx.metadata || (tx.metadata as Record<string, unknown>).sandbox !== true) {
+        return res.status(403).json({
+          error: "Only sandbox test references can be completed through the simulator.",
+          code: "NOT_SANDBOX_TRANSACTION",
+        });
+      }
+      if (outcome !== "succeeded" && outcome !== "failed") {
+        return res.status(400).json({ error: "outcome must be 'succeeded' or 'failed'" });
+      }
+
+      if (outcome === "failed") {
+        const failedTx = applyFailedOrGracePayment({
+          tx,
+          reason: "Simulated card decline (Sandbox Test — no real charge attempted).",
+          providerReference: `sim_fail_${Date.now()}`,
+          actorUserId: user.id,
+          actorEmail: user.email,
+          actorRole: isDemoAccount(user, workspaceId) ? "demo" : "customer",
+        });
+        await db.flushPersistence();
+        return res.status(402).json({
+          verified: false,
+          outcome: "failed",
+          sandbox: true,
+          error: failedTx.failureReason || "Simulated test payment declined.",
+          transaction: sanitizeTransactionForCustomer(failedTx),
+        });
+      }
+
+      const applied = applyVerifiedPaymentSuccess({
+        tx,
+        providerReference: `sim_ok_${Date.now()}`,
+        paidAt: new Date().toISOString(),
+        actorUserId: user.id,
+        actorEmail: user.email,
+        actorRole: isDemoAccount(user, workspaceId) ? "demo" : "customer",
+        sourceLabel: "sandbox_test_checkout",
+      });
+      const resolvedTier = tierFromPlanCode(tx.planCode) === "premier" ? "premier" : "pro";
+      db.updateWorkspaceMembershipTier(workspaceId, resolvedTier);
+      await db.flushPersistence();
+      const entitlements = db.getWorkspaceEntitlements(workspaceId, false);
+      return res.json({
+        verified: true,
+        outcome: "succeeded",
+        sandbox: true,
+        transaction: sanitizeTransactionForCustomer(applied.tx),
+        subscription: applied.subscription,
+        entitlements,
+        message: `Test payment approved — ${resolvedTier === "premier" ? "Artist Premier" : "Artist Pro"} activated in Sandbox mode (no real charge).`,
+      });
+    }
+  );
+
+  // 4f. Sandbox Test Checkout for Release Campaign Kit Activation
+  apiRouter.post(
+    "/workspaces/:workspaceId/releases/:releaseId/activation/sandbox/checkout",
+    requireAuth,
+    requireWorkspaceAccess,
+    authRateLimit,
+    async (req: Request, res: Response) => {
+      if (!isSandboxPaymentAllowed()) {
+        return res.status(403).json({
+          error: "Sandbox test payments are disabled in this environment.",
+          code: "SANDBOX_DISABLED_IN_PRODUCTION",
+        });
+      }
+      const user = getRequestUser(req)!;
+      const { workspaceId, releaseId } = req.params;
+      if (!canManageWorkspace(user, workspaceId)) {
+        return res.status(403).json({ error: "Forbidden: Only workspace owners or admins can activate release campaigns." });
+      }
+      const ws = db.getWorkspaceById(workspaceId);
+      if (!ws || ws.identityType !== "artist") {
+        return res.status(404).json({ error: "Artist workspace not found" });
+      }
+      const release = db.getReleases(workspaceId, { includeArchived: true }).find((r) => r.id === releaseId);
+      if (!release) return res.status(404).json({ error: "Release not found" });
+
+      const { packageKey, currency = "USD", provider = "paystack" } = req.body || {};
+      const ps = db.getPlatformSettings();
+      const activationCatalog = buildReleaseActivationCatalog(ps.releaseActivationPricing);
+      const inferredKey = inferReleaseActivationTier(release);
+      const chosenKey = (typeof packageKey === "string" && packageKey.trim()
+        ? packageKey.trim()
+        : inferredKey) as ReleaseActivationTierKey;
+      const targetPkg = activationCatalog.find((p) => p.key === chosenKey);
+      if (!targetPkg) return res.status(400).json({ error: "Invalid release activation packageKey." });
+      const normalizedCurrency = String(currency).toUpperCase() as BillingCurrency;
+      if (normalizedCurrency !== "USD" && normalizedCurrency !== "NGN") {
+        return res.status(400).json({ error: "currency must be 'USD' or 'NGN'" });
+      }
+      if (provider !== "paystack" && provider !== "flutterwave") {
+        return res.status(400).json({ error: "provider must be 'paystack' or 'flutterwave'" });
+      }
+
+      const serverAmount = getReleaseActivationPrice(targetPkg, normalizedCurrency);
+      const reference = generatePaymentReference("ref_test_rel");
+      const tx = db.createPaymentTransaction({
+        reference,
+        workspaceId,
+        userId: user.id,
+        purchaseType: "release_activation",
+        releaseId,
+        activationPackageKey: chosenKey,
+        planCode: getDefaultCanonicalPlan("artist", db.getWorkspaceEntitlements(workspaceId, false)?.effectiveTier || "pro"),
+        billingInterval: "monthly",
+        provider,
+        amount: serverAmount,
+        currency: normalizedCurrency,
+        status: "pending",
+        metadata: {
+          workspaceId,
+          releaseId,
+          releaseTitle: release.title,
+          packageKey: chosenKey,
+          purchaseType: "release_activation",
+          sandbox: true,
+          testMode: true,
+        },
+      });
+
+      db.createBillingAuditLog({
+        workspaceId,
+        actorUserId: user.id,
+        actorEmail: user.email,
+        actorRole: isDemoAccount(user, workspaceId) ? "demo" : "customer",
+        action: "SANDBOX_RELEASE_ACTIVATION_CHECKOUT_INITIATED",
+        newPlan: `release_activation:${chosenKey}`,
+        newStatus: "pending",
+        reason: `[SANDBOX TEST] Initiated simulated ${provider} checkout (${normalizedCurrency} ${serverAmount}) for release '${release.title}' (${chosenKey}).`,
+        metadata: { reference, transactionId: tx.id, releaseId, packageKey: chosenKey, sandbox: true },
+      });
+
+      await db.flushPersistence();
+      return res.status(201).json({
+        reference,
+        provider,
+        package: targetPkg,
+        amount: serverAmount,
+        currency: normalizedCurrency,
+        sandbox: true,
+        transaction: sanitizeTransactionForCustomer(tx),
+      });
+    }
+  );
+
+  // 4g. Complete Sandbox Test Checkout for Release Campaign Kit Activation
+  apiRouter.post(
+    "/workspaces/:workspaceId/releases/:releaseId/activation/sandbox/complete",
+    requireAuth,
+    requireWorkspaceAccess,
+    authRateLimit,
+    async (req: Request, res: Response) => {
+      if (!isSandboxPaymentAllowed()) {
+        return res.status(403).json({
+          error: "Sandbox test payments are disabled in this environment.",
+          code: "SANDBOX_DISABLED_IN_PRODUCTION",
+        });
+      }
+      const user = getRequestUser(req)!;
+      const { workspaceId, releaseId } = req.params;
+      if (!canManageWorkspace(user, workspaceId)) {
+        return res.status(403).json({ error: "Forbidden: Only workspace owners or admins can complete release activation." });
+      }
+      const { reference, outcome = "succeeded" } = req.body || {};
+      if (typeof reference !== "string" || !reference.trim()) {
+        return res.status(400).json({ error: "reference is required" });
+      }
+      const tx = db.getPaymentTransactionByReference(reference.trim());
+      if (!tx || tx.workspaceId !== workspaceId || tx.releaseId !== releaseId || tx.purchaseType !== "release_activation") {
+        return res.status(404).json({ error: "Sandbox release activation transaction not found." });
+      }
+      if (!tx.metadata || (tx.metadata as Record<string, unknown>).sandbox !== true) {
+        return res.status(403).json({
+          error: "Only sandbox test references can be completed through the simulator.",
+          code: "NOT_SANDBOX_TRANSACTION",
+        });
+      }
+      if (outcome !== "succeeded" && outcome !== "failed") {
+        return res.status(400).json({ error: "outcome must be 'succeeded' or 'failed'" });
+      }
+
+      if (outcome === "failed") {
+        const failedTx = applyFailedOrGracePayment({
+          tx,
+          reason: "Simulated card decline (Sandbox Test — no real charge attempted).",
+          providerReference: `sim_rel_fail_${Date.now()}`,
+          actorUserId: user.id,
+          actorEmail: user.email,
+          actorRole: isDemoAccount(user, workspaceId) ? "demo" : "customer",
+        });
+        await db.flushPersistence();
+        return res.status(402).json({
+          verified: false,
+          outcome: "failed",
+          sandbox: true,
+          error: failedTx.failureReason || "Simulated test payment declined.",
+          transaction: sanitizeTransactionForCustomer(failedTx),
+        });
+      }
+
+      const applied = applyVerifiedPaymentSuccess({
+        tx,
+        providerReference: `sim_rel_ok_${Date.now()}`,
+        paidAt: new Date().toISOString(),
+        actorUserId: user.id,
+        actorEmail: user.email,
+        actorRole: isDemoAccount(user, workspaceId) ? "demo" : "customer",
+        sourceLabel: "release_activation_sandbox_test",
+      });
+      await db.flushPersistence();
+      return res.json({
+        verified: true,
+        outcome: "succeeded",
+        sandbox: true,
+        activation: applied.releaseActivation,
+        transaction: sanitizeTransactionForCustomer(applied.tx),
+        message: "Test payment approved — release campaign kit unlocked in Sandbox mode (no real charge).",
+      });
     }
   );
 
@@ -820,7 +1550,7 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
           sub.status === "cancelled" &&
           sub.currentPeriodEnd &&
           new Date(sub.currentPeriodEnd).getTime() > Date.now() &&
-          sub.tier === "pro"
+          (sub.tier === "pro" || sub.tier === "premier")
         ) {
           const restored = db.upsertWorkspaceSubscription(workspaceId, {
             status: "active",
@@ -867,7 +1597,7 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
           : "Customer cancelled renewal.";
 
       const hasRemainingPaidWindow =
-        sub.tier === "pro" &&
+        (sub.tier === "pro" || sub.tier === "premier") &&
         (sub.status === "active" || sub.status === "grace_period") &&
         Boolean(sub.currentPeriodEnd && new Date(sub.currentPeriodEnd).getTime() > Date.now());
 
@@ -1002,8 +1732,9 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
           const ws = db.getWorkspaceById(matchedSub.workspaceId);
           if (ws) {
             const proPlan = getDefaultCanonicalPlan(ws.identityType, "pro");
+            const targetPlanCode = isPaidPlanCode(matchedSub.planCode) ? matchedSub.planCode : proPlan;
             const catalogPlan = buildMergedPlanCatalog(db.getPlatformSettings().planConfigs).find(
-              (p) => p.plan === (matchedSub.planCode.endsWith("_pro") ? matchedSub.planCode : proPlan)
+              (p) => p.plan === targetPlanCode
             );
             const interval: BillingInterval = matchedSub.billingInterval === "annual" ? "annual" : "monthly";
             const currency = (matchedSub.currency || String(data?.currency || "NGN").toUpperCase()) as BillingCurrency;
@@ -1199,8 +1930,9 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
           const ws = db.getWorkspaceById(matchedSub.workspaceId);
           if (ws) {
             const proPlan = getDefaultCanonicalPlan(ws.identityType, "pro");
+            const targetPlanCode = isPaidPlanCode(matchedSub.planCode) ? matchedSub.planCode : proPlan;
             const catalogPlan = buildMergedPlanCatalog(db.getPlatformSettings().planConfigs).find(
-              (p) => p.plan === (matchedSub.planCode.endsWith("_pro") ? matchedSub.planCode : proPlan)
+              (p) => p.plan === targetPlanCode
             );
             const interval: BillingInterval = matchedSub.billingInterval === "annual" ? "annual" : "monthly";
             const currency = (matchedSub.currency || String(data?.currency || "USD").toUpperCase()) as BillingCurrency;
@@ -1358,6 +2090,7 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
       res.json({
         providers,
         catalog,
+        releaseActivationPackages: buildReleaseActivationCatalog(ps.releaseActivationPricing),
         subscriptions: subs,
         transactions,
         auditLogs,
@@ -1373,13 +2106,27 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
     requireAdmin(["super_admin", "admin"]),
     async (req: Request, res: Response) => {
       const user = getRequestUser(req)!;
-      const { planConfigs } = req.body || {};
-      if (!Array.isArray(planConfigs) || planConfigs.length === 0) {
-        return res.status(400).json({ error: "planConfigs array is required" });
+      const { planConfigs, releaseActivationPricing } = req.body || {};
+      const psPrev = db.getPlatformSettings();
+      const prevConfigs = psPrev.planConfigs || [];
+      const updatePatch: Record<string, any> = { updatedBy: user.id };
+      const updatedTargets: string[] = [];
+
+      if (Array.isArray(planConfigs) && planConfigs.length > 0) {
+        updatePatch.planConfigs = sanitizePlanConfigUpdates(planConfigs, prevConfigs);
+        updatedTargets.push(...updatePatch.planConfigs.map((p: any) => p.plan));
       }
-      const prevConfigs = db.getPlatformSettings().planConfigs || [];
-      const sanitized = sanitizePlanConfigUpdates(planConfigs, prevConfigs);
-      const ps = db.updatePlatformSettings({ planConfigs: sanitized, updatedBy: user.id });
+      if (releaseActivationPricing && typeof releaseActivationPricing === "object") {
+        updatePatch.releaseActivationPricing = sanitizeReleaseActivationPricing(
+          releaseActivationPricing,
+          psPrev.releaseActivationPricing
+        );
+        updatedTargets.push("releaseActivationPricing");
+      }
+      if (updatedTargets.length === 0) {
+        return res.status(400).json({ error: "planConfigs array or releaseActivationPricing object is required" });
+      }
+      const ps = db.updatePlatformSettings(updatePatch);
 
       db.createAdminAuditLog({
         adminUserId: user.id,
@@ -1390,7 +2137,7 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
         targetType: "system",
         targetId: "platform_plan_catalog",
         targetName: "Membership Catalog & Pricing",
-        details: { updatedPlans: sanitized.map((p) => p.plan) },
+        details: { updatedPlans: updatedTargets },
         ipAddress: req.ip || "127.0.0.1",
         result: "success",
       });
@@ -1404,6 +2151,7 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
       res.json({
         plans: buildMergedPlanCatalog(ps.planConfigs),
         planConfigs: ps.planConfigs || [],
+        releaseActivationPackages: buildReleaseActivationCatalog(ps.releaseActivationPricing),
       });
     }
   );
@@ -1500,7 +2248,15 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
       if (!ws) return res.status(404).json({ error: "Workspace not found" });
 
       const { action, reason, expiresAt } = req.body || {};
-      const validActions = new Set(["suspend", "reactivate", "cancel", "revoke_refund", "grant_pro_override", "clear_override"]);
+      const validActions = new Set([
+        "suspend",
+        "reactivate",
+        "cancel",
+        "revoke_refund",
+        "grant_pro_override",
+        "grant_premier_override",
+        "clear_override",
+      ]);
       if (typeof action !== "string" || !validActions.has(action)) {
         return res.status(400).json({ error: "Invalid subscription action" });
       }
@@ -1512,6 +2268,7 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
       const prevStatus = sub.status;
       const freePlan = getDefaultCanonicalPlan(ws.identityType, "free");
       const proPlan = getDefaultCanonicalPlan(ws.identityType, "pro");
+      const premierPlan = getDefaultCanonicalPlan(ws.identityType, "premier");
       const nowIso = new Date().toISOString();
 
       let updatedSub: SubscriptionRecord;
@@ -1542,25 +2299,29 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
           sub.provider !== "manual" &&
           sub.currentPeriodEnd &&
           new Date(sub.currentPeriodEnd).getTime() > Date.now();
+        const restoredTier = sub.tier === "premier" || sub.planCode === "artist_premier" ? "premier" : "pro";
+        const restoredPlan = restoredTier === "premier" ? premierPlan : proPlan;
         updatedSub = db.upsertWorkspaceSubscription(ws.id, {
           manualOverride: null,
-          tier: hasValidPaidPeriod ? "pro" : "free",
-          planCode: hasValidPaidPeriod ? proPlan : freePlan,
+          tier: hasValidPaidPeriod ? restoredTier : "free",
+          planCode: hasValidPaidPeriod ? restoredPlan : freePlan,
           status: hasValidPaidPeriod ? "active" : "expired",
         });
-      } else if (action === "grant_pro_override") {
+      } else if (action === "grant_pro_override" || action === "grant_premier_override") {
+        const overrideTier = action === "grant_premier_override" && ws.identityType === "artist" ? "premier" : "pro";
+        const overridePlan = overrideTier === "premier" ? premierPlan : proPlan;
         const validExp =
           typeof expiresAt === "string" && expiresAt.trim() && !Number.isNaN(new Date(expiresAt).getTime())
             ? new Date(expiresAt).toISOString()
             : undefined;
         updatedSub = db.upsertWorkspaceSubscription(ws.id, {
-          planCode: proPlan,
-          tier: "pro",
+          planCode: overridePlan,
+          tier: overrideTier,
           status: "active",
           provider: sub.provider || "manual",
           manualOverride: {
-            tier: "pro",
-            planCode: proPlan,
+            tier: overrideTier,
+            planCode: overridePlan,
             reason: cleanReason,
             grantedByUserId: user.id,
             grantedByEmail: user.email,
@@ -1570,9 +2331,10 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
         });
       } else {
         // reactivate
+        const targetTier = sub.tier === "premier" ? "premier" : sub.tier === "pro" ? "pro" : "free";
         updatedSub = db.upsertWorkspaceSubscription(ws.id, {
           status: "active",
-          planCode: sub.tier === "pro" ? proPlan : freePlan,
+          planCode: getDefaultCanonicalPlan(ws.identityType, targetTier),
           cancelAtPeriodEnd: false,
           currentPeriodEnd:
             sub.currentPeriodEnd && new Date(sub.currentPeriodEnd).getTime() > Date.now()

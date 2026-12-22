@@ -155,9 +155,12 @@ describe("Phase 7 — Membership & Customer Experience", () => {
   it("1. Catalog separation, unconfigured provider honesty, and coming-soon plan protection", async () => {
     const artistCatalog = await apiFetch("/api/membership/catalog?identityType=artist");
     assert.equal(artistCatalog.status, 200);
-    assert.ok(artistCatalog.json.plans.some((p: any) => p.plan === "artist_free" && p.availability === "active"));
-    assert.ok(artistCatalog.json.plans.some((p: any) => p.plan === "artist_pro" && p.availability === "active"));
+    assert.ok(artistCatalog.json.plans.some((p: any) => p.plan === "artist_pro" && p.availability === "active" && p.purchasable === true && p.pricing.monthlyUSD === 14.99 && p.pricing.annualUSD === 149));
+    assert.ok(artistCatalog.json.plans.some((p: any) => p.plan === "artist_premier" && p.availability === "active" && p.purchasable === true && p.pricing.monthlyUSD === 24.99 && p.pricing.annualUSD === 249));
+    assert.ok(!artistCatalog.json.plans.some((p: any) => p.plan === "artist_free" && p.purchasable === true));
     assert.ok(!artistCatalog.json.plans.some((p: any) => p.plan === "brand_pro"));
+    assert.ok(Array.isArray(artistCatalog.json.releaseActivationPackages));
+    assert.equal(artistCatalog.json.releaseActivationPackages.length, 4);
     assert.equal(artistCatalog.json.providers.length, 2);
     assert.equal(artistCatalog.json.providers[0].configured, false);
     assert.equal(artistCatalog.json.providers[1].configured, false);
@@ -974,4 +977,351 @@ describe("Phase 7 — Membership & Customer Experience", () => {
     assert.equal(second.version, first.version);
     assert.equal(legacyData.subscriptions.length, 1);
   });
+
+  it("9. Release activation pricing, locked kit URL stripping, 402 download gate, and verified unlock", async () => {
+    process.env.PAYSTACK_SECRET_KEY = "sk_test_paystack_rel_act";
+    const artist = await signupCustomer("rel-act@keedohub.test", "artist", "Nadia");
+    const rel = db.createRelease(artist.workspace.id, {
+      title: "Midnight Signal",
+      artistName: "Nadia",
+      genre: "Alt-R&B",
+      releaseType: "Single",
+      releaseDate: "2027-02-01",
+      status: "ready",
+      phases: [],
+      checklist: [],
+      campaignPackage: {
+        status: "draft",
+        releaseTitle: "Midnight Signal",
+        artistName: "Nadia",
+        templateLibraryVersion: "v1",
+        qcSummary: {
+          totalDeliverables: 1,
+          approvedCount: 0,
+          pendingApprovalCount: 1,
+          adjustmentRequestedCount: 0,
+        },
+        deliverables: [
+          {
+            key: "out_now_hero",
+            title: "Out Now Hero Poster",
+            stage: "launch",
+            channel: "instagram",
+            format: "png",
+            aspectRatio: "1:1",
+            approvalStatus: "pending",
+            visualPreviewUrl: "/uploads/covers/secret_campaign_hero.png",
+            copy: { caption: "Midnight Signal is out everywhere tonight — listen now!" },
+          },
+        ],
+      } as any,
+    });
+
+    // Store a real file on disk to confirm /uploads/covers blocks unauthorized access to campaign media
+    const { storeCampaignMediaSync, resolveLocalCampaignMediaPath } = await import("../server/audio/campaignObjectStorage");
+    storeCampaignMediaSync({
+      fileName: "secret_campaign_hero.png",
+      buffer: Buffer.from("89504e470d0a1a0a", "hex"),
+      contentType: "image/png",
+      category: "campaign_deliverable",
+      workspaceId: artist.workspace.id,
+      releaseId: rel.id,
+    });
+
+    try {
+      // Locked GET /campaign-kit strips protected URLs and returns activation catalog
+      const lockedKit = await apiFetch(`/api/workspaces/${artist.workspace.id}/releases/${rel.id}/campaign-kit`, {
+        token: artist.token,
+      });
+      assert.equal(lockedKit.status, 200);
+      assert.equal(lockedKit.json.isActivated, false);
+      assert.equal(lockedKit.json.campaignPackage.locked, true);
+      assert.equal(lockedKit.json.campaignPackage.deliverables[0]?.visualPreviewUrl, undefined);
+      assert.equal(lockedKit.json.activationCatalog.length, 4);
+      assert.equal(lockedKit.json.inferredPackageKey, "single");
+
+      // Download export returns 402 RELEASE_ACTIVATION_REQUIRED while locked
+      const lockedExport = await apiFetch(
+        `/api/workspaces/${artist.workspace.id}/releases/${rel.id}/campaign-kit/out_now_hero/export?format=png`,
+        { token: artist.token }
+      );
+      assert.equal(lockedExport.status, 402);
+      assert.equal(lockedExport.json.code, "RELEASE_ACTIVATION_REQUIRED");
+
+      // Direct /uploads/covers fetch is denied with 403 while locked (even for owning artist)
+      const directLocked = await apiFetch("/uploads/covers/secret_campaign_hero.png", {
+        token: artist.token,
+      });
+      assert.equal(directLocked.status, 403);
+
+      // Customer PATCH cannot spoof campaignActivation
+      const spoofPatch = await apiFetch(`/api/workspaces/${artist.workspace.id}/releases/${rel.id}`, {
+        method: "PATCH",
+        token: artist.token,
+        body: { campaignActivation: { status: "active", packageKey: "single" } },
+      });
+      assert.equal(spoofPatch.status, 200);
+      const stillLocked = await apiFetch(`/api/workspaces/${artist.workspace.id}/releases/${rel.id}/campaign-kit`, {
+        token: artist.token,
+      });
+      assert.equal(stillLocked.json.isActivated, false);
+
+      // Mock Paystack release activation checkout & verify
+      let actRef = "";
+      let actAmountMinor = 0;
+      setBillingHttpTransport(async (url, init) => {
+        if (url.endsWith("/transaction/initialize")) {
+          const parsed = JSON.parse(init.body || "{}");
+          actRef = parsed.reference;
+          actAmountMinor = parsed.amount;
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              status: true,
+              data: {
+                authorization_url: `https://checkout.paystack.com/${actRef}`,
+                access_code: "ac_rel_test",
+                reference: actRef,
+              },
+            }),
+          };
+        }
+        if (url.includes("/transaction/verify/")) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              status: true,
+              data: {
+                id: 8801,
+                status: "success",
+                reference: actRef,
+                amount: actAmountMinor,
+                currency: "USD",
+                metadata: { workspaceId: artist.workspace.id, releaseId: rel.id },
+              },
+            }),
+          };
+        }
+        return { ok: false, status: 500, json: async () => ({}) };
+      });
+
+      const checkout = await apiFetch(
+        `/api/workspaces/${artist.workspace.id}/releases/${rel.id}/activation/checkout`,
+        {
+          method: "POST",
+          token: artist.token,
+          body: { packageKey: "single", currency: "USD", provider: "paystack" },
+        }
+      );
+      assert.equal(checkout.status, 201);
+      assert.equal(checkout.json.amount, 10);
+      assert.equal(checkout.json.transaction.amount, 10);
+
+      const verified = await apiFetch(
+        `/api/workspaces/${artist.workspace.id}/releases/${rel.id}/activation/verify`,
+        {
+          method: "POST",
+          token: artist.token,
+          body: { reference: checkout.json.reference },
+        }
+      );
+      assert.equal(verified.status, 200);
+      assert.equal(verified.json.verified, true);
+      assert.equal(verified.json.activation.status, "active");
+
+      // Now GET /campaign-kit returns unlocked signed preview URL!
+      const unlockedKit = await apiFetch(`/api/workspaces/${artist.workspace.id}/releases/${rel.id}/campaign-kit`, {
+        token: artist.token,
+      });
+      assert.equal(unlockedKit.status, 200);
+      assert.equal(unlockedKit.json.isActivated, true);
+      const signedUrl: string = unlockedKit.json.campaignPackage.deliverables[0].visualPreviewUrl;
+      assert.ok(signedUrl.startsWith("/uploads/covers/secret_campaign_hero.png?token="));
+
+      // Signed URL works without Bearer header; unsigned unauthenticated request stays 403
+      const signedFetch = await fetch(`${baseUrl}${signedUrl}`);
+      assert.equal(signedFetch.status, 200);
+      const unsignedFetch = await fetch(`${baseUrl}/uploads/covers/secret_campaign_hero.png`);
+      assert.equal(unsignedFetch.status, 403);
+    } finally {
+      const artifactPath = resolveLocalCampaignMediaPath("secret_campaign_hero.png");
+      if (artifactPath && fs.existsSync(artifactPath)) fs.unlinkSync(artifactPath);
+      const metaPath = path.join(path.dirname(artifactPath || ""), ".meta", "secret_campaign_hero.png.json");
+      if (fs.existsSync(metaPath)) fs.unlinkSync(metaPath);
+    }
+  });
+
+  it("10. Isolated Pro & Premier demo mode supports tier switching and blocks real payments/studio orders", async () => {
+    const demoRes = await apiFetch("/api/auth/demo", {
+      method: "POST",
+      body: { demoType: "artist", demoTier: "premier" },
+    });
+    assert.equal(demoRes.status, 201);
+    assert.equal(demoRes.json.isDemo, true);
+    assert.equal(demoRes.json.demoTier, "premier");
+    assert.equal(demoRes.json.planCode, "artist_premier");
+    const demoToken = demoRes.json.token;
+    const demoWsId = demoRes.json.workspace.id;
+
+    // Demo workspace sees Premier entitlements
+    const memPremier = await apiFetch(`/api/workspaces/${demoWsId}/membership`, { token: demoToken });
+    assert.equal(memPremier.status, 200);
+    assert.equal(memPremier.json.isDemo, true);
+    assert.equal(memPremier.json.entitlements.effectiveTier, "premier");
+    assert.equal(memPremier.json.entitlements.limits.contentStudioMonthlyLimit, 100);
+
+    // Demo accounts are blocked from real payments and real studio orders
+    const blockedPay = await apiFetch(`/api/workspaces/${demoWsId}/billing/checkout`, {
+      method: "POST",
+      token: demoToken,
+      body: { planCode: "artist_pro", billingInterval: "monthly", currency: "USD", provider: "paystack" },
+    });
+    assert.equal(blockedPay.status, 403);
+    assert.equal(blockedPay.json.code, "DEMO_PAYMENT_BLOCKED");
+
+    const blockedOrder = await apiFetch(`/api/workspaces/${demoWsId}/creative-requests`, {
+      method: "POST",
+      token: demoToken,
+      body: { serviceName: "Cover Art", briefDetails: "Real studio order attempt" },
+    });
+    assert.equal(blockedOrder.status, 403);
+    assert.equal(blockedOrder.json.code, "DEMO_ACTION_BLOCKED");
+
+    // Demo artist can safely toggle between Premier and Pro
+    const switched = await apiFetch("/api/auth/demo/switch-tier", {
+      method: "POST",
+      token: demoToken,
+      body: { demoTier: "pro" },
+    });
+    assert.equal(switched.status, 200);
+    assert.equal(switched.json.demoTier, "pro");
+    assert.equal(switched.json.entitlements.effectiveTier, "pro");
+    assert.equal(switched.json.entitlements.limits.contentStudioMonthlyLimit, 25);
+  });
+
+  it("11. Sandbox test checkout lets demo & dev users preview full payment flows safely and blocks production", async () => {
+    const demoRes = await apiFetch("/api/auth/demo", {
+      method: "POST",
+      body: { demoType: "artist", demoTier: "pro" },
+    });
+    assert.equal(demoRes.status, 201);
+    const demoToken = demoRes.json.token;
+    const demoWsId = demoRes.json.workspace.id;
+
+    // Catalog & membership expose sandboxPaymentsAvailable in non-production
+    const memRes = await apiFetch(`/api/workspaces/${demoWsId}/membership`, { token: demoToken });
+    assert.equal(memRes.status, 200);
+    assert.equal(memRes.json.sandboxPaymentsAvailable, true);
+
+    // 1) Simulate declined sandbox membership payment
+    const sbInit1 = await apiFetch(`/api/workspaces/${demoWsId}/billing/sandbox/checkout`, {
+      method: "POST",
+      token: demoToken,
+      body: { planCode: "artist_premier", billingInterval: "monthly", currency: "USD", provider: "paystack" },
+    });
+    assert.equal(sbInit1.status, 201);
+    assert.equal(sbInit1.json.sandbox, true);
+    assert.equal(sbInit1.json.amount, 24.99);
+    assert.ok(String(sbInit1.json.reference).startsWith("ref_test_"));
+
+    const sbFail = await apiFetch(`/api/workspaces/${demoWsId}/billing/sandbox/complete`, {
+      method: "POST",
+      token: demoToken,
+      body: { reference: sbInit1.json.reference, outcome: "failed" },
+    });
+    assert.equal(sbFail.status, 402);
+    assert.equal(sbFail.json.verified, false);
+    assert.equal(sbFail.json.outcome, "failed");
+
+    // 2) Simulate approved sandbox membership payment -> upgrades demo workspace to Premier
+    const sbInit2 = await apiFetch(`/api/workspaces/${demoWsId}/billing/sandbox/checkout`, {
+      method: "POST",
+      token: demoToken,
+      body: { planCode: "artist_premier", billingInterval: "annual", currency: "USD", provider: "paystack" },
+    });
+    assert.equal(sbInit2.status, 201);
+    assert.equal(sbInit2.json.amount, 249);
+
+    const sbOk = await apiFetch(`/api/workspaces/${demoWsId}/billing/sandbox/complete`, {
+      method: "POST",
+      token: demoToken,
+      body: { reference: sbInit2.json.reference, outcome: "succeeded" },
+    });
+    assert.equal(sbOk.status, 200);
+    assert.equal(sbOk.json.verified, true);
+    assert.equal(sbOk.json.sandbox, true);
+    assert.equal(sbOk.json.entitlements.effectiveTier, "premier");
+    assert.equal(sbOk.json.transaction.isSandbox, true);
+
+    // 3) Simulate release activation sandbox checkout & approval
+    const rel = db.createRelease(demoWsId, {
+      title: "Sandbox Signal",
+      artistName: "Ziko Lomoyen",
+      genre: "Afro-Fusion",
+      releaseType: "Single",
+      releaseDate: "2026-12-20",
+      status: "ready",
+      phases: [],
+      checklist: [],
+    });
+    const relInit = await apiFetch(`/api/workspaces/${demoWsId}/releases/${rel.id}/activation/sandbox/checkout`, {
+      method: "POST",
+      token: demoToken,
+      body: { packageKey: "single", currency: "USD", provider: "paystack" },
+    });
+    assert.equal(relInit.status, 201);
+    assert.equal(relInit.json.sandbox, true);
+    assert.equal(relInit.json.amount, 10);
+
+    const relOk = await apiFetch(`/api/workspaces/${demoWsId}/releases/${rel.id}/activation/sandbox/complete`, {
+      method: "POST",
+      token: demoToken,
+      body: { reference: relInit.json.reference, outcome: "succeeded" },
+    });
+    assert.equal(relOk.status, 200);
+    assert.equal(relOk.json.verified, true);
+    assert.equal(relOk.json.activation.status, "active");
+
+    // 4) Sandbox completion refuses non-sandbox transactions
+    const realTx = db.createPaymentTransaction({
+      reference: "ref_real_not_sandbox",
+      workspaceId: demoWsId,
+      userId: demoRes.json.user.id,
+      planCode: "artist_premier",
+      billingInterval: "monthly",
+      provider: "paystack",
+      amount: 24.99,
+      currency: "USD",
+      status: "pending",
+      metadata: { workspaceId: demoWsId },
+    });
+    const spoofComplete = await apiFetch(`/api/workspaces/${demoWsId}/billing/sandbox/complete`, {
+      method: "POST",
+      token: demoToken,
+      body: { reference: realTx.reference, outcome: "succeeded" },
+    });
+    assert.equal(spoofComplete.status, 403);
+    assert.equal(spoofComplete.json.code, "NOT_SANDBOX_TRANSACTION");
+
+    // 5) Strictly disabled when NODE_ENV === "production" (unless ALLOW_TEST_PAYMENTS=true)
+    const prevNodeEnv = process.env.NODE_ENV;
+    const prevAllow = process.env.ALLOW_TEST_PAYMENTS;
+    try {
+      process.env.NODE_ENV = "production";
+      delete process.env.ALLOW_TEST_PAYMENTS;
+      const prodBlocked = await apiFetch(`/api/workspaces/${demoWsId}/billing/sandbox/checkout`, {
+        method: "POST",
+        token: demoToken,
+        body: { planCode: "artist_pro", billingInterval: "monthly", currency: "USD", provider: "paystack" },
+      });
+      assert.equal(prodBlocked.status, 403);
+      assert.equal(prodBlocked.json.code, "SANDBOX_DISABLED_IN_PRODUCTION");
+    } finally {
+      process.env.NODE_ENV = prevNodeEnv;
+      if (prevAllow !== undefined) process.env.ALLOW_TEST_PAYMENTS = prevAllow;
+    }
+  });
 });
+

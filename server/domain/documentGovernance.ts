@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import {
   BusinessDocumentTemplate,
   defaultBusinessDocumentTemplates,
@@ -13,6 +14,57 @@ import {
   resolveDocumentArchetype,
   resolveVisualTokens,
 } from "../../src/data/documentLayoutSpecs";
+
+export interface DocumentDiscographyItem {
+  id: string;
+  title: string;
+  artistName: string;
+  releaseType: string;
+  releaseDate: string;
+  genre: string;
+  status: string;
+  coverUrl?: string;
+  isrc?: string;
+  narrative?: string;
+  trackCount: number;
+  dspLinks: Array<{ platform: string; url: string }>;
+}
+
+export interface DocumentTrackItem {
+  trackNumber: number;
+  title: string;
+  duration?: string;
+  isrc?: string;
+  featuredArtists?: string[];
+  format?: string;
+}
+
+export interface DocumentCreditItem {
+  name: string;
+  role: string;
+  share?: string;
+  pro?: string;
+}
+
+export interface DocumentLinkItem {
+  label: string;
+  url: string;
+}
+
+export interface DocumentImageAsset {
+  id: string;
+  url: string;
+  caption: string;
+  category: string;
+}
+
+export interface DocumentPressMention {
+  publication: string;
+  headline: string;
+  date?: string;
+  quote?: string;
+  url?: string;
+}
 
 export interface DocumentIdentityContext {
   identityType: "artist" | "brand";
@@ -37,6 +89,13 @@ export interface DocumentIdentityContext {
   bankSummary?: string;
   currency: string;
   bio: string;
+  artistBioShort?: string;
+  artistBioExtended?: string;
+  soundDescription?: string;
+  audienceProfile?: string;
+  positioning?: string;
+  careerGoals?: string;
+  contentPillars?: string[];
   valueProposition?: string;
   services?: string;
   paletteSummary?: string;
@@ -44,13 +103,32 @@ export interface DocumentIdentityContext {
   visualDirection?: string;
   voiceSummary?: string;
   highlights?: string;
+  highlightsList?: string[];
   discography?: string;
+  discographyItems?: DocumentDiscographyItem[];
   socialLinks?: string;
+  socialLinksList?: DocumentLinkItem[];
+  approvedImages?: DocumentImageAsset[];
+  pressCoverage?: DocumentPressMention[];
+  dnaUpdatedAt?: string;
+  sourceHash?: string;
   releaseId?: string;
   releaseTitle?: string;
+  releaseArtistName?: string;
+  releaseType?: string;
+  releaseStatus?: string;
+  releaseGenre?: string;
   releaseDate?: string;
   releaseNarrative?: string;
   releaseIsrc?: string;
+  releaseCoverUrl?: string;
+  releaseFeaturedArtists?: string[];
+  releaseTracks?: DocumentTrackItem[];
+  releaseCredits?: DocumentCreditItem[];
+  releaseDspLinks?: DocumentLinkItem[];
+  releaseSmartLinks?: DocumentLinkItem[];
+  releaseUpdatedAt?: string;
+  releaseSourceHash?: string;
   verifiedFields: string[];
   missingProfileFields: Array<{ key: string; label: string }>;
 }
@@ -66,6 +144,46 @@ function escapeHtml(str: unknown): string {
 
 function formatMultilineHtml(str: unknown): string {
   return escapeHtml(str).replace(/\r?\n/g, "<br/>");
+}
+
+function sanitizeHref(raw: unknown): string | null {
+  const s = String(raw || "").trim();
+  if (!s) return null;
+  if (/^https?:\/\//i.test(s) || /^mailto:/i.test(s)) return s;
+  return null;
+}
+
+function normalizeLinkEntries(raw: unknown): DocumentLinkItem[] {
+  if (!raw || typeof raw !== "object") return [];
+  const out: DocumentLinkItem[] = [];
+  for (const [k, v] of Object.entries(raw as Record<string, any>)) {
+    const url = sanitizeHref(v);
+    if (!url) continue;
+    const label = k.replace(/[_-]+/g, " ").replace(/\b\w/g, (m) => m.toUpperCase());
+    out.push({ label, url });
+  }
+  return out;
+}
+
+function buildShortBio(bio: string): string {
+  const clean = String(bio || "").trim();
+  if (!clean) return "";
+  if (clean.length <= 240) return clean;
+  const sentences = clean.split(/(?<=[.!?])\s+/);
+  let out = "";
+  for (const s of sentences) {
+    if ((out + " " + s).trim().length <= 260) out = (out + " " + s).trim();
+    else break;
+  }
+  return out || `${clean.slice(0, 237).trim()}...`;
+}
+
+function sha256Short(payload: unknown): string {
+  return crypto
+    .createHash("sha256")
+    .update(JSON.stringify(payload ?? {}))
+    .digest("hex")
+    .slice(0, 16);
 }
 
 export function getMasterTemplatesCatalog(
@@ -134,7 +252,9 @@ export function resolveWorkspaceDocumentIdentity(input: {
   brandDna?: any;
   artistDna?: any;
   releases?: any[];
+  assets?: any[];
   releaseId?: string;
+  strictReleaseScope?: boolean;
 }): DocumentIdentityContext {
   const ws = input.workspace || {};
   const u = input.user || {};
@@ -144,12 +264,17 @@ export function resolveWorkspaceDocumentIdentity(input: {
   const aDna = input.artistDna || {};
   const aPrefs = aDna.preferences || {};
   const releasesArr = Array.isArray(input.releases) ? input.releases : [];
-  const latestRel =
-    (input.releaseId ? releasesArr.find((r: any) => r.id === input.releaseId) : null) ||
-    (releasesArr.length > 0 ? releasesArr[0] : null);
+  const activeReleases = releasesArr.filter((r: any) => r && !r.archived && r.status !== "cancelled");
+  const selectedRelease = input.releaseId
+    ? releasesArr.find((r: any) => r.id === input.releaseId) || null
+    : input.strictReleaseScope
+    ? null
+    : activeReleases[0] || releasesArr[0] || null;
 
   const displayName = String(
-    (isArtist ? aDna.stageName || aPrefs.stageName || aDna.artistName || aDna.artistIdentity : bCore.brandName || bDna.brandName || bDna.identity) ||
+    (isArtist
+      ? aDna.stageName || aPrefs.stageName || aDna.artistName || aDna.artistIdentity
+      : bCore.brandName || bDna.brandName || bDna.identity) ||
       ws.name ||
       "KeedoHub Workspace"
   ).trim();
@@ -157,6 +282,7 @@ export function resolveWorkspaceDocumentIdentity(input: {
   const tagline = String(
     (isArtist
       ? aPrefs.tagline ||
+        aDna.positioning ||
         aDna.subgenre ||
         aDna.soundDescription ||
         aDna.creativeDirection?.visualMood ||
@@ -166,77 +292,267 @@ export function resolveWorkspaceDocumentIdentity(input: {
       ""
   ).trim();
   const sector = String(
-    (isArtist ? aDna.genre || ws.genreOrNiche : bCore.industry || bDna.businessCategory || ws.genreOrNiche) ||
+    (isArtist ? aDna.primaryGenre || aDna.genre || ws.genreOrNiche : bCore.industry || bDna.businessCategory || ws.genreOrNiche) ||
       (isArtist ? "Recording Artist" : "Creative Brand")
   ).trim();
   const email = String(bCore.contactEmail || bDna.email || aPrefs.email || u.email || "").trim();
   const website = String(bCore.website || bDna.website || aPrefs.website || ws.website || "").trim();
   const phone = String(bCore.phone || bDna.phone || aPrefs.phone || "").trim();
-  const address = String(bCore.location || bCore.address || bDna.location || aPrefs.location || "").trim();
+  const address = String(bCore.location || bCore.address || bDna.location || aPrefs.location || aDna.location || "").trim();
 
   const artistPrimary = aPrefs.preferredColours?.primary;
   const artistSecondary = aPrefs.preferredColours?.accent || aPrefs.preferredColours?.secondary;
   const primaryColor = String(
-    (isArtist ? artistPrimary : bCore.primaryColor || bDna.primaryColor || bDna.colors?.[0]) || "#DC2626"
+    (isArtist ? artistPrimary : bCore.primaryColor || bDna.primaryColor || bDna.colors?.[0]) || "#FF1E1E"
   ).trim();
   const secondaryColor = String(
-    (isArtist ? artistSecondary : bCore.secondaryColor || bDna.secondaryColor || bDna.colors?.[1]) || "#111318"
+    (isArtist ? artistSecondary : bCore.secondaryColor || bDna.secondaryColor || bDna.colors?.[1]) || "#0B0B0B"
   ).trim();
 
-  const headingFont = String(
-    (isArtist ? aPrefs.typographyPreferences?.heading || aDna.creativeDirection?.typographyCharacter : bCore.headingFont || bDna.headingFont) || ""
-  ).trim() || undefined;
-  const bodyFont = String(
-    (isArtist ? aPrefs.typographyPreferences?.body : bCore.bodyFont || bDna.bodyFont) || ""
-  ).trim() || undefined;
+  const headingFont =
+    String(
+      (isArtist
+        ? aPrefs.typographyPreferences?.heading || aDna.creativeDirection?.typographyCharacter
+        : bCore.headingFont || bDna.headingFont) || ""
+    ).trim() || undefined;
+  const bodyFont =
+    String((isArtist ? aPrefs.typographyPreferences?.body : bCore.bodyFont || bDna.bodyFont) || "").trim() ||
+    undefined;
   const logoUrlRaw = String((isArtist ? aPrefs.logoUrl : bCore.logoUrl || bDna.logoUrl) || "").trim();
   const logoUrl = isSafeHttpOrDataImageUrl(logoUrlRaw) ? logoUrlRaw : undefined;
 
   const registrationNumber = String(bDna.rc || bCore.registrationNumber || "").trim() || undefined;
   const taxId = String(bDna.tax || bCore.taxId || "").trim() || undefined;
   const bankSummary = String(bDna.bank || bCore.bankDetails || "").trim() || undefined;
-  const currency = String(bCore.currency || "USD").trim();
+  const currency = String(ws.settings?.defaultCurrency || bCore.currency || "USD").trim();
   const bio = String(
     (isArtist ? aPrefs.bio || aDna.story : bCore.mission || bDna.story || bDna.positioning) || ws.bio || ""
   ).trim();
+  const artistBioShort = isArtist ? buildShortBio(aPrefs.shortBio || bio) : undefined;
+  const artistBioExtended = isArtist ? String(aPrefs.extendedBio || aDna.story || bio || "").trim() : undefined;
+  const soundDescription = isArtist ? String(aDna.soundDescription || "").trim() || undefined : undefined;
+  const audienceProfile = isArtist ? String(aDna.audienceDemographics || "").trim() || undefined : undefined;
+  const positioning = isArtist ? String(aDna.positioning || "").trim() || undefined : undefined;
+  const careerGoals = isArtist ? String(aDna.goals || "").trim() || undefined : undefined;
+  const contentPillars =
+    isArtist && Array.isArray(aDna.contentPillars)
+      ? aDna.contentPillars.map((p: any) => String(p || "").trim()).filter(Boolean)
+      : [];
+
   const valueProposition = String(bCore.valueProposition || bDna.valueProposition || "").trim();
   const services = Array.isArray(bCore.services)
     ? bCore.services.join("\n")
     : Array.isArray(bDna.offers) && bDna.offers.length > 0
-    ? bDna.offers.map((o: any) => `${o.name}${o.price ? ` (${o.price})` : ""}${o.description ? ` — ${o.description}` : ""}`).join("\n")
+    ? bDna.offers
+        .map((o: any) => `${o.name}${o.price ? ` (${o.price})` : ""}${o.description ? ` — ${o.description}` : ""}`)
+        .join("\n")
     : String(bCore.services || "").trim();
-  const highlights = Array.isArray(aDna.highlights)
-    ? aDna.highlights.join("\n")
-    : Array.isArray(aDna.recurringThemes) && aDna.recurringThemes.length > 0
-    ? aDna.recurringThemes.join("\n")
-    : String(aDna.highlights || aPrefs.recurringCreativePreferences || aDna.goals || "").trim();
+
+  // Strictly real highlights only — never invent awards, stream counts or press quotes
+  const highlightsList: string[] = [];
+  if (Array.isArray(aDna.highlights)) {
+    for (const h of aDna.highlights) {
+      const s = String(h || "").trim();
+      if (s) highlightsList.push(s);
+    }
+  } else if (typeof aDna.highlights === "string" && aDna.highlights.trim()) {
+    for (const line of aDna.highlights.split(/\r?\n/)) {
+      if (line.trim()) highlightsList.push(line.trim());
+    }
+  }
+  if (highlightsList.length === 0 && Array.isArray(aDna.recurringThemes)) {
+    for (const t of aDna.recurringThemes) {
+      const s = String(t || "").trim();
+      if (s) highlightsList.push(s);
+    }
+  }
+  const highlights = highlightsList.join("\n");
+
+  const pressCoverage: DocumentPressMention[] = Array.isArray(aDna.pressCoverage)
+    ? aDna.pressCoverage
+        .filter((p: any) => p && (p.publication || p.headline))
+        .map((p: any) => ({
+          publication: String(p.publication || "").trim(),
+          headline: String(p.headline || "").trim(),
+          date: p.date ? String(p.date).trim() : undefined,
+          quote: p.quote ? String(p.quote).trim() : undefined,
+          url: sanitizeHref(p.url) || undefined,
+        }))
+    : [];
+
+  const discographyItems: DocumentDiscographyItem[] = activeReleases.slice(0, 8).map((r: any) => ({
+    id: String(r.id),
+    title: String(r.title || "Untitled Release"),
+    artistName: String(r.artistName || displayName),
+    releaseType: String(r.releaseType || "Release"),
+    releaseDate: String(r.releaseDate || ""),
+    genre: String(r.primaryGenre || r.genre || sector),
+    status: String(r.status || "draft"),
+    coverUrl: isSafeHttpOrDataImageUrl(r.coverUrl) ? String(r.coverUrl) : undefined,
+    isrc: r.isrc || r.tracks?.[0]?.isrc || undefined,
+    narrative: String(r.songStory || r.narrative || r.description || "").trim() || undefined,
+    trackCount: Array.isArray(r.tracks) ? r.tracks.length : 0,
+    dspLinks: normalizeLinkEntries(r.dspLinks).map((l) => ({ platform: l.label, url: l.url })),
+  }));
 
   const discography =
-    releasesArr.length > 0
-      ? releasesArr
-          .slice(0, 6)
-          .map((r: any) => `${r.title} (${r.releaseType || "Release"}${r.releaseDate ? ` · ${r.releaseDate}` : ""})`)
+    discographyItems.length > 0
+      ? discographyItems
+          .map(
+            (r) =>
+              `${r.title} (${r.releaseType}${r.releaseDate ? ` · ${r.releaseDate}` : ""}${
+                r.trackCount > 0 ? ` · ${r.trackCount} ${r.trackCount === 1 ? "track" : "tracks"}` : ""
+              })`
+          )
           .join("\n")
       : undefined;
 
   const socialsObj = aPrefs.socialLinks || bDna.socialLinks || {};
-  const socialLinks = Object.entries(socialsObj)
-    .filter(([, v]) => Boolean(v))
-    .map(([k, v]) => `${k}: ${String(v)}`)
-    .join(" · ") || undefined;
+  const socialLinksList = normalizeLinkEntries(socialsObj);
+  const socialLinks =
+    socialLinksList.length > 0
+      ? socialLinksList.map((l) => `${l.label}: ${l.url}`).join(" · ")
+      : undefined;
+
+  // Approved real images from workspace assets & approved release cover artwork (never fabricate likenesses)
+  const approvedImages: DocumentImageAsset[] = [];
+  const seenUrls = new Set<string>();
+  const assetsArr = Array.isArray(input.assets) ? input.assets : [];
+  for (const asset of assetsArr) {
+    if (!asset) continue;
+    const cat = String(asset.category || "").toLowerCase();
+    if (!["cover", "photo", "press", "portrait", "visual", "image", "artwork"].some((k) => cat.includes(k))) {
+      continue;
+    }
+    const candidateUrl = String(asset.url || "").trim();
+    if (!isSafeHttpOrDataImageUrl(candidateUrl) || candidateUrl.startsWith("/api/")) continue;
+    if (seenUrls.has(candidateUrl)) continue;
+    seenUrls.add(candidateUrl);
+    approvedImages.push({
+      id: String(asset.id || `img_${approvedImages.length + 1}`),
+      url: candidateUrl,
+      caption: String(asset.title || asset.name || (cat.includes("cover") ? "Release Artwork" : "Approved Artist Visual")),
+      category: cat,
+    });
+    if (approvedImages.length >= 6) break;
+  }
+  for (const rel of activeReleases) {
+    if (rel.coverUrl && isSafeHttpOrDataImageUrl(rel.coverUrl) && !seenUrls.has(rel.coverUrl)) {
+      seenUrls.add(rel.coverUrl);
+      approvedImages.push({
+        id: `rel_cover_${rel.id}`,
+        url: String(rel.coverUrl),
+        caption: `${rel.title} — Official Release Artwork`,
+        category: "cover",
+      });
+      if (approvedImages.length >= 6) break;
+    }
+  }
+
+  // Strictly scoped single-release details
+  const releaseTracks: DocumentTrackItem[] =
+    selectedRelease && Array.isArray(selectedRelease.tracks)
+      ? selectedRelease.tracks.map((t: any, idx: number) => ({
+          trackNumber: Number(t.trackNumber || idx + 1),
+          title: String(t.title || `Track ${idx + 1}`),
+          duration: t.duration ? String(t.duration) : undefined,
+          isrc: t.isrc ? String(t.isrc) : undefined,
+          featuredArtists: Array.isArray(t.featuredArtists)
+            ? t.featuredArtists.map((f: any) => String(f || "").trim()).filter(Boolean)
+            : [],
+          format: t.format ? String(t.format) : undefined,
+        }))
+      : [];
+
+  const releaseCredits: DocumentCreditItem[] =
+    selectedRelease && Array.isArray(selectedRelease.collaboratorCredits)
+      ? selectedRelease.collaboratorCredits
+          .filter((c: any) => c && (c.name || c.contributor))
+          .map((c: any) => ({
+            name: String(c.name || c.contributor || "").trim(),
+            role: String(c.role || c.credit || "Contributor").trim(),
+            share: c.share !== undefined && c.share !== "" ? String(c.share) : undefined,
+            pro: c.pro ? String(c.pro).trim() : undefined,
+          }))
+      : [];
+
+  const releaseDspLinks = selectedRelease ? normalizeLinkEntries(selectedRelease.dspLinks) : [];
+  const releaseSmartLinks = selectedRelease ? normalizeLinkEntries(selectedRelease.smartLinks) : [];
+  const releaseFeaturedArtists =
+    selectedRelease && Array.isArray(selectedRelease.featuredArtists)
+      ? selectedRelease.featuredArtists.map((f: any) => String(f || "").trim()).filter(Boolean)
+      : [];
+  const releaseCoverUrl =
+    selectedRelease && isSafeHttpOrDataImageUrl(selectedRelease.coverUrl)
+      ? String(selectedRelease.coverUrl)
+      : undefined;
+
+  const visualDirection =
+    String((isArtist ? aDna.visualDirection : bCore.visualDirection || bDna.visualDirection) || "").trim() ||
+    undefined;
+  const voiceSummary =
+    String((isArtist ? aDna.voiceAndLanguage : bDna.voiceTone) || "").trim() || undefined;
+  const paletteSummary = `${primaryColor} · ${secondaryColor}`;
+  const typographySummary = headingFont
+    ? `${headingFont}${bodyFont ? ` + ${bodyFont}` : ""}`
+    : "Cormorant Garamond + Plus Jakarta Sans";
 
   const verifiedFields: string[] = [];
   const missingProfileFields: Array<{ key: string; label: string }> = [];
 
   for (const [k, label, val] of [
-    ["displayName", "Display Name", displayName],
-    ["email", "Contact Email", email],
-    ["sector", isArtist ? "Genre" : "Industry", sector],
-    ["bio", "Bio / Overview", bio],
+    ["displayName", "Artist / Stage Name", displayName],
+    ["email", "Contact / Booking Email", email],
+    ["sector", isArtist ? "Primary Genre" : "Industry", sector],
+    ["bio", "Artist Biography", bio],
   ] as const) {
     if (val) verifiedFields.push(k);
     else missingProfileFields.push({ key: k, label });
   }
+
+  const dnaUpdatedAt = String(aDna.updatedAt || bDna.updatedAt || ws.updatedAt || "");
+  const sourceHash = sha256Short({
+    displayName,
+    tagline,
+    sector,
+    email,
+    website,
+    phone,
+    address,
+    bio,
+    soundDescription,
+    audienceProfile,
+    positioning,
+    careerGoals,
+    visualDirection,
+    voiceSummary,
+    highlights,
+    socialLinks,
+    discographyIds: discographyItems.map((d) => `${d.id}:${d.title}:${d.releaseDate}:${d.status}`),
+    pressCount: pressCoverage.length,
+    imageCount: approvedImages.length,
+  });
+
+  const releaseUpdatedAt = selectedRelease ? String(selectedRelease.updatedAt || selectedRelease.createdAt || "") : undefined;
+  const releaseSourceHash = selectedRelease
+    ? sha256Short({
+        artistHash: sourceHash,
+        releaseId: selectedRelease.id,
+        title: selectedRelease.title,
+        artistName: selectedRelease.artistName,
+        releaseType: selectedRelease.releaseType,
+        releaseDate: selectedRelease.releaseDate,
+        genre: selectedRelease.primaryGenre || selectedRelease.genre,
+        status: selectedRelease.status,
+        narrative: selectedRelease.songStory || selectedRelease.narrative || selectedRelease.description,
+        featuredArtists: releaseFeaturedArtists,
+        tracks: releaseTracks,
+        credits: releaseCredits,
+        dspLinks: releaseDspLinks,
+        smartLinks: releaseSmartLinks,
+        hasCover: Boolean(releaseCoverUrl),
+      })
+    : undefined;
 
   return {
     identityType: isArtist ? "artist" : "brand",
@@ -261,22 +577,227 @@ export function resolveWorkspaceDocumentIdentity(input: {
     bankSummary,
     currency,
     bio,
+    artistBioShort,
+    artistBioExtended,
+    soundDescription,
+    audienceProfile,
+    positioning,
+    careerGoals,
+    contentPillars,
     valueProposition: valueProposition || undefined,
     services: services || undefined,
-    paletteSummary: `${primaryColor} · ${secondaryColor}`,
-    typographySummary: headingFont ? `${headingFont}${bodyFont ? ` + ${bodyFont}` : ""}` : undefined,
-    visualDirection: String((isArtist ? aDna.visualDirection : bCore.visualDirection || bDna.visualDirection) || "").trim() || undefined,
-    voiceSummary: String((isArtist ? aDna.voiceAndLanguage : bDna.voiceTone) || "").trim() || undefined,
+    paletteSummary,
+    typographySummary,
+    visualDirection,
+    voiceSummary,
     highlights: highlights || undefined,
+    highlightsList,
     discography,
+    discographyItems,
     socialLinks,
-    releaseId: latestRel?.id || undefined,
-    releaseTitle: latestRel?.title || undefined,
-    releaseDate: latestRel?.releaseDate || undefined,
-    releaseNarrative: latestRel?.songStory || latestRel?.description || undefined,
-    releaseIsrc: latestRel?.isrc || latestRel?.tracks?.[0]?.isrc || undefined,
+    socialLinksList,
+    approvedImages,
+    pressCoverage,
+    dnaUpdatedAt,
+    sourceHash,
+    releaseId: selectedRelease?.id || undefined,
+    releaseTitle: selectedRelease?.title || undefined,
+    releaseArtistName: selectedRelease?.artistName || (selectedRelease ? displayName : undefined),
+    releaseType: selectedRelease?.releaseType || undefined,
+    releaseStatus: selectedRelease?.status || undefined,
+    releaseGenre: selectedRelease ? String(selectedRelease.primaryGenre || selectedRelease.genre || sector) : undefined,
+    releaseDate: selectedRelease?.releaseDate || undefined,
+    releaseNarrative: selectedRelease
+      ? String(selectedRelease.songStory || selectedRelease.narrative || selectedRelease.description || "").trim() || undefined
+      : undefined,
+    releaseIsrc: selectedRelease ? selectedRelease.isrc || selectedRelease.tracks?.[0]?.isrc || undefined : undefined,
+    releaseCoverUrl,
+    releaseFeaturedArtists,
+    releaseTracks,
+    releaseCredits,
+    releaseDspLinks,
+    releaseSmartLinks,
+    releaseUpdatedAt,
+    releaseSourceHash,
     verifiedFields,
     missingProfileFields,
+  };
+}
+
+export function computeDocumentSourceHash(
+  identityCtx: DocumentIdentityContext,
+  scope?: "evergreen" | "release_specific"
+): string {
+  if (scope === "release_specific") {
+    return identityCtx.releaseSourceHash || identityCtx.sourceHash || "";
+  }
+  return identityCtx.sourceHash || "";
+}
+
+export function evaluateDocumentFreshness(
+  doc: {
+    scope?: string;
+    sourceHash?: string;
+    identitySnapshot?: Record<string, any>;
+    releaseId?: string;
+  },
+  currentIdentityCtx: DocumentIdentityContext
+): { isStale: boolean; reason?: string; changedFields: string[] } {
+  const scope = doc.scope === "release_specific" ? "release_specific" : "evergreen";
+  const expectedHash = computeDocumentSourceHash(currentIdentityCtx, scope);
+  if (!doc.sourceHash || !expectedHash || doc.sourceHash === expectedHash) {
+    return { isStale: false, changedFields: [] };
+  }
+  const prev = (doc.identitySnapshot || {}) as Record<string, any>;
+  const changedFields: string[] = [];
+  if (prev.displayName !== currentIdentityCtx.displayName) changedFields.push("Artist Name");
+  if (prev.bio !== currentIdentityCtx.bio) changedFields.push("Biography");
+  if (prev.sector !== currentIdentityCtx.sector) changedFields.push("Genre");
+  if (prev.email !== currentIdentityCtx.email) changedFields.push("Contact Email");
+  if (prev.visualDirection !== currentIdentityCtx.visualDirection) changedFields.push("Visual Direction");
+  if (prev.soundDescription !== currentIdentityCtx.soundDescription) changedFields.push("Sound Profile");
+  if (scope === "release_specific") {
+    if (prev.releaseTitle !== currentIdentityCtx.releaseTitle) changedFields.push("Release Title");
+    if (prev.releaseDate !== currentIdentityCtx.releaseDate) changedFields.push("Release Date");
+    if (prev.releaseNarrative !== currentIdentityCtx.releaseNarrative) changedFields.push("Release Narrative");
+    if (JSON.stringify(prev.releaseTracks || []) !== JSON.stringify(currentIdentityCtx.releaseTracks || [])) {
+      changedFields.push("Tracklist");
+    }
+    if (JSON.stringify(prev.releaseDspLinks || []) !== JSON.stringify(currentIdentityCtx.releaseDspLinks || [])) {
+      changedFields.push("Streaming Links");
+    }
+    if (Boolean(prev.releaseCoverUrl) !== Boolean(currentIdentityCtx.releaseCoverUrl)) {
+      changedFields.push("Cover Artwork");
+    }
+  } else {
+    if (prev.discography !== currentIdentityCtx.discography) changedFields.push("Discography");
+  }
+  return {
+    isStale: true,
+    reason:
+      scope === "release_specific"
+        ? `Release data updated${changedFields.length ? `: ${changedFields.join(", ")}` : ""}.`
+        : `Artist DNA updated${changedFields.length ? `: ${changedFields.join(", ")}` : ""}.`,
+    changedFields,
+  };
+}
+
+export function buildCanonicalDocumentPrefill(
+  template: BusinessDocumentTemplate,
+  identityCtx: DocumentIdentityContext
+): Record<string, string> {
+  const auto: Record<string, string> = {};
+  const releaseTitle = identityCtx.releaseTitle || "";
+  const releaseDate = identityCtx.releaseDate || "";
+  const linksLines = [
+    ...(identityCtx.releaseDspLinks || []).map((l) => `${l.label}: ${l.url}`),
+    ...(identityCtx.releaseSmartLinks || []).map((l) => `${l.label}: ${l.url}`),
+    ...(identityCtx.socialLinksList || []).map((l) => `${l.label}: ${l.url}`),
+  ].join("\n");
+
+  if (template.id === "artist-epk") {
+    auto.headline = identityCtx.tagline || `${identityCtx.displayName} — Official Artist Press Kit`;
+    auto.location = identityCtx.address || "";
+    auto.bio = identityCtx.artistBioExtended || identityCtx.bio || "";
+    auto.highlights = identityCtx.highlights || "";
+    auto.trackFocus = releaseTitle
+      ? `${releaseTitle}${identityCtx.releaseType ? ` (${identityCtx.releaseType})` : ""}${releaseDate ? ` · ${releaseDate}` : ""}${
+          identityCtx.releaseNarrative ? `\n${identityCtx.releaseNarrative}` : ""
+        }`
+      : "";
+    auto.bookingContact = [identityCtx.ownerName, identityCtx.email].filter(Boolean).join(" · ");
+  } else if (template.id === "artist-biography") {
+    auto.bio = identityCtx.artistBioExtended || identityCtx.bio || "";
+    auto.sonicSignature = [
+      identityCtx.soundDescription ? `Sound: ${identityCtx.soundDescription}` : "",
+      identityCtx.visualDirection ? `Visual Direction: ${identityCtx.visualDirection}` : "",
+      identityCtx.voiceSummary ? `Voice: ${identityCtx.voiceSummary}` : "",
+    ]
+      .filter(Boolean)
+      .join("\n");
+    auto.discography = identityCtx.discography || "";
+    auto.bookingContact = [identityCtx.email, identityCtx.phone, identityCtx.website].filter(Boolean).join(" · ");
+  } else if (template.id === "artist-press-release" && releaseTitle) {
+    auto.headline = `${identityCtx.displayName} Announces ${identityCtx.releaseType || "Release"} "${releaseTitle}"`;
+    auto.subheadline =
+      identityCtx.releaseNarrative?.split(/(?<=[.!?])\s+/)[0] ||
+      `${identityCtx.releaseGenre || identityCtx.sector}${releaseDate ? ` · Available ${releaseDate}` : ""}`;
+    auto.pressBody = [
+      `${identityCtx.displayName} presents "${releaseTitle}"${releaseDate ? `, scheduled for ${releaseDate}` : ""}.`,
+      identityCtx.releaseNarrative || "",
+      identityCtx.releaseTracks && identityCtx.releaseTracks.length > 0
+        ? `Tracklist:\n${identityCtx.releaseTracks.map((t) => `${t.trackNumber}. ${t.title}${t.featuredArtists?.length ? ` (feat. ${t.featuredArtists.join(", ")})` : ""}`).join("\n")}`
+        : "",
+      identityCtx.bio ? `About ${identityCtx.displayName}:\n${identityCtx.artistBioShort || identityCtx.bio}` : "",
+    ]
+      .filter(Boolean)
+      .join("\n\n");
+    auto.mediaAssets = linksLines;
+  } else if (template.id === "artist-release-onesheet" && releaseTitle) {
+    auto.campaignWindow = releaseDate ? `Release Target: ${releaseDate}` : "Upcoming Release";
+    auto.dspStrategy = identityCtx.releaseDspLinks?.length
+      ? identityCtx.releaseDspLinks.map((l) => `${l.label}: ${l.url}`).join("\n")
+      : "";
+    auto.teamCredits = identityCtx.releaseCredits?.length
+      ? identityCtx.releaseCredits.map((c) => `${c.name} — ${c.role}`).join("\n")
+      : "";
+    auto.milestones = [
+      `Release Lock | ${releaseDate || "TBA"} | ${releaseTitle} (${identityCtx.releaseType || "Release"})`,
+      identityCtx.releaseTracks?.length
+        ? `Master Tracklist | ${identityCtx.releaseTracks.length} ${identityCtx.releaseTracks.length === 1 ? "track" : "tracks"} | ${identityCtx.releaseTracks.map((t) => t.title).join(", ")}`
+        : "",
+    ]
+      .filter(Boolean)
+      .join("\n");
+  } else if (template.id === "artist-split-sheet" && releaseTitle) {
+    auto.trackTitle = releaseTitle;
+    auto.reference = identityCtx.releaseIsrc || "";
+    if (identityCtx.releaseCredits && identityCtx.releaseCredits.length > 0) {
+      auto.splitsTable = identityCtx.releaseCredits
+        .map((c) => `${c.name} | ${c.role} | ${c.share || ""} | ${c.share || ""} | ${c.pro || ""}`)
+        .join("\n");
+    }
+  } else if (template.id === "artist-booking-proposal") {
+    auto.title = `${identityCtx.displayName} — Live Appearance & Booking Profile`;
+    auto.executiveSummary = identityCtx.artistBioExtended || identityCtx.bio || "";
+  }
+
+  return buildResolvedDocumentValues(template, identityCtx, auto);
+}
+
+export function mergeRefreshPreservingEdits(
+  existingDoc: {
+    resolvedValues?: Record<string, string>;
+    manuallyEditedKeys?: string[];
+  },
+  template: BusinessDocumentTemplate,
+  freshIdentityCtx: DocumentIdentityContext,
+  mode: "preserve_manual" | "overwrite_all" = "preserve_manual"
+): { resolvedValues: Record<string, string>; manuallyEditedKeys: string[]; preservedKeys: string[]; updatedKeys: string[] } {
+  const freshValues = buildCanonicalDocumentPrefill(template, freshIdentityCtx);
+  const existingValues = existingDoc.resolvedValues || {};
+  const manualSet = new Set(mode === "preserve_manual" ? existingDoc.manuallyEditedKeys || [] : []);
+  const nextValues: Record<string, string> = {};
+  const preservedKeys: string[] = [];
+  const updatedKeys: string[] = [];
+
+  for (const key of new Set([...Object.keys(freshValues), ...Object.keys(existingValues)])) {
+    if (mode === "preserve_manual" && manualSet.has(key) && existingValues[key] !== undefined) {
+      nextValues[key] = existingValues[key];
+      preservedKeys.push(key);
+    } else if (freshValues[key] !== undefined) {
+      nextValues[key] = freshValues[key];
+      if (existingValues[key] !== freshValues[key]) updatedKeys.push(key);
+    } else if (existingValues[key] !== undefined) {
+      nextValues[key] = existingValues[key];
+    }
+  }
+
+  return {
+    resolvedValues: nextValues,
+    manuallyEditedKeys: mode === "preserve_manual" ? Array.from(manualSet) : [],
+    preservedKeys,
+    updatedKeys,
   };
 }
 
@@ -934,15 +1455,405 @@ function renderHtmlBodyByArchetype(
   }
 }
 
+function buildEditorialLinksHtml(links: DocumentLinkItem[] | undefined, dark: boolean): string {
+  if (!links || links.length === 0) return "";
+  return links
+    .map((l) => {
+      const safe = sanitizeHref(l.url);
+      if (!safe) return "";
+      return `<a href="${escapeHtml(safe)}" target="_blank" rel="noopener noreferrer" style="color:${dark ? "#F1EEE7" : "#080808"};text-decoration:none;border-bottom:1px solid #FF1E1E;padding-bottom:2px;font-family:'JetBrains Mono',monospace;font-size:11px;">${escapeHtml(l.label)} ↗</a>`;
+    })
+    .filter(Boolean)
+    .join(" ");
+}
+
+function generateArtistEpkHtml(doc: any): string {
+  const identity = (doc.identitySnapshot || {}) as Partial<DocumentIdentityContext>;
+  const values = (doc.resolvedValues || {}) as Record<string, string>;
+  const displayName = String(values.stageName || identity.displayName || "Artist").trim();
+  const genre = String(values.genre || identity.sector || "Recording Artist").trim();
+  const location = String(values.location || identity.address || "").trim();
+  const headline = String(values.headline || identity.tagline || "Official Electronic Press Kit").trim();
+  const bioExtended = String(values.bio || identity.artistBioExtended || identity.bio || "").trim();
+  const bioShort = String(identity.artistBioShort || buildShortBio(bioExtended)).trim();
+  const highlightsList =
+    values.highlights && values.highlights.trim()
+      ? values.highlights.split(/\r?\n/).map((s) => s.trim()).filter(Boolean)
+      : identity.highlightsList || [];
+  const discography = Array.isArray(identity.discographyItems) ? identity.discographyItems : [];
+  const press = Array.isArray(identity.pressCoverage) ? identity.pressCoverage : [];
+  const images = Array.isArray(identity.approvedImages) ? identity.approvedImages.filter((im) => isSafeHttpOrDataImageUrl(im.url)) : [];
+  const heroImg = images[0]?.url || identity.releaseCoverUrl;
+  const socials = Array.isArray(identity.socialLinksList) ? identity.socialLinksList : [];
+  const accent = /^#[0-9a-f]{3,8}$/i.test(String(identity.primaryColor || "")) ? String(identity.primaryColor) : "#FF1E1E";
+  const secondary = /^#[0-9a-f]{3,8}$/i.test(String(identity.secondaryColor || "")) ? String(identity.secondaryColor) : "#0B0B0B";
+  const issueDate = String(doc.approvedAt || doc.updatedAt || new Date().toISOString()).slice(0, 10);
+  const showWatermark = !doc.approvedAt && !doc.isSelfGenerated && !doc.downloadAllowed;
+
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>${escapeHtml(displayName)} — Official Artist EPK</title>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400;1,600&family=JetBrains+Mono:wght@400;500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" />
+  <style>
+    @page { size: A4 portrait; margin: 0; @bottom-right { content: counter(page) " / " counter(pages); font-family: 'JetBrains Mono', monospace; font-size: 8px; } }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #141414; font-family: 'Plus Jakarta Sans', system-ui, sans-serif; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    .epk-page { width: 210mm; min-height: 297mm; margin: 0 auto 24px; padding: 18mm 16mm; position: relative; display: flex; flex-direction: column; justify-content: space-between; page-break-after: always; overflow: hidden; }
+    .epk-page:last-child { page-break-after: auto; }
+    .watermark { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; z-index: 999; font-family: 'JetBrains Mono', monospace; font-size: 32px; font-weight: 700; letter-spacing: 0.28em; color: rgba(255,30,30,0.16); transform: rotate(-28deg); text-transform: uppercase; }
+    .dark { background: #080808; color: #F1EEE7; }
+    .dark-alt { background: #0B0B0B; color: #F1EEE7; }
+    .dark-soft { background: #0C0C0C; color: #F1EEE7; }
+    .paper { background: #F1EEE7; color: #0B0B0B; }
+    .serif { font-family: 'Cormorant Garamond', Georgia, serif; }
+    .mono { font-family: 'JetBrains Mono', monospace; }
+    .red { color: #FF1E1E; }
+    .rule-red { height: 2px; background: #FF1E1E; width: 100%; border: 0; margin: 14px 0; }
+    .rule-dark { height: 1px; background: rgba(11,11,11,0.18); border: 0; margin: 16px 0; }
+    .rule-light { height: 1px; background: rgba(241,238,231,0.16); border: 0; margin: 16px 0; }
+    .folio { display: flex; justify-content: space-between; font-family: 'JetBrains Mono', monospace; font-size: 9px; letter-spacing: 0.14em; text-transform: uppercase; opacity: 0.65; padding-top: 12px; border-top: 1px solid currentColor; }
+    .kicker { font-family: 'JetBrains Mono', monospace; font-size: 9.5px; letter-spacing: 0.16em; text-transform: uppercase; color: #FF1E1E; margin-bottom: 10px; }
+    .drop-cap::first-letter { float: left; font-family: 'Cormorant Garamond', Georgia, serif; font-size: 54px; line-height: 0.82; padding-right: 10px; font-weight: 700; color: #FF1E1E; }
+    @media print { body { background: #080808; } .epk-page { margin: 0; } }
+  </style>
+</head>
+<body>
+  ${showWatermark ? `<div class="watermark">PREVIEW · WATERMARKED</div>` : ""}
+  <!-- PAGE 1: COVER -->
+  <section class="epk-page dark">
+    <div style="display:flex;justify-content:space-between;align-items:center;" class="mono">
+      <span style="font-size:10px;letter-spacing:0.2em;color:#FF1E1E;font-weight:700;">OFFICIAL ARTIST PRESS KIT</span>
+      <span style="font-size:9.5px;letter-spacing:0.14em;opacity:0.7;">EDITION ${escapeHtml(issueDate.slice(0, 4))} · KEEDOHUB</span>
+    </div>
+    <div style="display:grid;grid-template-columns:1.15fr 0.85fr;gap:28px;align-items:end;margin:auto 0;">
+      <div>
+        <div class="mono" style="font-size:10px;letter-spacing:0.14em;opacity:0.72;margin-bottom:14px;">${escapeHtml(genre)}${location ? ` · ${escapeHtml(location)}` : ""}</div>
+        <h1 class="serif" style="font-size:66px;line-height:0.92;font-weight:600;margin:0;letter-spacing:-0.02em;">${escapeHtml(displayName)}</h1>
+        <hr class="rule-red" style="max-width:120px;margin:22px 0;" />
+        <p style="font-size:15px;line-height:1.6;color:rgba(241,238,231,0.82);max-width:340px;margin:0;">${escapeHtml(headline)}</p>
+      </div>
+      <div>
+        ${heroImg && isSafeHttpOrDataImageUrl(heroImg)
+          ? `<img src="${escapeHtml(heroImg)}" alt="${escapeHtml(displayName)}" style="width:100%;aspect-ratio:3/4;object-fit:cover;display:block;border:1px solid rgba(241,238,231,0.18);" />`
+          : `<div style="width:100%;aspect-ratio:3/4;background:linear-gradient(155deg,#151515 0%,#080808 65%,#220707 100%);border:1px solid rgba(241,238,231,0.18);display:flex;align-items:flex-end;padding:20px;"><span class="serif" style="font-size:96px;line-height:0.8;color:rgba(255,30,30,0.28);font-weight:700;">${escapeHtml(displayName.slice(0, 2).toUpperCase())}</span></div>`}
+      </div>
+    </div>
+    <div class="folio"><span>${escapeHtml(displayName)} · Electronic Press Kit</span><span>01 / 08</span></div>
+  </section>
+
+  <!-- PAGE 2: ARTIST INTRODUCTION -->
+  <section class="epk-page paper">
+    <div>
+      <div class="kicker">01 · Artist Introduction &amp; Positioning</div>
+      <div style="display:grid;grid-template-columns:1.4fr 0.6fr;gap:34px;margin-top:24px;align-items:start;">
+        <div>
+          <h2 class="serif" style="font-size:40px;line-height:1.1;font-weight:600;margin:0 0 24px;">${escapeHtml(identity.positioning || headline)}</h2>
+          <hr class="rule-dark" />
+          ${identity.soundDescription ? `<div class="kicker" style="color:#0B0B0B;opacity:0.6;">Sonic Profile</div><p style="font-size:14px;line-height:1.7;margin:0 0 22px;">${formatMultilineHtml(identity.soundDescription)}</p>` : ""}
+          ${identity.audienceProfile ? `<div class="kicker" style="color:#0B0B0B;opacity:0.6;">Audience Positioning</div><p style="font-size:13.5px;line-height:1.7;margin:0;">${formatMultilineHtml(identity.audienceProfile)}</p>` : ""}
+        </div>
+        <aside style="border-left:1px solid rgba(11,11,11,0.18);padding-left:18px;">
+          <div class="mono" style="font-size:9px;letter-spacing:0.14em;color:#FF1E1E;margin-bottom:6px;">GENRE</div>
+          <div style="font-size:12.5px;font-weight:600;margin-bottom:18px;">${escapeHtml(genre)}</div>
+          ${location ? `<div class="mono" style="font-size:9px;letter-spacing:0.14em;color:#FF1E1E;margin-bottom:6px;">BASE</div><div style="font-size:12.5px;font-weight:600;margin-bottom:18px;">${escapeHtml(location)}</div>` : ""}
+          ${identity.voiceSummary ? `<div class="mono" style="font-size:9px;letter-spacing:0.14em;color:#FF1E1E;margin-bottom:6px;">ARTISTIC VOICE</div><div style="font-size:12px;line-height:1.5;margin-bottom:18px;">${escapeHtml(identity.voiceSummary)}</div>` : ""}
+          <div class="mono" style="font-size:9px;letter-spacing:0.14em;color:#FF1E1E;margin-bottom:6px;">RELEASES RECORDED</div>
+          <div class="serif" style="font-size:32px;font-weight:600;line-height:1;">${discography.length}</div>
+        </aside>
+      </div>
+    </div>
+    <div class="folio"><span>${escapeHtml(displayName)} · Introduction</span><span>02 / 08</span></div>
+  </section>
+
+  <!-- PAGE 3: BIOGRAPHY -->
+  <section class="epk-page dark-alt">
+    <div>
+      <div class="kicker">02 · Official Biography</div>
+      <h2 class="serif" style="font-size:48px;font-weight:600;line-height:1;margin:0 0 28px;">Biography</h2>
+      ${bioShort ? `<div style="padding:18px 22px;border:1px solid rgba(241,238,231,0.16);background:#111111;margin-bottom:28px;"><div class="mono" style="font-size:9px;letter-spacing:0.16em;color:#FF1E1E;margin-bottom:8px;">SHORT PRESS BIO (RADIO &amp; LISTINGS)</div><p style="font-size:13.5px;line-height:1.68;margin:0;color:#F1EEE7;">${escapeHtml(bioShort)}</p></div>` : ""}
+      <div class="mono" style="font-size:9px;letter-spacing:0.16em;opacity:0.65;margin-bottom:10px;">EXTENDED EDITORIAL BIOGRAPHY</div>
+      <p class="drop-cap" style="font-size:14.5px;line-height:1.85;max-width:600px;color:rgba(241,238,231,0.9);margin:0;">${formatMultilineHtml(bioExtended || "Add your biography in Artist DNA to populate this page automatically.")}</p>
+    </div>
+    <div class="folio"><span>${escapeHtml(displayName)} · Biography</span><span>03 / 08</span></div>
+  </section>
+
+  <!-- PAGE 4: MUSIC & DISCOGRAPHY -->
+  <section class="epk-page dark">
+    <div>
+      <div class="kicker">03 · Music &amp; Discography</div>
+      <h2 class="serif" style="font-size:48px;font-weight:600;line-height:1;margin:0 0 28px;">Selected Works</h2>
+      ${discography.length > 0
+        ? `<div style="display:grid;grid-template-columns:1fr 1fr;gap:22px;">${discography
+            .slice(0, 4)
+            .map(
+              (r) => `<article style="border-top:1px solid rgba(241,238,231,0.2);padding-top:14px;">
+                ${r.coverUrl && isSafeHttpOrDataImageUrl(r.coverUrl) ? `<img src="${escapeHtml(r.coverUrl)}" alt="${escapeHtml(r.title)}" style="width:100%;aspect-ratio:1/1;object-fit:cover;margin-bottom:12px;display:block;" />` : ""}
+                <div class="mono" style="font-size:9px;letter-spacing:0.14em;color:#FF1E1E;">${escapeHtml(r.releaseType)}${r.releaseDate ? ` · ${escapeHtml(r.releaseDate)}` : ""}</div>
+                <h3 class="serif" style="font-size:26px;font-weight:600;margin:4px 0 6px;">${escapeHtml(r.title)}</h3>
+                <div style="font-size:11.5px;opacity:0.75;">${escapeHtml(r.genre)}${r.trackCount ? ` · ${r.trackCount} ${r.trackCount === 1 ? "Track" : "Tracks"}` : ""}</div>
+                ${r.narrative ? `<p style="font-size:11.5px;line-height:1.55;opacity:0.78;margin:8px 0 0;">${escapeHtml(r.narrative)}</p>` : ""}
+                ${r.dspLinks.length ? `<div style="margin-top:10px;display:flex;flex-wrap:wrap;gap:10px;">${buildEditorialLinksHtml(r.dspLinks.map((d) => ({ label: d.platform, url: d.url })), true)}</div>` : ""}
+              </article>`
+            )
+            .join("")}</div>`
+        : `<p style="font-size:14px;opacity:0.7;">No releases recorded in this workspace yet. Add releases in Creative Dept to populate this discography spread automatically.</p>`}
+    </div>
+    <div class="folio"><span>${escapeHtml(displayName)} · Discography</span><span>04 / 08</span></div>
+  </section>
+
+  <!-- PAGE 5: ARTIST HIGHLIGHTS -->
+  <section class="epk-page paper">
+    <div>
+      <div class="kicker">04 · Artist Highlights &amp; Milestones</div>
+      <h2 class="serif" style="font-size:48px;font-weight:600;line-height:1;margin:0 0 28px;">Highlights</h2>
+      ${highlightsList.length > 0
+        ? `<div>${highlightsList
+            .map(
+              (h, idx) => `<div style="display:grid;grid-template-columns:48px 1fr;gap:16px;padding:16px 0;border-bottom:1px solid rgba(11,11,11,0.16);align-items:baseline;">
+                <span class="mono" style="font-size:11px;color:#FF1E1E;font-weight:700;">${String(idx + 1).padStart(2, "0")}</span>
+                <p style="margin:0;font-size:15px;line-height:1.6;">${escapeHtml(h)}</p>
+              </div>`
+            )
+            .join("")}</div>`
+        : `<div style="padding:28px;border:1px solid rgba(11,11,11,0.2);"><p style="margin:0;font-size:14px;line-height:1.7;">No verified career highlights or performance milestones are recorded yet. Update Artist DNA or edit this EPK directly to add confirmed facts — KeedoHub never fabricates achievements or numbers.</p></div>`}
+      ${identity.careerGoals ? `<div style="margin-top:34px;"><div class="kicker" style="color:#0B0B0B;opacity:0.65;">Current Career Direction</div><p style="font-size:14px;line-height:1.7;margin:0;">${formatMultilineHtml(identity.careerGoals)}</p></div>` : ""}
+    </div>
+    <div class="folio"><span>${escapeHtml(displayName)} · Highlights</span><span>05 / 08</span></div>
+  </section>
+
+  <!-- PAGE 6: PRESS & RECOGNITION -->
+  <section class="epk-page dark-soft">
+    <div>
+      <div class="kicker">05 · Press &amp; Recognition</div>
+      <h2 class="serif" style="font-size:48px;font-weight:600;line-height:1;margin:0 0 28px;">Selected Press</h2>
+      ${press.length > 0
+        ? `<div style="display:flex;flex-direction:column;gap:22px;">${press
+            .map(
+              (p) => `<article style="border-top:1px solid rgba(241,238,231,0.18);padding-top:16px;">
+                <div class="mono" style="font-size:9.5px;letter-spacing:0.16em;color:#FF1E1E;">${escapeHtml(p.publication)}${p.date ? ` · ${escapeHtml(p.date)}` : ""}</div>
+                <h3 class="serif" style="font-size:26px;font-weight:600;margin:6px 0;">${escapeHtml(p.headline)}</h3>
+                ${p.quote ? `<blockquote class="serif" style="font-style:italic;font-size:18px;line-height:1.5;margin:8px 0 0;opacity:0.88;">"${escapeHtml(p.quote)}"</blockquote>` : ""}
+              </article>`
+            )
+            .join("")}</div>`
+        : `<div style="padding:28px;border:1px solid rgba(241,238,231,0.18);"><p style="margin:0;font-size:14px;line-height:1.7;opacity:0.8;">No verified press features have been logged yet. When coverage is confirmed, add publications and approved pull quotes here.</p></div>`}
+    </div>
+    <div class="folio"><span>${escapeHtml(displayName)} · Press</span><span>06 / 08</span></div>
+  </section>
+
+  <!-- PAGE 7: VISUAL IDENTITY -->
+  <section class="epk-page dark">
+    <div>
+      <div class="kicker">06 · Visual Identity &amp; Imagery</div>
+      <h2 class="serif" style="font-size:46px;font-weight:600;line-height:1;margin:0 0 22px;">Visual World</h2>
+      ${identity.visualDirection ? `<p style="font-size:14px;line-height:1.7;max-width:560px;opacity:0.86;margin:0 0 22px;">${formatMultilineHtml(identity.visualDirection)}</p>` : ""}
+      <div style="display:flex;align-items:center;gap:18px;margin-bottom:24px;">
+        <div style="display:flex;align-items:center;gap:8px;"><span style="width:26px;height:26px;background:${accent};border:1px solid rgba(255,255,255,0.25);display:inline-block;"></span><span class="mono" style="font-size:10px;">${escapeHtml(accent)}</span></div>
+        <div style="display:flex;align-items:center;gap:8px;"><span style="width:26px;height:26px;background:${secondary};border:1px solid rgba(255,255,255,0.25);display:inline-block;"></span><span class="mono" style="font-size:10px;">${escapeHtml(secondary)}</span></div>
+        <div class="mono" style="font-size:10px;opacity:0.7;">${escapeHtml(identity.typographySummary || "Cormorant Garamond + Plus Jakarta Sans")}</div>
+      </div>
+      ${images.length > 0
+        ? `<div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;">${images
+            .slice(0, 4)
+            .map(
+              (img, idx) => `<figure style="margin:0;">
+                <img src="${escapeHtml(img.url)}" alt="${escapeHtml(img.caption)}" style="width:100%;aspect-ratio:1/1;object-fit:cover;display:block;border:1px solid rgba(241,238,231,0.16);" />
+                <figcaption class="serif" style="font-style:italic;font-size:11px;opacity:0.72;margin-top:6px;">Fig. 0${idx + 1} — ${escapeHtml(img.caption)}</figcaption>
+              </figure>`
+            )
+            .join("")}</div>`
+        : `<div style="padding:28px;border:1px solid rgba(241,238,231,0.18);"><p style="margin:0;font-size:13.5px;opacity:0.78;">Upload approved press photography or release artwork to populate your visual gallery plates.</p></div>`}
+    </div>
+    <div class="folio"><span>${escapeHtml(displayName)} · Visual Identity</span><span>07 / 08</span></div>
+  </section>
+
+  <!-- PAGE 8: CONTACT & BOOKING -->
+  <section class="epk-page paper">
+    <div style="margin:auto 0;">
+      <div class="kicker">07 · Contact &amp; Booking</div>
+      <h2 class="serif" style="font-size:54px;line-height:0.98;font-weight:600;margin:0 0 18px;">Representing<br/>${escapeHtml(displayName)}</h2>
+      <hr class="rule-red" style="max-width:110px;margin:24px 0;" />
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:28px;margin-top:26px;">
+        <div>
+          <div class="mono" style="font-size:9.5px;letter-spacing:0.14em;color:#FF1E1E;margin-bottom:6px;">BOOKING &amp; PRESS DESK</div>
+          <div style="font-size:16px;font-weight:600;margin-bottom:6px;">${escapeHtml(values.bookingContact || identity.ownerName || displayName)}</div>
+          ${identity.email ? `<div style="font-size:14px;margin-bottom:4px;"><a href="mailto:${escapeHtml(identity.email)}" style="color:#0B0B0B;text-decoration:none;border-bottom:1px solid #FF1E1E;">${escapeHtml(identity.email)}</a></div>` : `<div style="font-size:13px;opacity:0.65;">Add booking email in Artist DNA</div>`}
+          ${identity.phone ? `<div style="font-size:13.5px;margin-top:4px;">${escapeHtml(identity.phone)}</div>` : ""}
+          ${location ? `<div style="font-size:13.5px;opacity:0.75;margin-top:4px;">${escapeHtml(location)}</div>` : ""}
+        </div>
+        <div>
+          <div class="mono" style="font-size:9.5px;letter-spacing:0.14em;color:#FF1E1E;margin-bottom:8px;">OFFICIAL CHANNELS</div>
+          ${identity.website && sanitizeHref(identity.website) ? `<div style="margin-bottom:8px;"><a href="${escapeHtml(sanitizeHref(identity.website))}" target="_blank" rel="noopener noreferrer" style="color:#0B0B0B;border-bottom:1px solid #FF1E1E;text-decoration:none;font-size:13px;">${escapeHtml(identity.website)} ↗</a></div>` : ""}
+          <div style="display:flex;flex-direction:column;gap:8px;">${buildEditorialLinksHtml(socials, false) || `<span style="font-size:12.5px;opacity:0.65;">Add verified links in Artist DNA.</span>`}</div>
+        </div>
+      </div>
+    </div>
+    <div class="folio"><span>${escapeHtml(displayName)} · Contact &amp; Booking</span><span>08 / 08</span></div>
+  </section>
+</body>
+</html>`;
+}
+
+function generateReleaseEpkHtml(doc: any): string {
+  const identity = (doc.identitySnapshot || {}) as Partial<DocumentIdentityContext>;
+  const values = (doc.resolvedValues || {}) as Record<string, string>;
+  const artistName = String(identity.releaseArtistName || identity.displayName || "Artist").trim();
+  const releaseTitle = String(doc.releaseTitle || identity.releaseTitle || values.title || "Untitled Release").trim();
+  const releaseType = String(identity.releaseType || "Release").trim();
+  const releaseDate = String(identity.releaseDate || "TBA").trim();
+  const genre = String(identity.releaseGenre || identity.sector || "Recording Artist").trim();
+  const narrative = String(identity.releaseNarrative || "").trim();
+  const coverUrl = identity.releaseCoverUrl && isSafeHttpOrDataImageUrl(identity.releaseCoverUrl) ? identity.releaseCoverUrl : undefined;
+  const tracks = Array.isArray(identity.releaseTracks) ? identity.releaseTracks : [];
+  const credits = Array.isArray(identity.releaseCredits) ? identity.releaseCredits : [];
+  const dspLinks = Array.isArray(identity.releaseDspLinks) ? identity.releaseDspLinks : [];
+  const smartLinks = Array.isArray(identity.releaseSmartLinks) ? identity.releaseSmartLinks : [];
+  const featured = Array.isArray(identity.releaseFeaturedArtists) ? identity.releaseFeaturedArtists : [];
+  const bioShort = String(identity.artistBioShort || identity.bio || "").trim();
+  const showWatermark = !doc.approvedAt && !doc.isSelfGenerated && !doc.downloadAllowed;
+
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>${escapeHtml(artistName)} — ${escapeHtml(releaseTitle)} · Release Press Kit</title>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,600;0,700;1,400&family=JetBrains+Mono:wght@400;500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" />
+  <style>
+    @page { size: A4 portrait; margin: 0; @bottom-right { content: counter(page) " / " counter(pages); font-family: 'JetBrains Mono', monospace; font-size: 8px; } }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #141414; font-family: 'Plus Jakarta Sans', system-ui, sans-serif; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    .epk-page { width: 210mm; min-height: 297mm; margin: 0 auto 24px; padding: 18mm 16mm; display: flex; flex-direction: column; justify-content: space-between; page-break-after: always; overflow: hidden; }
+    .epk-page:last-child { page-break-after: auto; }
+    .watermark { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; z-index: 999; font-family: 'JetBrains Mono', monospace; font-size: 32px; font-weight: 700; letter-spacing: 0.28em; color: rgba(255,30,30,0.16); transform: rotate(-28deg); text-transform: uppercase; }
+    .dark { background: #080808; color: #F1EEE7; }
+    .dark-alt { background: #0B0B0B; color: #F1EEE7; }
+    .paper { background: #F1EEE7; color: #0B0B0B; }
+    .serif { font-family: 'Cormorant Garamond', Georgia, serif; }
+    .mono { font-family: 'JetBrains Mono', monospace; }
+    .kicker { font-family: 'JetBrains Mono', monospace; font-size: 9.5px; letter-spacing: 0.16em; text-transform: uppercase; color: #FF1E1E; margin-bottom: 10px; }
+    .folio { display: flex; justify-content: space-between; font-family: 'JetBrains Mono', monospace; font-size: 9px; letter-spacing: 0.14em; text-transform: uppercase; opacity: 0.65; padding-top: 12px; border-top: 1px solid currentColor; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid rgba(241,238,231,0.16); font-size: 12.5px; }
+    th { font-family: 'JetBrains Mono', monospace; font-size: 9.5px; letter-spacing: 0.14em; text-transform: uppercase; color: #FF1E1E; }
+    @media print { body { background: #080808; } .epk-page { margin: 0; } }
+  </style>
+</head>
+<body>
+  ${showWatermark ? `<div class="watermark">PREVIEW · WATERMARKED</div>` : ""}
+  <section class="epk-page dark">
+    <div style="display:flex;justify-content:space-between;" class="mono"><span style="font-size:10px;letter-spacing:0.2em;color:#FF1E1E;font-weight:700;">OFFICIAL RELEASE PRESS KIT</span><span style="font-size:9.5px;opacity:0.7;">${escapeHtml(releaseType)} · ${escapeHtml(releaseDate)}</span></div>
+    <div style="margin:auto 0;display:grid;grid-template-columns:1fr 1fr;gap:32px;align-items:center;">
+      <div>
+        ${coverUrl ? `<img src="${escapeHtml(coverUrl)}" alt="${escapeHtml(releaseTitle)} cover" style="width:100%;aspect-ratio:1/1;object-fit:cover;display:block;border:1px solid rgba(241,238,231,0.2);" />` : `<div style="width:100%;aspect-ratio:1/1;background:#121212;border:1px solid rgba(241,238,231,0.2);display:flex;align-items:center;justify-content:center;padding:24px;"><span class="mono" style="font-size:10px;opacity:0.5;">COVER ART PENDING</span></div>`}
+      </div>
+      <div>
+        <div class="mono" style="font-size:10px;letter-spacing:0.16em;opacity:0.75;margin-bottom:10px;">${escapeHtml(artistName)}</div>
+        <h1 class="serif" style="font-size:56px;line-height:0.94;font-weight:600;margin:0;">${escapeHtml(releaseTitle)}</h1>
+        <div style="height:2px;width:90px;background:#FF1E1E;margin:20px 0;"></div>
+        <div style="font-size:12.5px;opacity:0.8;">${escapeHtml(genre)}${featured.length ? ` · feat. ${escapeHtml(featured.join(", "))}` : ""}</div>
+        <div style="font-size:12.5px;opacity:0.65;margin-top:6px;">Release Date: ${escapeHtml(releaseDate)}</div>
+      </div>
+    </div>
+    <div class="folio"><span>${escapeHtml(artistName)} — ${escapeHtml(releaseTitle)}</span><span>01 / 04</span></div>
+  </section>
+
+  <section class="epk-page paper">
+    <div>
+      <div class="kicker">01 · Release Fact Sheet &amp; Story</div>
+      <div style="display:grid;grid-template-columns:1.25fr 0.75fr;gap:32px;margin-top:20px;">
+        <div>
+          <h2 class="serif" style="font-size:40px;line-height:1.05;margin:0 0 18px;">About This Release</h2>
+          <p style="font-size:14.5px;line-height:1.8;margin:0;">${formatMultilineHtml(narrative || "Add a song story or release description on the canonical release record to enrich this press sheet automatically.")}</p>
+        </div>
+        <dl style="margin:0;border-top:1px solid rgba(11,11,11,0.2);">
+          ${[
+            ["Title", releaseTitle],
+            ["Primary Artist", artistName],
+            ["Format", releaseType],
+            ["Release Date", releaseDate],
+            ["Genre", genre],
+            ["ISRC", identity.releaseIsrc || "Pending"],
+            ["Tracks", String(tracks.length || 0)],
+          ]
+            .map(
+              ([k, v]) => `<div style="padding:10px 0;border-bottom:1px solid rgba(11,11,11,0.16);"><dt class="mono" style="font-size:9px;letter-spacing:0.14em;color:#FF1E1E;">${escapeHtml(k)}</dt><dd style="margin:3px 0 0;font-size:13px;font-weight:600;">${escapeHtml(v)}</dd></div>`
+            )
+            .join("")}
+        </dl>
+      </div>
+    </div>
+    <div class="folio"><span>${escapeHtml(releaseTitle)} · Fact Sheet</span><span>02 / 04</span></div>
+  </section>
+
+  <section class="epk-page dark-alt">
+    <div>
+      <div class="kicker">02 · Tracklist, Credits &amp; Official Links</div>
+      <h2 class="serif" style="font-size:44px;margin:0 0 22px;">Tracklist &amp; Credits</h2>
+      <table>
+        <thead><tr><th style="width:42px;">#</th><th>Title</th><th>Featured</th><th style="text-align:right;">Format / ISRC</th></tr></thead>
+        <tbody>
+          ${tracks.length > 0
+            ? tracks
+                .map(
+                  (t) => `<tr><td class="mono">${String(t.trackNumber).padStart(2, "0")}</td><td style="font-weight:600;">${escapeHtml(t.title)}</td><td>${escapeHtml(t.featuredArtists?.join(", ") || "—")}</td><td class="mono" style="text-align:right;font-size:11px;">${escapeHtml(t.isrc || t.format || "—")}</td></tr>`
+                )
+                .join("")
+            : `<tr><td colspan="4" style="opacity:0.65;">No track entries recorded for this release yet.</td></tr>`}
+        </tbody>
+      </table>
+      <div style="margin-top:32px;display:grid;grid-template-columns:1fr 1fr;gap:26px;">
+        <div>
+          <div class="kicker">Verified Credits</div>
+          ${credits.length > 0
+            ? credits.map((c) => `<div style="padding:7px 0;border-bottom:1px solid rgba(241,238,231,0.12);font-size:12.5px;"><strong>${escapeHtml(c.name)}</strong> — ${escapeHtml(c.role)}</div>`).join("")
+            : `<p style="font-size:12.5px;opacity:0.65;margin:0;">No collaborator credits recorded yet. Add confirmed credits directly on the release.</p>`}
+        </div>
+        <div>
+          <div class="kicker">Streaming &amp; Smart Links</div>
+          <div style="display:flex;flex-direction:column;gap:8px;">${buildEditorialLinksHtml([...dspLinks, ...smartLinks], true) || `<p style="font-size:12.5px;opacity:0.65;margin:0;">Add official DSP links on the release once live.</p>`}</div>
+        </div>
+      </div>
+    </div>
+    <div class="folio"><span>${escapeHtml(releaseTitle)} · Tracklist &amp; Credits</span><span>03 / 04</span></div>
+  </section>
+
+  <section class="epk-page paper">
+    <div>
+      <div class="kicker">03 · About the Artist &amp; Press Desk</div>
+      <h2 class="serif" style="font-size:44px;margin:0 0 18px;">${escapeHtml(identity.displayName || artistName)}</h2>
+      <p style="font-size:14.5px;line-height:1.8;max-width:600px;margin:0 0 32px;">${formatMultilineHtml(bioShort || "Add your biography in Artist DNA to populate this section automatically.")}</p>
+      <div style="border-top:2px solid #FF1E1E;padding-top:18px;">
+        <div class="mono" style="font-size:9.5px;letter-spacing:0.14em;color:#FF1E1E;margin-bottom:6px;">MEDIA &amp; BOOKING INQUIRIES</div>
+        <div style="font-size:15px;font-weight:600;">${escapeHtml(identity.ownerName || artistName)}</div>
+        ${identity.email ? `<div style="font-size:14px;margin-top:4px;"><a href="mailto:${escapeHtml(identity.email)}" style="color:#0B0B0B;border-bottom:1px solid #FF1E1E;text-decoration:none;">${escapeHtml(identity.email)}</a></div>` : ""}
+        ${identity.website && sanitizeHref(identity.website) ? `<div style="font-size:13px;margin-top:6px;">${escapeHtml(identity.website)}</div>` : ""}
+      </div>
+    </div>
+    <div class="folio"><span>${escapeHtml(artistName)} — ${escapeHtml(releaseTitle)}</span><span>04 / 04</span></div>
+  </section>
+</body>
+</html>`;
+}
+
 export function generateAuthorizedDocumentHtml(doc: any): string {
   const identity = (doc.identitySnapshot || {}) as Partial<DocumentIdentityContext>;
   const values = (doc.resolvedValues || {}) as Record<string, string>;
   const template = (doc.templateSnapshot || {}) as Partial<BusinessDocumentTemplate>;
   const tokens = resolveVisualTokens(template, identity, doc.designFamily);
+  const archetype = resolveDocumentArchetype(template.id || doc.templateId, template.documentType);
+
+  if (archetype.id === "artist-epk") {
+    return generateArtistEpkHtml(doc);
+  }
+  if (archetype.id === "artist-release-onesheet") {
+    return generateReleaseEpkHtml(doc);
+  }
+
   const accent = tokens.accent;
   const secondary = tokens.secondary;
   const isApproved = Boolean(doc.approvedAt) || doc.downloadAllowed === true;
-  const archetype = resolveDocumentArchetype(template.id || doc.templateId, template.documentType);
 
   const pageSizeCss =
     doc.pageFormat === "Letter"

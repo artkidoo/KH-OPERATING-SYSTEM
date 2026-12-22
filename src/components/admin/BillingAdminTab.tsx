@@ -31,6 +31,7 @@ interface BillingAdminTabProps {
 type BillingSubView = "subscriptions" | "transactions" | "webhooks" | "catalog" | "audit";
 type SubscriptionAdminActionType =
   | "grant_pro_override"
+  | "grant_premier_override"
   | "clear_override"
   | "suspend"
   | "reactivate"
@@ -163,7 +164,7 @@ export const BillingAdminTab: React.FC<BillingAdminTabProps> = ({
         action: actionType,
         reason: actionReason.trim(),
         expiresAt:
-          actionType === "grant_pro_override" && actionExpiresAt
+          (actionType === "grant_pro_override" || actionType === "grant_premier_override") && actionExpiresAt
             ? new Date(actionExpiresAt).toISOString()
             : undefined,
       });
@@ -860,6 +861,7 @@ export const BillingAdminTab: React.FC<BillingAdminTabProps> = ({
                 className="w-full px-3 py-2 rounded-xl border border-theme-main bg-theme-main text-xs text-theme-main"
               >
                 <option value="grant_pro_override">Grant Audited Pro Override</option>
+                <option value="grant_premier_override">Grant Audited Premier Override</option>
                 <option value="clear_override">Clear Manual Override</option>
                 <option value="suspend">Suspend Subscription</option>
                 <option value="reactivate">Reactivate Subscription</option>
@@ -868,7 +870,7 @@ export const BillingAdminTab: React.FC<BillingAdminTabProps> = ({
               </select>
             </div>
 
-            {actionType === "grant_pro_override" && (
+            {(actionType === "grant_pro_override" || actionType === "grant_premier_override") && (
               <div className="space-y-1">
                 <label className="text-xs font-semibold text-theme-muted block">
                   Override Expiration Date (Optional)

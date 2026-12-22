@@ -144,7 +144,7 @@ export const DOCUMENT_ARCHETYPE_CATALOG: Record<DocumentArchetypeId, DocumentArc
   },
   "artist-epk": {
     id: "artist-epk",
-    classificationLabel: "ELECTRONIC PRESS KIT",
+    classificationLabel: "ARTIST EPK · 8-PAGE PUBLICATION",
     classificationCode: "AR-01 · A4",
     layoutMode: "artist-epk-spread",
     defaultBadge: "ARTIST EPK",
@@ -171,12 +171,12 @@ export const DOCUMENT_ARCHETYPE_CATALOG: Record<DocumentArchetypeId, DocumentArc
   },
   "artist-release-onesheet": {
     id: "artist-release-onesheet",
-    classificationLabel: "ROLLOUT SCHEDULE",
+    classificationLabel: "RELEASE EPK & ONE-SHEET",
     classificationCode: "AR-04 · A4",
     layoutMode: "rollout-matrix",
-    defaultBadge: "RELEASE ONE-SHEET",
+    defaultBadge: "RELEASE EPK",
     requiresSignatures: false,
-    isDarkTheme: false,
+    isDarkTheme: true,
   },
   "artist-collaboration-agreement": {
     id: "artist-collaboration-agreement",

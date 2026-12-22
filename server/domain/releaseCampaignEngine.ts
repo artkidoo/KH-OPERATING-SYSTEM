@@ -4115,9 +4115,9 @@ export function sanitizeCampaignPackageForArtist(
     lockedPromoCount: isDelivered ? 0 : unapprovedPromoPosts.length,
     qcSummary: {
       totalDeliverables: pkg.deliverables.length,
-      approvedCount: pkg.qcSummary.approvedCount,
-      pendingApprovalCount: pkg.qcSummary.pendingApprovalCount,
-      adjustmentRequestedCount: pkg.qcSummary.adjustmentRequestedCount,
+      approvedCount: pkg.qcSummary?.approvedCount ?? approvedDeliverables.length,
+      pendingApprovalCount: pkg.qcSummary?.pendingApprovalCount ?? unapprovedDeliverables.length,
+      adjustmentRequestedCount: pkg.qcSummary?.adjustmentRequestedCount ?? 0,
     },
     requestedAt: pkg.requestedAt,
     deliveredAt: pkg.deliveredAt,

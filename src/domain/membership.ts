@@ -1,9 +1,9 @@
 // ============================================================
-// MEMBERSHIP / ENTITLEMENT LAYER (Phase 1 Artist-Only Consolidation)
+// MEMBERSHIP / ENTITLEMENT LAYER (Pro & Premier Artist Plans)
 // Central capability system. Do NOT hardcode feature access in components.
 // ============================================================
 
-export type MembershipPlan = 'artist_free' | 'artist_pro';
+export type MembershipPlan = 'artist_free' | 'artist_pro' | 'artist_premier';
 
 export type Capability =
   | 'basic_workspace'
@@ -20,6 +20,8 @@ export type Capability =
   | 'team_collaboration'
   | 'premium_templates'
   | 'advanced_storage'
+  | 'expanded_capacity'
+  | 'premier_studio_collections'
   | 'growth_intelligence_advanced'
   | 'fan_crm_segments_export'
   | 'unlimited_playlist_submissions'
@@ -52,13 +54,22 @@ const ARTIST_PRO_EXTRA: Capability[] = [
   'utm_campaign_analytics',
 ];
 
+const ARTIST_PREMIER_EXTRA: Capability[] = [
+  ...ARTIST_PRO_EXTRA,
+  'expanded_capacity',
+  'premier_studio_collections',
+  'team_collaboration',
+];
+
 export const PLAN_CAPABILITIES: Record<MembershipPlan, Capability[]> = {
   artist_free: [...ARTIST_FREE_CAPS],
   artist_pro: [...ARTIST_FREE_CAPS, ...ARTIST_PRO_EXTRA],
+  artist_premier: [...ARTIST_FREE_CAPS, ...ARTIST_PREMIER_EXTRA],
 };
 
-export function planForWorkspace(_identity: string, tier: 'free' | 'pro'): MembershipPlan {
-  return `artist_${tier}`;
+export function planForWorkspace(_identity: string, tier: 'free' | 'pro' | 'premier'): MembershipPlan {
+  if (tier === 'premier') return 'artist_premier';
+  return tier === 'pro' ? 'artist_pro' : 'artist_free';
 }
 
 export function hasCapability(plan: MembershipPlan | string, cap: Capability): boolean {

@@ -227,6 +227,74 @@ import type {
   DocumentLifecycle,
 } from "../data/businessDocuments";
 
+export interface DocumentDiscographyItemDto {
+  id: string;
+  title: string;
+  artistName: string;
+  releaseType: string;
+  releaseDate: string;
+  genre: string;
+  status: string;
+  coverUrl?: string;
+  isrc?: string;
+  narrative?: string;
+  trackCount: number;
+  dspLinks: Array<{ platform: string; url: string }>;
+}
+
+export interface DocumentTrackItemDto {
+  trackNumber: number;
+  title: string;
+  duration?: string;
+  isrc?: string;
+  featuredArtists?: string[];
+  format?: string;
+}
+
+export interface DocumentCreditItemDto {
+  name: string;
+  role: string;
+  share?: string;
+  pro?: string;
+}
+
+export interface DocumentLinkItemDto {
+  label: string;
+  url: string;
+}
+
+export interface DocumentImageAssetDto {
+  id: string;
+  url: string;
+  caption: string;
+  category: string;
+}
+
+export interface DocumentPressMentionDto {
+  publication: string;
+  headline: string;
+  date?: string;
+  quote?: string;
+  url?: string;
+}
+
+export interface DocumentReleaseSummaryDto {
+  id: string;
+  title: string;
+  artistName: string;
+  releaseType: string;
+  releaseDate: string;
+  status: string;
+  hasCover: boolean;
+  trackCount: number;
+}
+
+export interface DocumentFreshnessDto {
+  isStale: boolean;
+  reason?: string;
+  changedFields: string[];
+}
+
 export interface DocumentIdentityContextDto {
   identityType: "artist" | "brand";
   workspaceId: string;
@@ -240,6 +308,13 @@ export interface DocumentIdentityContextDto {
   phone: string;
   address: string;
   bio: string;
+  artistBioShort?: string;
+  artistBioExtended?: string;
+  soundDescription?: string;
+  audienceProfile?: string;
+  positioning?: string;
+  careerGoals?: string;
+  contentPillars?: string[];
   logoUrl: string;
   primaryColor: string;
   secondaryColor: string;
@@ -255,12 +330,33 @@ export interface DocumentIdentityContextDto {
   voiceSummary: string;
   audience: string;
   highlights: string;
+  highlightsList?: string[];
   visualIdentity: string;
   discography: string;
+  discographyItems?: DocumentDiscographyItemDto[];
+  socialLinks?: string;
+  socialLinksList?: DocumentLinkItemDto[];
+  approvedImages?: DocumentImageAssetDto[];
+  pressCoverage?: DocumentPressMentionDto[];
+  dnaUpdatedAt?: string;
+  sourceHash?: string;
+  releaseId?: string;
   releaseTitle: string;
+  releaseArtistName?: string;
+  releaseType?: string;
+  releaseStatus?: string;
+  releaseGenre?: string;
   releaseDate: string;
   releaseNarrative: string;
   releaseIsrc: string;
+  releaseCoverUrl?: string;
+  releaseFeaturedArtists?: string[];
+  releaseTracks?: DocumentTrackItemDto[];
+  releaseCredits?: DocumentCreditItemDto[];
+  releaseDspLinks?: DocumentLinkItemDto[];
+  releaseSmartLinks?: DocumentLinkItemDto[];
+  releaseUpdatedAt?: string;
+  releaseSourceHash?: string;
   verifiedFields: string[];
   missingProfileFields: Array<{ key: string; label: string; hint: string }>;
   bindings: Record<string, string>;
@@ -346,6 +442,13 @@ export interface GeneratedDocumentDto {
   downloadCount: number;
   lastDownloadedAt?: string;
   status: "ready" | "superseded" | "revoked";
+  sourceHash?: string;
+  sourceUpdatedAt?: string;
+  manuallyEditedKeys?: string[];
+  isSelfGenerated?: boolean;
+  refreshedAt?: string;
+  revisionNumber?: number;
+  freshness?: DocumentFreshnessDto;
   workspaceName?: string;
   workspaceIdentityType?: "artist" | "brand";
   createdAt: string;
@@ -702,19 +805,34 @@ export const api = {
     },
 
     // Demo preview mode - creates temporary demo session with sample customer data
-    demo: async (demoType: "artist" | "brand") => {
+    demo: async (demoType: "artist" | "brand", demoTier: "pro" | "premier" = "pro") => {
       const res = await request<{
         token: string;
         user: any;
         workspace: any;
         isDemo: boolean;
         demoType: string;
+        demoTier?: "pro" | "premier";
       }>("/api/auth/demo", {
         method: "POST",
-        body: JSON.stringify({ demoType }),
+        body: JSON.stringify({ demoType, demoTier }),
       });
       setStoredToken(res.token);
       return res;
+    },
+
+    // Switch isolated Demo Artist workspace between Pro and Premier (non-production demo sessions only)
+    switchDemoTier: async (demoTier: "pro" | "premier") => {
+      return request<{
+        success: boolean;
+        demoTier: "pro" | "premier";
+        planCode: "artist_pro" | "artist_premier";
+        subscription: SubscriptionState;
+        entitlements: EvaluatedWorkspaceEntitlements;
+      }>("/api/auth/demo/switch-tier", {
+        method: "POST",
+        body: JSON.stringify({ demoTier }),
+      });
     },
 
     // Temporary Dev Admin sandbox session (disabled in production)
@@ -1476,6 +1594,17 @@ export const api = {
         success: boolean;
         templateLibraryVersion: string;
         needsVisualUpgrade?: boolean;
+        isActivated?: boolean;
+        activationAccess?: {
+          unlocked: boolean;
+          reason: string;
+          statusLabel: string;
+        };
+        activation?: import("../types").ReleaseCampaignActivationState | null;
+        activationCatalog?: import("../types").ReleaseActivationPackageItem[];
+        inferredPackageKey?: "single" | "two_track" | "ep" | "album";
+        isDemo?: boolean;
+        distributionNote?: string;
         campaignPackage: ReleaseCampaignPackage | null;
       }>(
         `/api/workspaces/${encodeURIComponent(workspaceId)}/releases/${encodeURIComponent(releaseId)}/campaign-kit`
@@ -5107,8 +5236,11 @@ export const api = {
       const qs = identityType ? `?identityType=${encodeURIComponent(identityType)}` : "";
       return request<{
         plans: CatalogPlanItem[];
+        releaseActivationPackages?: import("../types").ReleaseActivationPackageItem[];
         providers: PaymentProviderStatusItem[];
+        sandboxPaymentsAvailable?: boolean;
         pricingNote: string;
+        distributionNote?: string;
       }>(`/api/membership/catalog${qs}`);
     },
 
@@ -5185,14 +5317,163 @@ export const api = {
       });
     },
 
+    startReleaseActivationCheckout: async (
+      workspaceId: string,
+      releaseId: string,
+      payload: {
+        packageKey?: "single" | "two_track" | "ep" | "album";
+        currency: BillingCurrency;
+        provider: PaymentProviderId;
+      }
+    ) => {
+      return request<{
+        reference: string;
+        provider: PaymentProviderId;
+        authorizationUrl: string;
+        accessCode?: string;
+        package: import("../types").ReleaseActivationPackageItem;
+        amount: number;
+        currency: BillingCurrency;
+        transaction: any;
+      }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/releases/${encodeURIComponent(releaseId)}/activation/checkout`,
+        {
+          method: "POST",
+          body: JSON.stringify(payload),
+        }
+      );
+    },
+
+    verifyReleaseActivation: async (
+      workspaceId: string,
+      releaseId: string,
+      payload: { reference?: string; providerTransactionId?: string }
+    ) => {
+      return request<{
+        verified: boolean;
+        outcome: "succeeded" | "failed" | "pending" | "refunded";
+        transaction: any;
+        activation: import("../types").ReleaseCampaignActivationState | null;
+        message?: string;
+      }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/releases/${encodeURIComponent(releaseId)}/activation/verify`,
+        {
+          method: "POST",
+          body: JSON.stringify(payload),
+        }
+      );
+    },
+
+    startSandboxCheckout: async (
+      workspaceId: string,
+      payload: {
+        planCode: string;
+        billingInterval: BillingInterval;
+        currency: BillingCurrency;
+        provider: PaymentProviderId;
+      }
+    ) => {
+      return request<{
+        reference: string;
+        provider: PaymentProviderId;
+        amount: number;
+        currency: BillingCurrency;
+        billingInterval: BillingInterval;
+        planCode: string;
+        planName: string;
+        sandbox: true;
+        transaction: any;
+      }>(`/api/workspaces/${encodeURIComponent(workspaceId)}/billing/sandbox/checkout`, {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+    },
+
+    completeSandboxPayment: async (
+      workspaceId: string,
+      payload: { reference: string; outcome: "succeeded" | "failed" }
+    ) => {
+      return request<{
+        verified: boolean;
+        outcome: "succeeded" | "failed";
+        sandbox: true;
+        transaction: any;
+        subscription?: SubscriptionState | null;
+        entitlements?: EvaluatedWorkspaceEntitlements;
+        message?: string;
+        error?: string;
+      }>(`/api/workspaces/${encodeURIComponent(workspaceId)}/billing/sandbox/complete`, {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+    },
+
+    startSandboxReleaseActivationCheckout: async (
+      workspaceId: string,
+      releaseId: string,
+      payload: {
+        packageKey?: "single" | "two_track" | "ep" | "album";
+        currency: BillingCurrency;
+        provider: PaymentProviderId;
+      }
+    ) => {
+      return request<{
+        reference: string;
+        provider: PaymentProviderId;
+        package: import("../types").ReleaseActivationPackageItem;
+        amount: number;
+        currency: BillingCurrency;
+        sandbox: true;
+        transaction: any;
+      }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/releases/${encodeURIComponent(releaseId)}/activation/sandbox/checkout`,
+        {
+          method: "POST",
+          body: JSON.stringify(payload),
+        }
+      );
+    },
+
+    completeSandboxReleaseActivation: async (
+      workspaceId: string,
+      releaseId: string,
+      payload: { reference: string; outcome: "succeeded" | "failed" }
+    ) => {
+      return request<{
+        verified: boolean;
+        outcome: "succeeded" | "failed";
+        sandbox: true;
+        transaction: any;
+        activation?: import("../types").ReleaseCampaignActivationState | null;
+        message?: string;
+        error?: string;
+      }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/releases/${encodeURIComponent(releaseId)}/activation/sandbox/complete`,
+        {
+          method: "POST",
+          body: JSON.stringify(payload),
+        }
+      );
+    },
+
     adminOverview: async () => {
       return request<AdminBillingOverviewResponse>("/api/admin/billing/overview");
     },
 
-    adminUpdateCatalog: async (planConfigs: any[]) => {
-      return request<{ plans: CatalogPlanItem[]; planConfigs: any[] }>("/api/admin/billing/catalog", {
+    adminUpdateCatalog: async (
+      planConfigs: any[],
+      releaseActivationPricing?: Record<string, { usd: number; ngn: number }>
+    ) => {
+      return request<{
+        plans: CatalogPlanItem[];
+        planConfigs: any[];
+        releaseActivationPackages?: import("../types").ReleaseActivationPackageItem[];
+      }>("/api/admin/billing/catalog", {
         method: "PUT",
-        body: JSON.stringify({ planConfigs }),
+        body: JSON.stringify({
+          planConfigs,
+          ...(releaseActivationPricing ? { releaseActivationPricing } : {}),
+        }),
       });
     },
 
@@ -5211,7 +5492,14 @@ export const api = {
     adminSubscriptionAction: async (
       subscriptionId: string,
       payload: {
-        action: "suspend" | "reactivate" | "cancel" | "revoke_refund" | "grant_pro_override" | "clear_override";
+        action:
+          | "suspend"
+          | "reactivate"
+          | "cancel"
+          | "revoke_refund"
+          | "grant_pro_override"
+          | "grant_premier_override"
+          | "clear_override";
         reason: string;
         expiresAt?: string;
       }
@@ -5228,7 +5516,7 @@ export const api = {
 
     adminSetWorkspaceMembership: async (
       workspaceId: string,
-      payload: { tier: "free" | "pro"; reason?: string; expiresAt?: string }
+      payload: { tier: "free" | "pro" | "premier"; reason?: string; expiresAt?: string }
     ) => {
       return request<{
         success: boolean;
@@ -5330,7 +5618,8 @@ export const api = {
       });
     },
 
-    getWorkspaceCatalog: async (workspaceId: string) => {
+    getWorkspaceCatalog: async (workspaceId: string, releaseId?: string) => {
+      const qs = releaseId ? `?releaseId=${encodeURIComponent(releaseId)}` : "";
       return request<{
         success: boolean;
         identityContext: DocumentIdentityContextDto;
@@ -5338,11 +5627,70 @@ export const api = {
         requests: DocumentRequestDto[];
         generatedDocuments: GeneratedDocumentDto[];
         legacyBusinessDocuments: any[];
+        releasesSummary?: DocumentReleaseSummaryDto[];
         eligibility: {
-          effectiveTier: "free" | "pro";
+          effectiveTier: "free" | "pro" | "premier";
           identityType: "artist" | "brand";
         };
-      }>(`/api/workspaces/${encodeURIComponent(workspaceId)}/document-catalog`);
+      }>(`/api/workspaces/${encodeURIComponent(workspaceId)}/document-catalog${qs}`);
+    },
+
+    generateDocument: async (
+      workspaceId: string,
+      payload: {
+        templateId: string;
+        releaseId?: string;
+        overrides?: Record<string, string>;
+      }
+    ) => {
+      return request<{
+        success: boolean;
+        document: GeneratedDocumentDto;
+        reused?: boolean;
+      }>(`/api/workspaces/${encodeURIComponent(workspaceId)}/generated-documents/generate`, {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+    },
+
+    updateGeneratedDocument: async (
+      workspaceId: string,
+      docId: string,
+      payload: { values?: Record<string, string>; title?: string }
+    ) => {
+      return request<{
+        success: boolean;
+        document: GeneratedDocumentDto;
+      }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/generated-documents/${encodeURIComponent(
+          docId
+        )}`,
+        {
+          method: "PATCH",
+          body: JSON.stringify(payload),
+        }
+      );
+    },
+
+    refreshGeneratedDocument: async (
+      workspaceId: string,
+      docId: string,
+      mode: "preserve_manual" | "overwrite_all" = "preserve_manual"
+    ) => {
+      return request<{
+        success: boolean;
+        document: GeneratedDocumentDto;
+        preservedKeys?: string[];
+        updatedKeys?: string[];
+      }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/generated-documents/${encodeURIComponent(
+          docId
+        )}/refresh`,
+        {
+          method: "POST",
+          body: JSON.stringify({ mode }),
+        }
+      );
     },
 
     createRequest: async (
@@ -7832,7 +8180,10 @@ export const api = {
     getOverview: async (workspaceId: string) => {
       return request<{
         success: boolean;
-        effectiveTier: "free" | "pro";
+        effectiveTier: "free" | "pro" | "premier";
+        isDemo?: boolean;
+        monthlySavesUsed?: number;
+        monthlySavesLimit?: number;
         studioAccess: {
           studioApproved: boolean;
           availableCount: number;

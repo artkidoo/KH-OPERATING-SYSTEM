@@ -449,7 +449,7 @@ export const DocumentTemplateManagementTab: React.FC<DocumentTemplateManagementT
         <div className="space-y-6">
           <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
             {[
-              { label: "Master Templates", val: stats.total, sub: `${stats.evergreenCount} Evergreen · ${stats.releaseScopedCount} Release-Specific` },
+              { label: "Master Templates", val: stats.total, sub: `${stats.evergreenCount} Artist Identity · ${stats.releaseScopedCount} Release Press Kits` },
               { label: "Published", val: stats.published, sub: "Synced directly to Artists" },
               { label: "Pending Review", val: stats.pendingReqs, sub: "Active approval queue" },
               { label: "Issued Personalized", val: stats.issued, sub: "Authorized deliverables" },
@@ -561,8 +561,8 @@ export const DocumentTemplateManagementTab: React.FC<DocumentTemplateManagementT
               <div className="flex items-center gap-1 p-1 rounded-xl bg-muted/60 border border-border/60">
                 {([
                   { id: "all", label: "All Scopes" },
-                  { id: "evergreen", label: "Evergreen Career" },
-                  { id: "release_specific", label: "Release-Specific" },
+                  { id: "evergreen", label: "Artist Identity (Lifetime)" },
+                  { id: "release_specific", label: "Release Press Kit" },
                 ] as const).map((sc) => (
                   <button
                     key={sc.id}
@@ -641,7 +641,7 @@ export const DocumentTemplateManagementTab: React.FC<DocumentTemplateManagementT
                     <div className="space-y-1.5">
                       <div className="flex items-center justify-between gap-2 text-[11px] font-mono text-muted-foreground">
                         <span className="truncate">
-                          {tpl.scope === "release_specific" ? "RELEASE" : "EVERGREEN"} · v{tpl.version || 1} · {tpl.pageFormat || "A4"}
+                          {tpl.scope === "release_specific" ? "RELEASE KIT" : "ARTIST IDENTITY"} · v{tpl.version || 1} · {tpl.pageFormat || "A4"}
                         </span>
                         <span
                           className={`font-semibold capitalize shrink-0 ${

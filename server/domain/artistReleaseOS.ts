@@ -1091,13 +1091,17 @@ export function buildArtistReleasePlan(params: {
     capabilities = [],
   } = params;
 
+  const isPremier =
+    planTier.endsWith("_premier") ||
+    planTier === "premier";
   const isPro =
+    isPremier ||
     planTier.endsWith("_pro") ||
     planTier === "agency" ||
     planTier === "label" ||
     planTier === "enterprise" ||
     planTier === "pro";
-  const revisionLimit = isPro ? 5 : 2;
+  const revisionLimit = isPremier ? 8 : isPro ? 5 : 2;
   const canonicalType = normalizeReleaseType(release.releaseType);
   const daysUntilRelease = computeDaysUntilIsoDate(release.releaseDate);
   const isCancelled = release.status === "cancelled";

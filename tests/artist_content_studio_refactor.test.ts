@@ -124,10 +124,10 @@ describe("ARTIST CONTENT STUDIO ARCHITECTURAL REFACTOR", () => {
   it("2. Runs migration v33 idempotently without removing historical release data", () => {
     const data: any = (db as any).data;
     const r1 = runDomainMigrations(data);
-    assert.equal(r1.version, 33);
+    assert.ok(r1.version >= 33, `Expected migration version >= 33, got ${r1.version}`);
     assert.equal(data.platform_settings?.artistContentStudioMigrated_v33, true);
     const r2 = runDomainMigrations(data);
-    assert.equal(r2.version, 33);
+    assert.equal(r2.version, r1.version);
   });
 
   it("3. Removes PromotionDeliverablesView and generic 10-Post Promo Pack UI from ReleaseCampaignKitPanel", () => {

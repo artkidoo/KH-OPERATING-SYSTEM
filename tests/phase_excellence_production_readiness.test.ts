@@ -362,8 +362,15 @@ describe("KeedoHub Production Excellence & Deployment Readiness", () => {
     assert.equal(probe.hasAudio, true);
     assert.ok((probe.durationSeconds || 0) > 0);
 
-    // Verify HTTP Range streaming on /uploads/covers/:fileName
+    // Verify unauthenticated access to protected campaign MP4 is denied (403)
+    const unauthRes = await apiFetch(teaserStoryboard.videoPreviewUrl, {
+      headers: { Range: "bytes=0-100" },
+    });
+    assert.equal(unauthRes.status, 403);
+
+    // Verify HTTP Range streaming on /uploads/covers/:fileName for authorized Founder
     const rangeRes = await apiFetch(teaserStoryboard.videoPreviewUrl, {
+      token: founderToken,
       headers: { Range: "bytes=0-100" },
     });
     assert.equal(rangeRes.status, 206);

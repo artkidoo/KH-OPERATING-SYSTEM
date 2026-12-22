@@ -971,9 +971,18 @@ export function ReleaseBuilder({
               <button
                 id="release-builder-finish-btn"
                 type="button"
-                disabled={busy}
+                disabled={busy || !coverFile || audioFiles.length === 0}
+                title={
+                  !coverFile && audioFiles.length === 0
+                    ? "Upload both Cover Artwork and Master Audio to create a release"
+                    : !coverFile
+                    ? "Upload Cover Artwork to create a release"
+                    : audioFiles.length === 0
+                    ? "Upload Master Audio to create a release"
+                    : undefined
+                }
                 onClick={handleFinish}
-                className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-6 py-2.5 text-xs font-bold text-white hover:bg-emerald-500 disabled:opacity-50 transition-colors cursor-pointer shadow-lg"
+                className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-6 py-2.5 text-xs font-bold text-white hover:bg-emerald-500 disabled:opacity-45 disabled:cursor-not-allowed transition-colors cursor-pointer shadow-lg"
               >
                 <Sparkles className="w-4 h-4" />
                 {busy ? "Generating Package..." : "Create Release & Package"}

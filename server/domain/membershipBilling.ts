@@ -1,9 +1,38 @@
 import type { IdentityType, ProductionPlanConfigRecord } from "../db";
 import type { BillingCurrency, PaymentProviderId } from "../billing/paymentProviders";
 
-export type CanonicalPlanCode = "artist_free" | "artist_pro" | "brand_free" | "brand_pro";
+export type MembershipTier = "free" | "pro" | "premier";
+export type CanonicalPlanCode =
+  | "artist_free"
+  | "artist_pro"
+  | "artist_premier"
+  | "brand_free"
+  | "brand_pro";
 export type FutureExpansionPlanCode = "team" | "agency" | "label" | "enterprise";
 export type AnyPlanCode = CanonicalPlanCode | FutureExpansionPlanCode;
+
+export type ReleaseActivationTierKey = "single" | "two_track" | "ep" | "album";
+
+export interface ReleaseActivationPricingTier {
+  key: ReleaseActivationTierKey;
+  label: string;
+  trackRangeLabel: string;
+  priceUSD: number;
+  priceNGN: number;
+  isFromPrice?: boolean;
+  summary: string;
+  deliverables: string[];
+  excludesNote: string;
+}
+
+export interface ReleaseActivationOverride {
+  priceUSD?: number;
+  priceNGN?: number;
+}
+
+export type ReleaseActivationPricingOverrides = Partial<
+  Record<ReleaseActivationTierKey, ReleaseActivationOverride>
+>;
 
 export type SubscriptionStatus =
   | "inactive"
@@ -31,6 +60,8 @@ export type EntitlementCapability =
   | "sharing_advanced"
   | "multi_collaborator"
   | "priority_production"
+  | "expanded_capacity"
+  | "premier_studio_collections"
   | "growth_intelligence_advanced"
   | "fan_crm_segments_export"
   | "unlimited_playlist_submissions"
@@ -46,8 +77,8 @@ export interface PlanPricingSpec {
 export interface CatalogPlanDefinition {
   plan: AnyPlanCode;
   identityType: IdentityType | "shared";
-  tier: "free" | "pro" | "expansion";
-  availability: "active" | "coming_soon";
+  tier: "free" | "pro" | "premier" | "expansion";
+  availability: "active" | "legacy" | "coming_soon";
   purchasable: boolean;
   name: string;
   label: string;
@@ -59,6 +90,7 @@ export interface CatalogPlanDefinition {
   exports: number;
   productionRequests: number;
   revisions: number;
+  contentStudioMonthlyLimit: number;
   capabilities: EntitlementCapability[];
   features: string[];
   studioServicesNote: string;
@@ -66,7 +98,7 @@ export interface CatalogPlanDefinition {
 }
 
 export interface SubscriptionOverrideRecord {
-  tier: "free" | "pro";
+  tier: MembershipTier;
   planCode: CanonicalPlanCode;
   reason: string;
   grantedByUserId: string;
@@ -81,7 +113,7 @@ export interface CanonicalSubscriptionRecord {
   userId: string;
   identityType: IdentityType;
   planCode: CanonicalPlanCode;
-  tier: "free" | "pro";
+  tier: MembershipTier;
   status: SubscriptionStatus;
   provider?: PaymentProviderId | "manual" | "legacy_migration";
   billingInterval?: BillingInterval;
@@ -106,8 +138,9 @@ export interface EvaluatedEntitlementState {
   identityType: IdentityType;
   freePlanCode: CanonicalPlanCode;
   proPlanCode: CanonicalPlanCode;
+  premierPlanCode?: CanonicalPlanCode;
   effectivePlanCode: CanonicalPlanCode;
-  effectiveTier: "free" | "pro";
+  effectiveTier: MembershipTier;
   subscriptionStatus: SubscriptionStatus;
   hasPaidEntitlement: boolean;
   inGracePeriod: boolean;
@@ -122,10 +155,168 @@ export interface EvaluatedEntitlementState {
     exports: number;
     productionRequests: number;
     revisions: number;
+    contentStudioMonthlyLimit: number;
   };
   entitlementReason: string;
   renewalSummary: string;
   nextStatusIfExpired?: SubscriptionStatus;
+}
+
+export const DEFAULT_RELEASE_ACTIVATION_TIERS: ReleaseActivationPricingTier[] = [
+  {
+    key: "single",
+    label: "Single Release Kit",
+    trackRangeLabel: "1 track",
+    priceUSD: 10,
+    priceNGN: 15000,
+    summary: "Unlock full-resolution campaign assets, 10-post Promo Pack, and rollout copy for one single.",
+    deliverables: [
+      "30-day release rollout structure & milestone sequence",
+      "Full-resolution square & portrait campaign deliverables",
+      "10-post Promo Pack visual suite tailored to your cover art",
+      "Platform-ready caption pack & hashtag copy deck",
+      "Release readiness & metadata checklist inside Releases",
+    ],
+    excludesNote: "Covers KeedoHub campaign kit activation only. DSP audio distribution is managed separately via your distributor.",
+  },
+  {
+    key: "two_track",
+    label: "Two-Track Release Kit",
+    trackRangeLabel: "2 tracks",
+    priceUSD: 15,
+    priceNGN: 22500,
+    summary: "Expanded rollout kit covering both A-side and B-side focus moments with dual-track spotlights.",
+    deliverables: [
+      "30-day dual-track rollout sequence & spotlight schedule",
+      "Full-resolution campaign visuals across both tracks",
+      "10-post Promo Pack styled from your approved release artwork",
+      "Lead & focus-track caption packs + announcement copy",
+      "Release readiness & metadata checklist inside Releases",
+    ],
+    excludesNote: "Covers KeedoHub campaign kit activation only. DSP audio distribution is managed separately via your distributor.",
+  },
+  {
+    key: "ep",
+    label: "EP Release Kit",
+    trackRangeLabel: "3–6 tracks",
+    priceUSD: 20,
+    priceNGN: 30000,
+    summary: "Multi-track EP launch campaign covering tracklist storytelling, teaser waves, and post-drop momentum.",
+    deliverables: [
+      "30-day EP rollout calendar with focus-track cadence",
+      "Full-resolution EP campaign kit & tracklist spotlight assets",
+      "10-post Promo Pack adapted for multi-track EP storytelling",
+      "EP announcement copy deck, press angle & platform captions",
+      "Release readiness & metadata checklist inside Releases",
+    ],
+    excludesNote: "Covers KeedoHub campaign kit activation only. DSP audio distribution is managed separately via your distributor.",
+  },
+  {
+    key: "album",
+    label: "Album Release Kit",
+    trackRangeLabel: "7+ tracks",
+    priceUSD: 30,
+    priceNGN: 45000,
+    isFromPrice: true,
+    summary: "Full-length album era activation kit built for lead singles, tracklist reveals, and sustained post-release push.",
+    deliverables: [
+      "Extended album era rollout framework & launch milestones",
+      "Full-resolution album campaign kit & tracklist visual frames",
+      "10-post Promo Pack styled around your album cover identity",
+      "Album narrative captions, listening-party & rollout copy",
+      "Release readiness & metadata checklist inside Releases",
+    ],
+    excludesNote: "Starting at $30 for standard album kits. Bespoke Studio commissions are quoted separately. DSP audio distribution is not included.",
+  },
+];
+
+export function buildReleaseActivationCatalog(
+  overrides?: ReleaseActivationPricingOverrides
+): ReleaseActivationPricingTier[] {
+  return DEFAULT_RELEASE_ACTIVATION_TIERS.map((tier) => {
+    const ov = overrides?.[tier.key];
+    return {
+      ...tier,
+      priceUSD:
+        typeof ov?.priceUSD === "number" && Number.isFinite(ov.priceUSD) && ov.priceUSD > 0
+          ? Number(ov.priceUSD)
+          : tier.priceUSD,
+      priceNGN:
+        typeof ov?.priceNGN === "number" && Number.isFinite(ov.priceNGN) && ov.priceNGN > 0
+          ? Math.round(ov.priceNGN)
+          : tier.priceNGN,
+    };
+  });
+}
+
+export function sanitizeReleaseActivationPricing(
+  incoming: unknown,
+  existing?: ReleaseActivationPricingOverrides
+): ReleaseActivationPricingOverrides {
+  const out: ReleaseActivationPricingOverrides = { ...(existing || {}) };
+  if (!incoming || typeof incoming !== "object") return out;
+  const raw = incoming as Record<string, unknown>;
+  for (const tier of DEFAULT_RELEASE_ACTIVATION_TIERS) {
+    const entry = raw[tier.key];
+    if (!entry || typeof entry !== "object") continue;
+    const e = entry as Record<string, unknown>;
+    const next: ReleaseActivationOverride = { ...(out[tier.key] || {}) };
+    if (typeof e.priceUSD === "number" && Number.isFinite(e.priceUSD) && e.priceUSD > 0) {
+      next.priceUSD = Math.round(e.priceUSD * 100) / 100;
+    }
+    if (typeof e.priceNGN === "number" && Number.isFinite(e.priceNGN) && e.priceNGN > 0) {
+      next.priceNGN = Math.round(e.priceNGN);
+    }
+    out[tier.key] = next;
+  }
+  return out;
+}
+
+export function inferReleaseActivationTier(release: {
+  releaseType?: string;
+  tracks?: Array<unknown>;
+  trackCount?: number;
+}): ReleaseActivationTierKey {
+  const typeNorm = String(release.releaseType || "").trim().toLowerCase();
+  const tracksLen = Array.isArray(release.tracks)
+    ? release.tracks.length
+    : Number(release.trackCount || 0);
+
+  if (typeNorm.includes("album") || typeNorm.includes("lp") || tracksLen >= 7) {
+    return "album";
+  }
+  if (typeNorm.includes("ep") || typeNorm.includes("mixtape") || (tracksLen >= 3 && tracksLen <= 6)) {
+    return "ep";
+  }
+  if (
+    typeNorm.includes("two") ||
+    typeNorm.includes("2-track") ||
+    typeNorm.includes("2 track") ||
+    typeNorm.includes("maxi") ||
+    tracksLen === 2
+  ) {
+    return "two_track";
+  }
+  return "single";
+}
+
+export function getReleaseActivationPrice(
+  tier: ReleaseActivationPricingTier,
+  currency: BillingCurrency
+): number {
+  return currency === "NGN" ? tier.priceNGN : tier.priceUSD;
+}
+
+export function computeAnnualSavings(
+  pricing: PlanPricingSpec,
+  currency: BillingCurrency
+): { fullYearCost: number; annualPrice: number; savingsAmount: number; savingsPercent: number } {
+  const monthly = currency === "NGN" ? pricing.monthlyNGN : pricing.monthlyUSD;
+  const annual = currency === "NGN" ? pricing.annualNGN : pricing.annualUSD;
+  const fullYearCost = Math.round(monthly * 12 * 100) / 100;
+  const savingsAmount = Math.max(0, Math.round((fullYearCost - annual) * 100) / 100);
+  const savingsPercent = fullYearCost > 0 ? Math.round((savingsAmount / fullYearCost) * 100) : 0;
+  return { fullYearCost, annualPrice: annual, savingsAmount, savingsPercent };
 }
 
 export const ARTIST_FREE_CAPABILITIES: EntitlementCapability[] = [
@@ -148,6 +339,14 @@ export const ARTIST_PRO_CAPABILITIES: EntitlementCapability[] = [
   "utm_campaign_analytics",
 ];
 
+export const ARTIST_PREMIER_CAPABILITIES: EntitlementCapability[] = [
+  ...ARTIST_PRO_CAPABILITIES,
+  "expanded_capacity",
+  "premier_studio_collections",
+  "multi_collaborator",
+  "sharing_advanced",
+];
+
 export const BRAND_FREE_CAPABILITIES: EntitlementCapability[] = [
   "ai_tools",
 ];
@@ -167,28 +366,27 @@ export const BASE_MEMBERSHIP_CATALOG: CatalogPlanDefinition[] = [
     plan: "artist_free",
     identityType: "artist",
     tier: "free",
-    availability: "active",
+    availability: "legacy",
     purchasable: false,
-    name: "Artist Starter",
-    label: "Artist Free",
-    tagline: "Core creative workspace for independent releases and studio briefs.",
-    audienceDescription: "For emerging artists organizing releases, creative DNA, and initial studio briefs.",
+    name: "Artist Starter (Legacy)",
+    label: "Artist Starter (Legacy)",
+    tagline: "Historical free workspace tier preserved for existing records.",
+    audienceDescription: "Read-only historical reference; new artist memberships choose Pro or Premier.",
     pricing: { monthlyUSD: 0, annualUSD: 0, monthlyNGN: 0, annualNGN: 0 },
     storageMB: 2048,
     generations: 20,
     exports: 20,
     productionRequests: 3,
     revisions: 2,
+    contentStudioMonthlyLimit: 0,
     capabilities: ARTIST_FREE_CAPABILITIES,
     features: [
-      "Artist Creative OS & Sound/Visual DNA vault",
-      "Release Builder with structured rollout checklists",
-      "2 GB asset library storage & up to 3 active studio briefs",
-      "2 structured revision rounds per studio request",
-      "Pay-as-you-go access to KeedoHub Studio bespoke production quotes",
+      "Existing releases, Creative DNA & files remain preserved",
+      "Browse Releases, Opportunities & Campaign Kit previews",
+      "Upgrade to Pro or Premier to unlock full Artist Content Studio & studio capacity",
     ],
     studioServicesNote:
-      "Workspace membership powers your Creative OS tools and allowances. Individual KeedoHub Studio commissions (cover art, rollouts, bespoke motion) are quoted transparently per brief.",
+      "Release campaign kits are activated separately per release. No charge to create or view releases.",
     downgradePolicy:
       "Your projects, releases, Creative DNA, uploaded files, and delivered Studio work remain permanently accessible.",
   },
@@ -200,83 +398,103 @@ export const BASE_MEMBERSHIP_CATALOG: CatalogPlanDefinition[] = [
     purchasable: true,
     name: "Artist Pro",
     label: "Artist Pro",
-    tagline: "Expanded release infrastructure, motion suites, EPK packaging, and priority production.",
-    audienceDescription: "For active recording artists shipping singles, EPs, albums, and campaign kits consistently.",
-    pricing: { monthlyUSD: 19, annualUSD: 190, monthlyNGN: 25000, annualNGN: 250000 },
+    tagline: "Full Artist OS for active independent artists releasing and growing consistently.",
+    audienceDescription: "For independent artists shipping singles, EPs, and building consistent everyday content.",
+    pricing: { monthlyUSD: 14.99, annualUSD: 149, monthlyNGN: 20000, annualNGN: 200000 },
     storageMB: 51200,
     generations: 1000,
     exports: 1000,
-    productionRequests: 100,
+    productionRequests: 10,
     revisions: 5,
+    contentStudioMonthlyLimit: 25,
     capabilities: ARTIST_PRO_CAPABILITIES,
     features: [
       "50 GB master release & asset library storage",
-      "Pro EPK packaging, motion kit generator & bulk DSP asset exports",
-      "5 structured revision rounds per studio production request",
-      "Priority KeedoHub Studio producer intake & expanded monthly brief volume",
-      "Advanced Creative Brain intelligence grounded in your release catalog",
+      "Artist Content Studio access (25 saved creations / month)",
+      "Full Opportunities discovery & submission workspace",
+      "EPK packaging, motion kit generator & growth intelligence",
+      "10 studio briefs per 30-day cycle · 5 revision rounds per job",
+      "Release campaign kits activated separately (Single $10 · 2-Track $15 · EP $20 · Album from $30)",
     ],
     studioServicesNote:
-      "Includes expanded infrastructure, priority queue placement, and 5 revision rounds. Custom bespoke studio production deliverables remain quoted per brief.",
+      "Includes Artist OS infrastructure, Content Studio allowance, and 5 revision rounds. Per-release campaign kits and bespoke studio commissions are billed separately.",
     downgradePolicy:
-      "If cancelled or downgraded, Pro features pause at period end. All releases, Creative DNA, and delivered assets stay safely stored.",
+      "All releases, Artist DNA, saved content, and delivered assets stay safely stored if your plan pauses or changes.",
+  },
+  {
+    plan: "artist_premier",
+    identityType: "artist",
+    tier: "premier",
+    availability: "active",
+    purchasable: true,
+    name: "Artist Premier",
+    label: "Artist Premier",
+    tagline: "Higher-capacity Artist OS with expanded Content Studio allowances, priority intake, and team controls.",
+    audienceDescription: "For high-output artists, teams, and multi-release eras needing larger monthly allowances.",
+    pricing: { monthlyUSD: 24.99, annualUSD: 249, monthlyNGN: 34000, annualNGN: 340000 },
+    storageMB: 153600,
+    generations: 3000,
+    exports: 3000,
+    productionRequests: 30,
+    revisions: 8,
+    contentStudioMonthlyLimit: 100,
+    capabilities: ARTIST_PREMIER_CAPABILITIES,
+    features: [
+      "Everything in Artist Pro, plus:",
+      "150 GB master release & asset library storage",
+      "Expanded Artist Content Studio allowance (100 saved creations / month)",
+      "30 studio briefs per 30-day cycle · 8 revision rounds per job",
+      "Multi-collaborator workspace sharing & priority production queue",
+      "Release campaign kits activated separately (Single $10 · 2-Track $15 · EP $20 · Album from $30)",
+    ],
+    studioServicesNote:
+      "Includes Premier storage, expanded Content Studio & brief capacity, and priority queue placement. Per-release campaign kits and bespoke commissions remain billed separately.",
+    downgradePolicy:
+      "Switching from Premier to Pro preserves every release, file, and saved creation; limits adjust cleanly at the next billing cycle.",
   },
   {
     plan: "brand_free",
     identityType: "brand",
     tier: "free",
-    availability: "active",
+    availability: "legacy",
     purchasable: false,
-    name: "Brand Starter",
+    name: "Brand Starter (Legacy)",
     label: "Brand Free",
-    tagline: "Organized brand foundation for Brand DNA, creative briefs, and asset storage.",
-    audienceDescription: "For founders and growing businesses centralizing brand guidelines and initial creative ops.",
+    tagline: "Retired legacy brand workspace record.",
+    audienceDescription: "Retained strictly for historical record integrity.",
     pricing: { monthlyUSD: 0, annualUSD: 0, monthlyNGN: 0, annualNGN: 0 },
     storageMB: 2048,
     generations: 20,
     exports: 20,
     productionRequests: 3,
     revisions: 2,
+    contentStudioMonthlyLimit: 0,
     capabilities: BRAND_FREE_CAPABILITIES,
-    features: [
-      "Brand Creative OS, Brand DNA & Business Moments tracker",
-      "2 GB governed brand asset library & company profile docs",
-      "Up to 3 active studio briefs with 2 revision rounds each",
-      "Pay-as-you-go access to KeedoHub Studio bespoke production quotes",
-    ],
-    studioServicesNote:
-      "Workspace membership governs your Creative OS infrastructure and brief allowances. Individual bespoke production deliverables are quoted per scope.",
-    downgradePolicy:
-      "Your Brand DNA, products catalog, documents, projects, and delivered Studio files stay intact.",
+    features: ["Historical archive access preserved"],
+    studioServicesNote: "Legacy brand plans are retired.",
+    downgradePolicy: "Preserves historical records.",
   },
   {
     plan: "brand_pro",
     identityType: "brand",
     tier: "pro",
-    availability: "active",
-    purchasable: true,
-    name: "Brand Pro",
+    availability: "legacy",
+    purchasable: false,
+    name: "Brand Pro (Legacy)",
     label: "Brand Pro",
-    tagline: "Full creative department infrastructure with multi-collaborator governance and priority studio ops.",
-    audienceDescription: "For brands operating as a coordinated creative department across campaigns, moments, and launches.",
+    tagline: "Retired legacy brand workspace record.",
+    audienceDescription: "Retained strictly for historical record integrity.",
     pricing: { monthlyUSD: 49, annualUSD: 490, monthlyNGN: 65000, annualNGN: 650000 },
     storageMB: 51200,
     generations: 1000,
     exports: 1000,
     productionRequests: 100,
     revisions: 5,
+    contentStudioMonthlyLimit: 0,
     capabilities: BRAND_PRO_CAPABILITIES,
-    features: [
-      "50 GB central Brand Library & versioned visual kits",
-      "Multi-collaborator workspace roles, review links & Brand Kits",
-      "Advanced Brand Documents (media kits, pitch decks, launch briefs)",
-      "5 structured revision rounds & priority KeedoHub Studio turnaround",
-      "Brand Creative Brain strategic advisory grounded in your Brand DNA",
-    ],
-    studioServicesNote:
-      "Includes full creative ops infrastructure, governance, and priority producer intake. Individual Studio production deliverables are quoted per brief.",
-    downgradePolicy:
-      "When downgrading, all Brand DNA, moments, products, and past Studio deliverables remain accessible with zero data loss.",
+    features: ["Historical archive access preserved"],
+    studioServicesNote: "Legacy brand plans are retired.",
+    downgradePolicy: "Preserves historical records.",
   },
   {
     plan: "team",
@@ -294,7 +512,8 @@ export const BASE_MEMBERSHIP_CATALOG: CatalogPlanDefinition[] = [
     exports: 5000,
     productionRequests: 500,
     revisions: 8,
-    capabilities: [...BRAND_PRO_CAPABILITIES, ...ARTIST_PRO_CAPABILITIES],
+    contentStudioMonthlyLimit: 250,
+    capabilities: [...BRAND_PRO_CAPABILITIES, ...ARTIST_PREMIER_CAPABILITIES],
     features: ["Multi-seat governance", "Approval routing templates", "200 GB pooled library"],
     studioServicesNote: "Coming soon — contact KeedoHub Ops for pilot availability.",
     downgradePolicy: "Preserves workspace data.",
@@ -315,7 +534,8 @@ export const BASE_MEMBERSHIP_CATALOG: CatalogPlanDefinition[] = [
     exports: 20000,
     productionRequests: 2000,
     revisions: 10,
-    capabilities: [...BRAND_PRO_CAPABILITIES, ...ARTIST_PRO_CAPABILITIES],
+    contentStudioMonthlyLimit: 500,
+    capabilities: [...BRAND_PRO_CAPABILITIES, ...ARTIST_PREMIER_CAPABILITIES],
     features: ["Client sub-workspaces", "Dedicated producer pods", "500 GB library"],
     studioServicesNote: "Coming soon — contact KeedoHub Ops for multi-client onboarding.",
     downgradePolicy: "Preserves workspace data.",
@@ -336,7 +556,8 @@ export const BASE_MEMBERSHIP_CATALOG: CatalogPlanDefinition[] = [
     exports: 20000,
     productionRequests: 2000,
     revisions: 10,
-    capabilities: ARTIST_PRO_CAPABILITIES,
+    contentStudioMonthlyLimit: 500,
+    capabilities: ARTIST_PREMIER_CAPABILITIES,
     features: ["Roster release calendar", "Label A&R oversight", "500 GB catalog vault"],
     studioServicesNote: "Coming soon — contact KeedoHub Ops for roster pilots.",
     downgradePolicy: "Preserves workspace data.",
@@ -357,7 +578,8 @@ export const BASE_MEMBERSHIP_CATALOG: CatalogPlanDefinition[] = [
     exports: 100000,
     productionRequests: 10000,
     revisions: 15,
-    capabilities: [...BRAND_PRO_CAPABILITIES, ...ARTIST_PRO_CAPABILITIES],
+    contentStudioMonthlyLimit: 1000,
+    capabilities: [...BRAND_PRO_CAPABILITIES, ...ARTIST_PREMIER_CAPABILITIES],
     features: ["Custom SAML/SSO", "Dedicated creative director", "2 TB asset archive"],
     studioServicesNote: "Coming soon — custom commercial terms via KeedoHub Ops.",
     downgradePolicy: "Preserves workspace data.",
@@ -376,18 +598,35 @@ export function buildMergedPlanCatalog(
   const merged = BASE_MEMBERSHIP_CATALOG.map((base) => {
     const override = byPlan.get(base.plan);
     const pricingOverride = (override as any)?.pricing as Partial<PlanPricingSpec> | undefined;
+    const csLimit = (override as any)?.contentStudioMonthlyLimit;
     return {
       ...base,
       label: override?.label || base.label,
       tagline: override?.blurb || base.tagline,
-      storageMB: typeof override?.storageMB === "number" && override.storageMB > 0 ? override.storageMB : base.storageMB,
-      generations: typeof override?.generations === "number" && override.generations >= 0 ? override.generations : base.generations,
-      exports: typeof override?.exports === "number" && override.exports >= 0 ? override.exports : base.exports,
+      storageMB:
+        typeof override?.storageMB === "number" && override.storageMB > 0
+          ? override.storageMB
+          : base.storageMB,
+      generations:
+        typeof override?.generations === "number" && override.generations >= 0
+          ? override.generations
+          : base.generations,
+      exports:
+        typeof override?.exports === "number" && override.exports >= 0
+          ? override.exports
+          : base.exports,
       productionRequests:
         typeof override?.productionRequests === "number" && override.productionRequests > 0
           ? override.productionRequests
           : base.productionRequests,
-      revisions: typeof override?.revisions === "number" && override.revisions > 0 ? override.revisions : base.revisions,
+      revisions:
+        typeof override?.revisions === "number" && override.revisions > 0
+          ? override.revisions
+          : base.revisions,
+      contentStudioMonthlyLimit:
+        typeof csLimit === "number" && Number.isFinite(csLimit) && csLimit >= 0
+          ? Math.round(csLimit)
+          : base.contentStudioMonthlyLimit,
       pricing: {
         monthlyUSD:
           typeof pricingOverride?.monthlyUSD === "number" && pricingOverride.monthlyUSD >= 0
@@ -413,16 +652,27 @@ export function buildMergedPlanCatalog(
   return merged.filter((item) => item.identityType === identityFilter || item.identityType === "shared");
 }
 
-export function getDefaultCanonicalPlan(identity: IdentityType, tier: "free" | "pro"): CanonicalPlanCode {
+export function getDefaultCanonicalPlan(identity: IdentityType, tier: MembershipTier): CanonicalPlanCode {
   if (identity === "brand") {
-    return tier === "pro" ? "brand_pro" : "brand_free";
+    return tier === "free" ? "brand_free" : "brand_pro";
   }
+  if (tier === "premier") return "artist_premier";
   return tier === "pro" ? "artist_pro" : "artist_free";
+}
+
+export function tierFromPlanCode(planCode: string | undefined): MembershipTier {
+  if (planCode === "artist_premier") return "premier";
+  if (planCode === "artist_pro" || planCode === "brand_pro") return "pro";
+  return "free";
+}
+
+export function isPaidPlanCode(planCode: string | undefined): boolean {
+  return planCode === "artist_pro" || planCode === "artist_premier" || planCode === "brand_pro";
 }
 
 export function isPlanValidForIdentity(planCode: string, identity: IdentityType): planCode is CanonicalPlanCode {
   if (identity === "artist") {
-    return planCode === "artist_free" || planCode === "artist_pro";
+    return planCode === "artist_free" || planCode === "artist_pro" || planCode === "artist_premier";
   }
   return planCode === "brand_free" || planCode === "brand_pro";
 }
@@ -460,112 +710,143 @@ export function evaluateSubscriptionEntitlementState(params: {
   const identity: IdentityType = params.identityType === "brand" ? "brand" : "artist";
   const freePlan = getDefaultCanonicalPlan(identity, "free");
   const proPlan = getDefaultCanonicalPlan(identity, "pro");
+  const premierPlan: CanonicalPlanCode | undefined = identity === "artist" ? "artist_premier" : undefined;
   const catalog = buildMergedPlanCatalog(params.platformPlanConfigs);
 
   const sub = params.subscription;
-  let effectiveTier: "free" | "pro" = "free";
+  let effectiveTier: MembershipTier = "free";
   let effectiveStatus: SubscriptionStatus = "inactive";
   let inGracePeriod = false;
-  let entitlementReason = "Active on Starter (Free) infrastructure plan.";
+  let entitlementReason =
+    identity === "artist"
+      ? "Legacy workspace access active. Choose Artist Pro or Artist Premier to unlock full Creative Studio capacity."
+      : "Legacy brand workspace record preserved.";
   let renewalSummary = "No paid billing cycle active.";
   let nextStatusIfExpired: SubscriptionStatus | undefined;
+
+  const subPaidTier = (s: CanonicalSubscriptionRecord): MembershipTier => {
+    if (s.tier === "premier" || s.planCode === "artist_premier") {
+      return identity === "artist" ? "premier" : "pro";
+    }
+    if (s.tier === "pro" || s.planCode === "artist_pro" || s.planCode === "brand_pro") {
+      return "pro";
+    }
+    return "free";
+  };
 
   if (sub) {
     effectiveStatus = sub.status;
     const override = sub.manualOverride;
     const overrideActive =
       override &&
-      override.tier === "pro" &&
+      (override.tier === "pro" || override.tier === "premier") &&
       (!override.expiresAt || new Date(override.expiresAt).getTime() > nowMs);
 
     if (sub.status === "suspended") {
       effectiveTier = "free";
-      entitlementReason = "Paid subscription is suspended; workspace safely runs on Starter allowances with all data preserved.";
+      entitlementReason =
+        "Paid subscription is suspended; workspace preserves all data with restricted access until resolved.";
       renewalSummary = "Suspended by billing/admin action.";
     } else if (sub.status === "refunded") {
       effectiveTier = "free";
-      entitlementReason = "Transaction was refunded; Pro entitlements were revoked and workspace assets remain safe.";
+      entitlementReason =
+        "Transaction was refunded; paid entitlements were revoked and workspace assets remain safe.";
       renewalSummary = "Refunded — no active paid cycle.";
     } else if (overrideActive) {
-      effectiveTier = "pro";
-      entitlementReason = `Pro access granted by audited admin override (${override!.reason}).`;
+      effectiveTier = override!.tier === "premier" && identity === "artist" ? "premier" : "pro";
+      entitlementReason = `${effectiveTier === "premier" ? "Premier" : "Pro"} access granted by audited admin override (${override!.reason}).`;
       renewalSummary = override!.expiresAt
         ? `Manual override active until ${override!.expiresAt.slice(0, 10)}.`
         : "Manual override active (no expiration set).";
     } else if (sub.status === "active") {
       const periodEndMs = sub.currentPeriodEnd ? new Date(sub.currentPeriodEnd).getTime() : Infinity;
       if (periodEndMs > nowMs) {
-        effectiveTier = sub.tier === "pro" ? "pro" : "free";
-        entitlementReason = effectiveTier === "pro"
-          ? "Active verified Pro subscription."
-          : "Active on Starter (Free) plan.";
-        renewalSummary = sub.cancelAtPeriodEnd && sub.currentPeriodEnd
-          ? `Scheduled to downgrade at period end (${sub.currentPeriodEnd.slice(0, 10)}).`
-          : sub.currentPeriodEnd
-          ? `Active through ${sub.currentPeriodEnd.slice(0, 10)}.`
-          : "Active subscription.";
+        effectiveTier = subPaidTier(sub);
+        entitlementReason =
+          effectiveTier === "premier"
+            ? "Active verified Artist Premier subscription."
+            : effectiveTier === "pro"
+            ? "Active verified Pro subscription."
+            : "Historical free workspace record preserved.";
+        renewalSummary =
+          sub.cancelAtPeriodEnd && sub.currentPeriodEnd
+            ? `Scheduled to end at period close (${sub.currentPeriodEnd.slice(0, 10)}).`
+            : sub.currentPeriodEnd
+            ? `Active through ${sub.currentPeriodEnd.slice(0, 10)}.`
+            : "Active subscription.";
       } else {
         effectiveTier = "free";
         effectiveStatus = "expired";
         nextStatusIfExpired = "expired";
-        entitlementReason = "Billing period ended without renewal verification; downgraded safely to Starter allowances.";
+        entitlementReason =
+          "Billing period ended without renewal verification; paid features paused safely while all data remains intact.";
         renewalSummary = `Expired on ${sub.currentPeriodEnd?.slice(0, 10) || "period end"}.`;
       }
     } else if (sub.status === "grace_period") {
       const graceEndMs = sub.gracePeriodEndsAt ? new Date(sub.gracePeriodEndsAt).getTime() : 0;
-      if (graceEndMs > nowMs && sub.tier === "pro") {
-        effectiveTier = "pro";
+      const paidTier = subPaidTier(sub);
+      if (graceEndMs > nowMs && paidTier !== "free") {
+        effectiveTier = paidTier;
         inGracePeriod = true;
-        entitlementReason = "Renewal payment requires attention — Pro access remains active during your grace window.";
+        entitlementReason = `Renewal payment requires attention — ${paidTier === "premier" ? "Premier" : "Pro"} access remains active during your grace window.`;
         renewalSummary = `Grace window ends ${sub.gracePeriodEndsAt!.slice(0, 10)}. Verify payment to prevent pause.`;
       } else {
         effectiveTier = "free";
         effectiveStatus = "expired";
         nextStatusIfExpired = "expired";
-        entitlementReason = "Grace period ended; workspace reverted to Starter allowances without losing files or briefs.";
+        entitlementReason =
+          "Grace period ended; paid features paused safely without losing files or briefs.";
         renewalSummary = "Grace window expired.";
       }
     } else if (sub.status === "cancelled") {
       const periodEndMs = sub.currentPeriodEnd ? new Date(sub.currentPeriodEnd).getTime() : 0;
-      if (sub.cancelAtPeriodEnd && periodEndMs > nowMs && sub.tier === "pro") {
-        effectiveTier = "pro";
-        entitlementReason = "Cancellation scheduled; Pro entitlements remain active until the paid period finishes.";
-        renewalSummary = `Access continues until ${sub.currentPeriodEnd!.slice(0, 10)}, then switches to Starter.`;
+      const paidTier = subPaidTier(sub);
+      if (sub.cancelAtPeriodEnd && periodEndMs > nowMs && paidTier !== "free") {
+        effectiveTier = paidTier;
+        entitlementReason = `Cancellation scheduled; ${paidTier === "premier" ? "Premier" : "Pro"} entitlements remain active until the paid period finishes.`;
+        renewalSummary = `Access continues until ${sub.currentPeriodEnd!.slice(0, 10)}.`;
       } else {
         effectiveTier = "free";
-        entitlementReason = "Subscription cancelled; Starter plan active with all projects and files preserved.";
+        entitlementReason =
+          "Subscription cancelled; all releases, files, and Artist DNA remain safely preserved.";
         renewalSummary = sub.cancelledAt ? `Cancelled on ${sub.cancelledAt.slice(0, 10)}.` : "Cancelled.";
       }
     } else if (sub.status === "past_due") {
       const graceEndMs = sub.gracePeriodEndsAt ? new Date(sub.gracePeriodEndsAt).getTime() : 0;
-      if (graceEndMs > nowMs && sub.tier === "pro") {
-        effectiveTier = "pro";
+      const paidTier = subPaidTier(sub);
+      if (graceEndMs > nowMs && paidTier !== "free") {
+        effectiveTier = paidTier;
         inGracePeriod = true;
         entitlementReason = "Payment is past due — temporary grace coverage active.";
         renewalSummary = `Complete payment verification before ${sub.gracePeriodEndsAt!.slice(0, 10)}.`;
       } else {
         effectiveTier = "free";
-        entitlementReason = "Payment past due — Pro features paused until payment is verified. Your data stays safe.";
-        renewalSummary = "Payment required to restore Pro access.";
+        entitlementReason =
+          "Payment past due — paid features paused until payment is verified. Your data stays safe.";
+        renewalSummary = "Payment required to restore access.";
       }
     } else if (sub.status === "pending") {
       effectiveTier = "free";
-      entitlementReason = "Checkout is pending provider verification; Starter plan remains active until confirmed.";
+      entitlementReason = "Checkout is pending provider verification; paid features unlock once confirmed.";
       renewalSummary = "Awaiting payment verification.";
     } else {
       effectiveTier = "free";
-      entitlementReason = "Subscription expired or inactive; Starter plan active.";
+      entitlementReason = "Subscription expired or inactive; all workspace data remains preserved.";
       renewalSummary = "No active paid period.";
     }
+  } else if (params.legacyMembershipTier === "premier" && identity === "artist") {
+    effectiveTier = "premier";
+    effectiveStatus = "active";
+    entitlementReason = "Active Artist Premier entitlement.";
+    renewalSummary = "Server-managed Premier tier active.";
   } else if (params.legacyMembershipTier === "pro") {
-    // Legacy workspace.settings.membershipTier === "pro" compatibility (e.g. direct admin/legacy workspaces prior to migration)
     effectiveTier = "pro";
     effectiveStatus = "active";
     entitlementReason = "Active Pro entitlement.";
     renewalSummary = "Server-managed Pro tier active.";
   }
 
-  const effectivePlanCode = effectiveTier === "pro" ? proPlan : freePlan;
+  const effectivePlanCode = getDefaultCanonicalPlan(identity, effectiveTier);
   const planSpec = catalog.find((p) => p.plan === effectivePlanCode) || catalog[0];
 
   return {
@@ -573,10 +854,11 @@ export function evaluateSubscriptionEntitlementState(params: {
     identityType: identity,
     freePlanCode: freePlan,
     proPlanCode: proPlan,
+    ...(premierPlan ? { premierPlanCode: premierPlan } : {}),
     effectivePlanCode,
     effectiveTier,
     subscriptionStatus: effectiveStatus,
-    hasPaidEntitlement: effectiveTier === "pro",
+    hasPaidEntitlement: effectiveTier === "pro" || effectiveTier === "premier",
     inGracePeriod,
     cancelAtPeriodEnd: Boolean(sub?.cancelAtPeriodEnd),
     currentPeriodEnd: sub?.currentPeriodEnd,
@@ -589,6 +871,7 @@ export function evaluateSubscriptionEntitlementState(params: {
       exports: planSpec.exports,
       productionRequests: planSpec.productionRequests,
       revisions: planSpec.revisions,
+      contentStudioMonthlyLimit: planSpec.contentStudioMonthlyLimit,
     },
     entitlementReason,
     renewalSummary,
@@ -631,10 +914,19 @@ export function sanitizePlanConfigUpdates(
     if (!prev && !BASE_MEMBERSHIP_CATALOG.some((c) => c.plan === planKey)) continue;
 
     const base = BASE_MEMBERSHIP_CATALOG.find((c) => c.plan === planKey);
-    const nextRecord: ProductionPlanConfigRecord & { pricing?: Partial<PlanPricingSpec> } = {
+    const nextRecord: ProductionPlanConfigRecord & {
+      pricing?: Partial<PlanPricingSpec>;
+      contentStudioMonthlyLimit?: number;
+    } = {
       plan: planKey,
-      label: typeof raw.label === "string" && raw.label.trim() ? raw.label.trim().slice(0, 80) : prev?.label || base?.label || planKey,
-      blurb: typeof raw.blurb === "string" ? raw.blurb.trim().slice(0, 280) : prev?.blurb || base?.tagline || "",
+      label:
+        typeof raw.label === "string" && raw.label.trim()
+          ? raw.label.trim().slice(0, 80)
+          : prev?.label || base?.label || planKey,
+      blurb:
+        typeof raw.blurb === "string"
+          ? raw.blurb.trim().slice(0, 280)
+          : prev?.blurb || base?.tagline || "",
       storageMB:
         typeof raw.storageMB === "number" && Number.isFinite(raw.storageMB) && raw.storageMB >= 100
           ? Math.round(raw.storageMB)
@@ -648,7 +940,9 @@ export function sanitizePlanConfigUpdates(
           ? Math.round(raw.exports)
           : prev?.exports || base?.exports || 20,
       productionRequests:
-        typeof raw.productionRequests === "number" && Number.isFinite(raw.productionRequests) && raw.productionRequests >= 1
+        typeof raw.productionRequests === "number" &&
+        Number.isFinite(raw.productionRequests) &&
+        raw.productionRequests >= 1
           ? Math.round(raw.productionRequests)
           : prev?.productionRequests || base?.productionRequests || 3,
       revisions:
@@ -660,14 +954,40 @@ export function sanitizePlanConfigUpdates(
         : prev?.capabilities || [],
     };
 
+    if (
+      typeof raw.contentStudioMonthlyLimit === "number" &&
+      Number.isFinite(raw.contentStudioMonthlyLimit) &&
+      raw.contentStudioMonthlyLimit >= 0
+    ) {
+      nextRecord.contentStudioMonthlyLimit = Math.round(raw.contentStudioMonthlyLimit);
+    } else if (typeof (prev as any)?.contentStudioMonthlyLimit === "number") {
+      nextRecord.contentStudioMonthlyLimit = (prev as any).contentStudioMonthlyLimit;
+    } else if (base) {
+      nextRecord.contentStudioMonthlyLimit = base.contentStudioMonthlyLimit;
+    }
+
     if (raw.pricing && typeof raw.pricing === "object") {
       const p = raw.pricing as Record<string, unknown>;
-      const prevP = (prev as any)?.pricing || base?.pricing || { monthlyUSD: 0, annualUSD: 0, monthlyNGN: 0, annualNGN: 0 };
+      const prevP =
+        (prev as any)?.pricing ||
+        base?.pricing || { monthlyUSD: 0, annualUSD: 0, monthlyNGN: 0, annualNGN: 0 };
       nextRecord.pricing = {
-        monthlyUSD: typeof p.monthlyUSD === "number" && p.monthlyUSD >= 0 ? Number(p.monthlyUSD) : prevP.monthlyUSD,
-        annualUSD: typeof p.annualUSD === "number" && p.annualUSD >= 0 ? Number(p.annualUSD) : prevP.annualUSD,
-        monthlyNGN: typeof p.monthlyNGN === "number" && p.monthlyNGN >= 0 ? Number(p.monthlyNGN) : prevP.monthlyNGN,
-        annualNGN: typeof p.annualNGN === "number" && p.annualNGN >= 0 ? Number(p.annualNGN) : prevP.annualNGN,
+        monthlyUSD:
+          typeof p.monthlyUSD === "number" && p.monthlyUSD >= 0
+            ? Math.round(p.monthlyUSD * 100) / 100
+            : prevP.monthlyUSD,
+        annualUSD:
+          typeof p.annualUSD === "number" && p.annualUSD >= 0
+            ? Math.round(p.annualUSD * 100) / 100
+            : prevP.annualUSD,
+        monthlyNGN:
+          typeof p.monthlyNGN === "number" && p.monthlyNGN >= 0
+            ? Math.round(p.monthlyNGN)
+            : prevP.monthlyNGN,
+        annualNGN:
+          typeof p.annualNGN === "number" && p.annualNGN >= 0
+            ? Math.round(p.annualNGN)
+            : prevP.annualNGN,
       };
     } else if ((prev as any)?.pricing) {
       nextRecord.pricing = (prev as any).pricing;
@@ -677,3 +997,98 @@ export function sanitizePlanConfigUpdates(
   }
   return Array.from(map.values());
 }
+
+export interface ReleaseCampaignAccessResult {
+  unlocked: boolean;
+  reason:
+    | "demo_sandbox"
+    | "active_activation"
+    | "admin_granted"
+    | "legacy_delivered"
+    | "refunded"
+    | "pending_payment"
+    | "activation_required";
+  statusLabel: string;
+}
+
+/**
+ * Single source of truth for whether a release's full-resolution campaign kit
+ * assets and downloads are unlocked for the artist workspace.
+ *
+ * - Demo sandbox releases (`ws_demo_*` or `demo_sandbox`) are unlocked inside the isolated demo.
+ * - Paid one-time release activations (`active`) and audited Admin grants (`admin_granted`) unlock the kit.
+ * - Refunded activations (`refunded`) always lock the kit immediately, even if legacy deliverables exist.
+ * - Legacy/Admin-approved & delivered campaign packages remain unlocked unless explicitly refunded.
+ */
+export function evaluateReleaseCampaignAccess(params: {
+  workspaceId: string;
+  release: {
+    campaignActivation?: { status?: string } | null;
+    campaignPackage?: {
+      status?: string;
+      deliverables?: Array<{ approvalStatus?: string }>;
+      promoPack?: { posts?: Array<{ approvalStatus?: string }> };
+    } | null;
+  } | null | undefined;
+}): ReleaseCampaignAccessResult {
+  const { workspaceId, release } = params;
+  const activationStatus = release?.campaignActivation?.status;
+
+  if (activationStatus === "refunded") {
+    return {
+      unlocked: false,
+      reason: "refunded",
+      statusLabel: "Activation Refunded",
+    };
+  }
+  if (activationStatus === "demo_sandbox" || workspaceId.startsWith("ws_demo_")) {
+    return {
+      unlocked: true,
+      reason: "demo_sandbox",
+      statusLabel: "Demo Sandbox Preview",
+    };
+  }
+  if (activationStatus === "admin_granted") {
+    return {
+      unlocked: true,
+      reason: "admin_granted",
+      statusLabel: "Admin Granted",
+    };
+  }
+  if (activationStatus === "active") {
+    return {
+      unlocked: true,
+      reason: "active_activation",
+      statusLabel: "Campaign Activated",
+    };
+  }
+  if (activationStatus === "pending_payment") {
+    return {
+      unlocked: false,
+      reason: "pending_payment",
+      statusLabel: "Payment Pending",
+    };
+  }
+
+  const pkg = release?.campaignPackage;
+  const hasDeliveredLegacy = pkg?.status === "delivered";
+  const hasApprovedDeliverable =
+    Array.isArray(pkg?.deliverables) && pkg!.deliverables.some((d) => d?.approvalStatus === "approved");
+  const hasApprovedPromo =
+    Array.isArray(pkg?.promoPack?.posts) && pkg!.promoPack!.posts.some((p) => p?.approvalStatus === "approved");
+
+  if (hasDeliveredLegacy || hasApprovedDeliverable || hasApprovedPromo) {
+    return {
+      unlocked: true,
+      reason: "legacy_delivered",
+      statusLabel: "Approved & Delivered",
+    };
+  }
+
+  return {
+    unlocked: false,
+    reason: "activation_required",
+    statusLabel: "Activation Required",
+  };
+}
+

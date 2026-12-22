@@ -1,11 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
-  CheckCircle2,
-  ChevronDown,
-  ChevronRight,
-  Clock,
+  Check,
+  Copy,
+  Disc3,
   Download,
+  Edit3,
   ExternalLink,
   Eye,
   FileCheck2,
@@ -13,8 +13,12 @@ import {
   FileText,
   Lock,
   Printer,
+  RefreshCw,
+  Search,
   Send,
   ShieldCheck,
+  Sparkles,
+  User,
   X,
 } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
@@ -26,100 +30,57 @@ import {
 } from "../../data/businessDocuments";
 import {
   DocumentIdentityContextDto,
+  DocumentReleaseSummaryDto,
   DocumentRequestDto,
   GeneratedDocumentDto,
   api,
 } from "../../services/api";
 import { DocumentRenderer } from "../documents/DocumentRenderer";
+import { ARTIST_EPK_PAGES } from "../documents/ArtistEpkPublication";
+import { RELEASE_EPK_PAGES } from "../documents/ReleaseEpkPublication";
 import {
   downloadAuthorizedDocumentHtmlFile,
   exportAuthorizedDocumentPdf,
+  exportGeneratedDocumentPdf,
   printAuthorizedDocumentById,
 } from "../../utils/documentExport";
 import { DocumentsGallerySkeleton } from "../skeletons/ModuleSkeletons";
 
-type ArtistDocCategory = "contracts_rights" | "press_kits";
+type PrimaryDestination = "artist_identity" | "release_press_kits";
+type StatusFilter = "all" | "ready" | "needs_details" | "update_available";
 
-const ARTIST_DOC_CATEGORIES: Array<{
-  id: ArtistDocCategory;
+const DESTINATIONS: Array<{
+  id: PrimaryDestination;
+  eyebrow: string;
   label: string;
   description: string;
+  scope: "evergreen" | "release_specific";
 }> = [
   {
-    id: "contracts_rights",
-    label: "Contracts & Rights",
-    description: "Agreements, split sheets, clearances and rights documents.",
+    id: "artist_identity",
+    eyebrow: "Lifetime · Artist DNA",
+    label: "Artist Identity",
+    description:
+      "Career EPK, biography, booking profile and standing agreements synced from Artist DNA.",
+    scope: "evergreen",
   },
   {
-    id: "press_kits",
-    label: "Press Kits",
-    description: "Artist bios, press sheets and release pitch materials.",
+    id: "release_press_kits",
+    eyebrow: "Release-Specific",
+    label: "Release Press Kits",
+    description:
+      "Release EPK, official press release and credits sheet tied strictly to one release.",
+    scope: "release_specific",
   },
 ];
 
-function mapTemplateToDocGroup(
-  tplOrMeta?:
-    | Pick<BusinessDocumentTemplate, "id" | "name" | "category" | "documentType">
-    | { id?: string; name?: string; category?: string; documentType?: string }
-): ArtistDocCategory {
-  const id = String(tplOrMeta?.id || "").toLowerCase();
-  const name = String(tplOrMeta?.name || "").toLowerCase();
-  const docType = String(tplOrMeta?.documentType || "").toLowerCase();
-  const cat = String(tplOrMeta?.category || "").toLowerCase();
-
-  if (
-    id.includes("press") ||
-    id.includes("epk") ||
-    id.includes("bio") ||
-    id.includes("pitch") ||
-    id.includes("one-sheet") ||
-    name.includes("press") ||
-    name.includes("epk") ||
-    name.includes("bio") ||
-    name.includes("one-sheet") ||
-    name.includes("pitch")
-  ) {
-    return "press_kits";
-  }
-
-  if (
-    id.includes("collaboration") ||
-    id.includes("tour-rider") ||
-    id.includes("split") ||
-    id.includes("management") ||
-    id.includes("performance") ||
-    id.includes("booking") ||
-    name.includes("clearance") ||
-    name.includes("rights") ||
-    name.includes("rider") ||
-    name.includes("license") ||
-    name.includes("split") ||
-    name.includes("agreement") ||
-    name.includes("contract") ||
-    docType === "nda" ||
-    docType === "delivery-note" ||
-    docType === "split-sheet" ||
-    docType === "contract" ||
-    docType === "service-agreement" ||
-    docType === "booking-agreement" ||
-    docType === "proposal" ||
-    cat === "legal" ||
-    cat === "sales" ||
-    cat === "finance"
-  ) {
-    return "contracts_rights";
-  }
-
-  return "press_kits";
+function isEditorialInstantDoc(tpl: BusinessDocumentTemplate): boolean {
+  return tpl.requiresApproval === false;
 }
 
-function getArtistCategoryLabel(group: ArtistDocCategory): string {
-  return group === "contracts_rights" ? "Contracts & Rights" : "Press Kits";
-}
-
-function getCleanRequestStatus(status: string): { label: string; cls: string } {
+function getRequestStatusLabel(status: string): { label: string; cls: string } {
   if (status === "needs_information") {
-    return { label: "Needs Details", cls: "text-amber-500" };
+    return { label: "Needs Details", cls: "text-amber-400" };
   }
   if (status === "rejected" || status === "cancelled") {
     return { label: "Closed", cls: "text-[var(--bento-muted)]" };
@@ -141,180 +102,345 @@ export function DocumentsHub({
   const [templates, setTemplates] = useState<BusinessDocumentTemplate[]>([]);
   const [requests, setRequests] = useState<DocumentRequestDto[]>([]);
   const [generatedDocs, setGeneratedDocs] = useState<GeneratedDocumentDto[]>([]);
-  const [legacyDocs, setLegacyDocs] = useState<any[]>([]);
+  const [releasesSummary, setReleasesSummary] = useState<DocumentReleaseSummaryDto[]>([]);
   const [identityContext, setIdentityContext] =
     useState<DocumentIdentityContextDto | null>(null);
-  const [serverTier, setServerTier] = useState<"free" | "pro">(
-    membershipTier === "pro" ? "pro" : "free"
+  const [serverTier, setServerTier] = useState<"free" | "pro" | "premier">(
+    membershipTier === "premier" ? "premier" : membershipTier === "pro" ? "pro" : "free"
   );
   const [loading, setLoading] = useState(true);
 
-  const [categoryFilter, setCategoryFilter] = useState<ArtistDocCategory | null>(null);
-  const [showPrefilledFields, setShowPrefilledFields] = useState(false);
+  const [destination, setDestination] = useState<PrimaryDestination>("artist_identity");
+  const [selectedReleaseId, setSelectedReleaseId] = useState<string>("");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
 
-  // Collapsible disclosure state
-  const [openActiveRequests, setOpenActiveRequests] = useState(true);
-  const [openReadyDocs, setOpenReadyDocs] = useState(true);
-  const [openLibrary, setOpenLibrary] = useState(true);
-  const [openPastRequests, setOpenPastRequests] = useState(false);
-
-  // Inspect & Request modal state
+  // Legal/approval request modal
   const [inspectTemplate, setInspectTemplate] =
     useState<BusinessDocumentTemplate | null>(null);
-  const [selectedReleaseId, setSelectedReleaseId] = useState<string>("");
   const [fieldValues, setFieldValues] = useState<Record<string, string>>({});
   const [requestDetails, setRequestDetails] = useState("");
+  const [showPrefilledFields, setShowPrefilledFields] = useState(false);
   const [isSubmittingRequest, setIsSubmittingRequest] = useState(false);
 
-  // Request clarification reply state
+  // Request clarification reply
   const [clarifyingReqId, setClarifyingReqId] = useState<string | null>(null);
   const [clarifyReply, setClarifyReply] = useState("");
   const [isUpdatingReq, setIsUpdatingReq] = useState(false);
 
-  // Authorized Approved Document Modal
-  const [activeGeneratedDoc, setActiveGeneratedDoc] =
-    useState<GeneratedDocumentDto | null>(null);
+  // Flagship Studio Viewer / Editor Modal
+  const [studioDoc, setStudioDoc] = useState<GeneratedDocumentDto | null>(null);
+  const [studioPage, setStudioPage] = useState<number | "all">("all");
+  const [showEditDrawer, setShowEditDrawer] = useState(false);
+  const [editDraft, setEditDraft] = useState<Record<string, string>>({});
+  const [isGeneratingId, setIsGeneratingId] = useState<string | null>(null);
+  const [isSavingDoc, setIsSavingDoc] = useState(false);
+  const [isRefreshingDoc, setIsRefreshingDoc] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
+  const [copiedSummary, setCopiedSummary] = useState(false);
   const authorizedPrintRef = useRef<HTMLDivElement | null>(null);
 
-  const loadWorkspaceCatalog = useCallback(async () => {
-    if (!activeWorkspace?.id || !token) return;
-    setLoading(true);
-    try {
-      const res = await api.documentStudio.getWorkspaceCatalog(activeWorkspace.id);
-      setTemplates(res.templates || []);
-      setRequests(res.requests || []);
-      setGeneratedDocs(res.generatedDocuments || []);
-      setLegacyDocs(res.legacyBusinessDocuments || []);
-      setIdentityContext(res.identityContext || null);
-      if (res.eligibility?.effectiveTier) {
-        setServerTier(res.eligibility.effectiveTier);
-      }
-    } catch (err: any) {
-      onNotify(
-        err?.message || "Failed to load workspace document library.",
-        "error"
-      );
-    } finally {
-      setLoading(false);
+  const activeReleasesList = useMemo(() => {
+    if (releasesSummary.length > 0) return releasesSummary;
+    return releases
+      .filter((r) => !r.archived && r.status !== "cancelled")
+      .map((r) => ({
+        id: r.id,
+        title: r.title,
+        artistName: identityContext?.displayName || "",
+        releaseType: r.releaseType || "Release",
+        releaseDate: r.releaseDate || "",
+        status: r.status || "draft",
+        hasCover: Boolean(r.coverUrl),
+        trackCount: Array.isArray(r.tracks) ? r.tracks.length : 0,
+      }));
+  }, [releasesSummary, releases, identityContext?.displayName]);
+
+  const effectiveReleaseId = useMemo(() => {
+    if (selectedReleaseId && activeReleasesList.some((r) => r.id === selectedReleaseId)) {
+      return selectedReleaseId;
     }
-  }, [activeWorkspace?.id, token, onNotify]);
+    if (activeRelease && activeReleasesList.some((r) => r.id === activeRelease.id)) {
+      return activeRelease.id;
+    }
+    return activeReleasesList[0]?.id || "";
+  }, [selectedReleaseId, activeRelease, activeReleasesList]);
+
+  const loadWorkspaceCatalog = useCallback(
+    async (releaseOverride?: string) => {
+      if (!activeWorkspace?.id || !token) return;
+      setLoading(true);
+      try {
+        const res = await api.documentStudio.getWorkspaceCatalog(
+          activeWorkspace.id,
+          releaseOverride || undefined
+        );
+        setTemplates(res.templates || []);
+        setRequests(res.requests || []);
+        setGeneratedDocs(res.generatedDocuments || []);
+        setIdentityContext(res.identityContext || null);
+        if (Array.isArray(res.releasesSummary)) {
+          setReleasesSummary(res.releasesSummary);
+        }
+        if (res.eligibility?.effectiveTier) {
+          setServerTier(res.eligibility.effectiveTier);
+        }
+      } catch (err: any) {
+        onNotify(err?.message || "Failed to load Document Centre.", "error");
+      } finally {
+        setLoading(false);
+      }
+    },
+    [activeWorkspace?.id, token, onNotify]
+  );
 
   useEffect(() => {
-    loadWorkspaceCatalog();
-  }, [loadWorkspaceCatalog]);
+    void loadWorkspaceCatalog(
+      destination === "release_press_kits" && effectiveReleaseId
+        ? effectiveReleaseId
+        : undefined
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeWorkspace?.id, token, destination, effectiveReleaseId]);
 
-  const templateById = useMemo(() => {
-    const map = new Map<string, BusinessDocumentTemplate>();
-    for (const tpl of templates) {
-      map.set(tpl.id, tpl);
-    }
-    return map;
-  }, [templates]);
+  const tier: "free" | "pro" | "premier" =
+    serverTier ||
+    (membershipTier === "premier"
+      ? "premier"
+      : membershipTier === "pro"
+      ? "pro"
+      : "free");
 
-  const matchesCategory = useCallback(
-    (
-      meta?:
-        | Pick<BusinessDocumentTemplate, "id" | "name" | "category" | "documentType">
-        | { id?: string; name?: string; category?: string; documentType?: string }
-    ) => {
-      if (!categoryFilter) return true;
-      return mapTemplateToDocGroup(meta) === categoryFilter;
+  const selectedReleaseObj = useMemo(
+    () => activeReleasesList.find((r) => r.id === effectiveReleaseId) || null,
+    [activeReleasesList, effectiveReleaseId]
+  );
+
+  const findDocForTemplate = useCallback(
+    (tpl: BusinessDocumentTemplate): GeneratedDocumentDto | undefined => {
+      if (tpl.scope === "release_specific") {
+        if (!effectiveReleaseId) return undefined;
+        return generatedDocs.find(
+          (d) =>
+            d.templateId === tpl.id &&
+            d.status === "ready" &&
+            d.releaseId === effectiveReleaseId
+        );
+      }
+      return generatedDocs.find(
+        (d) => d.templateId === tpl.id && d.status === "ready" && !d.releaseId
+      );
     },
-    [categoryFilter]
+    [generatedDocs, effectiveReleaseId]
   );
 
-  const activeReleasesList = useMemo(
-    () => releases.filter((r) => !r.archived && r.status !== "cancelled"),
-    [releases]
+  const findActiveRequestForTemplate = useCallback(
+    (tpl: BusinessDocumentTemplate): DocumentRequestDto | undefined => {
+      return requests.find((r) => {
+        if (r.templateId !== tpl.id) return false;
+        if (["cancelled", "rejected"].includes(r.status)) return false;
+        if (tpl.scope === "release_specific" && effectiveReleaseId) {
+          return r.releaseId === effectiveReleaseId;
+        }
+        return true;
+      });
+    },
+    [requests, effectiveReleaseId]
   );
 
-  const categoryCounts = useMemo(() => {
-    const counts: Record<ArtistDocCategory, number> = {
-      contracts_rights: 0,
-      press_kits: 0,
-    };
-    for (const tpl of templates) {
-      counts[mapTemplateToDocGroup(tpl)] += 1;
-    }
-    return counts;
+  const getTemplateStatus = useCallback(
+    (
+      tpl: BusinessDocumentTemplate
+    ): {
+      key: "ready" | "update_available" | "needs_details" | "pending_review" | "template";
+      label: string;
+      cls: string;
+    } => {
+      const doc = findDocForTemplate(tpl);
+      if (doc) {
+        if (doc.freshness?.isStale) {
+          return { key: "update_available", label: "Update Available", cls: "text-amber-400" };
+        }
+        return { key: "ready", label: "Ready", cls: "text-emerald-400" };
+      }
+      const req = findActiveRequestForTemplate(tpl);
+      if (req) {
+        if (req.status === "needs_information") {
+          return { key: "needs_details", label: "Needs Details", cls: "text-amber-400" };
+        }
+        return { key: "pending_review", label: "Pending Review", cls: "text-amber-400" };
+      }
+      if (tpl.scope === "release_specific" && !effectiveReleaseId) {
+        return { key: "needs_details", label: "Select Release", cls: "text-amber-400" };
+      }
+      if (
+        tpl.scope !== "release_specific" &&
+        identityContext?.missingProfileFields &&
+        identityContext.missingProfileFields.length > 0 &&
+        (tpl.id === "artist-epk" || tpl.id === "artist-biography")
+      ) {
+        return { key: "needs_details", label: "Needs Details", cls: "text-amber-400" };
+      }
+      return { key: "template", label: "Template", cls: "text-[var(--bento-muted)]" };
+    },
+    [findDocForTemplate, findActiveRequestForTemplate, effectiveReleaseId, identityContext]
+  );
+
+  const destinationTemplates = useMemo(() => {
+    const wantedScope =
+      destination === "artist_identity" ? "evergreen" : "release_specific";
+    return templates.filter((t) => (t.scope || "evergreen") === wantedScope);
+  }, [templates, destination]);
+
+  const scopeCounts = useMemo(() => {
+    const evergreen = templates.filter((t) => (t.scope || "evergreen") === "evergreen").length;
+    const release = templates.filter((t) => t.scope === "release_specific").length;
+    return { artist_identity: evergreen, release_press_kits: release };
   }, [templates]);
 
-  const filteredTemplates = useMemo(
-    () => (categoryFilter ? templates.filter((tpl) => matchesCategory(tpl)) : []),
-    [templates, categoryFilter, matchesCategory]
+  const staleCount = useMemo(
+    () =>
+      destinationTemplates.filter(
+        (tpl) => findDocForTemplate(tpl)?.freshness?.isStale
+      ).length,
+    [destinationTemplates, findDocForTemplate]
   );
 
-  const filteredGeneratedDocs = useMemo(
-    () =>
-      generatedDocs.filter((doc) => {
-        const meta = doc.templateSnapshot || templateById.get(doc.templateId) || {
-          id: doc.templateId,
-          name: doc.title,
-        };
-        return matchesCategory(meta);
-      }),
-    [generatedDocs, templateById, matchesCategory]
+  const readyInScopeCount = useMemo(
+    () => destinationTemplates.filter((tpl) => Boolean(findDocForTemplate(tpl))).length,
+    [destinationTemplates, findDocForTemplate]
   );
 
-  const filteredLegacyDocs = useMemo(
-    () =>
-      !categoryFilter || categoryFilter === "contracts_rights"
-        ? legacyDocs
-        : [],
-    [legacyDocs, categoryFilter]
-  );
+  const visibleTemplates = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return destinationTemplates.filter((tpl) => {
+      if (
+        q &&
+        !tpl.name.toLowerCase().includes(q) &&
+        !tpl.description.toLowerCase().includes(q) &&
+        !(tpl.documentType || "").toLowerCase().includes(q)
+      ) {
+        return false;
+      }
+      if (statusFilter === "all") return true;
+      const st = getTemplateStatus(tpl).key;
+      if (statusFilter === "ready") return st === "ready";
+      if (statusFilter === "update_available") return st === "update_available";
+      if (statusFilter === "needs_details") return st === "needs_details";
+      return true;
+    });
+  }, [destinationTemplates, searchQuery, statusFilter, getTemplateStatus]);
 
   const activeRequests = useMemo(
     () =>
-      requests.filter((r) => {
-        const isActive = [
-          "requested",
-          "under_review",
-          "needs_information",
-          "in_production",
-        ].includes(r.status);
-        if (!isActive) return false;
-        const tpl = templateById.get(r.templateId) || {
-          id: r.templateId,
-          name: r.templateName,
-        };
-        return matchesCategory(tpl);
-      }),
-    [requests, templateById, matchesCategory]
+      requests.filter((r) =>
+        ["requested", "under_review", "needs_information", "in_production"].includes(r.status)
+      ),
+    [requests]
   );
 
-  const pastRequests = useMemo(
-    () =>
-      requests.filter((r) => {
-        const isPast = ["rejected", "cancelled"].includes(r.status);
-        if (!isPast) return false;
-        const tpl = templateById.get(r.templateId) || {
-          id: r.templateId,
-          name: r.templateName,
-        };
-        return matchesCategory(tpl);
-      }),
-    [requests, templateById, matchesCategory]
-  );
-
-  const applyReleaseFields = (
-    baseValues: Record<string, string>,
-    tpl: BusinessDocumentTemplate,
-    relId: string
-  ): Record<string, string> => {
-    const rel = activeReleasesList.find((r) => r.id === relId);
-    if (!rel) return baseValues;
-    const next = { ...baseValues };
-    const hasField = (key: string) => (tpl.fields || []).some((f) => f.key === key);
-    if (hasField("releaseTitle")) next.releaseTitle = rel.title;
-    if (hasField("releaseDate") && rel.releaseDate) next.releaseDate = rel.releaseDate;
-    if (hasField("isrc") && rel.isrc) next.isrc = rel.isrc;
-    if (hasField("genre") && rel.genre) next.genre = rel.genre;
-    return next;
+  const openStudioModal = (doc: GeneratedDocumentDto) => {
+    setStudioDoc(doc);
+    setStudioPage(
+      doc.templateId === "artist-epk" || doc.templateId === "artist-release-onesheet"
+        ? "all"
+        : "all"
+    );
+    setEditDraft({ ...(doc.resolvedValues || {}) });
+    setShowEditDrawer(false);
   };
 
-  const openInspectModal = (tpl: BusinessDocumentTemplate) => {
+  const handleInstantGenerate = async (tpl: BusinessDocumentTemplate) => {
+    if (!activeWorkspace?.id) return;
+    if (tpl.accessTier === "pro" && tier !== "pro" && tier !== "premier") {
+      onNotify(`${tpl.name} requires an active Pro or Premier plan.`, "error");
+      return;
+    }
+    if (tpl.scope === "release_specific" && !effectiveReleaseId) {
+      onNotify("Create or select a release first to generate its press kit.", "error");
+      return;
+    }
+    setIsGeneratingId(tpl.id);
+    try {
+      const res = await api.documentStudio.generateDocument(activeWorkspace.id, {
+        templateId: tpl.id,
+        releaseId: tpl.scope === "release_specific" ? effectiveReleaseId : undefined,
+      });
+      await loadWorkspaceCatalog(
+        destination === "release_press_kits" && effectiveReleaseId
+          ? effectiveReleaseId
+          : undefined
+      );
+      openStudioModal(res.document);
+      onNotify(
+        res.reused
+          ? `Opened updated "${res.document.title}".`
+          : `Generated "${res.document.title}" from your canonical data.`,
+        "success"
+      );
+    } catch (err: any) {
+      onNotify(err?.message || "Could not generate document.", "error");
+    } finally {
+      setIsGeneratingId(null);
+    }
+  };
+
+  const handleSaveStudioEdits = async () => {
+    if (!activeWorkspace?.id || !studioDoc) return;
+    setIsSavingDoc(true);
+    try {
+      const res = await api.documentStudio.updateGeneratedDocument(
+        activeWorkspace.id,
+        studioDoc.id,
+        { values: editDraft }
+      );
+      setStudioDoc({
+        ...res.document,
+        freshness: studioDoc.freshness,
+      });
+      setGeneratedDocs((prev) =>
+        prev.map((d) =>
+          d.id === res.document.id ? { ...res.document, freshness: d.freshness } : d
+        )
+      );
+      onNotify("Changes saved and protected from future source refreshes.", "success");
+      setShowEditDrawer(false);
+    } catch (err: any) {
+      onNotify(err?.message || "Could not save edits.", "error");
+    } finally {
+      setIsSavingDoc(false);
+    }
+  };
+
+  const handleRefreshStudioDoc = async (mode: "preserve_manual" | "overwrite_all") => {
+    if (!activeWorkspace?.id || !studioDoc) return;
+    setIsRefreshingDoc(true);
+    try {
+      const res = await api.documentStudio.refreshGeneratedDocument(
+        activeWorkspace.id,
+        studioDoc.id,
+        mode
+      );
+      setStudioDoc(res.document);
+      setEditDraft({ ...(res.document.resolvedValues || {}) });
+      setGeneratedDocs((prev) =>
+        prev.map((d) => (d.id === res.document.id ? res.document : d))
+      );
+      const preservedCount = res.preservedKeys?.length || 0;
+      onNotify(
+        mode === "preserve_manual" && preservedCount > 0
+          ? `Refreshed from source while keeping ${preservedCount} manual ${preservedCount === 1 ? "edit" : "edits"}.`
+          : "Document synced to latest canonical source data.",
+        "success"
+      );
+    } catch (err: any) {
+      onNotify(err?.message || "Could not refresh document.", "error");
+    } finally {
+      setIsRefreshingDoc(false);
+    }
+  };
+
+  const openLegalRequestModal = (tpl: BusinessDocumentTemplate) => {
     const initial: Record<string, string> = {};
     const bindings = identityContext?.bindings || {};
     for (const f of tpl.fields || []) {
@@ -326,24 +452,29 @@ export function DocumentsHub({
         initial[f.key] = new Date().toISOString().slice(0, 10);
       }
     }
-    const isReleaseScoped = tpl.scope === "release_specific";
-    const defaultRel = isReleaseScoped
-      ? activeRelease && !activeRelease.archived
-        ? activeRelease
-        : activeReleasesList[0]
-      : undefined;
-    const nextRelId = defaultRel?.id || "";
-    setSelectedReleaseId(nextRelId);
-    setFieldValues(nextRelId ? applyReleaseFields(initial, tpl, nextRelId) : initial);
+    if (tpl.scope === "release_specific" && identityContext?.releaseTitle) {
+      if ((tpl.fields || []).some((f) => f.key === "releaseTitle")) {
+        initial.releaseTitle = identityContext.releaseTitle;
+      }
+      if ((tpl.fields || []).some((f) => f.key === "releaseDate") && identityContext.releaseDate) {
+        initial.releaseDate = identityContext.releaseDate;
+      }
+      if ((tpl.fields || []).some((f) => f.key === "isrc") && identityContext.releaseIsrc) {
+        initial.isrc = identityContext.releaseIsrc;
+      }
+      if ((tpl.fields || []).some((f) => f.key === "genre") && identityContext.releaseGenre) {
+        initial.genre = identityContext.releaseGenre;
+      }
+    }
+    setFieldValues(initial);
     setRequestDetails("");
     setShowPrefilledFields(false);
     setInspectTemplate(tpl);
   };
 
-  const handleSubmitRequest = async (e: React.FormEvent) => {
+  const handleSubmitLegalRequest = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeWorkspace?.id || !inspectTemplate) return;
-
     const missingRequired = (inspectTemplate.fields || []).find(
       (f) =>
         f.required &&
@@ -351,38 +482,31 @@ export function DocumentsHub({
         !String(fieldValues[f.key] || "").trim()
     );
     if (missingRequired) {
-      onNotify(
-        `Please complete required field: ${missingRequired.label}`,
-        "error"
-      );
+      onNotify(`Please complete required field: ${missingRequired.label}`, "error");
       return;
     }
-
     setIsSubmittingRequest(true);
     try {
       await api.documentStudio.createRequest(activeWorkspace.id, {
         templateId: inspectTemplate.id,
         requestDetails:
           requestDetails.trim() ||
-          `Requesting personalized production of ${inspectTemplate.name}.`,
+          `Requesting verified production of ${inspectTemplate.name}.`,
         requestedFields: fieldValues,
         releaseId:
-          inspectTemplate.scope === "release_specific" && selectedReleaseId
-            ? selectedReleaseId
+          inspectTemplate.scope === "release_specific" && effectiveReleaseId
+            ? effectiveReleaseId
             : undefined,
       });
-      onNotify(
-        `${inspectTemplate.name} submitted for verification and production.`,
-        "success"
-      );
+      onNotify(`${inspectTemplate.name} submitted for review.`, "success");
       setInspectTemplate(null);
-      setOpenActiveRequests(true);
-      await loadWorkspaceCatalog();
-    } catch (err: any) {
-      onNotify(
-        err?.message || "Failed to submit document request.",
-        "error"
+      await loadWorkspaceCatalog(
+        destination === "release_press_kits" && effectiveReleaseId
+          ? effectiveReleaseId
+          : undefined
       );
+    } catch (err: any) {
+      onNotify(err?.message || "Failed to submit document request.", "error");
     } finally {
       setIsSubmittingRequest(false);
     }
@@ -396,7 +520,7 @@ export function DocumentsHub({
         action: "submit_info",
         infoResponse: clarifyReply.trim(),
       });
-      onNotify("Updated details submitted for document review.", "success");
+      onNotify("Updated details submitted.", "success");
       setClarifyingReqId(null);
       setClarifyReply("");
       await loadWorkspaceCatalog();
@@ -407,716 +531,841 @@ export function DocumentsHub({
     }
   };
 
-  const handleCancelRequest = async (req: DocumentRequestDto) => {
-    if (!activeWorkspace?.id) return;
-    setIsUpdatingReq(true);
-    try {
-      await api.documentStudio.updateRequest(activeWorkspace.id, req.id, {
-        action: "cancel",
-      });
-      onNotify("Document request cancelled.", "info");
-      await loadWorkspaceCatalog();
-    } catch (err: any) {
-      onNotify(err?.message || "Failed to cancel request.", "error");
-    } finally {
-      setIsUpdatingReq(false);
-    }
-  };
-
-  const handleAuthorizedPdf = async (doc: GeneratedDocumentDto) => {
+  const handleDownloadPdf = async (doc: GeneratedDocumentDto) => {
     if (!activeWorkspace?.id) return;
     setIsExporting(true);
     try {
-      await exportAuthorizedDocumentPdf(
-        activeWorkspace.id,
-        doc.id,
-        authorizedPrintRef.current
-      );
-      onNotify(`Exported personalized PDF for "${doc.title}".`, "success");
-      await loadWorkspaceCatalog();
+      if (doc.isSelfGenerated) {
+        await exportGeneratedDocumentPdf(doc);
+      } else {
+        await exportAuthorizedDocumentPdf(
+          activeWorkspace.id,
+          doc.id,
+          authorizedPrintRef.current
+        );
+      }
+      onNotify(`Exported PDF for "${doc.title}".`, "success");
     } catch (err: any) {
-      onNotify(
-        err?.message || "PDF export requires an approved document.",
-        "error"
-      );
+      onNotify(err?.message || "Could not export PDF.", "error");
     } finally {
       setIsExporting(false);
     }
   };
 
-  const handleAuthorizedHtml = async (doc: GeneratedDocumentDto) => {
+  const handleDownloadHtml = async (doc: GeneratedDocumentDto) => {
     if (!activeWorkspace?.id) return;
     setIsExporting(true);
     try {
       await downloadAuthorizedDocumentHtmlFile(activeWorkspace.id, doc.id);
-      onNotify(
-        `Downloaded print-ready HTML for "${doc.title}".`,
-        "success"
-      );
-      await loadWorkspaceCatalog();
+      onNotify(`Downloaded HTML for "${doc.title}".`, "success");
     } catch (err: any) {
-      onNotify(err?.message || "HTML download failed.", "error");
+      onNotify(err?.message || "HTML export failed.", "error");
     } finally {
       setIsExporting(false);
     }
   };
 
-  const handleAuthorizedPrint = async (doc: GeneratedDocumentDto) => {
+  const handlePrint = async (doc: GeneratedDocumentDto) => {
     if (!activeWorkspace?.id) return;
     setIsExporting(true);
     try {
       await printAuthorizedDocumentById(activeWorkspace.id, doc.id);
-      onNotify("Opened print dialog for approved document.", "success");
-      await loadWorkspaceCatalog();
+      onNotify("Opened print dialog.", "success");
     } catch (err: any) {
-      onNotify(err?.message || "Could not launch print view.", "error");
+      onNotify(err?.message || "Could not open print dialog.", "error");
     } finally {
       setIsExporting(false);
     }
   };
 
-  const tier: "free" | "pro" =
-    serverTier || (membershipTier === "pro" ? "pro" : "free");
+  const handleCopySummary = async (doc: GeneratedDocumentDto) => {
+    if (typeof navigator === "undefined" || !navigator.clipboard) return;
+    const ctx = (doc.identitySnapshot || {}) as Partial<DocumentIdentityContextDto>;
+    const summary = [
+      doc.title,
+      `Artist: ${ctx.displayName || activeWorkspace?.name || ""}`,
+      doc.releaseTitle ? `Release: ${doc.releaseTitle} (${ctx.releaseDate || "Date TBA"})` : "",
+      ctx.artistBioShort || ctx.bio || "",
+      ctx.email ? `Contact: ${ctx.email}` : "",
+      ctx.website ? `Web: ${ctx.website}` : "",
+    ]
+      .filter(Boolean)
+      .join("\n\n");
+    try {
+      await navigator.clipboard.writeText(summary);
+      setCopiedSummary(true);
+      onNotify("Press summary copied to clipboard.", "success");
+      setTimeout(() => setCopiedSummary(false), 1800);
+    } catch {
+      onNotify("Clipboard unavailable in this browser context.", "error");
+    }
+  };
 
-  const readyCount = filteredGeneratedDocs.length + filteredLegacyDocs.length;
-  const totalNeedsInfo = activeRequests.filter(
-    (r) => r.status === "needs_information"
-  ).length;
-  const nothingVisible =
-    !loading &&
-    activeRequests.length === 0 &&
-    readyCount === 0 &&
-    filteredTemplates.length === 0 &&
-    pastRequests.length === 0;
+  const handleCardAction = (tpl: BusinessDocumentTemplate) => {
+    const existingDoc = findDocForTemplate(tpl);
+    if (existingDoc) {
+      openStudioModal(existingDoc);
+      return;
+    }
+    if (isEditorialInstantDoc(tpl)) {
+      void handleInstantGenerate(tpl);
+    } else {
+      openLegalRequestModal(tpl);
+    }
+  };
+
+  const flagshipEpkTemplate = useMemo(
+    () => templates.find((t) => t.id === "artist-epk") || null,
+    [templates]
+  );
+  const flagshipEpkDoc = flagshipEpkTemplate
+    ? findDocForTemplate(flagshipEpkTemplate)
+    : undefined;
+
+  const studioPagesList =
+    studioDoc?.templateId === "artist-epk"
+      ? ARTIST_EPK_PAGES
+      : studioDoc?.templateId === "artist-release-onesheet"
+      ? RELEASE_EPK_PAGES
+      : null;
+
+  const manualKeysSet = useMemo(
+    () => new Set(studioDoc?.manuallyEditedKeys || []),
+    [studioDoc?.manuallyEditedKeys]
+  );
 
   return (
-    <div className="mx-auto max-w-7xl px-3 sm:px-4 py-4 sm:py-6 space-y-5 animate-fadeIn">
-      {/* Unified Page Header */}
-      <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[var(--bento-border)] pb-5">
-        <div className="min-w-0 space-y-1">
-          <div className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#FF1E1E] font-bold">
-            Documents
-          </div>
-          <h1 className="text-2xl sm:text-3xl font-bold text-[var(--bento-text)] tracking-tight">
+    <div className="mx-auto max-w-7xl px-3 sm:px-5 py-5 sm:py-7 space-y-6 animate-fadeIn">
+      {/* Editorial Header */}
+      <header className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-[var(--bento-border)] pb-5">
+        <div className="min-w-0 space-y-1.5">
+          <div className="font-mono text-[10px] uppercase tracking-[0.22em] text-[#FF1E1E] font-bold">
             Document Centre
+          </div>
+          <h1
+            className="text-3xl sm:text-4xl font-semibold text-[var(--bento-text)] tracking-tight leading-none"
+            style={{ fontFamily: "'Cormorant Garamond', Georgia, serif" }}
+          >
+            Artist Identity &amp; Release Press Kits
           </h1>
           <p className="text-xs text-[var(--bento-muted)] max-w-2xl leading-relaxed">
-            Contracts, rights documents, and press kits prefilled from your Artist DNA.
+            Editorial press kits, career documents and agreements populated directly from your Artist DNA and canonical release catalog.
           </p>
         </div>
 
-        {identityContext?.missingProfileFields &&
-          identityContext.missingProfileFields.length > 0 &&
-          onNavigateSection && (
-            <button
-              type="button"
-              onClick={() => onNavigateSection("profile")}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3.5 py-2 text-xs font-semibold text-amber-400 hover:bg-amber-500/20 cursor-pointer whitespace-nowrap shrink-0 self-start sm:self-auto"
-            >
-              <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-              <span>
-                Complete {identityContext.missingProfileFields.length} Artist DNA{" "}
-                {identityContext.missingProfileFields.length === 1
-                  ? "Field"
-                  : "Fields"}
+        <div className="flex flex-wrap items-center gap-3 shrink-0 font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--bento-muted)]">
+          <span className="tabular-nums">
+            <strong className="text-[var(--bento-text)]">{readyInScopeCount}</strong>/{destinationTemplates.length} Ready
+          </span>
+          {staleCount > 0 && (
+            <>
+              <span>·</span>
+              <span className="text-amber-400 font-semibold tabular-nums">
+                {staleCount} Update{staleCount === 1 ? "" : "s"} Available
               </span>
-            </button>
+            </>
           )}
+          {identityContext?.missingProfileFields &&
+            identityContext.missingProfileFields.length > 0 &&
+            onNavigateSection && (
+              <button
+                type="button"
+                onClick={() => onNavigateSection("profile")}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-[10px] font-semibold text-amber-400 hover:bg-amber-500/20 cursor-pointer whitespace-nowrap"
+              >
+                <AlertCircle className="w-3 h-3 shrink-0" />
+                <span>
+                  Complete Artist DNA ({identityContext.missingProfileFields.length})
+                </span>
+              </button>
+            )}
+        </div>
       </header>
 
-      {/* Primary 2-Card Category Grid */}
+      {/* Two Primary Destinations — Forced 2-Column Grid on ALL Devices */}
       <section
-        aria-label="Primary document categories"
-        className="grid grid-cols-1 md:grid-cols-2 gap-4"
+        aria-label="Document categories"
+        className="grid grid-cols-2 gap-2.5 sm:gap-4"
       >
-        {ARTIST_DOC_CATEGORIES.map((cat) => {
-          const active = categoryFilter === cat.id;
-          const count = categoryCounts[cat.id];
+        {DESTINATIONS.map((dest) => {
+          const active = destination === dest.id;
+          const Icon = dest.id === "artist_identity" ? User : Disc3;
           return (
             <button
-              key={cat.id}
+              key={dest.id}
               type="button"
               aria-pressed={active}
               onClick={() => {
-                setCategoryFilter((prev) => (prev === cat.id ? null : cat.id));
-                setOpenLibrary(true);
+                setDestination(dest.id);
+                setStatusFilter("all");
               }}
-              className={`rounded-xl border p-5 sm:p-6 text-left transition-colors cursor-pointer flex flex-col justify-between gap-4 ${
+              className={`min-w-0 rounded-xl border p-3.5 sm:p-5 text-left transition-colors cursor-pointer flex flex-col justify-between gap-2.5 sm:gap-3 ${
                 active
-                  ? "border-[#FF1E1E] bg-[#0C0C0C]"
-                  : "border-[var(--bento-border)] bg-[#0B0B0B] hover:border-[#FF1E1E]/40"
+                  ? "border-[#FF1E1E] bg-[#080808]"
+                  : "border-[var(--bento-border)] bg-[#0B0B0B] hover:border-white/25"
               }`}
             >
-              <div className="space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <FileText className="w-4 h-4 text-[#FF1E1E] shrink-0" />
-                  <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-[var(--bento-subtle)] tabular-nums">
-                    {count} {count === 1 ? "template" : "templates"}
+              <div className="space-y-1.5 min-w-0">
+                <div className="flex items-center justify-between gap-2 font-mono text-[9px] sm:text-[10px] uppercase tracking-[0.14em]">
+                  <span className="inline-flex items-center gap-1.5 text-[#FF1E1E] font-bold truncate">
+                    <Icon className="w-3.5 h-3.5 shrink-0" />
+                    <span className="hidden sm:inline">{dest.eyebrow}</span>
+                    <span className="sm:hidden">
+                      {dest.id === "artist_identity" ? "Lifetime" : "Release"}
+                    </span>
+                  </span>
+                  <span className="text-[var(--bento-subtle)] tabular-nums shrink-0">
+                    {scopeCounts[dest.id]}
                   </span>
                 </div>
-                <h2 className="text-lg font-bold text-[var(--bento-text)] tracking-tight">
-                  {cat.label}
+                <h2
+                  className="text-base sm:text-2xl font-semibold text-[#F5F2EB] leading-tight tracking-tight"
+                  style={{ fontFamily: "'Cormorant Garamond', Georgia, serif" }}
+                >
+                  {dest.label}
                 </h2>
-                <p className="text-xs text-[var(--bento-muted)] leading-relaxed">
-                  {cat.description}
+                <p className="text-[11px] sm:text-xs text-[var(--bento-muted)] leading-relaxed line-clamp-2">
+                  {dest.description}
                 </p>
               </div>
-              <span className="text-xs font-bold text-[var(--bento-text)]">
-                {active ? "Showing templates" : `Open ${cat.label}`}
-              </span>
+              <div className="font-mono text-[9px] sm:text-[10px] uppercase tracking-[0.16em] text-white/75">
+                {active ? "Active Destination" : "Switch View"}
+              </div>
             </button>
           );
         })}
       </section>
 
-      {loading ? (
-        <DocumentsGallerySkeleton />
-      ) : (
-        <div className="space-y-4">
-          {/* 1. ACTIVE & ACTIONABLE REQUESTS (rendered only when populated) */}
-          {activeRequests.length > 0 && (
-            <section className="bento-card overflow-hidden">
-              <button
-                type="button"
-                onClick={() => setOpenActiveRequests((prev) => !prev)}
-                className="w-full flex items-center justify-between gap-3 px-5 py-4 text-left hover:bg-[var(--bento-elevated)]/60 transition-colors cursor-pointer"
-                aria-expanded={openActiveRequests}
-              >
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <Clock className="w-4 h-4 text-amber-500 shrink-0" />
-                  <div>
-                    <h2 className="text-sm font-bold text-[var(--bento-text)] tabular-nums">
-                      Pending Review ({activeRequests.length})
-                    </h2>
-                    <p className="text-[11px] text-[var(--bento-muted)]">
-                      {totalNeedsInfo > 0
-                        ? `${totalNeedsInfo} document needs additional details`
-                        : "Requested documents awaiting review and sign-off"}
-                    </p>
-                  </div>
+      {/* Flagship Artist EPK Feature Strip (only on Artist Identity without active search) */}
+      {!loading &&
+        destination === "artist_identity" &&
+        flagshipEpkTemplate &&
+        !searchQuery.trim() &&
+        statusFilter === "all" && (
+          <section className="rounded-xl border border-white/15 bg-[#080808] overflow-hidden">
+            <div className="h-[3px] w-full bg-[#FF1E1E]" />
+            <div className="grid grid-cols-1 md:grid-cols-[1.15fr_0.85fr] gap-6 p-4 sm:p-7 items-center">
+              <div className="space-y-3 min-w-0">
+                <div className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#FF1E1E] font-bold">
+                  Flagship Publication · 8 Editorial Pages
                 </div>
-                {openActiveRequests ? (
-                  <ChevronDown className="w-4 h-4 text-[var(--bento-muted)] shrink-0" />
-                ) : (
-                  <ChevronRight className="w-4 h-4 text-[var(--bento-muted)] shrink-0" />
-                )}
-              </button>
-
-              {openActiveRequests && (
-                <div className="border-t border-[var(--bento-border)] divide-y divide-[var(--bento-border)]">
-                  {activeRequests.map((req) => {
-                    const st = getCleanRequestStatus(req.status);
-                    const groupLabel = getArtistCategoryLabel(
-                      mapTemplateToDocGroup(
-                        templateById.get(req.templateId) || {
-                          id: req.templateId,
-                          name: req.templateName,
-                        }
-                      )
-                    );
-                    const updatedLabel = req.updatedAt
-                      ? new Date(req.updatedAt).toLocaleDateString()
-                      : req.createdAt
-                      ? new Date(req.createdAt).toLocaleDateString()
-                      : "";
-                    return (
-                    <div key={req.id} className="p-4 sm:p-5 space-y-3">
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                        <div className="space-y-1 min-w-0">
-                          <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-[var(--bento-muted)]">
-                            <span>{groupLabel}</span>
-                            {req.releaseTitle && (
-                              <>
-                                <span>·</span>
-                                <span className="text-[var(--bento-text)] font-semibold">
-                                  {req.releaseTitle}
-                                </span>
-                              </>
-                            )}
-                            {updatedLabel && (
-                              <>
-                                <span>·</span>
-                                <span>Updated {updatedLabel}</span>
-                              </>
-                            )}
-                            <span>·</span>
-                            <span className={`font-bold uppercase ${st.cls}`}>
-                              {st.label}
-                            </span>
-                          </div>
-                          <h3 className="text-sm sm:text-base font-bold text-[var(--bento-text)]">
-                            {req.templateName}
-                          </h3>
-                          <p className="text-xs text-[var(--bento-muted)]">
-                            {req.requestDetails}
-                          </p>
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-2 shrink-0">
-                          {req.status === "needs_information" && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setClarifyingReqId(
-                                  clarifyingReqId === req.id ? null : req.id
-                                );
-                                setClarifyReply("");
-                              }}
-                              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-3.5 py-2 text-xs font-bold text-black hover:brightness-110 cursor-pointer whitespace-nowrap"
-                            >
-                              Provide Info
-                            </button>
-                          )}
-
-                          {["requested", "under_review", "needs_information"].includes(
-                            req.status
-                          ) && (
-                            <button
-                              type="button"
-                              disabled={isUpdatingReq}
-                              onClick={() => handleCancelRequest(req)}
-                              className="rounded-xl border border-[var(--bento-border)] px-3 py-2 text-xs font-semibold text-[var(--bento-muted)] hover:text-rose-500 cursor-pointer whitespace-nowrap"
-                            >
-                              Cancel Request
-                            </button>
-                          )}
-                        </div>
-                      </div>
-
-                      {req.infoPrompt && (
-                        <div className="p-3.5 rounded-xl border border-amber-500/40 bg-amber-500/10 text-xs text-amber-700 dark:text-amber-200 font-medium">
-                          Clarification needed: {req.infoPrompt}
-                        </div>
-                      )}
-
-                      {clarifyingReqId === req.id && (
-                        <div className="p-4 rounded-xl border border-amber-500/40 bg-[var(--bento-elevated)] space-y-3">
-                          <label className="block text-xs font-bold text-[var(--bento-text)]">
-                            Submit Requested Details
-                          </label>
-                          <textarea
-                            rows={2}
-                            value={clarifyReply}
-                            onChange={(e) => setClarifyReply(e.target.value)}
-                            placeholder="Provide requested billing details, event venue, or updated document copy..."
-                            className="w-full rounded-xl bg-[var(--bento-card)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)]"
-                          />
-                          <div className="flex justify-end gap-2">
-                            <button
-                              type="button"
-                              onClick={() => setClarifyingReqId(null)}
-                              className="px-3 py-1.5 rounded-lg border border-[var(--bento-border)] text-xs cursor-pointer"
-                            >
-                              Cancel
-                            </button>
-                            <button
-                              type="button"
-                              disabled={isUpdatingReq || !clarifyReply.trim()}
-                              onClick={() => handleSubmitClarification(req)}
-                              className="px-3.5 py-1.5 rounded-lg bg-theme-accent text-white text-xs font-bold disabled:opacity-50 cursor-pointer"
-                            >
-                              Resubmit for Review
-                            </button>
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                    );
-                  })}
-                </div>
-              )}
-            </section>
-          )}
-
-          {/* 2. READY & APPROVED DOCUMENTS (rendered only when populated) */}
-          {readyCount > 0 && (
-            <section className="bento-card overflow-hidden">
-              <button
-                type="button"
-                onClick={() => setOpenReadyDocs((prev) => !prev)}
-                className="w-full flex items-center justify-between gap-3 px-5 py-4 text-left hover:bg-[var(--bento-elevated)]/60 transition-colors cursor-pointer"
-                aria-expanded={openReadyDocs}
-              >
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <FileCheck2 className="w-4 h-4 text-emerald-500 shrink-0" />
-                  <div>
-                    <h2 className="text-sm font-bold text-[var(--bento-text)] tabular-nums">
-                      Ready &amp; Approved Documents ({readyCount})
-                    </h2>
-                    <p className="text-[11px] text-[var(--bento-muted)]">
-                      Clean unwatermarked deliverables ready for PDF, print, and HTML export
-                    </p>
-                  </div>
-                </div>
-                {openReadyDocs ? (
-                  <ChevronDown className="w-4 h-4 text-[var(--bento-muted)] shrink-0" />
-                ) : (
-                  <ChevronRight className="w-4 h-4 text-[var(--bento-muted)] shrink-0" />
-                )}
-              </button>
-
-              {openReadyDocs && (
-                <div className="border-t border-[var(--bento-border)] p-4 sm:p-5 space-y-4">
-                  {filteredGeneratedDocs.length > 0 && (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
-                      {filteredGeneratedDocs.map((doc) => {
-                        const groupLabel = getArtistCategoryLabel(
-                          mapTemplateToDocGroup(
-                            doc.templateSnapshot || templateById.get(doc.templateId) || {
-                              id: doc.templateId,
-                              name: doc.title,
-                            }
-                          )
-                        );
-                        const dateStr = doc.approvedAt
-                          ? new Date(doc.approvedAt).toLocaleDateString()
-                          : doc.updatedAt
-                          ? new Date(doc.updatedAt).toLocaleDateString()
-                          : "";
-                        return (
-                        <article
-                          key={doc.id}
-                          className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] overflow-hidden flex flex-col justify-between"
-                        >
-                          <div className="p-3 bg-[var(--bento-elevated)] border-b border-[var(--bento-border)]">
-                            <button
-                              type="button"
-                              onClick={() => setActiveGeneratedDoc(doc)}
-                              className="block w-full text-left cursor-pointer"
-                            >
-                              <DocumentRenderer
-                                template={doc.templateSnapshot}
-                                values={doc.resolvedValues}
-                                identityContext={doc.identitySnapshot}
-                                designFamily={doc.designFamily}
-                                pageFormat={doc.pageFormat}
-                                mode="thumbnail"
-                                watermarked={false}
-                                documentId={doc.id}
-                                approvedAt={doc.approvedAt}
-                              />
-                            </button>
-                          </div>
-
-                          <div className="p-3.5 sm:p-4 space-y-2.5">
-                            <div>
-                              <div className="flex items-center justify-between font-mono text-[10px] sm:text-[11px] text-[var(--bento-muted)]">
-                                <span className="truncate">{groupLabel}</span>
-                                <span className="text-emerald-600 dark:text-emerald-400 font-semibold whitespace-nowrap">
-                                  Final / Signed
-                                </span>
-                              </div>
-                              <h3 className="text-sm font-bold text-[var(--bento-text)] mt-1 line-clamp-1">
-                                {doc.title}
-                              </h3>
-                              <div className="text-[11px] text-[var(--bento-muted)] mt-0.5 tabular-nums truncate">
-                                {doc.releaseTitle ? `${doc.releaseTitle} · ` : ""}
-                                {dateStr ? `Updated ${dateStr}` : "Ready to export"}
-                              </div>
-                            </div>
-
-                            <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-[var(--bento-border)]">
-                              <button
-                                type="button"
-                                onClick={() => setActiveGeneratedDoc(doc)}
-                                className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-theme-accent px-3 py-2 text-xs font-bold text-white hover:brightness-110 cursor-pointer whitespace-nowrap"
-                              >
-                                <Eye className="w-3.5 h-3.5 shrink-0" />
-                                <span>View &amp; Download</span>
-                              </button>
-                              <button
-                                type="button"
-                                disabled={isExporting}
-                                onClick={() => handleAuthorizedPrint(doc)}
-                                aria-label={`Print ${doc.title}`}
-                                className="rounded-xl border border-[var(--bento-border)] p-2 text-[var(--bento-muted)] hover:text-[var(--bento-text)] cursor-pointer"
-                              >
-                                <Printer className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                          </div>
-                        </article>
-                        );
-                      })}
-                    </div>
-                  )}
-
-                  {filteredLegacyDocs.length > 0 && (
-                    <div className="pt-2 border-t border-[var(--bento-border)] space-y-2.5">
-                      <div className="flex items-center justify-between">
-                        <h3 className="text-xs font-bold text-[var(--bento-text)]">
-                          Preserved Archive Documents ({filteredLegacyDocs.length})
-                        </h3>
-                        <span className="font-mono text-[10px] text-[var(--bento-muted)]">
-                          Read-only archive
-                        </span>
-                      </div>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-                        {filteredLegacyDocs.map((legacy: any) => (
-                          <div
-                            key={legacy.id}
-                            className="p-3 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] space-y-1 text-xs"
-                          >
-                            <div className="font-bold text-[var(--bento-text)] truncate">
-                              {legacy.title}
-                            </div>
-                            <div className="font-mono text-[11px] text-[var(--bento-muted)]">
-                              {legacy.templateId || legacy.docType}
-                              {legacy.updatedAt
-                                ? ` · ${new Date(
-                                    legacy.updatedAt
-                                  ).toLocaleDateString()}`
-                                : ""}
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
-            </section>
-          )}
-
-          {/* 3. REQUESTABLE DOCUMENT LIBRARY (rendered when templates match filter) */}
-          {filteredTemplates.length > 0 && (
-            <section className="bento-card overflow-hidden">
-              <button
-                type="button"
-                onClick={() => setOpenLibrary((prev) => !prev)}
-                className="w-full flex items-center justify-between gap-3 px-5 py-4 text-left hover:bg-[var(--bento-elevated)]/60 transition-colors cursor-pointer"
-                aria-expanded={openLibrary}
-              >
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <FileText className="w-4 h-4 text-[var(--accent-color)] shrink-0" />
-                  <div>
-                    <h2 className="text-sm font-bold text-[var(--bento-text)] tabular-nums">
-                      Available Document Templates ({filteredTemplates.length})
-                    </h2>
-                    <p className="text-[11px] text-[var(--bento-muted)]">
-                      Inspect any template with your live Artist DNA preview and request a verified copy
-                    </p>
-                  </div>
-                </div>
-                {openLibrary ? (
-                  <ChevronDown className="w-4 h-4 text-[var(--bento-muted)] shrink-0" />
-                ) : (
-                  <ChevronRight className="w-4 h-4 text-[var(--bento-muted)] shrink-0" />
-                )}
-              </button>
-
-              {openLibrary && (
-                <div className="border-t border-[var(--bento-border)] p-4 sm:p-5">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3 sm:gap-4">
-                    {filteredTemplates.map((tpl) => {
-                      const req = requests.find(
-                        (r) =>
-                          r.templateId === tpl.id &&
-                          !["cancelled", "rejected"].includes(r.status)
-                      );
-                      const readyDoc = generatedDocs.find(
-                        (d) => d.templateId === tpl.id && d.downloadAllowed
-                      );
-                      const proLocked =
-                        tpl.accessTier === "pro" && tier !== "pro";
-                      const groupLabel = getArtistCategoryLabel(mapTemplateToDocGroup(tpl));
-                      const linkedReleaseLabel =
-                        tpl.scope === "release_specific"
-                          ? activeRelease?.title || activeReleasesList[0]?.title || "Release-linked"
-                          : "Artist Profile";
-                      const updatedLabel = tpl.updatedAt
-                        ? new Date(tpl.updatedAt).toLocaleDateString()
-                        : null;
-                      const statusMeta = readyDoc
-                        ? { text: "Final / Signed", cls: "text-emerald-600 dark:text-emerald-400" }
-                        : req
-                        ? { text: getCleanRequestStatus(req.status).label, cls: getCleanRequestStatus(req.status).cls }
-                        : { text: "Draft", cls: "text-[var(--bento-muted)]" };
-
-                      return (
-                        <article
-                          key={tpl.id}
-                          className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] overflow-hidden flex flex-col justify-between transition-colors hover:border-[var(--accent-border)]"
-                        >
-                          <div className="p-3 bg-[var(--bento-elevated)] border-b border-[var(--bento-border)]">
-                            <button
-                              type="button"
-                              onClick={() => openInspectModal(tpl)}
-                              className="block w-full text-left cursor-pointer group"
-                            >
-                              <DocumentRenderer
-                                template={tpl}
-                                mode="thumbnail"
-                                watermarked={
-                                  !readyDoc && tpl.watermarkEnabled !== false
-                                }
-                                identityContext={identityContext}
-                              />
-                            </button>
-                          </div>
-
-                          <div className="p-3.5 sm:p-4 flex-1 flex flex-col justify-between space-y-3">
-                            <div className="space-y-1.5">
-                              <div className="flex items-center justify-between gap-2 font-mono text-[10px] sm:text-[11px] text-[var(--bento-muted)]">
-                                <span className="truncate">{groupLabel}</span>
-                                <span className={`font-semibold whitespace-nowrap ${statusMeta.cls}`}>
-                                  {statusMeta.text}
-                                </span>
-                              </div>
-
-                              <h3 className="text-sm font-bold text-[var(--bento-text)] leading-snug line-clamp-1">
-                                {tpl.name}
-                              </h3>
-                              <p className="text-xs text-[var(--bento-muted)] line-clamp-2 leading-relaxed">
-                                {tpl.description}
-                              </p>
-                              <div className="flex flex-wrap items-center gap-2 text-[11px] text-[var(--bento-subtle)] pt-0.5">
-                                <span className="truncate">{linkedReleaseLabel}</span>
-                                {updatedLabel && (
-                                  <>
-                                    <span>·</span>
-                                    <span className="tabular-nums">Updated {updatedLabel}</span>
-                                  </>
-                                )}
-                              </div>
-                            </div>
-
-                            <div className="pt-2.5 border-t border-[var(--bento-border)] flex items-center gap-2">
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  readyDoc ? setActiveGeneratedDoc(readyDoc) : openInspectModal(tpl)
-                                }
-                                className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-theme-accent px-3 py-2 text-xs font-bold text-white hover:brightness-110 cursor-pointer whitespace-nowrap"
-                              >
-                                {readyDoc ? (
-                                  <>
-                                    <Eye className="w-3.5 h-3.5 shrink-0" />
-                                    <span>View &amp; Download</span>
-                                  </>
-                                ) : proLocked ? (
-                                  <>
-                                    <Lock className="w-3.5 h-3.5 shrink-0" />
-                                    <span>Unlock with Pro</span>
-                                  </>
-                                ) : (
-                                  <>
-                                    <Eye className="w-3.5 h-3.5 shrink-0" />
-                                    <span>Preview &amp; Prepare</span>
-                                  </>
-                                )}
-                              </button>
-                              {readyDoc && (
-                                <button
-                                  type="button"
-                                  disabled={isExporting}
-                                  onClick={() => void handleAuthorizedPdf(readyDoc)}
-                                  aria-label={`Download PDF for ${tpl.name}`}
-                                  className="inline-flex items-center gap-1 rounded-xl border border-[var(--bento-border)] px-3 py-2 text-xs font-semibold text-[var(--bento-text)] hover:bg-[var(--bento-elevated)] cursor-pointer whitespace-nowrap"
-                                >
-                                  <Download className="w-3.5 h-3.5" />
-                                  <span>PDF</span>
-                                </button>
-                              )}
-                            </div>
-                          </div>
-                        </article>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-            </section>
-          )}
-
-          {/* 4. PAST / CLOSED REQUESTS (collapsed by default, rendered only when populated) */}
-          {pastRequests.length > 0 && (
-            <section className="bento-card overflow-hidden">
-              <button
-                type="button"
-                onClick={() => setOpenPastRequests((prev) => !prev)}
-                className="w-full flex items-center justify-between gap-3 px-5 py-3.5 text-left hover:bg-[var(--bento-elevated)]/60 transition-colors cursor-pointer"
-                aria-expanded={openPastRequests}
-              >
-                <div className="text-xs font-bold text-[var(--bento-muted)] tabular-nums">
-                  Past Requests ({pastRequests.length})
-                </div>
-                {openPastRequests ? (
-                  <ChevronDown className="w-4 h-4 text-[var(--bento-muted)] shrink-0" />
-                ) : (
-                  <ChevronRight className="w-4 h-4 text-[var(--bento-muted)] shrink-0" />
-                )}
-              </button>
-
-              {openPastRequests && (
-                <div className="border-t border-[var(--bento-border)] divide-y divide-[var(--bento-border)]">
-                  {pastRequests.map((req) => (
-                    <div
-                      key={req.id}
-                      className="px-5 py-3.5 flex flex-wrap items-center justify-between gap-2 text-xs"
+                <h2
+                  className="text-2xl sm:text-4xl font-semibold text-[#F5F2EB] leading-[1.02] tracking-tight"
+                  style={{ fontFamily: "'Cormorant Garamond', Georgia, serif" }}
+                >
+                  {identityContext?.displayName || activeWorkspace?.name} — Official Artist EPK
+                </h2>
+                <p className="text-xs sm:text-sm text-white/65 leading-relaxed max-w-xl">
+                  Cover plate, artistic introduction, short &amp; extended press bio, real discography, career markers, press clippings, visual identity and booking desk — formatted for Obsidian, Warm Paper and Signal Red PDF export.
+                </p>
+                <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                  <button
+                    type="button"
+                    disabled={isGeneratingId === flagshipEpkTemplate.id}
+                    onClick={() => handleCardAction(flagshipEpkTemplate)}
+                    className="inline-flex items-center gap-2 rounded-lg bg-[#FF1E1E] px-4 py-2.5 text-xs font-bold text-white hover:brightness-110 disabled:opacity-60 cursor-pointer whitespace-nowrap"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    {isGeneratingId === flagshipEpkTemplate.id
+                      ? "Generating EPK..."
+                      : flagshipEpkDoc
+                      ? "Open 8-Page EPK Studio"
+                      : "Generate Artist EPK"}
+                  </button>
+                  {flagshipEpkDoc && (
+                    <button
+                      type="button"
+                      disabled={isExporting}
+                      onClick={() => void handleDownloadPdf(flagshipEpkDoc)}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-white/20 px-4 py-2.5 text-xs font-semibold text-[#F5F2EB] hover:bg-white/5 cursor-pointer whitespace-nowrap"
                     >
-                      <div className="min-w-0">
-                        <div className="font-semibold text-[var(--bento-text)] truncate">
-                          {req.templateName}
-                        </div>
-                        <div className="text-[11px] text-[var(--bento-muted)] truncate">
-                          {req.requestDetails}
-                        </div>
-                      </div>
-                      <span
-                        className={`font-mono text-[10px] font-bold uppercase ${
-                          req.status === "rejected"
-                            ? "text-rose-500"
-                            : "text-[var(--bento-muted)]"
-                        }`}
-                      >
-                        {req.status.replace(/_/g, " ")}
-                      </span>
-                    </div>
-                  ))}
+                      <Download className="w-3.5 h-3.5" />
+                      Export PDF
+                    </button>
+                  )}
                 </div>
-              )}
-            </section>
-          )}
+                {flagshipEpkDoc?.freshness?.isStale && (
+                  <p className="text-[11px] font-mono text-amber-400">
+                    Artist DNA changed since last sync — open to refresh while keeping your manual edits.
+                  </p>
+                )}
+              </div>
 
-          {/* HONEST EMPTY STATE */}
-          {nothingVisible && categoryFilter !== null && (
-            <div className="bento-card p-10 text-center space-y-2.5">
-              <FileText className="mx-auto w-8 h-8 text-[var(--bento-muted)]" />
-              <h2 className="text-sm font-bold text-[var(--bento-text)]">
-                No documents in this category
-              </h2>
-              <p className="text-xs text-[var(--bento-muted)] max-w-md mx-auto">
-                Switch categories to inspect available templates and requests.
-              </p>
               <button
                 type="button"
-                onClick={() => setCategoryFilter(null)}
-                className="mt-1 inline-flex items-center gap-1.5 rounded-xl border border-[var(--bento-border)] px-3.5 py-2 text-xs font-semibold text-[var(--bento-text)] hover:bg-[var(--bento-elevated)] cursor-pointer"
+                onClick={() => handleCardAction(flagshipEpkTemplate)}
+                className="block w-full text-left cursor-pointer"
               >
-                Close Category
+                <DocumentRenderer
+                  template={flagshipEpkTemplate}
+                  values={flagshipEpkDoc?.resolvedValues}
+                  identityContext={flagshipEpkDoc?.identitySnapshot || identityContext}
+                  mode="thumbnail"
+                />
               </button>
             </div>
+          </section>
+        )}
+
+      {/* Release Switcher (strictly scoped to ONE canonical release) */}
+      {destination === "release_press_kits" && (
+        <section className="rounded-xl border border-[var(--bento-border)] bg-[#0B0B0B] p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="min-w-0 space-y-0.5">
+            <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#FF1E1E] font-bold">
+              Active Release Context
+            </div>
+            <p className="text-xs text-[var(--bento-muted)]">
+              {selectedReleaseObj
+                ? `All documents below pull strictly from "${selectedReleaseObj.title}" (${selectedReleaseObj.releaseType} · ${selectedReleaseObj.releaseDate || "Date TBA"}).`
+                : "Create a release first to generate release-specific press kits without manual re-entry."}
+            </p>
+          </div>
+          {activeReleasesList.length > 0 ? (
+            <select
+              aria-label="Select release for press kit documents"
+              value={effectiveReleaseId}
+              onChange={(e) => setSelectedReleaseId(e.target.value)}
+              className="rounded-lg bg-[#080808] border border-white/20 px-3 py-2 text-xs font-semibold text-[#F5F2EB] shrink-0 sm:min-w-[260px]"
+            >
+              {activeReleasesList.map((rel) => (
+                <option key={rel.id} value={rel.id}>
+                  {rel.title} ({rel.releaseType} · {rel.releaseDate || "TBA"})
+                </option>
+              ))}
+            </select>
+          ) : (
+            onNavigateSection && (
+              <button
+                type="button"
+                onClick={() => onNavigateSection("creative-department")}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#FF1E1E] px-3.5 py-2 text-xs font-bold text-white shrink-0 cursor-pointer"
+              >
+                Create Release <ExternalLink className="w-3.5 h-3.5" />
+              </button>
+            )
           )}
+        </section>
+      )}
+
+      {/* Search & Status Filters */}
+      <section className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="relative flex-1 max-w-md">
+          <Search className="w-3.5 h-3.5 text-[var(--bento-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            type="search"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder={`Search ${destination === "artist_identity" ? "Artist Identity" : "Release"} documents...`}
+            className="w-full rounded-lg bg-[#0B0B0B] border border-[var(--bento-border)] pl-9 pr-3 py-2 text-xs text-[var(--bento-text)] placeholder:text-[var(--bento-muted)] focus:outline-none focus:border-[#FF1E1E]"
+          />
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.12em]">
+          {(
+            [
+              { id: "all", label: "All" },
+              { id: "ready", label: "Ready" },
+              { id: "update_available", label: "Updates" },
+              { id: "needs_details", label: "Needs Details" },
+            ] as const
+          ).map((f) => {
+            const active = statusFilter === f.id;
+            return (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => setStatusFilter(f.id)}
+                className={`px-3 py-1.5 rounded-lg border cursor-pointer transition-colors whitespace-nowrap ${
+                  active
+                    ? "border-[#FF1E1E] text-[#F5F2EB] bg-[#FF1E1E]/15 font-bold"
+                    : "border-[var(--bento-border)] text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
+                }`}
+              >
+                {f.label}
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Active Review Requests Banner (for Legal/Contracts workflow) */}
+      {activeRequests.length > 0 && (
+        <section className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-4 space-y-3">
+          <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-amber-400 font-bold">
+            Active Contract &amp; Review Requests ({activeRequests.length})
+          </div>
+          <div className="divide-y divide-white/10">
+            {activeRequests.map((req) => {
+              const st = getRequestStatusLabel(req.status);
+              return (
+                <div key={req.id} className="py-2.5 first:pt-0 last:pb-0 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="min-w-0">
+                      <span className="font-semibold text-[var(--bento-text)]">
+                        {req.templateName}
+                      </span>
+                      {req.releaseTitle && (
+                        <span className="text-[var(--bento-muted)]"> · {req.releaseTitle}</span>
+                      )}
+                      <span className={`ml-2 font-mono text-[10px] uppercase font-bold ${st.cls}`}>
+                        {st.label}
+                      </span>
+                    </div>
+                    {req.status === "needs_information" && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setClarifyingReqId(clarifyingReqId === req.id ? null : req.id);
+                          setClarifyReply("");
+                        }}
+                        className="rounded-lg bg-amber-500 px-3 py-1 text-[11px] font-bold text-black cursor-pointer"
+                      >
+                        Provide Info
+                      </button>
+                    )}
+                  </div>
+                  {req.infoPrompt && (
+                    <p className="text-[11px] text-amber-300">{req.infoPrompt}</p>
+                  )}
+                  {clarifyingReqId === req.id && (
+                    <div className="flex flex-col sm:flex-row gap-2 pt-1">
+                      <input
+                        type="text"
+                        value={clarifyReply}
+                        onChange={(e) => setClarifyReply(e.target.value)}
+                        placeholder="Add requested clarification..."
+                        className="flex-1 rounded-lg bg-[#080808] border border-white/20 px-3 py-1.5 text-xs text-white"
+                      />
+                      <button
+                        type="button"
+                        disabled={isUpdatingReq || !clarifyReply.trim()}
+                        onClick={() => void handleSubmitClarification(req)}
+                        className="rounded-lg bg-[#FF1E1E] px-3 py-1.5 text-xs font-bold text-white disabled:opacity-50 cursor-pointer"
+                      >
+                        Submit
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {/* Main Document Grid — Forced 2-Column Mobile Grid */}
+      {loading ? (
+        <DocumentsGallerySkeleton />
+      ) : visibleTemplates.length === 0 ? (
+        <div className="rounded-xl border border-[var(--bento-border)] bg-[#0B0B0B] p-10 text-center space-y-2">
+          <FileText className="w-7 h-7 mx-auto text-[var(--bento-muted)]" />
+          <div className="text-sm font-semibold text-[var(--bento-text)]">
+            No matching documents
+          </div>
+          <p className="text-xs text-[var(--bento-muted)]">
+            Clear your search or status filter to view all documents in this category.
+          </p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-4">
+          {visibleTemplates.map((tpl) => {
+            const doc = findDocForTemplate(tpl);
+            const statusMeta = getTemplateStatus(tpl);
+            const instant = isEditorialInstantDoc(tpl);
+            const proLocked =
+              tpl.accessTier === "pro" && tier !== "pro" && tier !== "premier";
+            const generating = isGeneratingId === tpl.id;
+            const thumbCtx = doc?.identitySnapshot || identityContext;
+            const thumbValues = doc?.resolvedValues || {};
+
+            return (
+              <article
+                key={tpl.id}
+                className="min-w-0 rounded-xl border border-[var(--bento-border)] bg-[#0B0B0B] overflow-hidden flex flex-col justify-between transition-colors hover:border-white/25"
+              >
+                <div className="p-2 sm:p-3 bg-[#080808] border-b border-[var(--bento-border)]">
+                  <button
+                    type="button"
+                    onClick={() => handleCardAction(tpl)}
+                    className="block w-full text-left cursor-pointer"
+                  >
+                    <DocumentRenderer
+                      template={tpl}
+                      values={thumbValues}
+                      identityContext={thumbCtx}
+                      mode="thumbnail"
+                      watermarked={!doc && !instant}
+                    />
+                  </button>
+                </div>
+
+                <div className="p-2.5 sm:p-4 flex-1 flex flex-col justify-between gap-2.5 sm:gap-3 min-w-0">
+                  <div className="space-y-1 min-w-0">
+                    <div className="flex items-center justify-between gap-1 font-mono text-[9px] sm:text-[10px] uppercase tracking-[0.12em]">
+                      <span className="text-[var(--bento-subtle)] truncate">
+                        {tpl.scope === "release_specific" ? "Release" : "Lifetime"}
+                      </span>
+                      <span className={`font-bold shrink-0 whitespace-nowrap ${statusMeta.cls}`}>
+                        {statusMeta.label}
+                      </span>
+                    </div>
+
+                    <h3 className="text-xs sm:text-sm font-bold text-[var(--bento-text)] leading-snug line-clamp-2 sm:line-clamp-1">
+                      {tpl.name}
+                    </h3>
+                    <p className="text-[11px] sm:text-xs text-[var(--bento-muted)] line-clamp-2 leading-relaxed">
+                      {tpl.description}
+                    </p>
+                    <div className="font-mono text-[9px] sm:text-[10px] text-[var(--bento-subtle)] truncate pt-0.5">
+                      {tpl.scope === "release_specific"
+                        ? selectedReleaseObj?.title || "Select a release"
+                        : "Synced from Artist DNA"}
+                      {doc?.freshness?.isStale ? " · Source updated" : ""}
+                    </div>
+                  </div>
+
+                  <div className="pt-2 border-t border-[var(--bento-border)] flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={generating}
+                      onClick={() => handleCardAction(tpl)}
+                      className="flex-1 min-w-0 inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#FF1E1E] px-2 sm:px-3 py-1.5 sm:py-2 text-[11px] sm:text-xs font-bold text-white hover:brightness-110 disabled:opacity-60 cursor-pointer whitespace-nowrap"
+                    >
+                      {doc ? (
+                        <>
+                          <Eye className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
+                          <span className="sm:hidden">Open</span>
+                          <span className="hidden sm:inline">Open Studio</span>
+                        </>
+                      ) : proLocked ? (
+                        <>
+                          <Lock className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
+                          <span>Pro</span>
+                        </>
+                      ) : instant ? (
+                        <>
+                          <Sparkles className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
+                          <span className="sm:hidden">{generating ? "..." : "Create"}</span>
+                          <span className="hidden sm:inline">
+                            {generating ? "Generating..." : "Generate"}
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          <Send className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
+                          <span className="sm:hidden">Request</span>
+                          <span className="hidden sm:inline">Prepare &amp; Request</span>
+                        </>
+                      )}
+                    </button>
+
+                    {doc && (
+                      <button
+                        type="button"
+                        disabled={isExporting}
+                        onClick={() => void handleDownloadPdf(doc)}
+                        aria-label={`Download PDF for ${tpl.name}`}
+                        className="rounded-lg border border-[var(--bento-border)] p-1.5 sm:p-2 text-[var(--bento-text)] hover:bg-white/5 cursor-pointer shrink-0"
+                      >
+                        <Download className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </article>
+            );
+          })}
         </div>
       )}
 
       {/* ===================================================================== */}
-      {/* MODAL: INSPECT PROTECTED PREVIEW & REQUEST GENERATION                 */}
+      {/* MODAL: FLAGSHIP DOCUMENT STUDIO (PREVIEW, PAGES, REFRESH, EDIT, PDF)  */}
+      {/* ===================================================================== */}
+      {studioDoc && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/88 p-2 sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label={studioDoc.title}
+        >
+          <div className="w-full max-w-[1280px] max-h-[94vh] rounded-xl border border-white/15 bg-[#080808] flex flex-col overflow-hidden">
+            {/* Top Studio Toolbar */}
+            <div className="flex flex-wrap items-center justify-between gap-3 px-4 sm:px-6 py-3.5 border-b border-white/12 bg-[#0B0B0B]">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 font-mono text-[9px] sm:text-[10px] uppercase tracking-[0.16em]">
+                  <span className="text-[#FF1E1E] font-bold">
+                    {studioDoc.scope === "release_specific"
+                      ? "Release Press Kit"
+                      : "Artist Identity"}
+                  </span>
+                  <span className="text-white/30">·</span>
+                  <span className={studioDoc.freshness?.isStale ? "text-amber-400 font-bold" : "text-emerald-400"}>
+                    {studioDoc.freshness?.isStale ? "Update Available" : "Synced"}
+                  </span>
+                  {studioDoc.revisionNumber && (
+                    <>
+                      <span className="text-white/30">·</span>
+                      <span className="text-white/45 tabular-nums">
+                        Rev {studioDoc.revisionNumber}
+                      </span>
+                    </>
+                  )}
+                </div>
+                <h2
+                  className="text-lg sm:text-2xl font-semibold text-[#F5F2EB] leading-tight truncate"
+                  style={{ fontFamily: "'Cormorant Garamond', Georgia, serif" }}
+                >
+                  {studioDoc.title}
+                </h2>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                {studioDoc.isSelfGenerated && (
+                  <button
+                    type="button"
+                    onClick={() => setShowEditDrawer((v) => !v)}
+                    className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 sm:px-3 py-1.5 text-[11px] sm:text-xs font-semibold cursor-pointer whitespace-nowrap ${
+                      showEditDrawer
+                        ? "border-[#FF1E1E] text-[#F5F2EB] bg-[#FF1E1E]/15"
+                        : "border-white/20 text-white/85 hover:bg-white/5"
+                    }`}
+                  >
+                    <Edit3 className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">Edit Details</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={isExporting}
+                  onClick={() => void handleDownloadPdf(studioDoc)}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#FF1E1E] px-3 py-1.5 text-[11px] sm:text-xs font-bold text-white hover:brightness-110 disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>PDF</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={isExporting}
+                  onClick={() => void handlePrint(studioDoc)}
+                  aria-label="Print document"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-white/20 px-2.5 py-1.5 text-xs text-white/85 hover:bg-white/5 cursor-pointer"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  disabled={isExporting}
+                  onClick={() => void handleDownloadHtml(studioDoc)}
+                  aria-label="Export HTML"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-white/20 px-2.5 py-1.5 text-xs text-white/85 hover:bg-white/5 cursor-pointer"
+                >
+                  <FileCode2 className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleCopySummary(studioDoc)}
+                  aria-label="Copy summary"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-white/20 px-2.5 py-1.5 text-xs text-white/85 hover:bg-white/5 cursor-pointer"
+                >
+                  {copiedSummary ? (
+                    <Check className="w-3.5 h-3.5 text-emerald-400" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5" />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setStudioDoc(null)}
+                  aria-label="Close studio"
+                  className="rounded-lg border border-white/20 p-1.5 text-white/70 hover:text-white cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            {/* Source-Change Refresh Bar */}
+            {studioDoc.freshness?.isStale && (
+              <div className="px-4 sm:px-6 py-2.5 bg-amber-500/12 border-b border-amber-500/30 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="text-amber-300 font-medium">
+                  {studioDoc.freshness.reason ||
+                    "Your Artist DNA or release details have changed since this document was last synced."}
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    disabled={isRefreshingDoc}
+                    onClick={() => void handleRefreshStudioDoc("preserve_manual")}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3 py-1.5 text-[11px] font-bold text-black hover:brightness-110 disabled:opacity-60 cursor-pointer"
+                  >
+                    <RefreshCw className={`w-3 h-3 ${isRefreshingDoc ? "animate-spin" : ""}`} />
+                    Refresh (Keep My Edits)
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isRefreshingDoc}
+                    onClick={() => void handleRefreshStudioDoc("overwrite_all")}
+                    className="rounded-lg border border-amber-500/40 px-2.5 py-1.5 text-[11px] font-semibold text-amber-200 hover:bg-amber-500/10 cursor-pointer"
+                  >
+                    Reset to Source
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Page-by-Page Switcher for Multi-Page Publications */}
+            {studioPagesList && (
+              <div className="px-4 sm:px-6 py-2 border-b border-white/10 bg-[#0B0B0B] flex items-center gap-1.5 overflow-x-auto">
+                <button
+                  type="button"
+                  onClick={() => setStudioPage("all")}
+                  className={`px-2.5 py-1 rounded-md font-mono text-[10px] uppercase tracking-[0.14em] shrink-0 cursor-pointer ${
+                    studioPage === "all"
+                      ? "bg-[#FF1E1E] text-white font-bold"
+                      : "text-white/60 hover:text-white"
+                  }`}
+                >
+                  All Pages
+                </button>
+                {studioPagesList.map((p) => (
+                  <button
+                    key={p.page}
+                    type="button"
+                    onClick={() => setStudioPage(p.page)}
+                    className={`px-2.5 py-1 rounded-md font-mono text-[10px] uppercase tracking-[0.12em] shrink-0 cursor-pointer ${
+                      studioPage === p.page
+                        ? "bg-white/15 text-[#F5F2EB] font-bold"
+                        : "text-white/55 hover:text-white"
+                    }`}
+                  >
+                    {p.short} {p.label}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {/* Studio Canvas + Optional Focused Edit Drawer */}
+            <div
+              className={`flex-1 min-h-0 overflow-y-auto grid ${
+                showEditDrawer ? "lg:grid-cols-[1fr_360px]" : "grid-cols-1"
+              }`}
+            >
+              <div className="p-4 sm:p-8 bg-[#050505] overflow-y-auto">
+                <div ref={authorizedPrintRef}>
+                  <DocumentRenderer
+                    template={studioDoc.templateSnapshot}
+                    values={showEditDrawer ? editDraft : studioDoc.resolvedValues}
+                    identityContext={studioDoc.identitySnapshot}
+                    designFamily={studioDoc.designFamily}
+                    pageFormat={studioDoc.pageFormat}
+                    watermarked={false}
+                    documentId={studioDoc.id}
+                    approvedAt={studioDoc.approvedAt}
+                    updatedAt={studioDoc.refreshedAt || studioDoc.updatedAt}
+                    activePage={studioPage}
+                    onEditMissing={() => setShowEditDrawer(true)}
+                  />
+                </div>
+              </div>
+
+              {showEditDrawer && (
+                <aside className="border-t lg:border-t-0 lg:border-l border-white/12 bg-[#0B0B0B] p-4 sm:p-5 overflow-y-auto flex flex-col gap-4">
+                  <div className="flex items-start justify-between gap-2 pb-3 border-b border-white/10">
+                    <div>
+                      <div className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#FF1E1E] font-bold">
+                        Focused Editing
+                      </div>
+                      <p className="text-[11px] text-white/55 mt-0.5 leading-relaxed">
+                        Edited fields are protected when you refresh from Artist DNA or release data.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="space-y-3.5 flex-1">
+                    {(studioDoc.templateSnapshot?.fields || []).map((f) => {
+                      const isManual = manualKeysSet.has(f.key);
+                      return (
+                        <div key={f.key} className="space-y-1">
+                          <label className="flex items-center justify-between gap-2 text-[11px] font-semibold text-[#F5F2EB]">
+                            <span>{f.label}</span>
+                            {isManual && (
+                              <span className="font-mono text-[9px] uppercase text-emerald-400">
+                                Protected Edit
+                              </span>
+                            )}
+                          </label>
+                          {f.type === "textarea" ? (
+                            <textarea
+                              rows={3}
+                              value={editDraft[f.key] || ""}
+                              onChange={(e) =>
+                                setEditDraft((prev) => ({
+                                  ...prev,
+                                  [f.key]: e.target.value,
+                                }))
+                              }
+                              placeholder={f.placeholder}
+                              className="w-full rounded-lg bg-[#080808] border border-white/15 px-3 py-2 text-xs text-[#F5F2EB] focus:border-[#FF1E1E] focus:outline-none"
+                            />
+                          ) : (
+                            <input
+                              type={f.type === "date" ? "date" : "text"}
+                              value={editDraft[f.key] || ""}
+                              onChange={(e) =>
+                                setEditDraft((prev) => ({
+                                  ...prev,
+                                  [f.key]: e.target.value,
+                                }))
+                              }
+                              placeholder={f.placeholder}
+                              className="w-full rounded-lg bg-[#080808] border border-white/15 px-3 py-2 text-xs text-[#F5F2EB] focus:border-[#FF1E1E] focus:outline-none"
+                            />
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  <div className="pt-3 border-t border-white/10 space-y-2">
+                    <button
+                      type="button"
+                      disabled={isSavingDoc}
+                      onClick={() => void handleSaveStudioEdits()}
+                      className="w-full rounded-lg bg-[#FF1E1E] px-4 py-2.5 text-xs font-bold text-white hover:brightness-110 disabled:opacity-50 cursor-pointer"
+                    >
+                      {isSavingDoc ? "Saving..." : "Save Edits"}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isRefreshingDoc}
+                      onClick={() => void handleRefreshStudioDoc("preserve_manual")}
+                      className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg border border-white/15 px-4 py-2 text-[11px] font-semibold text-white/80 hover:bg-white/5 cursor-pointer"
+                    >
+                      <RefreshCw className="w-3 h-3" /> Sync Source Data
+                    </button>
+                  </div>
+                </aside>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ===================================================================== */}
+      {/* MODAL: LEGAL CONTRACTS & SPLIT SHEETS (EXISTING APPROVAL WORKFLOW)    */}
       {/* ===================================================================== */}
       {inspectTemplate && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-3 sm:p-5"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/82 p-3 sm:p-5"
           role="dialog"
           aria-modal="true"
-          aria-label={`Inspect ${inspectTemplate.name}`}
+          aria-label={`Prepare ${inspectTemplate.name}`}
         >
           <div className="w-full max-w-6xl max-h-[92vh] bento-card flex flex-col overflow-hidden">
-            <div className="flex items-center justify-between px-6 py-4 border-b border-[var(--bento-border)]">
+            <div className="flex items-center justify-between px-5 sm:px-6 py-4 border-b border-[var(--bento-border)]">
               <div className="min-w-0">
-                <div className="font-mono text-[10px] uppercase tracking-wider text-theme-accent">
-                  Master Preview · {inspectTemplate.designFamily || "editorial"} ·{" "}
-                  {inspectTemplate.pageFormat || "A4"}
+                <div className="font-mono text-[10px] uppercase tracking-wider text-[#FF1E1E]">
+                  Verified Agreement · {inspectTemplate.pageFormat || "A4"}
                 </div>
                 <h2 className="text-lg font-bold text-[var(--bento-text)] truncate">
                   {inspectTemplate.name}
@@ -1125,8 +1374,8 @@ export function DocumentsHub({
               <button
                 type="button"
                 onClick={() => setInspectTemplate(null)}
-                aria-label="Close inspection modal"
-                className="p-2 rounded-xl border border-[var(--bento-border)] text-[var(--bento-muted)] hover:text-[var(--bento-text)] cursor-pointer"
+                aria-label="Close modal"
+                className="p-2 rounded-lg border border-[var(--bento-border)] text-[var(--bento-muted)] hover:text-[var(--bento-text)] cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1134,15 +1383,12 @@ export function DocumentsHub({
 
             <div className="flex-1 overflow-y-auto grid lg:grid-cols-[1.2fr_0.9fr] divide-y lg:divide-y-0 lg:divide-x divide-[var(--bento-border)]">
               <div className="p-5 sm:p-7 bg-[var(--bento-elevated)] overflow-y-auto space-y-4">
-                <div className="flex items-center gap-2 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] px-3.5 py-2.5 text-xs text-[var(--bento-muted)]">
-                  <ShieldCheck className="w-4 h-4 text-theme-accent shrink-0" />
+                <div className="flex items-center gap-2 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-card)] px-3.5 py-2.5 text-xs text-[var(--bento-muted)]">
+                  <ShieldCheck className="w-4 h-4 text-[#FF1E1E] shrink-0" />
                   <span>
-                    Protected preview — master template layout is locked. Submit
-                    request details to generate your clean, unwatermarked
-                    deliverable after review.
+                    Legal contracts and split sheets are watermarked until confirmed and approved.
                   </span>
                 </div>
-
                 <DocumentRenderer
                   template={inspectTemplate}
                   values={fieldValues}
@@ -1152,139 +1398,32 @@ export function DocumentsHub({
               </div>
 
               <form
-                onSubmit={handleSubmitRequest}
-                className="p-5 sm:p-6 space-y-5 overflow-y-auto text-xs"
+                onSubmit={handleSubmitLegalRequest}
+                className="p-5 sm:p-6 space-y-4 overflow-y-auto text-xs"
               >
-                <div className="p-4 rounded-xl border border-emerald-500/30 bg-emerald-500/5 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="font-bold text-[var(--bento-text)]">
-                      Synced Artist Identity
-                    </span>
-                    <span className="font-mono text-[10px] uppercase text-emerald-600 dark:text-emerald-400">
-                      {identityContext?.identityType || "artist"}
-                    </span>
-                  </div>
-                  <div className="text-[var(--bento-text)] font-semibold">
-                    {identityContext?.displayName || activeWorkspace?.name}
-                  </div>
-                  <div className="text-[11px] text-[var(--bento-muted)]">
-                    {identityContext?.sector} · {identityContext?.email}
-                    {identityContext?.website
-                      ? ` · ${identityContext.website}`
-                      : ""}
-                  </div>
-
-                  {identityContext?.missingProfileFields &&
-                    identityContext.missingProfileFields.length > 0 && (
-                      <div className="pt-2 border-t border-emerald-500/20 text-[11px] text-amber-600 dark:text-amber-300 flex items-center justify-between gap-2">
-                        <span>
-                          Missing:{" "}
-                          {identityContext.missingProfileFields
-                            .map((m) => m.label)
-                            .join(", ")}
-                        </span>
-                        {onNavigateSection && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setInspectTemplate(null);
-                              onNavigateSection("profile");
-                            }}
-                            className="inline-flex items-center gap-1 underline font-semibold shrink-0 cursor-pointer"
-                          >
-                            Edit Artist DNA <ExternalLink className="w-3 h-3" />
-                          </button>
-                        )}
+                {inspectTemplate.accessTier === "pro" &&
+                  tier !== "pro" &&
+                  tier !== "premier" && (
+                    <div className="p-3.5 rounded-lg border border-amber-500/40 bg-amber-500/10 space-y-2">
+                      <div className="font-bold text-amber-400 flex items-center gap-1.5">
+                        <Lock className="w-4 h-4" /> Pro or Premier Membership Required
                       </div>
-                    )}
-                </div>
-
-                {inspectTemplate.accessTier === "pro" && tier !== "pro" && (
-                  <div className="p-4 rounded-xl border border-amber-500/40 bg-amber-500/10 space-y-2">
-                    <div className="font-bold text-amber-600 dark:text-amber-300 flex items-center gap-1.5">
-                      <Lock className="w-4 h-4" /> Pro Membership Required
+                      {onNavigateSection && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setInspectTemplate(null);
+                            onNavigateSection("membership");
+                          }}
+                          className="rounded-lg bg-amber-500 px-3 py-1.5 text-[11px] font-bold text-black cursor-pointer"
+                        >
+                          View Plans
+                        </button>
+                      )}
                     </div>
-                    <p className="text-[11px] text-[var(--bento-muted)]">
-                      This template requires an active Pro workspace
-                      subscription before submission.
-                    </p>
-                    {onNavigateSection && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setInspectTemplate(null);
-                          onNavigateSection("membership");
-                        }}
-                        className="rounded-lg bg-amber-500 px-3 py-1.5 text-[11px] font-bold text-black cursor-pointer"
-                      >
-                        View Pro Plans
-                      </button>
-                    )}
-                  </div>
-                )}
+                  )}
 
-                {inspectTemplate.scope === "release_specific" ? (
-                  <div className="p-4 rounded-xl border border-sky-500/30 bg-sky-500/5 space-y-2.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <label
-                        htmlFor="doc-linked-release"
-                        className="font-bold text-[var(--bento-text)]"
-                      >
-                        Linked Release
-                      </label>
-                      <span className="font-mono text-[10px] uppercase text-sky-400">
-                        Release-Specific
-                      </span>
-                    </div>
-                    {activeReleasesList.length === 0 ? (
-                      <div className="space-y-2">
-                        <p className="text-[11px] text-[var(--bento-muted)]">
-                          This template pairs directly with a release in your catalog. Create a release first to auto-fill title, release date, and credits, or fill the fields below manually.
-                        </p>
-                        {onNavigateSection && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setInspectTemplate(null);
-                              onNavigateSection("creative-department");
-                            }}
-                            className="inline-flex items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/10 px-3 py-1.5 text-[11px] font-bold text-sky-300 hover:bg-sky-500/20 cursor-pointer whitespace-nowrap"
-                          >
-                            Create Release First
-                            <ExternalLink className="w-3 h-3" />
-                          </button>
-                        )}
-                      </div>
-                    ) : (
-                      <select
-                        id="doc-linked-release"
-                        value={selectedReleaseId}
-                        onChange={(e) => {
-                          const nextId = e.target.value;
-                          setSelectedReleaseId(nextId);
-                          if (nextId && inspectTemplate) {
-                            setFieldValues((prev) =>
-                              applyReleaseFields(prev, inspectTemplate, nextId)
-                            );
-                          }
-                        }}
-                        className="w-full rounded-xl bg-[var(--bento-card)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)]"
-                      >
-                        {activeReleasesList.map((rel) => (
-                          <option key={rel.id} value={rel.id}>
-                            {rel.title} ({rel.releaseType || "Single"} · {rel.releaseDate || "TBA"})
-                          </option>
-                        ))}
-                      </select>
-                    )}
-                  </div>
-                ) : (
-                  <div className="px-3.5 py-2.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] text-[11px] text-[var(--bento-muted)]">
-                    Evergreen Artist Document — ready immediately without a release link.
-                  </div>
-                )}
-
-                <div className="space-y-4">
+                <div className="space-y-3">
                   {(() => {
                     const allFields = inspectTemplate.fields || [];
                     const prefilledFields = allFields.filter(
@@ -1301,72 +1440,33 @@ export function DocumentsHub({
                           <label className="flex items-center justify-between font-semibold text-[var(--bento-text)]">
                             <span>
                               {field.label}
-                              {field.required && (
-                                <span className="text-rose-500 ml-0.5">*</span>
-                              )}
+                              {field.required && <span className="text-rose-500 ml-0.5">*</span>}
                             </span>
                             <span className="font-mono text-[10px] text-[var(--bento-muted)]">
-                              {locked
-                                ? "Verified"
-                                : field.binding && fieldValues[field.key]
-                                ? "From Artist DNA"
-                                : "Document Field"}
+                              {locked ? "Verified" : "Confirm"}
                             </span>
                           </label>
                           {field.type === "textarea" ? (
                             <textarea
                               disabled={locked}
-                              rows={
-                                field.key === "lineItems" ||
-                                field.key === "splitsTable"
-                                  ? 4
-                                  : 3
-                              }
+                              rows={3}
                               value={fieldValues[field.key] || ""}
                               onChange={(e) =>
-                                setFieldValues({
-                                  ...fieldValues,
-                                  [field.key]: e.target.value,
-                                })
+                                setFieldValues({ ...fieldValues, [field.key]: e.target.value })
                               }
                               placeholder={field.placeholder}
-                              className="w-full rounded-xl bg-[var(--bento-elevated)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)] disabled:opacity-65"
+                              className="w-full rounded-lg bg-[var(--bento-elevated)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)]"
                             />
-                          ) : field.type === "select" ? (
-                            <select
-                              disabled={locked}
-                              value={
-                                fieldValues[field.key] ||
-                                field.options?.[0] ||
-                                ""
-                              }
-                              onChange={(e) =>
-                                setFieldValues({
-                                  ...fieldValues,
-                                  [field.key]: e.target.value,
-                                })
-                              }
-                              className="w-full rounded-xl bg-[var(--bento-elevated)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)]"
-                            >
-                              {(field.options || []).map((opt) => (
-                                <option key={opt} value={opt}>
-                                  {opt}
-                                </option>
-                              ))}
-                            </select>
                           ) : (
                             <input
                               disabled={locked}
                               type={field.type}
                               value={fieldValues[field.key] || ""}
                               onChange={(e) =>
-                                setFieldValues({
-                                  ...fieldValues,
-                                  [field.key]: e.target.value,
-                                })
+                                setFieldValues({ ...fieldValues, [field.key]: e.target.value })
                               }
                               placeholder={field.placeholder}
-                              className="w-full rounded-xl bg-[var(--bento-elevated)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)] disabled:opacity-65"
+                              className="w-full rounded-lg bg-[var(--bento-elevated)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)]"
                             />
                           )}
                         </div>
@@ -1376,58 +1476,34 @@ export function DocumentsHub({
                     return (
                       <>
                         {prefilledFields.length > 0 && (
-                          <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)]/60 p-3.5 space-y-2.5">
+                          <div className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-elevated)]/60 p-3 space-y-2">
                             <div className="flex items-center justify-between gap-2">
-                              <span className="text-[11px] font-bold text-[var(--bento-text)]">
+                              <span className="font-bold text-[11px] text-[var(--bento-text)]">
                                 Prefilled from Artist DNA ({prefilledFields.length})
                               </span>
                               <button
                                 type="button"
-                                onClick={() => setShowPrefilledFields((prev) => !prev)}
-                                className="text-[11px] font-semibold text-[#FF1E1E] hover:underline cursor-pointer"
+                                onClick={() => setShowPrefilledFields((p) => !p)}
+                                className="text-[11px] font-semibold text-[#FF1E1E] cursor-pointer"
                               >
-                                {showPrefilledFields ? "Hide" : "Confirm or Edit"}
+                                {showPrefilledFields ? "Hide" : "Review / Edit"}
                               </button>
                             </div>
-                            {!showPrefilledFields ? (
-                              <div className="grid grid-cols-1 gap-1.5 text-[11px]">
-                                {prefilledFields.map((f) => (
-                                  <div
-                                    key={f.key}
-                                    className="flex items-baseline justify-between gap-3"
-                                  >
-                                    <span className="text-[var(--bento-muted)] shrink-0">
-                                      {f.label}
-                                    </span>
-                                    <span className="text-[var(--bento-text)] font-medium truncate text-right">
-                                      {fieldValues[f.key]}
-                                    </span>
-                                  </div>
-                                ))}
-                              </div>
-                            ) : (
-                              <div className="space-y-3 pt-1">
+                            {showPrefilledFields && (
+                              <div className="space-y-2.5 pt-1">
                                 {prefilledFields.map(renderField)}
                               </div>
                             )}
                           </div>
                         )}
-
-                        <div className="space-y-3">
+                        <div className="space-y-2.5">
                           <div className="font-bold text-[var(--bento-text)]">
                             Document-Specific Details
                           </div>
-                          {specificFields.length > 0 ? (
-                            specificFields.map(renderField)
-                          ) : (
-                            <p className="text-[11px] text-[var(--bento-muted)]">
-                              All required fields were prefilled from your Artist DNA. Review and confirm above before submitting.
-                            </p>
-                          )}
+                          {specificFields.map(renderField)}
                         </div>
-
-                        <p className="text-[11px] text-[var(--bento-subtle)] border-l-2 border-[var(--bento-border)] pl-3 leading-relaxed">
-                          Artist DNA prefills general artist details only. Legal identity, ownership, rights, publishing splits, terms, and signatures are never invented or assumed—confirm them directly for each document.
+                        <p className="text-[11px] text-[var(--bento-subtle)] leading-relaxed">
+                          Artist DNA prefills general identity details only. Legal ownership, rights, publishing splits, terms and signatures are never invented or assumed — confirm them directly.
                         </p>
                       </>
                     );
@@ -1435,14 +1511,14 @@ export function DocumentsHub({
 
                   <div className="space-y-1 pt-2 border-t border-[var(--bento-border)]">
                     <label className="block font-semibold text-[var(--bento-text)]">
-                      Additional Context for Reviewers (Optional)
+                      Additional Context (Optional)
                     </label>
                     <textarea
                       rows={2}
                       value={requestDetails}
                       onChange={(e) => setRequestDetails(e.target.value)}
-                      placeholder="Campaign deadline, partner recipient context, or release notes..."
-                      className="w-full rounded-xl bg-[var(--bento-elevated)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)]"
+                      placeholder="Counterparty deadline or special notes..."
+                      className="w-full rounded-lg bg-[var(--bento-elevated)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)]"
                     />
                   </div>
                 </div>
@@ -1451,22 +1527,22 @@ export function DocumentsHub({
                   <button
                     type="button"
                     onClick={() => setInspectTemplate(null)}
-                    className="px-4 py-2.5 rounded-xl border border-[var(--bento-border)] font-semibold text-[var(--bento-muted)] cursor-pointer"
+                    className="px-4 py-2 rounded-lg border border-[var(--bento-border)] font-semibold text-[var(--bento-muted)] cursor-pointer"
                   >
-                    Close
+                    Cancel
                   </button>
                   <button
                     type="submit"
                     disabled={
                       isSubmittingRequest ||
-                      (inspectTemplate.accessTier === "pro" && tier !== "pro")
+                      (inspectTemplate.accessTier === "pro" &&
+                        tier !== "pro" &&
+                        tier !== "premier")
                     }
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-theme-accent px-5 py-2.5 font-bold text-white hover:brightness-110 disabled:opacity-50 cursor-pointer"
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#FF1E1E] px-5 py-2 font-bold text-white hover:brightness-110 disabled:opacity-50 cursor-pointer"
                   >
-                    <Send className="w-3.5 h-3.5" />
-                    {isSubmittingRequest
-                      ? "Submitting..."
-                      : "Request Document"}
+                    <FileCheck2 className="w-3.5 h-3.5" />
+                    {isSubmittingRequest ? "Submitting..." : "Submit for Approval"}
                   </button>
                 </div>
               </form>
@@ -1474,83 +1550,8 @@ export function DocumentsHub({
           </div>
         </div>
       )}
-
-      {/* ===================================================================== */}
-      {/* MODAL: AUTHORIZED PERSONALIZED DOCUMENT VIEWER & EXPORT               */}
-      {/* ===================================================================== */}
-      {activeGeneratedDoc && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-3 sm:p-5"
-          role="dialog"
-          aria-modal="true"
-          aria-label={activeGeneratedDoc.title}
-        >
-          <div className="w-full max-w-5xl max-h-[92vh] bento-card flex flex-col overflow-hidden">
-            <div className="flex flex-wrap items-center justify-between gap-3 px-6 py-4 border-b border-[var(--bento-border)]">
-              <div>
-                <div className="font-mono text-[10px] uppercase tracking-wider text-emerald-500">
-                  Approved Document · {activeGeneratedDoc.id} · v
-                  {activeGeneratedDoc.templateVersion}
-                </div>
-                <h2 className="text-lg font-bold text-[var(--bento-text)]">
-                  {activeGeneratedDoc.title}
-                </h2>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  disabled={isExporting}
-                  onClick={() => handleAuthorizedPdf(activeGeneratedDoc)}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-theme-accent px-3.5 py-2 text-xs font-bold text-white hover:brightness-110 disabled:opacity-50 cursor-pointer whitespace-nowrap"
-                >
-                  <Download className="w-3.5 h-3.5" /> Download PDF
-                </button>
-                <button
-                  type="button"
-                  disabled={isExporting}
-                  onClick={() => handleAuthorizedPrint(activeGeneratedDoc)}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--bento-border)] px-3 py-2 text-xs font-semibold text-[var(--bento-text)] hover:bg-[var(--bento-elevated)] cursor-pointer whitespace-nowrap"
-                >
-                  <Printer className="w-3.5 h-3.5" /> Print
-                </button>
-                <button
-                  type="button"
-                  disabled={isExporting}
-                  onClick={() => handleAuthorizedHtml(activeGeneratedDoc)}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--bento-border)] px-3 py-2 text-xs font-semibold text-[var(--bento-text)] hover:bg-[var(--bento-elevated)] cursor-pointer whitespace-nowrap"
-                >
-                  <FileCode2 className="w-3.5 h-3.5" /> Export HTML
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveGeneratedDoc(null)}
-                  aria-label="Close document"
-                  className="p-2 rounded-xl border border-[var(--bento-border)] text-[var(--bento-muted)] hover:text-[var(--bento-text)] cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
-
-            <div className="flex-1 overflow-y-auto p-5 sm:p-9 bg-[var(--bento-elevated)]">
-              <div ref={authorizedPrintRef}>
-                <DocumentRenderer
-                  template={activeGeneratedDoc.templateSnapshot}
-                  values={activeGeneratedDoc.resolvedValues}
-                  identityContext={activeGeneratedDoc.identitySnapshot}
-                  designFamily={activeGeneratedDoc.designFamily}
-                  pageFormat={activeGeneratedDoc.pageFormat}
-                  watermarked={false}
-                  documentId={activeGeneratedDoc.id}
-                  approvedAt={activeGeneratedDoc.approvedAt}
-                />
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }
+
 export default DocumentsHub;

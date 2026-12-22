@@ -1001,13 +1001,15 @@ export function buildWorkspaceLifecycleSummary(
       effectiveTier: input.entitlements.effectiveTier,
       effectivePlanCode: input.entitlements.effectivePlanCode,
       planLabel:
-        input.entitlements.effectivePlanCode === "artist_pro"
+        input.entitlements.effectivePlanCode === "artist_premier"
+          ? "Artist Premier"
+          : input.entitlements.effectivePlanCode === "artist_pro"
           ? "Artist Pro"
           : input.entitlements.effectivePlanCode === "brand_pro"
           ? "Brand Pro"
           : identity === "brand"
           ? "Brand Starter"
-          : "Artist Starter",
+          : "Legacy Free",
       usage: {
         storagePct,
         requestsPct,
@@ -1334,7 +1336,9 @@ export function buildAdminLifecycleOverview(params: {
 
   // Conversion attribution grouped by explicit attribution source on recorded lifecycle events
   const proWorkspaceIds = new Set(
-    subscriptions.filter((s) => s.tier === "pro" && s.status === "active").map((s) => s.workspaceId)
+    subscriptions
+      .filter((s) => (s.tier === "pro" || s.tier === "premier") && s.status === "active")
+      .map((s) => s.workspaceId)
   );
   const sourceGroups = new Map<string, { events: number; wsIds: Set<string> }>();
   for (const ev of lifecycleEvents) {

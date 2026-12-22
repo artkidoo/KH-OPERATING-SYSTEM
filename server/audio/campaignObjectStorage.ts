@@ -124,6 +124,12 @@ function readMetaSync(safeName: string): CampaignMediaMetadata | null {
   }
 }
 
+export function readCampaignMediaMetadata(fileNameOrUrl: string): CampaignMediaMetadata | null {
+  const safeName = extractSafeFileName(fileNameOrUrl);
+  if (!safeName) return null;
+  return readMetaSync(safeName);
+}
+
 function writeFileAtomicSync(targetPath: string, data: Buffer | string): void {
   const dir = path.dirname(targetPath);
   if (!fs.existsSync(dir)) {

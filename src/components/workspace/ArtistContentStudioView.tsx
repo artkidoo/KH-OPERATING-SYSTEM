@@ -73,7 +73,9 @@ export function ArtistContentStudioView({
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
-  const [effectiveTier, setEffectiveTier] = useState<"free" | "pro">("free");
+  const [effectiveTier, setEffectiveTier] = useState<"free" | "pro" | "premier">("free");
+  const [isDemoStudio, setIsDemoStudio] = useState(false);
+  const [monthlySaves, setMonthlySaves] = useState<{ used: number; limit: number } | null>(null);
   const [studioMeta, setStudioMeta] = useState<{
     studioApproved: boolean;
     availableCount: number;
@@ -144,6 +146,15 @@ export function ArtistContentStudioView({
           (a, b) => (a.order || 99) - (b.order || 99)
         );
         setEffectiveTier(studioRes.effectiveTier || "free");
+        setIsDemoStudio(Boolean(studioRes.isDemo));
+        if (typeof studioRes.monthlySavesLimit === "number") {
+          setMonthlySaves({
+            used: studioRes.monthlySavesUsed ?? 0,
+            limit: studioRes.monthlySavesLimit,
+          });
+        } else {
+          setMonthlySaves(null);
+        }
         setStudioMeta(studioRes.studioAccess || null);
         setArtistPalette(studioRes.artistPalette || null);
         setCollections(sortedCols);
@@ -504,7 +515,29 @@ export function ArtistContentStudioView({
                 </>
               )}
               <span className="text-zinc-600">·</span>
-              <span>{effectiveTier === "pro" ? "Pro Plan" : "Free Plan"}</span>
+              <span>
+                {effectiveTier === "premier"
+                  ? "Premier Plan"
+                  : effectiveTier === "pro"
+                  ? "Pro Plan"
+                  : "Legacy Plan"}
+              </span>
+              {monthlySaves && monthlySaves.limit > 0 && (
+                <>
+                  <span className="text-zinc-600">·</span>
+                  <span className="text-zinc-300 font-semibold">
+                    {monthlySaves.used}/{monthlySaves.limit} Monthly Saves
+                  </span>
+                </>
+              )}
+              {isDemoStudio && (
+                <>
+                  <span className="text-zinc-600">·</span>
+                  <span className="text-amber-400 font-bold uppercase tracking-wider text-[10px]">
+                    Demo Sandbox
+                  </span>
+                </>
+              )}
             </div>
           </div>
 

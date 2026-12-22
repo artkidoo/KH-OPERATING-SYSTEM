@@ -10,6 +10,7 @@ import {
   CreditCard,
   Crown,
   ExternalLink,
+  FlaskConical,
   HardDrive,
   Info,
   Layers,
@@ -34,6 +35,12 @@ import type {
   WorkspaceMembershipResponse,
 } from "../types";
 import { MembershipDetailSkeleton } from "./skeletons/ModuleSkeletons";
+import { SandboxCheckoutModal } from "./billing/SandboxCheckoutModal";
+import { PaymentReceiptModal } from "./billing/PaymentReceiptModal";
+import {
+  buildReceiptNumber,
+  type PaymentReceiptData,
+} from "../utils/paymentReceipt";
 
 interface MembershipViewProps {
   onNotify?: (m: string, t?: "success" | "info" | "error") => void;
@@ -49,9 +56,26 @@ function formatBytes(bytes: number): string {
 function formatMoney(amount: number, currency: BillingCurrency): string {
   if (amount <= 0) return currency === "NGN" ? "₦0" : "$0";
   if (currency === "NGN") {
-    return `₦${amount.toLocaleString("en-NG")}`;
+    return `₦${Math.round(amount).toLocaleString("en-NG")}`;
   }
-  return `$${amount.toLocaleString("en-US")}`;
+  const hasDecimals = Math.abs(amount % 1) > 0.001;
+  return `$${amount.toLocaleString("en-US", {
+    minimumFractionDigits: hasDecimals ? 2 : 0,
+    maximumFractionDigits: hasDecimals ? 2 : 0,
+  })}`;
+}
+
+function computePlanSavings(plan: CatalogPlanItem, currency: BillingCurrency): {
+  amount: number;
+  pct: number;
+} {
+  const monthly = currency === "NGN" ? plan.pricing.monthlyNGN : plan.pricing.monthlyUSD;
+  const annual = currency === "NGN" ? plan.pricing.annualNGN : plan.pricing.annualUSD;
+  const annualized = monthly * 12;
+  if (annualized <= 0 || annual >= annualized) return { amount: 0, pct: 0 };
+  const amount = Math.round((annualized - annual) * 100) / 100;
+  const pct = Math.round((amount / annualized) * 100);
+  return { amount, pct };
 }
 
 function statusBadgeStyle(status: string): string {
@@ -74,7 +98,7 @@ function statusBadgeStyle(status: string): string {
 }
 
 export function MembershipView({ onNotify }: MembershipViewProps) {
-  const { activeWorkspace, refreshUserData } = useAuth();
+  const { user, activeWorkspace, refreshUserData } = useAuth();
   const { fetchWorkspaceData } = useWorkspace();
   const workspaceId = activeWorkspace?.id;
 
@@ -124,6 +148,56 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
   const [cancelReason, setCancelReason] = useState("");
   const [immediateDowngrade, setImmediateDowngrade] = useState(false);
   const [lifecycleBusy, setLifecycleBusy] = useState(false);
+  const [demoSwitching, setDemoSwitching] = useState(false);
+  const [sandboxSession, setSandboxSession] = useState<{
+    reference: string;
+    provider: PaymentProviderId;
+    amount: number;
+    currency: BillingCurrency;
+    planName: string;
+    billingInterval: BillingInterval;
+  } | null>(null);
+  const [sandboxLoading, setSandboxLoading] = useState(false);
+  const [activeReceipt, setActiveReceipt] = useState<PaymentReceiptData | null>(null);
+
+  const buildReceiptFromTx = useCallback(
+    (tx: any, overrideStatus?: PaymentReceiptData["status"], failureReason?: string): PaymentReceiptData => {
+      const isRelease = tx?.purchaseType === "release_activation";
+      const issuedAt = tx?.verifiedAt || tx?.updatedAt || tx?.createdAt || new Date().toISOString();
+      const title = isRelease
+        ? `Release Campaign Kit (${String(tx?.activationPackageKey || "single").replace("_", " ").toUpperCase()})`
+        : `${String(tx?.planCode || "artist_pro").replace(/_/g, " ").replace(/\b\w/g, (m) => m.toUpperCase())} Membership`;
+      return {
+        receiptNumber: buildReceiptNumber(tx?.reference || "TX", issuedAt),
+        reference: String(tx?.reference || ""),
+        status: overrideStatus || tx?.status || "pending",
+        isSandbox: Boolean(tx?.isSandbox),
+        provider: (tx?.provider === "flutterwave" ? "flutterwave" : "paystack") as PaymentProviderId,
+        title,
+        description: isRelease
+          ? "Per-Release Campaign Kit Activation"
+          : "KeedoHub Artist Operating System Membership",
+        billingCycleLabel: isRelease
+          ? "One-time release activation"
+          : tx?.billingInterval === "annual"
+          ? "Annual billing"
+          : "Monthly billing",
+        amount: Number(tx?.amount || 0),
+        currency: (tx?.currency === "NGN" ? "NGN" : "USD") as BillingCurrency,
+        issuedAt,
+        customerName: user?.fullName || data?.workspace?.name || activeWorkspace?.name,
+        customerEmail: user?.email,
+        workspaceName: data?.workspace?.name || activeWorkspace?.name,
+        failureReason: failureReason || tx?.failureReason,
+        footnote: isRelease
+          ? "DSP distribution is separate and not included in release campaign activation."
+          : tx?.isSandbox
+          ? "Sandbox test receipt for preview only. No card was billed and no real charge occurred."
+          : "KeedoHub Artist Career Operating Platform · Keep this receipt for your records.",
+      };
+    },
+    [user?.fullName, user?.email, data?.workspace?.name, activeWorkspace?.name]
+  );
 
   const loadMembership = useCallback(async () => {
     if (!workspaceId) return;
@@ -167,17 +241,18 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
     loadMembership();
   }, [loadMembership]);
 
-  // Auto-open Pro checkout modal if arriving with ?upgrade=pro or ?checkout=pro
+  // Auto-open Pro or Premier checkout modal if arriving with ?upgrade=pro|premier
   useEffect(() => {
     if (!data || autoUpgradeHandledRef.current || typeof window === "undefined") return;
     const params = new URLSearchParams(window.location.search);
-    if (params.get("upgrade") === "pro" || params.get("checkout") === "pro") {
+    const upgradeParam = params.get("upgrade") || params.get("checkout");
+    if (upgradeParam === "pro" || upgradeParam === "premier") {
       autoUpgradeHandledRef.current = true;
-      const proPlan = (data.availablePlans || []).find(
-        (p) => p.availability === "active" && p.purchasable && p.tier === "pro"
+      const targetPlan = (data.availablePlans || []).find(
+        (p) => p.availability === "active" && p.purchasable && p.tier === upgradeParam
       );
-      if (proPlan && data.entitlements?.effectiveTier !== "pro") {
-        setCheckoutPlan(proPlan);
+      if (targetPlan && data.entitlements?.effectiveTier !== upgradeParam && !data.isDemo) {
+        setCheckoutPlan(targetPlan);
       }
       params.delete("upgrade");
       params.delete("checkout");
@@ -202,9 +277,15 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
           .verifyPayment(workspaceId, { reference: ref, providerTransactionId: txId })
           .then(async (res) => {
             if (res.verified) {
+              if (res.transaction) {
+                setActiveReceipt(buildReceiptFromTx(res.transaction, "succeeded"));
+              }
               onNotify?.(res.message || "Payment verified and membership activated.", "success");
               await syncAfterBillingChange();
             } else {
+              if (res.transaction) {
+                setActiveReceipt(buildReceiptFromTx(res.transaction, res.outcome));
+              }
               onNotify?.(res.message || "Payment awaiting settlement confirmation.", "info");
             }
             await loadMembership();
@@ -227,10 +308,32 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
   const providers = data?.providers || [];
   const transactions = data?.transactions || [];
 
+  const isDemo = Boolean(data?.isDemo);
+  const sandboxAvailable = Boolean(data?.sandboxPaymentsAvailable);
+  const releaseActivationPackages = data?.releaseActivationPackages || [];
+
   const activeCatalogPlans = useMemo(
-    () => (data?.availablePlans || []).filter((p) => p.availability === "active"),
+    () => (data?.availablePlans || []).filter((p) => p.availability === "active" && p.purchasable),
     [data?.availablePlans]
   );
+
+  const handleSwitchDemoTier = async (nextTier: "pro" | "premier") => {
+    if (!isDemo || demoSwitching) return;
+    setDemoSwitching(true);
+    try {
+      await api.auth.switchDemoTier(nextTier);
+      onNotify?.(
+        `Demo workspace switched to ${nextTier === "premier" ? "Artist Premier" : "Artist Pro"} preview.`,
+        "success"
+      );
+      await syncAfterBillingChange();
+      await loadMembership();
+    } catch (err: any) {
+      onNotify?.(err?.message || "Unable to switch demo tier.", "error");
+    } finally {
+      setDemoSwitching(false);
+    }
+  };
 
   const selectedProviderMeta = useMemo(
     () => providers.find((p) => p.provider === selectedProvider),
@@ -264,6 +367,37 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
     }
   };
 
+  const handleStartSandboxCheckout = async (planOverride?: CatalogPlanItem) => {
+    const targetPlan = planOverride || checkoutPlan;
+    if (!workspaceId || !targetPlan) return;
+    setSandboxLoading(true);
+    setCheckoutError(null);
+    try {
+      const res = await api.billing.startSandboxCheckout(workspaceId, {
+        planCode: targetPlan.plan,
+        billingInterval,
+        currency,
+        provider: selectedProvider,
+      });
+      setCheckoutPlan(null);
+      setSandboxSession({
+        reference: res.reference,
+        provider: res.provider,
+        amount: res.amount,
+        currency: res.currency,
+        planName: res.planName,
+        billingInterval: res.billingInterval,
+      });
+      onNotify?.(`Sandbox test checkout ready (${res.reference}). No real charge.`, "info");
+    } catch (err: any) {
+      const msg = err?.message || "Unable to start sandbox test checkout.";
+      setCheckoutError(msg);
+      onNotify?.(msg, "error");
+    } finally {
+      setSandboxLoading(false);
+    }
+  };
+
   const handleVerifyReference = async (e?: React.FormEvent, explicitRef?: string) => {
     e?.preventDefault();
     if (!workspaceId) return;
@@ -274,12 +408,18 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
         reference: refToCheck || undefined,
       });
       if (res.verified) {
-        onNotify?.(res.message || "Payment verified and Pro plan activated.", "success");
+        if (res.transaction) {
+          setActiveReceipt(buildReceiptFromTx(res.transaction, "succeeded"));
+        }
+        onNotify?.(res.message || "Payment verified and membership activated.", "success");
         setCheckoutPlan(null);
         setPendingCheckoutRef(null);
         setPendingAuthUrl(null);
         await syncAfterBillingChange();
       } else {
+        if (res.transaction) {
+          setActiveReceipt(buildReceiptFromTx(res.transaction, res.outcome));
+        }
         onNotify?.(res.message || "Payment is still pending confirmation.", "info");
       }
       await loadMembership();
@@ -418,6 +558,53 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
           </div>
         </div>
 
+        {/* Demo Sandbox Banner & Tier Toggle */}
+        {isDemo && (
+          <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-start gap-2.5 text-xs">
+              <Sparkles className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+              <div>
+                <p className="font-bold text-[var(--bento-text)]">
+                  Demo Sandbox — Isolated Preview Workspace
+                </p>
+                <p className="text-[var(--bento-muted)] mt-0.5">
+                  Explore both Pro and Premier features freely. Real payments, studio orders, and external publishing are disabled in demo mode.
+                </p>
+              </div>
+            </div>
+            <div className="inline-flex rounded-xl border border-amber-500/30 bg-[var(--bento-bg)] p-1 text-xs">
+              {(["pro", "premier"] as const).map((t) => {
+                const active = entitlements?.effectiveTier === t;
+                return (
+                  <button
+                    key={t}
+                    type="button"
+                    disabled={demoSwitching || active}
+                    onClick={() => void handleSwitchDemoTier(t)}
+                    className={`px-3 py-1.5 rounded-lg font-bold capitalize transition-colors cursor-pointer disabled:cursor-default ${
+                      active
+                        ? "bg-amber-500 text-black"
+                        : "text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
+                    }`}
+                  >
+                    {demoSwitching && !active ? "Switching..." : `Preview ${t}`}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* Legacy Free Preservation Notice */}
+        {!isDemo && entitlements?.effectiveTier === "free" && (
+          <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-3.5 flex items-start gap-2.5 text-xs">
+            <Info className="w-4 h-4 text-[var(--accent-pill-text)] shrink-0 mt-0.5" />
+            <p className="text-[var(--bento-muted)] leading-relaxed">
+              Your workspace is on a <span className="font-bold text-[var(--bento-text)]">Legacy Free</span> record. Existing projects, releases, Artist DNA, and payment history remain preserved. Choose <span className="font-bold text-[var(--bento-text)]">Artist Pro</span> or <span className="font-bold text-[var(--bento-text)]">Artist Premier</span> below for full membership capacity.
+            </p>
+          </div>
+        )}
+
         {/* Status Alerts when Needed */}
         {entitlements && (entitlements.inGracePeriod || entitlements.subscriptionStatus === "past_due") && (
           <div className="rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4 flex flex-wrap items-center justify-between gap-3">
@@ -469,7 +656,15 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
               <Sparkles className="w-3.5 h-3.5 text-[var(--accent-pill-text)]" />
             </div>
             <p className="text-sm font-bold text-[var(--bento-text)]">
-              {entitlements?.effectiveTier === "pro" ? "Pro Infrastructure Active" : "Starter (Free) Active"}
+              {entitlements?.effectiveTier === "premier"
+                ? isDemo
+                  ? "Premier Demo Preview"
+                  : "Artist Premier Active"
+                : entitlements?.effectiveTier === "pro"
+                ? isDemo
+                  ? "Pro Demo Preview"
+                  : "Artist Pro Active"
+                : "Legacy Free Record"}
             </p>
             <p className="text-[11px] text-[var(--bento-muted)] leading-relaxed">
               {entitlements?.entitlementReason}
@@ -537,7 +732,7 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
               Upgrade or Manage Plan
             </h2>
             <p className="text-[11px] text-[var(--bento-muted)]">
-              Compare Artist Starter and Pro plans or manage renewal preferences
+              Compare Artist Pro and Artist Premier plans or manage renewal preferences
             </p>
           </div>
           {openPlans ? (
@@ -548,10 +743,10 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
         </button>
 
         {openPlans && (
-          <div className="border-t border-[var(--bento-border)] p-5 space-y-4">
+          <div className="border-t border-[var(--bento-border)] p-5 space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <p className="text-xs text-[var(--bento-muted)]">
-                Switch plans anytime—releases, Artist DNA, and saved assets always remain intact.
+                Switch between Pro and Premier anytime—releases, Artist DNA, and saved assets always remain intact.
               </p>
 
               <div className="flex flex-wrap items-center gap-2">
@@ -561,13 +756,16 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
                       key={interval}
                       type="button"
                       onClick={() => setBillingInterval(interval)}
-                      className={`px-3 py-1 rounded-lg font-semibold capitalize transition-colors cursor-pointer ${
+                      className={`px-3 py-1 rounded-lg font-semibold capitalize transition-colors cursor-pointer inline-flex items-center gap-1.5 ${
                         billingInterval === interval
                           ? "bg-theme-accent text-white shadow-sm"
                           : "text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
                       }`}
                     >
-                      {interval}
+                      <span>{interval}</span>
+                      {interval === "annual" && (
+                        <span className="text-[10px] font-bold opacity-90">Save ~17%</span>
+                      )}
                     </button>
                   ))}
                 </div>
@@ -591,7 +789,7 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
               </div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="grid grid-cols-2 gap-2.5 sm:gap-4">
               {activeCatalogPlans.map((planItem) => {
                 const isCurrent = entitlements?.effectivePlanCode === planItem.plan;
                 const price =
@@ -602,53 +800,74 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
                     : billingInterval === "annual"
                     ? planItem.pricing.annualUSD
                     : planItem.pricing.monthlyUSD;
+                const savings = computePlanSavings(planItem, currency);
+                const monthlyStudioLimit =
+                  typeof (planItem as any).contentStudioMonthlyLimit === "number"
+                    ? (planItem as any).contentStudioMonthlyLimit
+                    : planItem.tier === "premier"
+                    ? 100
+                    : 25;
 
                 return (
                   <div
                     key={planItem.plan}
-                    className={`rounded-2xl border p-5 flex flex-col justify-between gap-4 ${
+                    className={`rounded-2xl border p-3 sm:p-5 flex flex-col justify-between gap-3 sm:gap-4 min-w-0 ${
                       isCurrent
                         ? "border-[var(--accent-color)] bg-[var(--bento-elevated)]/40"
+                        : planItem.tier === "premier"
+                        ? "border-amber-500/40 bg-[var(--bento-card)]"
                         : "border-[var(--bento-border)] bg-[var(--bento-card)]"
                     }`}
                   >
-                    <div className="space-y-4">
-                      <div className="flex items-start justify-between gap-3">
-                        <div>
-                          <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--accent-pill-text)]">
-                            {planItem.tier === "pro" ? "Full Creative OS" : "Starter Tier"}
+                    <div className="space-y-3 sm:space-y-4 min-w-0">
+                      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-1.5 sm:gap-3">
+                        <div className="min-w-0">
+                          <p className="text-[9px] sm:text-[11px] font-bold uppercase tracking-wider text-[var(--accent-pill-text)] truncate">
+                            {planItem.tier === "premier" ? "Expanded OS" : "Core OS"}
                           </p>
-                          <h3 className="text-lg font-bold text-[var(--bento-text)] mt-0.5 tracking-tight">
+                          <h3 className="text-sm sm:text-lg font-bold text-[var(--bento-text)] mt-0.5 tracking-tight truncate">
                             {planItem.name}
                           </h3>
                         </div>
                         {isCurrent && (
-                          <span className="px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 text-[11px] font-bold">
-                            Current Plan
+                          <span className="self-start px-1.5 sm:px-2.5 py-0.5 sm:py-1 rounded-md bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 text-[9px] sm:text-[11px] font-bold whitespace-nowrap">
+                            {isDemo ? "Demo" : "Active"}
                           </span>
                         )}
                       </div>
 
-                      <p className="text-xs text-[var(--bento-muted)]">{planItem.audienceDescription}</p>
+                      <p className="text-[11px] sm:text-xs text-[var(--bento-muted)] line-clamp-2">{planItem.audienceDescription}</p>
 
-                      <div className="flex items-baseline gap-1.5">
-                        <span className="text-3xl font-bold text-[var(--bento-text)] tabular-nums tracking-tight">
-                          {formatMoney(price, currency)}
-                        </span>
-                        <span className="text-xs text-[var(--bento-muted)]">
-                          {price === 0 ? "/ forever" : billingInterval === "annual" ? "/ year" : "/ month"}
-                        </span>
+                      <div className="space-y-0.5 sm:space-y-1">
+                        <div className="flex flex-wrap items-baseline gap-1">
+                          <span className="text-xl sm:text-3xl font-bold text-[var(--bento-text)] tabular-nums tracking-tight">
+                            {formatMoney(price, currency)}
+                          </span>
+                          <span className="text-[10px] sm:text-xs text-[var(--bento-muted)]">
+                            {billingInterval === "annual" ? "/yr" : "/mo"}
+                          </span>
+                        </div>
+                        {billingInterval === "annual" && savings.amount > 0 && (
+                          <p className="text-[10px] sm:text-[11px] font-semibold text-emerald-500 tabular-nums leading-snug">
+                            Save {formatMoney(savings.amount, currency)} ({savings.pct}% off)
+                          </p>
+                        )}
+                        {billingInterval === "monthly" && savings.amount > 0 && (
+                          <p className="text-[10px] sm:text-[11px] text-[var(--bento-subtle)] tabular-nums leading-snug">
+                            {formatMoney(currency === "NGN" ? planItem.pricing.annualNGN : planItem.pricing.annualUSD, currency)}/yr · save {formatMoney(savings.amount, currency)}
+                          </p>
+                        )}
                       </div>
 
-                      <div className="grid grid-cols-3 gap-2 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-3 text-center">
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 sm:gap-2 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-2 sm:p-3 text-center">
                         <div>
-                          <p className="text-[10px] text-[var(--bento-muted)]">Storage</p>
-                          <p className="text-xs font-bold text-[var(--bento-text)] tabular-nums">
+                          <p className="text-[9px] sm:text-[10px] text-[var(--bento-muted)]">Storage</p>
+                          <p className="text-[11px] sm:text-xs font-bold text-[var(--bento-text)] tabular-nums">
                             {Math.round(planItem.storageMB / 1024)} GB
                           </p>
                         </div>
                         <div>
-                          <p className="text-[10px] text-[var(--bento-muted)]">Briefs / mo</p>
+                          <p className="text-[10px] text-[var(--bento-muted)]">Briefs/mo</p>
                           <p className="text-xs font-bold text-[var(--bento-text)] tabular-nums">
                             {planItem.productionRequests}
                           </p>
@@ -657,6 +876,12 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
                           <p className="text-[10px] text-[var(--bento-muted)]">Revisions</p>
                           <p className="text-xs font-bold text-[var(--bento-text)] tabular-nums">
                             {planItem.revisions}
+                          </p>
+                        </div>
+                        <div>
+                          <p className="text-[10px] text-[var(--bento-muted)]">Studio/mo</p>
+                          <p className="text-xs font-bold text-[var(--bento-text)] tabular-nums">
+                            {monthlyStudioLimit}
                           </p>
                         </div>
                       </div>
@@ -672,7 +897,42 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
                     </div>
 
                     <div className="space-y-2 pt-3 border-t border-[var(--bento-border)]">
-                      {planItem.purchasable ? (
+                      {isDemo ? (
+                        <div className="space-y-2">
+                          <button
+                            type="button"
+                            disabled={demoSwitching || isCurrent}
+                            onClick={() => void handleSwitchDemoTier(planItem.tier as "pro" | "premier")}
+                            className={`w-full py-2.5 px-4 rounded-xl text-xs font-bold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60 disabled:cursor-default ${
+                              isCurrent
+                                ? "border border-[var(--bento-border)] bg-[var(--bento-elevated)] text-[var(--bento-text)]"
+                                : "bg-amber-500 text-black hover:brightness-105"
+                            }`}
+                          >
+                            <span>
+                              {isCurrent
+                                ? `Currently Previewing ${planItem.name}`
+                                : `Switch Demo to ${planItem.name}`}
+                            </span>
+                          </button>
+                          {sandboxAvailable && (
+                            <button
+                              type="button"
+                              disabled={sandboxLoading}
+                              onClick={() => {
+                                setCheckoutPlan(planItem);
+                                setCheckoutError(null);
+                                setPendingCheckoutRef(null);
+                                setPendingAuthUrl(null);
+                              }}
+                              className="w-full py-2 px-4 rounded-xl border border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 text-[11px] font-bold text-amber-500 flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                            >
+                              <FlaskConical className="w-3.5 h-3.5" />
+                              <span>Try Test Payment Flow</span>
+                            </button>
+                          )}
+                        </div>
+                      ) : (
                         <button
                           type="button"
                           onClick={() => {
@@ -683,30 +943,29 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
                           }}
                           className="w-full py-2.5 px-4 rounded-xl bg-theme-accent text-white text-xs font-bold flex items-center justify-center gap-2 cursor-pointer hover:brightness-110"
                         >
-                          <span>{isCurrent ? "Renew or Extend Pro" : `Upgrade to ${planItem.name}`}</span>
+                          <span>
+                            {isCurrent
+                              ? `Renew or Extend ${planItem.name}`
+                              : entitlements?.effectiveTier === "premier" && planItem.tier === "pro"
+                              ? `Switch to ${planItem.name}`
+                              : `Choose ${planItem.name}`}
+                          </span>
                           <ArrowUpRight className="w-4 h-4" />
                         </button>
-                      ) : (
-                        entitlements?.effectiveTier === "pro" && (
-                          <button
-                            type="button"
-                            onClick={() => setShowCancelModal("downgrade")}
-                            className="w-full py-2.5 px-4 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] hover:bg-[var(--bento-bg)] text-xs font-bold text-[var(--bento-text)] cursor-pointer"
-                          >
-                            Switch to Starter Plan
-                          </button>
-                        )
                       )}
 
-                      {isCurrent && entitlements?.effectiveTier === "pro" && !entitlements.cancelAtPeriodEnd && (
-                        <button
-                          type="button"
-                          onClick={() => setShowCancelModal("cancel")}
-                          className="w-full py-2 px-4 rounded-xl text-[11px] font-semibold text-[var(--bento-muted)] hover:text-red-500 cursor-pointer"
-                        >
-                          Cancel Renewal
-                        </button>
-                      )}
+                      {!isDemo &&
+                        isCurrent &&
+                        (entitlements?.effectiveTier === "pro" || entitlements?.effectiveTier === "premier") &&
+                        !entitlements.cancelAtPeriodEnd && (
+                          <button
+                            type="button"
+                            onClick={() => setShowCancelModal("cancel")}
+                            className="w-full py-2 px-4 rounded-xl text-[11px] font-semibold text-[var(--bento-muted)] hover:text-red-500 cursor-pointer"
+                          >
+                            Cancel Renewal
+                          </button>
+                        )}
 
                       <p className="text-[11px] text-[var(--bento-subtle)] leading-snug">
                         {planItem.downgradePolicy}
@@ -716,6 +975,49 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
                 );
               })}
             </div>
+
+            {/* Separate Release Activation Pricing */}
+            {releaseActivationPackages.length > 0 && (
+              <div className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-elevated)]/40 p-4 sm:p-5 space-y-3">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <p className="font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-[var(--accent-pill-text)]">
+                      Per-Release Campaign Activation
+                    </p>
+                    <h3 className="text-sm font-bold text-[var(--bento-text)] mt-0.5">
+                      Separate from membership — pay only when you activate a release campaign
+                    </h3>
+                    <p className="text-[11px] text-[var(--bento-muted)] mt-0.5">
+                      Creating and viewing releases is always free. Release activation unlocks the full campaign kit, promo pack, and downloadable assets. DSP distribution is separate and not included.
+                    </p>
+                  </div>
+                  <span className="text-[10px] font-mono font-semibold text-[var(--bento-subtle)] uppercase tracking-wider">
+                    Same fee for Pro &amp; Premier
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
+                  {releaseActivationPackages.map((pkgItem) => {
+                    const fee = currency === "NGN" ? pkgItem.priceNGN : pkgItem.priceUSD;
+                    return (
+                      <div
+                        key={pkgItem.key}
+                        className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-2.5 sm:p-3.5 space-y-1 min-w-0"
+                      >
+                        <p className="text-[11px] sm:text-xs font-bold text-[var(--bento-text)] truncate">{pkgItem.label}</p>
+                        <p className="text-base sm:text-lg font-bold text-[var(--bento-text)] tabular-nums tracking-tight">
+                          {pkgItem.isFromPrice ? "From " : ""}
+                          {formatMoney(fee, currency)}
+                        </p>
+                        <p className="text-[10px] sm:text-[11px] text-[var(--bento-muted)] leading-snug">
+                          {pkgItem.trackRangeLabel}
+                        </p>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </div>
         )}
       </section>
@@ -1000,9 +1302,20 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
                   <tbody className="divide-y divide-[var(--bento-border)]">
                     {transactions.map((tx) => (
                       <tr key={tx.id}>
-                        <td className="py-2.5 pr-3 font-mono text-[11px] text-[var(--bento-text)]">{tx.reference}</td>
+                        <td className="py-2.5 pr-3 font-mono text-[11px] text-[var(--bento-text)]">
+                          <span className="inline-flex items-center gap-1.5">
+                            <span>{tx.reference}</span>
+                            {tx.isSandbox && (
+                              <span className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/30 text-[9px] font-bold text-amber-500">
+                                TEST
+                              </span>
+                            )}
+                          </span>
+                        </td>
                         <td className="py-2.5 pr-3 text-[var(--bento-text)] capitalize">
-                          {tx.planCode.replace("_", " ")} ({tx.billingInterval})
+                          {(tx as any).purchaseType === "release_activation"
+                            ? `Release Kit (${String((tx as any).activationPackageKey || "single").replace("_", " ")})`
+                            : `${tx.planCode.replace("_", " ")} (${tx.billingInterval})`}
                         </td>
                         <td className="py-2.5 pr-3 capitalize text-[var(--bento-muted)]">{tx.provider}</td>
                         <td className="py-2.5 pr-3 font-semibold tabular-nums text-[var(--bento-text)]">
@@ -1018,20 +1331,27 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
                           </span>
                         </td>
                         <td className="py-2.5">
-                          {tx.status === "pending" ? (
+                          <div className="flex items-center gap-2.5">
+                            {tx.status === "pending" && (
+                              <button
+                                type="button"
+                                onClick={() => handleVerifyReference(undefined, tx.reference)}
+                                disabled={verifying}
+                                className="text-[11px] font-bold text-[var(--accent-pill-text)] hover:underline cursor-pointer"
+                              >
+                                Verify
+                              </button>
+                            )}
                             <button
                               type="button"
-                              onClick={() => handleVerifyReference(undefined, tx.reference)}
-                              disabled={verifying}
-                              className="text-[11px] font-bold text-[var(--accent-pill-text)] hover:underline cursor-pointer"
+                              onClick={() => setActiveReceipt(buildReceiptFromTx(tx))}
+                              className="inline-flex items-center gap-1 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-elevated)] hover:border-[var(--accent-border)] px-2 py-1 text-[10px] font-bold text-[var(--bento-text)] cursor-pointer transition-colors"
+                              title="View & download receipt"
                             >
-                              Verify
+                              <Receipt className="w-3 h-3" />
+                              <span>Receipt</span>
                             </button>
-                          ) : (
-                            <span className="text-[11px] text-[var(--bento-muted)]">
-                              {tx.verifiedAt ? tx.verifiedAt.slice(0, 10) : tx.createdAt.slice(0, 10)}
-                            </span>
-                          )}
+                          </div>
                         </td>
                       </tr>
                     ))}
@@ -1125,9 +1445,26 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
             {selectedProviderMeta && !selectedProviderMeta.configured && (
               <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-200 flex items-start gap-2">
                 <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5 text-amber-500" />
-                <div>
+                <div className="space-y-1.5 flex-1">
                   <p className="font-bold">{selectedProviderMeta.label} Server Key Not Configured</p>
-                  <p className="mt-0.5 text-[11px]">{selectedProviderMeta.summary}</p>
+                  <p className="text-[11px]">{selectedProviderMeta.summary}</p>
+                  {sandboxAvailable && (
+                    <p className="text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+                      You can preview the complete checkout and verification flow right now using Sandbox Test Mode (no real charge).
+                    </p>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {isDemo && sandboxAvailable && (
+              <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-200 flex items-start gap-2">
+                <FlaskConical className="w-4 h-4 shrink-0 mt-0.5 text-amber-500" />
+                <div>
+                  <p className="font-bold">Demo Sandbox Payment Flow</p>
+                  <p className="text-[11px] mt-0.5">
+                    Test approving or declining a simulated {selectedProvider} payment without live keys or real charges.
+                  </p>
                 </div>
               </div>
             )}
@@ -1166,7 +1503,7 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
               </div>
             )}
 
-            <div className="flex items-center justify-end gap-2 pt-2">
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
               <button
                 type="button"
                 onClick={() => setCheckoutPlan(null)}
@@ -1174,18 +1511,71 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
               >
                 Close
               </button>
-              <button
-                type="button"
-                onClick={handleStartCheckout}
-                disabled={checkoutLoading}
-                className="px-5 py-2 rounded-xl bg-theme-accent text-white text-xs font-bold cursor-pointer disabled:opacity-50"
-              >
-                {checkoutLoading ? "Initializing..." : `Pay with ${selectedProvider}`}
-              </button>
+              {sandboxAvailable && (isDemo || !selectedProviderMeta?.configured) && (
+                <button
+                  type="button"
+                  onClick={() => void handleStartSandboxCheckout()}
+                  disabled={sandboxLoading}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-black text-xs font-bold cursor-pointer disabled:opacity-50"
+                >
+                  <FlaskConical className="w-3.5 h-3.5" />
+                  <span>{sandboxLoading ? "Opening Test..." : "Test Payment (Sandbox)"}</span>
+                </button>
+              )}
+              {!isDemo && selectedProviderMeta?.configured && (
+                <button
+                  type="button"
+                  onClick={handleStartCheckout}
+                  disabled={checkoutLoading}
+                  className="px-5 py-2 rounded-xl bg-theme-accent text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                >
+                  {checkoutLoading ? "Initializing..." : `Pay with ${selectedProvider}`}
+                </button>
+              )}
             </div>
           </div>
         </div>
       )}
+
+      {sandboxSession && workspaceId && (
+        <SandboxCheckoutModal
+          open={Boolean(sandboxSession)}
+          onClose={() => setSandboxSession(null)}
+          provider={sandboxSession.provider}
+          reference={sandboxSession.reference}
+          itemTitle={sandboxSession.planName}
+          itemSubtitle={`KeedoHub Membership · ${sandboxSession.billingInterval}`}
+          billingCycleLabel={sandboxSession.billingInterval === "annual" ? "Annual billing" : "Monthly billing"}
+          amount={sandboxSession.amount}
+          currency={sandboxSession.currency}
+          customerName={user?.fullName || data?.workspace?.name}
+          customerEmail={user?.email}
+          workspaceName={data?.workspace?.name}
+          continueLabel="Continue to Membership"
+          onComplete={async (outcome) => {
+            const res = await api.billing.completeSandboxPayment(workspaceId, {
+              reference: sandboxSession.reference,
+              outcome,
+            });
+            return {
+              verified: Boolean(res.verified),
+              message: res.message,
+              error: res.error,
+            };
+          }}
+          onSucceeded={async () => {
+            onNotify?.(`Sandbox test payment approved — ${sandboxSession.planName} activated!`, "success");
+            await syncAfterBillingChange();
+            await loadMembership();
+          }}
+        />
+      )}
+
+      <PaymentReceiptModal
+        receipt={activeReceipt}
+        onClose={() => setActiveReceipt(null)}
+        primaryCtaLabel="Done"
+      />
 
       {/* Cancel / Downgrade Confirmation Modal */}
       {showCancelModal && (

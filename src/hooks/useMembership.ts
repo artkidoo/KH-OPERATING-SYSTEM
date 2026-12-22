@@ -56,7 +56,7 @@ export function useMembership(options: { loadDetails?: boolean } = {}) {
   const plan = useMemo(() => {
     if (details?.entitlements?.effectivePlanCode) {
       const code = details.entitlements.effectivePlanCode;
-      if (code === "artist_pro" || code === "artist_free") {
+      if (code === "artist_premier" || code === "artist_pro" || code === "artist_free") {
         return code;
       }
     }
@@ -64,7 +64,7 @@ export function useMembership(options: { loadDetails?: boolean } = {}) {
   }, [details?.entitlements?.effectivePlanCode, workspace, activeWorkspace]);
 
   const can = useCallback((cap: Capability) => hasCapability(plan, cap), [plan]);
-  const tier = plan.endsWith("_pro") ? "pro" : "free";
+  const tier = plan === "artist_premier" ? "premier" : plan.endsWith("_pro") ? "pro" : "free";
 
   return {
     plan,

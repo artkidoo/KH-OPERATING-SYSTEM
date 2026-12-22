@@ -3,11 +3,17 @@ import crypto from "crypto";
 import express, { Request, Response, NextFunction } from "express";
 import fs from "fs";
 import path from "path";
-import { apiRouter } from "./routes";
+import { apiRouter, resolveOptionalUser } from "./routes";
 import { db } from "./db";
 import { getAudioStorageReadiness } from "./audio/audioStorage";
 import { resolveStoredCoverPath } from "./audio/imageInspector";
-import { hydrateCampaignMediaIfMissing } from "./audio/campaignObjectStorage";
+import {
+  hydrateCampaignMediaIfMissing,
+  readCampaignMediaMetadata,
+  verifyCampaignMediaToken,
+} from "./audio/campaignObjectStorage";
+import { evaluateReleaseCampaignAccess } from "./domain/membershipBilling";
+import { isFullSystemAdmin } from "./security/guards";
 import { notificationService } from "./notifications/notificationService";
 import { getGeminiProviderSummary } from "./ai/geminiClient";
 import { getPaymentProviderStatuses } from "./billing/paymentProviders";
@@ -261,9 +267,99 @@ export function createApiApp() {
   // Mount Keedohub Persistent Creative OS REST API
   app.use("/api", apiRouter);
 
-  // Serve stored release cover artwork & rendered MP4 clips safely (PNG/JPEG/WEBP/MP4, nosniff, Range streaming)
+  // Serve stored release cover artwork & rendered MP4 clips safely (PNG/JPEG/WEBP/MP4, nosniff, Range streaming).
+  // Protected campaign kit deliverables and promo pack media require either a valid signed ?token=
+  // or an authorized admin / owning-workspace session with an unlocked release campaign.
   app.get("/uploads/covers/:fileName", async (req: Request, res: Response) => {
     const fileName = String(req.params.fileName || "");
+    const targetUrl = `/uploads/covers/${fileName}`;
+
+    // Identify whether this file belongs to a release's protected campaign kit / promo pack
+    let protectedOwner: { workspaceId: string; release: any } | null = null;
+    const meta = readCampaignMediaMetadata(fileName);
+    const metaCategory = String(meta?.category || "").toLowerCase();
+    const isMetaCampaignMedia =
+      metaCategory.includes("campaign") ||
+      metaCategory.includes("promo") ||
+      metaCategory.includes("motion") ||
+      metaCategory.includes("canvas") ||
+      metaCategory.includes("reel");
+
+    if (meta?.workspaceId && meta?.releaseId && isMetaCampaignMedia) {
+      const rel = db.getReleaseByIdGlobal(meta.releaseId);
+      if (rel && rel.workspaceId === meta.workspaceId) {
+        protectedOwner = { workspaceId: meta.workspaceId, release: rel };
+      }
+    }
+
+    if (!protectedOwner) {
+      const allReleases = db.getAllReleases();
+      for (const rel of allReleases) {
+        if (rel.coverUrl === targetUrl) continue; // Plain public release cover art
+        const pkg = rel.campaignPackage as any;
+        if (!pkg) continue;
+        const hitsDeliverable =
+          Array.isArray(pkg.deliverables) &&
+          pkg.deliverables.some(
+            (d: any) =>
+              d?.visualPreviewUrl === targetUrl ||
+              d?.videoPreviewUrl === targetUrl ||
+              (Array.isArray(d?.variants) &&
+                d.variants.some((v: any) => v?.previewUrl === targetUrl || v?.url === targetUrl))
+          );
+        const hitsPromo =
+          pkg.promoPack?.contactSheetUrl === targetUrl ||
+          (Array.isArray(pkg.promoPack?.posts) &&
+            pkg.promoPack.posts.some(
+              (p: any) => p?.visualPreviewUrl === targetUrl || p?.videoPreviewUrl === targetUrl
+            ));
+        if (hitsDeliverable || hitsPromo) {
+          protectedOwner = { workspaceId: rel.workspaceId, release: rel };
+          break;
+        }
+      }
+    }
+
+    if (protectedOwner) {
+      const { workspaceId, release } = protectedOwner;
+      const access = evaluateReleaseCampaignAccess({ workspaceId, release });
+      const rawToken = typeof req.query.token === "string" ? req.query.token.trim() : "";
+      let authorized = false;
+
+      if (rawToken) {
+        const verified = verifyCampaignMediaToken(rawToken, fileName, workspaceId, release.id);
+        if (verified.ok && access.unlocked) {
+          authorized = true;
+        }
+      }
+
+      if (!authorized) {
+        const optUser = resolveOptionalUser(req);
+        if (optUser) {
+          if (isFullSystemAdmin(optUser.systemRole)) {
+            authorized = true;
+          } else {
+            const ws = db.getWorkspaceById(workspaceId);
+            const isMember =
+              Boolean(ws && ws.ownerId === optUser.id) ||
+              Boolean(db.getWorkspaceMember(workspaceId, optUser.id));
+            if (isMember && access.unlocked) {
+              authorized = true;
+            }
+          }
+        }
+      }
+
+      if (!authorized) {
+        return res.status(403).json({
+          error: access.unlocked
+            ? "Unauthorized access to protected campaign media."
+            : "This campaign asset is locked until the release campaign is activated.",
+          code: access.unlocked ? "CAMPAIGN_MEDIA_UNAUTHORIZED" : "RELEASE_ACTIVATION_REQUIRED",
+        });
+      }
+    }
+
     let resolved = resolveStoredCoverPath(fileName);
     if (!resolved || !fs.existsSync(resolved)) {
       resolved = await hydrateCampaignMediaIfMissing(fileName);
@@ -281,7 +377,10 @@ export function createApiApp() {
       : "image/jpeg";
     res.setHeader("Content-Type", mime);
     res.setHeader("X-Content-Type-Options", "nosniff");
-    res.setHeader("Cache-Control", "private, max-age=86400, immutable");
+    res.setHeader(
+      "Cache-Control",
+      protectedOwner ? "private, max-age=300" : "private, max-age=86400, immutable"
+    );
     res.setHeader("Accept-Ranges", "bytes");
 
     const rangeHeader = req.headers.range;

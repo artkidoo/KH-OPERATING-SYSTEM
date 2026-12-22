@@ -70,9 +70,33 @@ function resolveSafeLocalArtistPhoto(photoUrl: string): string | null {
   return fs.existsSync(candidate) ? candidate : null;
 }
 
+function resolveContentStudioEffectiveTier(workspaceId: string): "free" | "pro" | "premier" {
+  const entitlements = db.getWorkspaceEntitlements(workspaceId, true);
+  if (entitlements?.effectiveTier === "premier") return "premier";
+  if (entitlements?.effectiveTier === "pro") return "pro";
+  return "free";
+}
+
+function resolveMonthlySaveLimit(effectiveTier: "free" | "pro" | "premier"): number {
+  if (effectiveTier === "premier") return 100;
+  if (effectiveTier === "pro") return 25;
+  return 0;
+}
+
+function countSavesThisMonth(items: Array<{ createdAt?: string }>): number {
+  const now = new Date();
+  const y = now.getUTCFullYear();
+  const m = now.getUTCMonth();
+  return items.filter((item) => {
+    if (!item?.createdAt) return false;
+    const d = new Date(item.createdAt);
+    return !Number.isNaN(d.getTime()) && d.getUTCFullYear() === y && d.getUTCMonth() === m;
+  }).length;
+}
+
 function isTemplateUnlocked(params: {
   tierAccess: "free" | "pro";
-  effectiveTier: "free" | "pro";
+  effectiveTier: "free" | "pro" | "premier";
   adminApproved: boolean;
 }): { unlocked: boolean; accessState: "available" | "upgrade_required" | "locked_admin_approval"; reason: string } {
   if (!params.adminApproved) {
@@ -82,11 +106,12 @@ function isTemplateUnlocked(params: {
       reason: "Artist Content Studio collections are enabled by KeedoHub Admin for each workspace.",
     };
   }
-  if (params.tierAccess === "pro" && params.effectiveTier !== "pro") {
+  const hasPaidTier = params.effectiveTier === "pro" || params.effectiveTier === "premier";
+  if (params.tierAccess === "pro" && !hasPaidTier) {
     return {
       unlocked: false,
       accessState: "upgrade_required",
-      reason: "Upgrade to Pro to unlock this Artist Content Studio template.",
+      reason: "Upgrade to Pro or Premier to unlock this Artist Content Studio template.",
     };
   }
   return {
@@ -115,13 +140,16 @@ export function registerArtistContentStudioRoutes(
     requireWorkspaceIdentity("artist"),
     (req: any, res: Response) => {
       const wsId = req.params.workspaceId;
+      const effectiveTier = resolveContentStudioEffectiveTier(wsId);
       const entitlements = db.getWorkspaceEntitlements(wsId, true);
-      const effectiveTier: "free" | "pro" = entitlements?.effectiveTier === "pro" ? "pro" : "free";
       const access = normalizeEvergreenAccess(db.getWorkspaceEvergreenAccess(wsId));
       const dna = resolveWorkspaceDnaPalette(wsId);
+      const isDemo = Boolean(
+        wsId.startsWith("ws_demo_") || req.user?.email?.toLowerCase().endsWith("@keedohub.demo")
+      );
 
-      // Workspace-level direct studio access: approved via Admin studio toggle OR any explicitly approved item
-      const adminApproved = access.engineApproved === true;
+      // Workspace-level direct studio access: approved via Admin studio toggle OR isolated demo workspace
+      const adminApproved = access.engineApproved === true || isDemo;
 
       const templates = ARTIST_CONTENT_STUDIO_TEMPLATES.map((tpl) => {
         const check = isTemplateUnlocked({
@@ -139,10 +167,18 @@ export function registerArtistContentStudioRoutes(
 
       // Strictly return ONLY permanent content_studio items — NEVER release-owned assets
       const savedItems = db.getArtistContentStudioItems(wsId);
+      const monthlySavesLimit =
+        typeof (entitlements?.limits as any)?.contentStudioMonthlyLimit === "number"
+          ? (entitlements!.limits as any).contentStudioMonthlyLimit
+          : resolveMonthlySaveLimit(effectiveTier);
+      const monthlySavesUsed = countSavesThisMonth(savedItems);
 
       res.json({
         success: true,
         effectiveTier,
+        isDemo,
+        monthlySavesUsed,
+        monthlySavesLimit,
         studioAccess: {
           studioApproved: adminApproved,
           availableCount: templates.filter((t) => t.accessState === "available").length,
@@ -180,17 +216,19 @@ export function registerArtistContentStudioRoutes(
 
         const isPreview = req.body?.preview === true || req.query?.preview === "1";
         const download = req.body?.download === true || req.query?.download === "1";
-        const entitlements = db.getWorkspaceEntitlements(wsId, true);
-        const effectiveTier: "free" | "pro" = entitlements?.effectiveTier === "pro" ? "pro" : "free";
+        const effectiveTier = resolveContentStudioEffectiveTier(wsId);
         const access = normalizeEvergreenAccess(db.getWorkspaceEvergreenAccess(wsId));
+        const isDemo = Boolean(
+          wsId.startsWith("ws_demo_") || req.user?.email?.toLowerCase().endsWith("@keedohub.demo")
+        );
 
-        // Full downloads strictly enforce workspace Admin approval + Pro tier entitlement.
+        // Full downloads strictly enforce workspace Admin approval + Pro/Premier tier entitlement.
         // Gallery thumbnails (`preview: true`) render so artists can inspect the craft before unlocking.
         if (!isPreview) {
           const check = isTemplateUnlocked({
             tierAccess: tpl.tierAccess,
             effectiveTier,
-            adminApproved: access.engineApproved === true,
+            adminApproved: access.engineApproved === true || isDemo,
           });
           if (!check.unlocked) {
             return res.status(403).json({
@@ -279,12 +317,15 @@ export function registerArtistContentStudioRoutes(
       }
 
       const entitlements = db.getWorkspaceEntitlements(wsId, true);
-      const effectiveTier: "free" | "pro" = entitlements?.effectiveTier === "pro" ? "pro" : "free";
+      const effectiveTier = resolveContentStudioEffectiveTier(wsId);
       const access = normalizeEvergreenAccess(db.getWorkspaceEvergreenAccess(wsId));
+      const isDemo = Boolean(
+        wsId.startsWith("ws_demo_") || req.user?.email?.toLowerCase().endsWith("@keedohub.demo")
+      );
       const check = isTemplateUnlocked({
         tierAccess: tpl.tierAccess,
         effectiveTier,
-        adminApproved: access.engineApproved === true,
+        adminApproved: access.engineApproved === true || isDemo,
       });
       if (!check.unlocked) {
         return res.status(403).json({
@@ -293,6 +334,21 @@ export function registerArtistContentStudioRoutes(
             check.accessState === "upgrade_required"
               ? "MEMBERSHIP_UPGRADE_REQUIRED"
               : "CONTENT_STUDIO_APPROVAL_REQUIRED",
+        });
+      }
+
+      const existingItems = db.getArtistContentStudioItems(wsId);
+      const monthlySavesLimit =
+        typeof (entitlements?.limits as any)?.contentStudioMonthlyLimit === "number"
+          ? (entitlements!.limits as any).contentStudioMonthlyLimit
+          : resolveMonthlySaveLimit(effectiveTier);
+      const monthlySavesUsed = countSavesThisMonth(existingItems);
+      if (monthlySavesLimit > 0 && monthlySavesUsed >= monthlySavesLimit) {
+        return res.status(403).json({
+          error: `Monthly Content Studio save allowance reached (${monthlySavesUsed}/${monthlySavesLimit}). ${effectiveTier === "pro" ? "Upgrade to Premier for 100 monthly creations." : "Limit resets next month."}`,
+          code: "CONTENT_STUDIO_MONTHLY_LIMIT_REACHED",
+          monthlySavesUsed,
+          monthlySavesLimit,
         });
       }
 

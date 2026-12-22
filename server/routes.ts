@@ -16,7 +16,10 @@ import {
 import { validateProductionConfig } from "./config/productionConfig";
 import { getAudioStorageReadiness } from "./audio/audioStorage";
 import { resolveStoredCoverPath } from "./audio/imageInspector";
-import { hydrateCampaignMediaIfMissing } from "./audio/campaignObjectStorage";
+import {
+  hydrateCampaignMediaIfMissing,
+  mintCampaignMediaToken,
+} from "./audio/campaignObjectStorage";
 import {
   emitWorkspaceNotificationChange,
   subscribeAdminNotifications,
@@ -30,12 +33,16 @@ import {
   normalizeDocumentTemplate,
 } from "../src/data/businessDocuments";
 import {
+  buildCanonicalDocumentPrefill,
   buildResolvedDocumentValues,
+  computeDocumentSourceHash,
+  evaluateDocumentFreshness,
   generateAuthorizedDocumentHtml,
   getMasterTemplatesCatalog,
   isTemplatePublished,
   isTemplateVisibleToIdentity,
   isValidDocumentRequestTransition,
+  mergeRefreshPreservingEdits,
   resolveMasterTemplate,
   resolveWorkspaceDocumentIdentity,
 } from "./domain/documentGovernance";
@@ -135,7 +142,13 @@ import {
 import { notificationService } from "./notifications/notificationService";
 import { makeInlineArtworkPngDataUri, resetDemoData } from "./seed/devSeed";
 import { isAdminDemoEnabled, isProductionEnv } from "./config/devDemoConfig";
-import { getDefaultCanonicalPlan, sanitizePlanConfigUpdates } from "./domain/membershipBilling";
+import {
+  buildReleaseActivationCatalog,
+  evaluateReleaseCampaignAccess,
+  getDefaultCanonicalPlan,
+  inferReleaseActivationTier,
+  sanitizePlanConfigUpdates,
+} from "./domain/membershipBilling";
 import {
   AudioSigningConfigurationError,
   mintAudioAccessToken,
@@ -1107,7 +1120,7 @@ apiRouter.post("/auth/demo", authRateLimit, async (req: Request, res: Response) 
     return res.status(403).json({ error: "Demo authentication is disabled in this environment." });
   }
 
-  const { demoType } = req.body || {};
+  const { demoType, demoTier: rawDemoTier } = req.body || {};
 
   if (demoType === "admin" || demoType === "super_admin" || demoType === "support") {
     return res.status(403).json({
@@ -1118,6 +1131,9 @@ apiRouter.post("/auth/demo", authRateLimit, async (req: Request, res: Response) 
   if (demoType !== "artist") {
     return res.status(400).json({ error: "KeedoHub demos are for artists only." });
   }
+
+  const demoTier: "pro" | "premier" = rawDemoTier === "premier" ? "premier" : "pro";
+  const demoPlanCode = demoTier === "premier" ? "artist_premier" : "artist_pro";
 
   try {
     const demoName = "Ziko Lomoyen";
@@ -1157,7 +1173,14 @@ apiRouter.post("/auth/demo", authRateLimit, async (req: Request, res: Response) 
       platforms: ["Spotify", "Apple Music", "Instagram", "TikTok"],
     });
 
-    db.upsertWorkspaceSubscription(demoWorkspace.id, { userId: persistedDemoUser.id, tier: "pro", status: "active", planCode: "artist_pro" });
+    db.upsertWorkspaceSubscription(demoWorkspace.id, {
+      userId: persistedDemoUser.id,
+      tier: demoTier,
+      status: "active",
+      planCode: demoPlanCode,
+      provider: "manual",
+    });
+    db.updateWorkspaceMembershipTier(demoWorkspace.id, demoTier);
     
     // Seed demo data (self-contained inline artwork — zero external hotlinks)
     const demoCoverPng = makeInlineArtworkPngDataUri([11, 12, 18], [28, 16, 36], [225, 29, 72]);
@@ -1175,6 +1198,7 @@ apiRouter.post("/auth/demo", authRateLimit, async (req: Request, res: Response) 
       tasks: [],
     });
       
+      const nowDemoIso = new Date().toISOString();
       const demoRelease = db.createRelease(demoWorkspace.id, {
         title: "ENU WIRE",
         artistName: "Ziko Lomoyen",
@@ -1186,7 +1210,14 @@ apiRouter.post("/auth/demo", authRateLimit, async (req: Request, res: Response) 
         narrative: "A vibrant contemporary Afro-fusion exploration of rhythm, heritage, and connection.",
         phases: [],
         checklist: [],
-      });
+        campaignActivation: {
+          status: "demo_sandbox",
+          packageKey: "single",
+          activatedAt: nowDemoIso,
+          updatedAt: nowDemoIso,
+          source: "demo_sandbox",
+        },
+      } as any);
 
       // Attach real playable sample MP3 master audio for demo sessions
       try {
@@ -1314,11 +1345,55 @@ apiRouter.post("/auth/demo", authRateLimit, async (req: Request, res: Response) 
       workspace: demoWorkspace,
       isDemo: true,
       demoType: demoType,
+      demoTier,
+      planCode: demoPlanCode,
     });
   } catch (err) {
     console.error("Demo login error:", err);
     res.status(500).json({ error: "Failed to create demo session" });
   }
+});
+
+// --- Isolated Demo Artist Tier Switch (Pro <-> Premier; demo sessions only, disabled in production) ---
+apiRouter.post("/auth/demo/switch-tier", requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+  if (!isDemoModeEnabled()) {
+    return res.status(403).json({ error: "Demo mode is disabled in this environment." });
+  }
+  const userEmail = String(req.user?.email || "").toLowerCase();
+  if (!userEmail.endsWith("@keedohub.demo")) {
+    return res.status(403).json({
+      error: "Only isolated demo preview accounts can switch demo tiers.",
+      code: "DEMO_ONLY_ACTION",
+    });
+  }
+  const rawTier = req.body?.demoTier;
+  if (rawTier !== "pro" && rawTier !== "premier") {
+    return res.status(400).json({ error: "demoTier must be 'pro' or 'premier'." });
+  }
+  const workspaceId = req.user?.defaultWorkspaceId;
+  const ws = workspaceId ? db.getWorkspaceById(workspaceId) : undefined;
+  if (!ws || ws.ownerId !== req.user!.id || ws.identityType !== "artist") {
+    return res.status(403).json({ error: "No isolated demo artist workspace found for this session." });
+  }
+  const planCode = rawTier === "premier" ? "artist_premier" : "artist_pro";
+  const subscription = db.upsertWorkspaceSubscription(ws.id, {
+    userId: req.user!.id,
+    tier: rawTier,
+    planCode,
+    status: "active",
+    provider: "manual",
+    cancelAtPeriodEnd: false,
+  });
+  db.updateWorkspaceMembershipTier(ws.id, rawTier);
+  const entitlements = db.getWorkspaceEntitlements(ws.id, true);
+  await db.flushPersistence();
+  return res.json({
+    success: true,
+    demoTier: rawTier,
+    planCode,
+    subscription,
+    entitlements,
+  });
 });
 
 // --- Temporary Development Super Admin Demo (strictly disabled in NODE_ENV=production) ---
@@ -1734,7 +1809,7 @@ apiRouter.get(
     const resolvedDirections = resolveArtworkDirections(settings?.artistArtworkDirections);
     const directions = sanitizeDirectionsForArtist(resolvedDirections).map((dir) => ({
       ...dir,
-      eligibleForPlan: effectiveTier === "pro" || dir.tierAccess === "free",
+      eligibleForPlan: effectiveTier === "pro" || effectiveTier === "premier" || dir.tierAccess === "free",
     }));
 
     const availableCount = products.filter((p) => p.accessState === "available").length;
@@ -2357,7 +2432,7 @@ apiRouter.get("/workspaces/:workspaceId/releases", requireAuth, requireWorkspace
   const includeArchived = String(req.query.includeArchived || "").toLowerCase() === "true";
   const releases = db.getReleases(req.params.workspaceId, { includeArchived }).map((r) => ({
     ...r,
-    campaignPackage: sanitizeCampaignPackageForArtist(r.campaignPackage),
+    campaignPackage: projectReleaseCampaignPackage(r, req.user?.id),
   }));
   res.json({ releases });
 });
@@ -2509,7 +2584,7 @@ apiRouter.post("/workspaces/:workspaceId/releases", requireAuth, requireWorkspac
     ? db.getAssets(req.params.workspaceId).find((a) => a.id === normalizedCoverAssetId && !a.archived && a.url)
     : undefined;
   const ownedAudioAsset = normalizedAudioAssetId
-    ? db.getAssets(req.params.workspaceId).find((a) => a.id === normalizedAudioAssetId && !a.archived && (a.category === "audio" || a.url))
+    ? db.getAssets(req.params.workspaceId).find((a) => a.id === normalizedAudioAssetId && !a.archived && a.category === "audio")
     : undefined;
 
   const isNonSvgCoverUrl = (u: string): boolean =>
@@ -3423,7 +3498,7 @@ function handleUpdateRelease(req: AuthenticatedRequest, res: Response) {
     res.json({
       release: {
         ...updated,
-        campaignPackage: sanitizeCampaignPackageForArtist(updated.campaignPackage),
+        campaignPackage: projectReleaseCampaignPackage(updated, req.user?.id),
       },
     });
   } catch (err: any) {
@@ -4671,7 +4746,7 @@ apiRouter.post("/workspaces/:workspaceId/releases/:releaseId/reschedule", requir
     res.json({
       release: {
         ...updated,
-        campaignPackage: sanitizeCampaignPackageForArtist(updated.campaignPackage),
+        campaignPackage: projectReleaseCampaignPackage(updated, req.user?.id),
       },
     });
   } catch (err: any) {
@@ -4680,6 +4755,150 @@ apiRouter.post("/workspaces/:workspaceId/releases/:releaseId/reschedule", requir
 });
 
 // --- Artist 30-Day Release Campaign Kit Routes ---
+function signCampaignMediaUrl(
+  rawUrl: unknown,
+  workspaceId: string,
+  releaseId: string,
+  userId?: string
+): string | undefined {
+  if (typeof rawUrl !== "string" || !rawUrl.trim()) return undefined;
+  const clean = rawUrl.trim();
+  if (!clean.startsWith("/uploads/covers/")) return clean;
+  const basePath = clean.split("?")[0];
+  const fileName = basePath.slice("/uploads/covers/".length);
+  if (!fileName) return undefined;
+  try {
+    const { token } = mintCampaignMediaToken({
+      fileName,
+      workspaceId,
+      releaseId,
+      userId,
+      ttlSeconds: 3600,
+    });
+    return `${basePath}?token=${encodeURIComponent(token)}`;
+  } catch {
+    return basePath;
+  }
+}
+
+function projectCampaignPackageForAccess(
+  pkg: any,
+  params: {
+    unlocked: boolean;
+    workspaceId: string;
+    releaseId: string;
+    userId?: string;
+  }
+) {
+  if (!pkg) return pkg;
+  const { unlocked, workspaceId, releaseId, userId } = params;
+  if (!unlocked) {
+    return {
+      ...pkg,
+      locked: true,
+      deliverables: Array.isArray(pkg.deliverables)
+        ? pkg.deliverables.map((d: any) => ({
+            key: d.key,
+            title: d.title,
+            stage: d.stage,
+            channel: d.channel,
+            format: d.format,
+            aspectRatio: d.aspectRatio,
+            approvalStatus: d.approvalStatus,
+            summary: d.summary || d.copy?.headline || "",
+            captionExcerpt:
+              typeof d.copy?.caption === "string"
+                ? `${d.copy.caption.slice(0, 90)}${d.copy.caption.length > 90 ? "…" : ""}`
+                : undefined,
+            locked: true,
+            previewOnly: true,
+          }))
+        : [],
+      promoPack: pkg.promoPack
+        ? {
+            version: pkg.promoPack.version,
+            status: pkg.promoPack.status,
+            locked: true,
+            postCount: Array.isArray(pkg.promoPack.posts) ? pkg.promoPack.posts.length : 0,
+            posts: Array.isArray(pkg.promoPack.posts)
+              ? pkg.promoPack.posts.map((p: any) => ({
+                  key: p.key,
+                  id: p.id,
+                  index: p.index,
+                  title: p.title,
+                  slotLabel: p.slotLabel,
+                  format: p.format,
+                  approvalStatus: p.approvalStatus,
+                  locked: true,
+                  previewOnly: true,
+                }))
+              : [],
+          }
+        : undefined,
+    };
+  }
+
+  return {
+    ...pkg,
+    locked: false,
+    deliverables: Array.isArray(pkg.deliverables)
+      ? pkg.deliverables.map((d: any) => ({
+          ...d,
+          visualPreviewUrl: signCampaignMediaUrl(d.visualPreviewUrl, workspaceId, releaseId, userId),
+          videoPreviewUrl: signCampaignMediaUrl(d.videoPreviewUrl, workspaceId, releaseId, userId),
+          variants: Array.isArray(d.variants)
+            ? d.variants.map((v: any) => ({
+                ...v,
+                previewUrl: signCampaignMediaUrl(v.previewUrl, workspaceId, releaseId, userId),
+                url: signCampaignMediaUrl(v.url, workspaceId, releaseId, userId),
+              }))
+            : d.variants,
+        }))
+      : pkg.deliverables,
+    promoPack: pkg.promoPack
+      ? {
+          ...pkg.promoPack,
+          contactSheetUrl: signCampaignMediaUrl(
+            pkg.promoPack.contactSheetUrl,
+            workspaceId,
+            releaseId,
+            userId
+          ),
+          posts: Array.isArray(pkg.promoPack.posts)
+            ? pkg.promoPack.posts.map((p: any) => ({
+                ...p,
+                visualPreviewUrl: signCampaignMediaUrl(p.visualPreviewUrl, workspaceId, releaseId, userId),
+                videoPreviewUrl: signCampaignMediaUrl(p.videoPreviewUrl, workspaceId, releaseId, userId),
+              }))
+            : pkg.promoPack.posts,
+        }
+      : pkg.promoPack,
+  };
+}
+
+function projectReleaseCampaignPackage(release: any, userId?: string) {
+  if (!release?.campaignPackage) return release?.campaignPackage;
+  const sanitized = sanitizeCampaignPackageForArtist(release.campaignPackage);
+  const access = evaluateReleaseCampaignAccess({ workspaceId: release.workspaceId, release });
+  const baseForProjection =
+    access.unlocked &&
+    sanitized &&
+    (!Array.isArray(sanitized.deliverables) || sanitized.deliverables.length === 0) &&
+    Array.isArray((release.campaignPackage as any)?.deliverables) &&
+    (release.campaignPackage as any).deliverables.length > 0
+      ? {
+          ...sanitized,
+          deliverables: (release.campaignPackage as any).deliverables,
+        }
+      : sanitized;
+  return projectCampaignPackageForAccess(baseForProjection, {
+    unlocked: access.unlocked,
+    workspaceId: release.workspaceId,
+    releaseId: release.id,
+    userId,
+  });
+}
+
 apiRouter.get(
   "/workspaces/:workspaceId/releases/:releaseId/campaign-kit",
   requireAuth,
@@ -4690,14 +4909,51 @@ apiRouter.get(
     const release = db.getReleases(workspaceId, { includeArchived: true }).find((r) => r.id === releaseId);
     if (!release) return res.status(404).json({ error: "Release not found" });
     const sanitized = sanitizeCampaignPackageForArtist(release.campaignPackage);
+    const access = evaluateReleaseCampaignAccess({ workspaceId, release });
+    const isDemo = Boolean(
+      workspaceId.startsWith("ws_demo_") || req.user?.email?.toLowerCase().endsWith("@keedohub.demo")
+    );
+    const activationCatalog = buildReleaseActivationCatalog(
+      db.getPlatformSettings()?.releaseActivationPricing
+    );
+    const trackCount = Array.isArray((release as any).tracks) ? (release as any).tracks.length : 1;
+    const inferredPackageKey = inferReleaseActivationTier({
+      releaseType: release.releaseType,
+      tracks: Array.isArray((release as any).tracks) ? (release as any).tracks : undefined,
+      trackCount,
+    });
+    const baseForProjection =
+      access.unlocked &&
+      sanitized &&
+      (!Array.isArray(sanitized.deliverables) || sanitized.deliverables.length === 0) &&
+      Array.isArray((release.campaignPackage as any)?.deliverables) &&
+      (release.campaignPackage as any).deliverables.length > 0
+        ? {
+            ...sanitized,
+            deliverables: (release.campaignPackage as any).deliverables,
+          }
+        : sanitized;
+    const projected = projectCampaignPackageForAccess(baseForProjection, {
+      unlocked: access.unlocked,
+      workspaceId,
+      releaseId,
+      userId: req.user?.id,
+    });
     const needsVisualUpgrade = Boolean(
-      sanitized && sanitized.templateLibraryVersion !== CAMPAIGN_TEMPLATE_LIBRARY_VERSION
+      access.unlocked && sanitized && sanitized.templateLibraryVersion !== CAMPAIGN_TEMPLATE_LIBRARY_VERSION
     );
     return res.json({
       success: true,
       templateLibraryVersion: CAMPAIGN_TEMPLATE_LIBRARY_VERSION,
       needsVisualUpgrade,
-      campaignPackage: sanitized,
+      isActivated: access.unlocked,
+      activationAccess: access,
+      activation: (release as any).campaignActivation || null,
+      activationCatalog,
+      inferredPackageKey,
+      isDemo,
+      distributionNote: "DSP distribution is separate and not included in release activation.",
+      campaignPackage: projected,
     });
   }
 );
@@ -4739,10 +4995,14 @@ apiRouter.post(
         },
       });
       await db.flushPersistence();
+      const updatedRel = db.getReleases(workspaceId, { includeArchived: true }).find((r) => r.id === releaseId) || release;
       return res.json({
         success: true,
         reused: result.reused,
-        campaignPackage: sanitizeCampaignPackageForArtist(result.campaignPackage),
+        campaignPackage: projectReleaseCampaignPackage(
+          { ...updatedRel, campaignPackage: result.campaignPackage },
+          req.user?.id
+        ),
       });
     } catch (err: any) {
       return res.status(err?.statusCode || 500).json({
@@ -4776,7 +5036,13 @@ apiRouter.post(
         artistNote: typeof artistNote === "string" ? artistNote : undefined,
       });
       await db.flushPersistence();
-      return res.json({ success: true, campaignPackage: updated });
+      const updatedRel = db.getReleases(workspaceId, { includeArchived: true }).find((r) => r.id === releaseId);
+      return res.json({
+        success: true,
+        campaignPackage: updatedRel
+          ? projectReleaseCampaignPackage({ ...updatedRel, campaignPackage: updated }, req.user?.id)
+          : updated,
+      });
     } catch (err: any) {
       return res.status(err?.statusCode || 400).json({ error: err?.message || "Failed to update campaign progress" });
     }
@@ -4817,10 +5083,21 @@ apiRouter.get(
       if (!release || !release.campaignPackage) {
         return res.status(404).json({ error: "Delivered campaign kit not found" });
       }
+      const access = evaluateReleaseCampaignAccess({ workspaceId, release });
+      if (!access.unlocked) {
+        return res.status(402).json({
+          error:
+            access.reason === "refunded"
+              ? "Campaign activation was refunded. Reactivate this release to download campaign kit files."
+              : "Activate this release campaign to download the full campaign kit ZIP archive.",
+          code: "RELEASE_ACTIVATION_REQUIRED",
+          activationAccess: access,
+        });
+      }
       const pkg = release.campaignPackage as any;
       const allDeliverables: any[] = Array.isArray(pkg.deliverables) ? pkg.deliverables : [];
       const unlockedDeliverables =
-        pkg.status === "delivered"
+        pkg.status === "delivered" || access.unlocked
           ? allDeliverables
           : allDeliverables.filter((d) => d.approvalStatus === "approved");
       if (unlockedDeliverables.length === 0) {
@@ -4892,10 +5169,27 @@ apiRouter.get(
     if (!release || !release.campaignPackage) {
       return res.status(404).json({ error: "Delivered campaign kit not found" });
     }
+    const access = evaluateReleaseCampaignAccess({ workspaceId, release });
+    if (!access.unlocked) {
+      return res.status(402).json({
+        error:
+          access.reason === "refunded"
+            ? "Campaign activation was refunded. Reactivate this release to download deliverable assets."
+            : "Activate this release campaign to download full-resolution deliverable assets.",
+        code: "RELEASE_ACTIVATION_REQUIRED",
+        activationAccess: access,
+      });
+    }
     const pkg = release.campaignPackage as any;
     const deliverable = (pkg.deliverables || []).find((d: any) => d.key === deliverableKey);
     if (!deliverable) return res.status(404).json({ error: "Deliverable not found" });
-    if (pkg.status !== "delivered" && deliverable.approvalStatus !== "approved") {
+    if (
+      pkg.status !== "delivered" &&
+      deliverable.approvalStatus !== "approved" &&
+      access.reason !== "active_activation" &&
+      access.reason !== "admin_granted" &&
+      access.reason !== "demo_sandbox"
+    ) {
       return res.status(409).json({ error: "Campaign kit deliverables become downloadable after Founder approval and delivery." });
     }
 
@@ -5035,10 +5329,22 @@ apiRouter.post(
         overrides,
       });
       await db.flushPersistence();
+      const updatedRel = db.getReleases(workspaceId, { includeArchived: true }).find((r) => r.id === releaseId);
       return res.json({
         success: true,
-        campaignPackage: rendered.campaignPackage,
-        deliverable: rendered.deliverable,
+        campaignPackage: updatedRel
+          ? projectReleaseCampaignPackage(
+              { ...updatedRel, campaignPackage: rendered.campaignPackage },
+              req.user?.id
+            )
+          : rendered.campaignPackage,
+        deliverable: rendered.deliverable
+          ? {
+              ...rendered.deliverable,
+              visualPreviewUrl: signCampaignMediaUrl(rendered.deliverable.visualPreviewUrl, workspaceId, releaseId, req.user?.id),
+              videoPreviewUrl: signCampaignMediaUrl(rendered.deliverable.videoPreviewUrl, workspaceId, releaseId, req.user?.id),
+            }
+          : rendered.deliverable,
       });
     } catch (err: any) {
       return res.status(err?.statusCode || 500).json({
@@ -5084,7 +5390,10 @@ apiRouter.put(
       await db.flushPersistence();
       return res.json({
         success: true,
-        campaignPackage: sanitizeCampaignPackageForArtist(updatedPkg),
+        campaignPackage: projectReleaseCampaignPackage(
+          { ...release, campaignPackage: updatedPkg },
+          req.user?.id
+        ),
       });
     } catch (err: any) {
       return res.status(err?.statusCode || 400).json({ error: err?.message || "Failed to update promo details" });
@@ -5103,9 +5412,22 @@ apiRouter.get(
     if (!release || !release.campaignPackage) {
       return res.status(404).json({ error: "Campaign kit not found" });
     }
+    const access = evaluateReleaseCampaignAccess({ workspaceId, release });
+    if (!access.unlocked) {
+      return res.status(402).json({
+        error: "Activate this release campaign to download the Promo Pack contact sheet.",
+        code: "RELEASE_ACTIVATION_REQUIRED",
+      });
+    }
     const pkg = release.campaignPackage as any;
     const hasApprovedPromo = Array.isArray(pkg.promoPack?.posts) && pkg.promoPack.posts.some((p: any) => p.approvalStatus === "approved");
-    if (pkg.status !== "delivered" && !hasApprovedPromo) {
+    if (
+      pkg.status !== "delivered" &&
+      !hasApprovedPromo &&
+      access.reason !== "active_activation" &&
+      access.reason !== "admin_granted" &&
+      access.reason !== "demo_sandbox"
+    ) {
       return res.status(409).json({ error: "Promo Pack contact sheet becomes downloadable after Founder approval and delivery." });
     }
     const buf = readPromoPackContactSheetBuffer(pkg);
@@ -5191,10 +5513,22 @@ apiRouter.post(
         showWaveform,
       });
       await db.flushPersistence();
+      const updatedRel = db.getReleases(workspaceId, { includeArchived: true }).find((r) => r.id === releaseId);
       return res.json({
         success: true,
-        campaignPackage: rendered.campaignPackage,
-        post: rendered.post,
+        campaignPackage: updatedRel
+          ? projectReleaseCampaignPackage(
+              { ...updatedRel, campaignPackage: rendered.campaignPackage },
+              req.user?.id
+            )
+          : rendered.campaignPackage,
+        post: rendered.post
+          ? {
+              ...rendered.post,
+              visualPreviewUrl: signCampaignMediaUrl(rendered.post.visualPreviewUrl, workspaceId, releaseId, req.user?.id),
+              videoPreviewUrl: signCampaignMediaUrl(rendered.post.videoPreviewUrl, workspaceId, releaseId, req.user?.id),
+            }
+          : rendered.post,
       });
     } catch (err: any) {
       return res.status(err?.statusCode || 500).json({
@@ -5216,10 +5550,23 @@ apiRouter.get(
     if (!release || !release.campaignPackage) {
       return res.status(404).json({ error: "Campaign kit not found" });
     }
+    const access = evaluateReleaseCampaignAccess({ workspaceId, release });
+    if (!access.unlocked) {
+      return res.status(402).json({
+        error: "Activate this release campaign to download Promo Pack assets.",
+        code: "RELEASE_ACTIVATION_REQUIRED",
+      });
+    }
     const pkg = release.campaignPackage as any;
     const post = (pkg.promoPack?.posts || []).find((p: any) => p.key === postKey || p.id === postKey);
     if (!post) return res.status(404).json({ error: "Promo Pack post not found" });
-    if (pkg.status !== "delivered" && post.approvalStatus !== "approved") {
+    if (
+      pkg.status !== "delivered" &&
+      post.approvalStatus !== "approved" &&
+      access.reason !== "active_activation" &&
+      access.reason !== "admin_granted" &&
+      access.reason !== "demo_sandbox"
+    ) {
       return res.status(409).json({ error: "Promo Pack posters become downloadable after Founder approval and delivery." });
     }
     const safePrefix = `${release.id}_${String(post.index).padStart(2, "0")}_${post.key}`.replace(/[^a-zA-Z0-9_-]/g, "_");
@@ -8272,6 +8619,12 @@ apiRouter.get("/workspaces/:workspaceId/creative-requests", requireAuth, require
 });
 
 apiRouter.post("/workspaces/:workspaceId/creative-requests", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
+  if (req.user?.email?.toLowerCase().endsWith("@keedohub.demo")) {
+    return res.status(403).json({
+      error: "Demo preview accounts cannot submit real KeedoHub Studio production orders.",
+      code: "DEMO_ACTION_BLOCKED",
+    });
+  }
   if (!canEditWorkspaceContent(req.user!, req.params.workspaceId)) {
     return res.status(403).json({ error: "Forbidden: Insufficient permissions to submit creative requests" });
   }
@@ -11323,6 +11676,12 @@ apiRouter.get("/workspaces/:workspaceId/studio/requests", requireAuth, requireWo
 });
 
 apiRouter.post("/workspaces/:workspaceId/studio/requests", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
+  if (req.user?.email?.toLowerCase().endsWith("@keedohub.demo")) {
+    return res.status(403).json({
+      error: "Demo preview accounts cannot submit real KeedoHub Studio production orders.",
+      code: "DEMO_ACTION_BLOCKED",
+    });
+  }
   if (!canEditWorkspaceContent(req.user!, req.params.workspaceId)) {
     return res.status(403).json({ error: "Forbidden: Insufficient permissions to create studio requests" });
   }
@@ -15198,8 +15557,8 @@ apiRouter.post(
   (req: AuthenticatedRequest, res: Response) => {
     try {
       const { tier, reason, expiresAt } = req.body || {};
-      if (tier !== "free" && tier !== "pro") {
-        return res.status(400).json({ error: "Membership tier must be 'free' or 'pro'" });
+      if (tier !== "free" && tier !== "pro" && tier !== "premier") {
+        return res.status(400).json({ error: "Membership tier must be 'free', 'pro', or 'premier'" });
       }
 
       const ws = db.getWorkspaceById(req.params.workspaceId);
@@ -15208,10 +15567,12 @@ apiRouter.post(
       }
 
       const existingSub = db.getSubscriptionByWorkspace(ws.id);
-      const prevTier = (ws.settings as any)?.membershipTier === "pro" ? "pro" : "free";
+      const rawPrevTier = (ws.settings as any)?.membershipTier;
+      const prevTier = rawPrevTier === "premier" ? "premier" : rawPrevTier === "pro" ? "pro" : "free";
       const prevPlan = existingSub?.planCode || getDefaultCanonicalPlan(ws.identityType, prevTier);
       const prevStatus = existingSub?.status || "inactive";
       const targetPlan = getDefaultCanonicalPlan(ws.identityType, tier);
+      const isPaidTier = tier === "pro" || tier === "premier";
       const cleanReason =
         typeof reason === "string" && reason.trim()
           ? reason.trim().slice(0, 500)
@@ -15226,12 +15587,12 @@ apiRouter.post(
         userId: ws.ownerId,
         planCode: targetPlan,
         tier,
-        status: tier === "pro" ? "active" : "cancelled",
+        status: isPaidTier ? "active" : "cancelled",
         provider: existingSub?.provider || "manual",
         manualOverride:
-          tier === "pro"
+          isPaidTier
             ? {
-                tier: "pro",
+                tier,
                 planCode: targetPlan,
                 reason: cleanReason,
                 grantedByUserId: req.user!.id,
@@ -15251,7 +15612,12 @@ apiRouter.post(
         actorUserId: req.user!.id,
         actorEmail: req.user!.email,
         actorRole: req.user!.systemRole || "super_admin",
-        action: tier === "pro" ? "ADMIN_MANUAL_PRO_OVERRIDE" : "ADMIN_MANUAL_DOWNGRADE_FREE",
+        action:
+          tier === "premier"
+            ? "ADMIN_MANUAL_PREMIER_OVERRIDE"
+            : tier === "pro"
+            ? "ADMIN_MANUAL_PRO_OVERRIDE"
+            : "ADMIN_MANUAL_DOWNGRADE_FREE",
         previousPlan: prevPlan,
         newPlan: targetPlan,
         previousStatus: prevStatus,
@@ -18933,19 +19299,50 @@ apiRouter.get(
     const visibleTemplates = allTemplates.filter(
       (t) => isTemplatePublished(t) && isTemplateVisibleToIdentity(t, ws.identityType)
     );
+    const wsReleases = ws.identityType === "artist" ? db.getReleases(ws.id) : [];
+    const wsAssets = db.getAssets(ws.id);
+    const requestedReleaseId =
+      typeof req.query.releaseId === "string" && req.query.releaseId.trim()
+        ? req.query.releaseId.trim()
+        : undefined;
+    const validReleaseId =
+      requestedReleaseId && wsReleases.some((r) => r.id === requestedReleaseId)
+        ? requestedReleaseId
+        : undefined;
 
+    const artistDna = ws.identityType === "artist" ? db.getArtistDNA(ws.id) : null;
     const identityContext = resolveWorkspaceDocumentIdentity({
       workspace: ws,
       user,
       brandCore: ws.identityType === "brand" ? db.getBrandCore(ws.id) : undefined,
       brandDna: ws.identityType === "brand" ? db.getBrandDNA(ws.id) : null,
-      artistDna: ws.identityType === "artist" ? db.getArtistDNA(ws.id) : null,
-      releases: ws.identityType === "artist" ? db.getReleases(ws.id) : [],
+      artistDna,
+      releases: wsReleases,
+      assets: wsAssets,
+      releaseId: validReleaseId,
     });
 
     const entitlements = db.getWorkspaceEntitlements(ws.id, true);
     const requests = db.getDocumentRequests(ws.id).map(sanitizeDocumentRequestForArtist);
-    const generatedDocuments = db.getGeneratedDocuments(ws.id);
+    const generatedDocuments = db.getGeneratedDocuments(ws.id).map((doc) => {
+      const targetCtx =
+        doc.scope === "release_specific" && doc.releaseId
+          ? resolveWorkspaceDocumentIdentity({
+              workspace: ws,
+              user,
+              artistDna,
+              releases: wsReleases,
+              assets: wsAssets,
+              releaseId: doc.releaseId,
+              strictReleaseScope: true,
+            })
+          : identityContext;
+      const freshness = evaluateDocumentFreshness(doc, targetCtx);
+      return {
+        ...doc,
+        freshness,
+      };
+    });
     const legacyBusinessDocuments =
       ws.identityType === "brand" ? db.getBusinessDocuments(ws.id) : [];
 
@@ -18956,6 +19353,18 @@ apiRouter.get(
       requests,
       generatedDocuments,
       legacyBusinessDocuments,
+      releasesSummary: wsReleases
+        .filter((r: any) => r && !r.archived && r.status !== "cancelled")
+        .map((r: any) => ({
+          id: r.id,
+          title: r.title,
+          artistName: r.artistName || identityContext.displayName,
+          releaseType: r.releaseType || "Release",
+          releaseDate: r.releaseDate || "",
+          status: r.status || "draft",
+          hasCover: Boolean(r.coverUrl),
+          trackCount: Array.isArray(r.tracks) ? r.tracks.length : 0,
+        })),
       eligibility: {
         effectiveTier: entitlements?.effectiveTier || "free",
         identityType: ws.identityType,
@@ -19011,9 +19420,13 @@ apiRouter.post(
       }
 
       const entitlements = db.getWorkspaceEntitlements(ws.id, true);
-      if (tpl.accessTier === "pro" && entitlements?.effectiveTier !== "pro") {
+      if (
+        tpl.accessTier === "pro" &&
+        entitlements?.effectiveTier !== "pro" &&
+        entitlements?.effectiveTier !== "premier"
+      ) {
         return res.status(403).json({
-          error: `${tpl.name} requires a Pro workspace plan before requesting production.`,
+          error: `${tpl.name} requires a Pro or Premier workspace plan before requesting production.`,
           code: "PRO_PLAN_REQUIRED",
         });
       }
@@ -19216,6 +19629,260 @@ apiRouter.get(
       return res.status(404).json({ error: "Generated document not found" });
     }
     res.json({ success: true, document: doc });
+  }
+);
+
+apiRouter.post(
+  "/workspaces/:workspaceId/generated-documents/generate",
+  requireAuth,
+  requireWorkspaceAccess,
+  (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const ws = db.getWorkspaceById(req.params.workspaceId);
+      if (!ws) return res.status(404).json({ error: "Workspace not found" });
+      if (!canEditWorkspaceContent(req.user!, ws.id)) {
+        return res.status(403).json({ error: "Forbidden: Insufficient permissions to generate documents" });
+      }
+      const { templateId, releaseId, overrides } = req.body || {};
+      if (!templateId || typeof templateId !== "string") {
+        return res.status(400).json({ error: "templateId is required" });
+      }
+      const tpl = resolveMasterTemplate(templateId, db.getBusinessDocumentTemplatesOverride());
+      if (!tpl || !isTemplatePublished(tpl) || !isTemplateVisibleToIdentity(tpl, ws.identityType)) {
+        return res.status(404).json({ error: "Document template not available for this workspace" });
+      }
+      const entitlements = db.getWorkspaceEntitlements(ws.id, true);
+      if (
+        tpl.accessTier === "pro" &&
+        entitlements?.effectiveTier !== "pro" &&
+        entitlements?.effectiveTier !== "premier"
+      ) {
+        return res.status(403).json({
+          error: `${tpl.name} requires an active Pro or Premier plan.`,
+          code: "PRO_PLAN_REQUIRED",
+        });
+      }
+
+      const wsReleases = ws.identityType === "artist" ? db.getReleases(ws.id) : [];
+      const wsAssets = db.getAssets(ws.id);
+      const isReleaseScoped = tpl.scope === "release_specific";
+      let linkedRelease: any = undefined;
+      if (isReleaseScoped) {
+        if (!releaseId || typeof releaseId !== "string") {
+          return res.status(400).json({ error: "Select a release before generating a release-specific document." });
+        }
+        linkedRelease = wsReleases.find((r) => r.id === releaseId.trim());
+        if (!linkedRelease) {
+          return res.status(404).json({ error: "Selected release not found in this workspace" });
+        }
+      }
+
+      const user = db.getUserById(req.user!.id);
+      const artistDna = ws.identityType === "artist" ? db.getArtistDNA(ws.id) : null;
+      const identityCtx = resolveWorkspaceDocumentIdentity({
+        workspace: ws,
+        user,
+        artistDna,
+        releases: wsReleases,
+        assets: wsAssets,
+        releaseId: linkedRelease?.id,
+        strictReleaseScope: isReleaseScoped,
+      });
+
+      const baseValues = buildCanonicalDocumentPrefill(tpl, identityCtx);
+      const safeOverrides: Record<string, string> = {};
+      const manualKeys: string[] = [];
+      if (overrides && typeof overrides === "object") {
+        for (const [k, v] of Object.entries(overrides as Record<string, unknown>)) {
+          if (typeof v === "string" && v.trim() !== "") {
+            safeOverrides[k] = v.trim();
+            if (baseValues[k] !== v.trim()) manualKeys.push(k);
+          }
+        }
+      }
+      const resolvedValues = { ...baseValues, ...safeOverrides };
+      const sourceHash = computeDocumentSourceHash(identityCtx, isReleaseScoped ? "release_specific" : "evergreen");
+      const now = new Date().toISOString();
+
+      // Reuse existing self-generated document for same template (+ exact release) rather than duplicating
+      const existing = db.getGeneratedDocuments(ws.id).find(
+        (d) =>
+          d.templateId === tpl.id &&
+          d.isSelfGenerated === true &&
+          d.status === "ready" &&
+          (isReleaseScoped ? d.releaseId === linkedRelease?.id : !d.releaseId)
+      );
+
+      if (existing) {
+        const merged = mergeRefreshPreservingEdits(
+          {
+            resolvedValues: existing.resolvedValues,
+            manuallyEditedKeys: Array.from(new Set([...(existing.manuallyEditedKeys || []), ...manualKeys])),
+          },
+          tpl,
+          identityCtx,
+          "preserve_manual"
+        );
+        const updated = db.updateGeneratedDocument(existing.id, {
+          title: isReleaseScoped && linkedRelease ? `${tpl.name} — ${linkedRelease.title}` : `${identityCtx.displayName} — ${tpl.name}`,
+          templateVersion: tpl.version || 1,
+          templateSnapshot: JSON.parse(JSON.stringify(tpl)),
+          identitySnapshot: identityCtx,
+          resolvedValues: { ...merged.resolvedValues, ...safeOverrides },
+          manuallyEditedKeys: Array.from(new Set([...(existing.manuallyEditedKeys || []), ...manualKeys])),
+          sourceHash,
+          sourceUpdatedAt: isReleaseScoped ? identityCtx.releaseUpdatedAt : identityCtx.dnaUpdatedAt,
+          refreshedAt: now,
+          revisionNumber: (existing.revisionNumber || 1) + 1,
+        });
+        return res.json({
+          success: true,
+          document: { ...updated, freshness: { isStale: false, changedFields: [] } },
+          reused: true,
+        });
+      }
+
+      const created = db.createGeneratedDocument({
+        requestId: "studio_auto",
+        workspaceId: ws.id,
+        userId: req.user!.id,
+        templateId: tpl.id,
+        templateName: tpl.name,
+        templateCategory: tpl.category,
+        documentType: tpl.documentType || tpl.id,
+        scope: isReleaseScoped ? "release_specific" : "evergreen",
+        releaseId: linkedRelease?.id,
+        releaseTitle: linkedRelease?.title,
+        templateVersion: tpl.version || 1,
+        templateSnapshot: JSON.parse(JSON.stringify(tpl)),
+        title: isReleaseScoped && linkedRelease ? `${tpl.name} — ${linkedRelease.title}` : `${identityCtx.displayName} — ${tpl.name}`,
+        designFamily: tpl.designFamily || "expressive",
+        pageFormat: tpl.pageFormat || "A4",
+        identitySnapshot: identityCtx,
+        resolvedValues,
+        approvedBy: req.user!.id,
+        approvedByName: isReleaseScoped ? "Synced from Release" : "Synced from Artist DNA",
+        approvedAt: now,
+        downloadAllowed: true,
+        sourceHash,
+        sourceUpdatedAt: isReleaseScoped ? identityCtx.releaseUpdatedAt : identityCtx.dnaUpdatedAt,
+        manuallyEditedKeys: manualKeys,
+        isSelfGenerated: true,
+        revisionNumber: 1,
+        status: "ready",
+      });
+
+      res.status(201).json({
+        success: true,
+        document: { ...created, freshness: { isStale: false, changedFields: [] } },
+        reused: false,
+      });
+    } catch (err: any) {
+      res.status(400).json({ error: err?.message || "Failed to generate document" });
+    }
+  }
+);
+
+apiRouter.patch(
+  "/workspaces/:workspaceId/generated-documents/:docId",
+  requireAuth,
+  requireWorkspaceAccess,
+  (req: AuthenticatedRequest, res: Response) => {
+    const ws = db.getWorkspaceById(req.params.workspaceId);
+    if (!ws) return res.status(404).json({ error: "Workspace not found" });
+    if (!canEditWorkspaceContent(req.user!, ws.id)) {
+      return res.status(403).json({ error: "Forbidden: Insufficient permissions to edit documents" });
+    }
+    const existing = db.getGeneratedDocumentById(req.params.docId);
+    if (!existing || existing.workspaceId !== ws.id) {
+      return res.status(404).json({ error: "Generated document not found in this workspace" });
+    }
+    const { values, title } = req.body || {};
+    const nextValues: Record<string, string> = { ...(existing.resolvedValues || {}) };
+    const editedKeys = new Set<string>(existing.manuallyEditedKeys || []);
+
+    if (values && typeof values === "object") {
+      for (const [k, v] of Object.entries(values as Record<string, unknown>)) {
+        if (typeof v !== "string") continue;
+        if (nextValues[k] !== v) {
+          nextValues[k] = v;
+          editedKeys.add(k);
+        }
+      }
+    }
+
+    const updated = db.updateGeneratedDocument(existing.id, {
+      title: typeof title === "string" && title.trim() ? title.trim() : existing.title,
+      resolvedValues: nextValues,
+      manuallyEditedKeys: Array.from(editedKeys),
+      revisionNumber: (existing.revisionNumber || 1) + 1,
+    });
+    res.json({ success: true, document: updated });
+  }
+);
+
+apiRouter.post(
+  "/workspaces/:workspaceId/generated-documents/:docId/refresh",
+  requireAuth,
+  requireWorkspaceAccess,
+  (req: AuthenticatedRequest, res: Response) => {
+    const ws = db.getWorkspaceById(req.params.workspaceId);
+    if (!ws) return res.status(404).json({ error: "Workspace not found" });
+    if (!canEditWorkspaceContent(req.user!, ws.id)) {
+      return res.status(403).json({ error: "Forbidden: Insufficient permissions to refresh documents" });
+    }
+    const existing = db.getGeneratedDocumentById(req.params.docId);
+    if (!existing || existing.workspaceId !== ws.id) {
+      return res.status(404).json({ error: "Generated document not found in this workspace" });
+    }
+
+    const mode: "preserve_manual" | "overwrite_all" =
+      req.body?.mode === "overwrite_all" ? "overwrite_all" : "preserve_manual";
+    const tpl =
+      resolveMasterTemplate(existing.templateId, db.getBusinessDocumentTemplatesOverride()) ||
+      (existing.templateSnapshot as any);
+    if (!tpl) {
+      return res.status(404).json({ error: "Underlying template not found" });
+    }
+
+    const user = db.getUserById(req.user!.id);
+    const artistDna = ws.identityType === "artist" ? db.getArtistDNA(ws.id) : null;
+    const wsReleases = ws.identityType === "artist" ? db.getReleases(ws.id) : [];
+    const wsAssets = db.getAssets(ws.id);
+    const isReleaseScoped = existing.scope === "release_specific";
+
+    if (isReleaseScoped && existing.releaseId && !wsReleases.some((r) => r.id === existing.releaseId)) {
+      return res.status(404).json({ error: "Linked release is no longer available in this workspace" });
+    }
+
+    const freshCtx = resolveWorkspaceDocumentIdentity({
+      workspace: ws,
+      user,
+      artistDna,
+      releases: wsReleases,
+      assets: wsAssets,
+      releaseId: isReleaseScoped ? existing.releaseId : undefined,
+      strictReleaseScope: isReleaseScoped,
+    });
+
+    const merged = mergeRefreshPreservingEdits(existing, tpl, freshCtx, mode);
+    const now = new Date().toISOString();
+    const updated = db.updateGeneratedDocument(existing.id, {
+      identitySnapshot: freshCtx,
+      resolvedValues: merged.resolvedValues,
+      manuallyEditedKeys: merged.manuallyEditedKeys,
+      sourceHash: computeDocumentSourceHash(freshCtx, isReleaseScoped ? "release_specific" : "evergreen"),
+      sourceUpdatedAt: isReleaseScoped ? freshCtx.releaseUpdatedAt : freshCtx.dnaUpdatedAt,
+      refreshedAt: now,
+      revisionNumber: (existing.revisionNumber || 1) + 1,
+    });
+
+    res.json({
+      success: true,
+      document: { ...updated, freshness: { isStale: false, changedFields: [] } },
+      preservedKeys: merged.preservedKeys,
+      updatedKeys: merged.updatedKeys,
+    });
   }
 );
 
@@ -19504,8 +20171,8 @@ function buildWorkspaceBrandCreativeQuota(workspaceId: string) {
     exportsLimit: limits.exports,
     storageBytesUsed: usage.storageBytesUsed,
     storageBytesLimit: limits.storageBytes,
-    canUseProTemplates: tier === "pro",
-    canBatchExport: tier === "pro",
+    canUseProTemplates: tier === "pro" || tier === "premier",
+    canBatchExport: tier === "pro" || tier === "premier",
   };
 }
 
