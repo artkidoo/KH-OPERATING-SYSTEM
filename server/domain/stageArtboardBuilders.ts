@@ -234,7 +234,9 @@ export function buildCampaignPosterPlan(ctx: StageArtboardContext): CampaignPost
   const releaseTitle = (mvgText(ctx.releaseTitle) || "UNTITLED RELEASE").toUpperCase();
   const releaseType = (mvgText(ctx.releaseType) || "SINGLE").toUpperCase();
   const genre = (mvgText(ctx.genre) || "INDEPENDENT MUSIC").toUpperCase();
-  const releaseDate = (mvgText(ctx.releaseDate) || "COMING SOON").toUpperCase();
+  const rawReleaseDate = mvgText(ctx.releaseDate);
+  const releaseDate = rawReleaseDate ? rawReleaseDate.toUpperCase() : "";
+  const releaseDateDisplay = releaseDate || "COMING SOON";
   const headline = mvgText(ctx.headline) || releaseTitle;
   const subline = mvgText(ctx.subline) || `${artistName} · ${genre}`;
   const ctaText = (mvgText(ctx.ctaText) || "STREAM & PRE-SAVE").toUpperCase();
@@ -484,7 +486,7 @@ export function buildCampaignPosterPlan(ctx: StageArtboardContext): CampaignPost
     const chips: Array<[string, string]> = [
       ["ARTIST", artistName],
       ["RELEASE", releaseTitle],
-      ["DROP DATE", releaseDate],
+      ["DROP DATE", releaseDateDisplay],
       ["GENRE", genre],
     ];
     if (producer) chips.push(["PRODUCER", producer.toUpperCase()]);
@@ -572,7 +574,7 @@ export function buildCampaignPosterPlan(ctx: StageArtboardContext): CampaignPost
     const titleSz = fitCondensedFontSize(releaseTitle, leftTextW, isSquare ? 52 : 62, 30);
     postPlateMvg.push(
       `font ${displayFont} font-size ${titleSz} fill ${inkPrimary} stroke none text ${pad + 28},${metaTop + titleSz} '${releaseTitle}'`,
-      `font ${monoFont} font-size 19 fill ${inkSecondary} stroke none text ${pad + 28},${metaTop + titleSz + 36} '${artistName}  //  DROPS ${releaseDate}'`
+      `font ${monoFont} font-size 19 fill ${inkSecondary} stroke none text ${pad + 28},${metaTop + titleSz + 36} '${artistName}  //  DROPS ${releaseDateDisplay}'`
     );
 
     const passTop = h - pad - (isTall ? 210 : 144);
@@ -768,7 +770,7 @@ export function buildCampaignPosterPlan(ctx: StageArtboardContext): CampaignPost
       `translate ${pad + Math.round(spineW * 0.74)},${bandTopPreview - 26} rotate -90`,
       `font ${displayFont} font-size ${fitCondensedFontSize(artistName, spineAvailH, 92, 36)} fill ${accentInk} stroke none text 0,0 '${artistName}'`,
       `pop graphic-context`,
-      `font ${displayFont} font-size ${isSquare ? 130 : 164} fill none stroke ${echoStroke} stroke-width 2.5 text ${bodyX},${pad + 148} '${releaseDate.slice(0, 10)}'`,
+      `font ${displayFont} font-size ${isSquare ? 130 : 164} fill none stroke ${echoStroke} stroke-width 2.5 text ${bodyX},${pad + 148} '${releaseDateDisplay.slice(0, 10)}'`,
       `font ${monoFont} font-size 16 fill ${accentHex} stroke none text ${bodyX},${pad + 24} 'OFFICIAL DROP ANNOUNCEMENT'`
     );
 
@@ -809,7 +811,7 @@ export function buildCampaignPosterPlan(ctx: StageArtboardContext): CampaignPost
       buildChromeRivetMvg(pad + 20, bandTop + 34, 9),
       buildChromeRivetMvg(rightEdge - 20, bandTop + 34, 9),
       `font ${monoFont} font-size 16 fill #4B5563 stroke none text ${bodyX + 8},${bandTop + 54} 'GLOBAL STREAMING RELEASE  ·  ${genre}'`,
-      `font ${displayFont} font-size ${fitCondensedFontSize(releaseDate, bodyW - 24, 58, 32)} fill #111318 stroke none text ${bodyX + 8},${bandTop + 114} '${releaseDate}'`,
+      `font ${displayFont} font-size ${fitCondensedFontSize(releaseDateDisplay, bodyW - 24, 58, 32)} fill #111318 stroke none text ${bodyX + 8},${bandTop + 114} '${releaseDateDisplay}'`,
       `font ${monoFont} font-size 15 fill ${accentHex} stroke none text ${bodyX + 8},${h - pad - 24} '${ctaText}'`
     );
   } else if (key === "dsp_curator_pitch_pack") {
@@ -857,7 +859,7 @@ export function buildCampaignPosterPlan(ctx: StageArtboardContext): CampaignPost
     const specs: Array<[string, string]> = [
       ["ARTIST", artistName],
       ["PRIMARY GENRE", genre],
-      ["DROP DATE", releaseDate],
+      ["DROP DATE", releaseDateDisplay],
       ["PITCH WINDOW", "7+ DAYS PRE-DROP"],
     ];
     specs.forEach(([lbl, val], idx) => {
@@ -969,7 +971,7 @@ export function buildCampaignPosterPlan(ctx: StageArtboardContext): CampaignPost
       `font ${displayFont} font-size ${numSize} fill none stroke ${echoStroke} stroke-width 3 text ${pad + 14},${pad + Math.round(numSize * 0.90)} '02'`,
       `font ${displayFont} font-size ${numSize} fill ${inkPrimary} stroke none text ${pad},${pad + Math.round(numSize * 0.85)} '02'`,
       `font ${displayFont} font-size ${isSquare ? 52 : 64} fill ${accentHex} stroke none text ${pad + rightColOffset},${pad + Math.round(numSize * 0.62)} 'DAYS'`,
-      `font ${monoFont} font-size 18 fill ${inkMuted} stroke none text ${pad + rightColOffset},${pad + Math.round(numSize * 0.78)} 'UNTIL ${releaseDate}'`
+      `font ${monoFont} font-size 18 fill ${inkMuted} stroke none text ${pad + rightColOffset},${pad + Math.round(numSize * 0.78)} 'UNTIL ${releaseDateDisplay}'`
     );
 
     const artSize = isLandscape ? 320 : isTall ? 600 : isSquare ? 390 : 480;
@@ -1064,7 +1066,7 @@ export function buildCampaignPosterPlan(ctx: StageArtboardContext): CampaignPost
       `font ${monoFont} font-size 15 fill ${accentHex} stroke none text ${pad},${pad + 22} 'OFFICIAL DROP DAY  //  AVAILABLE WORLDWIDE'`,
       `font ${displayFont} font-size ${isTall ? 148 : isSquare ? 102 : 124} fill none stroke ${echoStroke} stroke-width 2.5 text ${pad},${pad + 124} 'OUT NOW'`,
       `font ${displayFont} font-size ${fitCondensedFontSize(releaseTitle, innerW, isSquare ? 56 : 70, 32)} fill ${inkPrimary} stroke none text ${pad},${pad + 194} '${releaseTitle}'`,
-      `font ${monoFont} font-size 18 fill ${inkSecondary} stroke none text ${pad},${pad + 230} '${artistName}  ·  ${genre}  ·  ${releaseDate}'`,
+      `font ${monoFont} font-size 18 fill ${inkSecondary} stroke none text ${pad},${pad + 230} '${artistName}  ·  ${genre}${releaseDate ? `  ·  ${releaseDate}` : ""}'`,
       buildVinylDiscMvg(discCx, discCy, discR, accentHex, pal.vinylBg, pal.vinylRing)
     );
 
@@ -1161,7 +1163,7 @@ export function buildCampaignPosterPlan(ctx: StageArtboardContext): CampaignPost
         `font ${monoFont} font-size 14 fill ${accentInk} stroke none text ${textX + 16},${pad + 68} 'NEW ERA STOREFRONT'`,
         ...bTitleLines.map((ln, idx) => `font ${displayFont} font-size ${bTitleSz} fill #FFFFFF stroke none text ${textX},${pad + 170 + idx * Math.round(bTitleSz * 1.12)} '${ln}'`),
         `font ${displayFont} font-size ${fitCondensedFontSize(artistName, textMaxW, 38, 22)} fill #E2E8F0 stroke none text ${textX},${bTitleEnd + 54} '${artistName}'`,
-        `font ${monoFont} font-size 15 fill ${accentHex} stroke none text ${textX},${bTitleEnd + 92} '${genre}  ·  ${releaseDate}'`,
+        `font ${monoFont} font-size 15 fill ${accentHex} stroke none text ${textX},${bTitleEnd + 92} '${genre}${releaseDate ? `  ·  ${releaseDate}` : ""}'`,
         buildSpectrumEqMvg(textX, h - pad - 92, 16, 14, 8, 66, accentHex, "rgba(255,255,255,0.28)", "#FFFFFF", 17)
       );
     } else {
@@ -1594,7 +1596,7 @@ export function buildCampaignPosterPlan(ctx: StageArtboardContext): CampaignPost
     if (eqY > notesY + notesH + 12) {
       postPlateMvg.push(
         buildSpectrumEqMvg(pad, eqY, 24, Math.max(10, Math.floor((innerW - 23 * 8) / 24)), 8, 52, accentHex, dimBar, inkPrimary, 25),
-        buildTimecodeRulerMvg(pad, eqY + 54, innerW, "MASTER STEMS // MIX LEDGER", releaseDate, accentHex, hairline, inkMuted, inkMuted, monoFont)
+        buildTimecodeRulerMvg(pad, eqY + 54, innerW, "MASTER STEMS // MIX LEDGER", "STEREO MASTER", accentHex, hairline, inkMuted, inkMuted, monoFont)
       );
     }
   } else if (key === "listener_milestone_reaction") {

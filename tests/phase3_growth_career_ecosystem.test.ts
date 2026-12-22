@@ -263,7 +263,7 @@ describe("Phase 3: Artist Growth & Career Ecosystem", () => {
 
     const first = runDomainMigrations(legacy);
     assert.equal(first.changed, true);
-    assert.equal(first.version, 31);
+    assert.ok(first.version >= 31);
     assert.ok(first.appliedSteps.includes("migrate_v31_artist_growth_ecosystem"));
     assert.ok(Array.isArray(legacy.collaboration_requests));
     assert.equal(legacy.workspaces[0].identityType, "brand", "Historical brand row must not be deleted or rewritten");
@@ -272,7 +272,7 @@ describe("Phase 3: Artist Growth & Career Ecosystem", () => {
 
     const second = runDomainMigrations(legacy);
     assert.equal(second.changed, false);
-    assert.equal(second.version, 31);
+    assert.equal(second.version, first.version);
   });
 
   it("2. Enforces Fan CRM tenant isolation and separates consented subscribers from anonymous audience & unavailable DSPs", async () => {

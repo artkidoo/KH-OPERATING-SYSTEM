@@ -63,7 +63,7 @@ function formatExecutionModeBadge(mode?: string): { label: string; cls: string }
     return { label: "AI Draft Route", cls: "bg-purple-500/15 text-purple-300 border-purple-500/30" };
   }
   if (mode === "deterministic_render") {
-    return { label: "Deterministic Render", cls: "bg-cyan-500/15 text-cyan-300 border-cyan-500/30" };
+    return { label: "Studio Template Render", cls: "bg-cyan-500/15 text-cyan-300 border-cyan-500/30" };
   }
   return { label: "Human Studio Production", cls: "bg-amber-500/15 text-amber-300 border-amber-500/30" };
 }
@@ -2639,7 +2639,7 @@ export function ProductionCenter({
                               >
                                 <option value="human_refined_draft">Human Refined Draft</option>
                                 <option value="ai_generated_draft">AI Generated Draft</option>
-                                <option value="deterministic_render">Deterministic Render</option>
+                                <option value="deterministic_render">Studio Template Render</option>
                               </select>
                             </div>
                             <div className="flex items-center gap-2">

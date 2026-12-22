@@ -38,6 +38,7 @@ import {
   EvaluatedEntitlementState,
   SubscriptionStatus,
   buildMergedPlanCatalog,
+  buildReleaseActivationCatalog,
   evaluateSubscriptionEntitlementState,
   getDefaultCanonicalPlan,
 } from "./domain/membershipBilling";
@@ -2294,6 +2295,15 @@ export interface ArtistDNARecord {
   visualIdentity?: Record<string, any> | null;
   contentPillars: string[];
   recurringThemes: string[];
+  highlights?: string[];
+  pressCoverage?: Array<{
+    id: string;
+    publication: string;
+    headline: string;
+    date?: string;
+    quote?: string;
+    url?: string;
+  }>;
   goals: string;
   positioning: string;
   platforms: string[];
@@ -6087,6 +6097,7 @@ export class Database {
       slug: string;
       name: string;
       stageName: string;
+      tagline?: string;
       genre: string;
       primaryGenre: string;
       secondaryGenres: string[];
@@ -6094,6 +6105,15 @@ export class Database {
       location?: string;
       bio?: string;
       visualMood?: string;
+      highlights?: string[];
+      pressCoverage?: Array<{
+        id?: string;
+        publication: string;
+        headline: string;
+        date?: string;
+        quote?: string;
+        url?: string;
+      }>;
       socialLinks: Record<string, string>;
       streamingLinks: Record<string, string>;
       website?: string;
@@ -6225,6 +6245,7 @@ export class Database {
             slug: String(norm.publicSlug),
             name: norm.artistName || ws.name,
             stageName: norm.stageName || norm.artistName || ws.name,
+            tagline: norm.tagline || undefined,
             genre: primaryGenre,
             primaryGenre,
             secondaryGenres,
@@ -6232,6 +6253,20 @@ export class Database {
             location: norm.location || undefined,
             bio: norm.bio || undefined,
             visualMood: norm.creativeDirection?.visualMood || norm.visualPersonality || undefined,
+            highlights: Array.isArray(norm.highlights) ? norm.highlights.slice(0, 10) : [],
+            pressCoverage: Array.isArray(norm.pressCoverage)
+              ? norm.pressCoverage
+                  .filter((p: any) => p && (p.publication || p.headline))
+                  .slice(0, 8)
+                  .map((p: any) => ({
+                    id: p.id,
+                    publication: String(p.publication || ""),
+                    headline: String(p.headline || ""),
+                    date: p.date ? String(p.date) : undefined,
+                    quote: p.quote ? String(p.quote) : undefined,
+                    url: typeof p.url === "string" && /^https?:\/\//i.test(p.url.trim()) ? p.url.trim() : undefined,
+                  }))
+              : [],
             socialLinks: norm.socialLinks || {},
             streamingLinks: norm.streamingLinks || {},
             website: norm.website || undefined,
@@ -12368,13 +12403,20 @@ export class Database {
     const journalPosts = this.getCmsBlogPosts(true);
     const membershipPlans = buildMergedPlanCatalog(ps.planConfigs).map((p) => ({
       plan: p.plan,
+      tier: p.tier,
+      availability: p.availability,
+      purchasable: p.purchasable,
       label: p.label,
       blurb: p.tagline,
+      audienceDescription: p.audienceDescription,
       storageMB: p.storageMB,
       productionRequests: p.productionRequests,
       revisions: p.revisions,
+      contentStudioMonthlyLimit: p.contentStudioMonthlyLimit,
+      features: p.features,
       pricing: p.pricing,
     }));
+    const releaseActivationPackages = buildReleaseActivationCatalog(ps.releaseActivationPricing);
     const studios = ((ps.productionConfig || DEFAULT_PRODUCTION_CONFIG).studios || []).map((s) => ({
       studio: s.studio,
       label: s.label,
@@ -12460,6 +12502,7 @@ export class Database {
         portfolio,
         journalPosts,
         membershipPlans,
+        releaseActivationPackages,
         studios,
         systemNoticeBanner: ps.systemNoticeBanner?.enabled ? ps.systemNoticeBanner : null,
         publicContact: {
@@ -17689,8 +17732,45 @@ function applyArtistDnaProfilePatch(dna: ArtistDNARecord, patch: Record<string, 
   if (patch.moodReferences !== undefined) prefs.moodReferences = patch.moodReferences;
   if (patch.photography !== undefined) prefs.photography = patch.photography;
   if (patch.logoUrl !== undefined) prefs.logoUrl = patch.logoUrl;
-  if (patch.pressPhotoUrl !== undefined) prefs.pressPhotoUrl = patch.pressPhotoUrl;
+  if (patch.pressPhotoUrl !== undefined) {
+    prefs.pressPhotoUrl = String(patch.pressPhotoUrl || "").trim();
+    if (prefs.pressPhotoUrl && !prefs.logoUrl) prefs.logoUrl = prefs.pressPhotoUrl;
+  }
   if (patch.portraitUrl !== undefined) prefs.portraitUrl = patch.portraitUrl;
+  if (patch.tagline !== undefined) prefs.tagline = String(patch.tagline || "").trim().slice(0, 180);
+  if (patch.shortBio !== undefined) prefs.shortBio = String(patch.shortBio || "").trim().slice(0, 600);
+  if (patch.bookingContact !== undefined) prefs.bookingContact = String(patch.bookingContact || "").trim().slice(0, 160);
+  if (patch.pressEmail !== undefined) {
+    prefs.pressEmail = String(patch.pressEmail || "").trim().slice(0, 160);
+    if (prefs.pressEmail && !prefs.email) prefs.email = prefs.pressEmail;
+  }
+  if (patch.pressPhone !== undefined) {
+    prefs.pressPhone = String(patch.pressPhone || "").trim().slice(0, 80);
+    if (prefs.pressPhone && !prefs.phone) prefs.phone = prefs.pressPhone;
+  }
+  if (Array.isArray(patch.highlights)) {
+    const cleanedHighlights = patch.highlights
+      .map((item: unknown) => String(item || "").trim().slice(0, 260))
+      .filter(Boolean)
+      .slice(0, 15);
+    dna.highlights = cleanedHighlights;
+    prefs.highlights = cleanedHighlights;
+  }
+  if (Array.isArray(patch.pressCoverage)) {
+    const cleanedPress = patch.pressCoverage
+      .filter((p: any) => p && (String(p.publication || "").trim() || String(p.headline || "").trim()))
+      .slice(0, 15)
+      .map((p: any) => ({
+        id: String(p.id || `press_${crypto.randomUUID().slice(0, 8)}`),
+        publication: String(p.publication || "").trim().slice(0, 120),
+        headline: String(p.headline || "").trim().slice(0, 240),
+        date: p.date ? String(p.date).trim().slice(0, 40) : undefined,
+        quote: p.quote ? String(p.quote).trim().slice(0, 500) : undefined,
+        url: p.url ? String(p.url).trim().slice(0, 400) : undefined,
+      }));
+    dna.pressCoverage = cleanedPress;
+    prefs.pressCoverage = cleanedPress;
+  }
   if (patch.designDirection !== undefined) {
     prefs.designDirection = patch.designDirection;
     if (!patch.positioning) dna.positioning = patch.designDirection;
@@ -17923,6 +18003,21 @@ function normalizeArtistDnaRecord(dna: ArtistDNARecord, ws?: WorkspaceRecord): A
     logoUrl: prefs.logoUrl || "",
     pressPhotoUrl: prefs.pressPhotoUrl || "",
     portraitUrl: prefs.portraitUrl || "",
+    tagline: prefs.tagline || "",
+    shortBio: prefs.shortBio || "",
+    bookingContact: prefs.bookingContact || "",
+    pressEmail: prefs.pressEmail || prefs.email || "",
+    pressPhone: prefs.pressPhone || prefs.phone || "",
+    highlights: Array.isArray(dna.highlights)
+      ? dna.highlights
+      : Array.isArray(prefs.highlights)
+      ? prefs.highlights
+      : [],
+    pressCoverage: Array.isArray(dna.pressCoverage)
+      ? dna.pressCoverage
+      : Array.isArray(prefs.pressCoverage)
+      ? prefs.pressCoverage
+      : [],
     designDirection: prefs.designDirection || dna.positioning || "",
     contentTone: prefs.contentTone || {
       traits: [],

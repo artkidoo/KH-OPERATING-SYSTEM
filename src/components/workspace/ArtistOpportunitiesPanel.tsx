@@ -328,11 +328,11 @@ export function ArtistOpportunitiesPanel({
         </div>
 
         {/* Submission Readiness Bar — Clickable Deep-Links */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-2 border-t border-[var(--bento-border)]">
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 pt-2 border-t border-[var(--bento-border)]">
           <button
             type="button"
             onClick={() => onNavigateSection("profile")}
-            className="rounded-xl border border-[var(--bento-border)] hover:border-[var(--accent-border)] bg-[var(--bento-elevated)] p-3 flex items-center gap-2.5 text-left cursor-pointer transition-colors"
+            className="rounded-xl border border-[var(--bento-border)] hover:border-[var(--accent-border)] bg-[var(--bento-elevated)] p-2.5 sm:p-3 flex items-center gap-2 text-left cursor-pointer transition-colors min-w-0"
           >
             <CheckCircle2 className={`w-4 h-4 shrink-0 ${hasBio ? "text-emerald-500" : "text-[var(--bento-subtle)]"}`} />
             <div className="min-w-0 flex-1">
@@ -469,7 +469,7 @@ export function ArtistOpportunitiesPanel({
           </button>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="grid grid-cols-2 gap-3 sm:gap-4">
           {visibleOpportunities.map((opp) => {
             const href = safeExternalUrl(opp.applicationUrl);
             const appStatus = opp.applicationState?.status;
@@ -480,7 +480,7 @@ export function ArtistOpportunitiesPanel({
             return (
               <div
                 key={opp.id}
-                className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-5 flex flex-col justify-between gap-4"
+                className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-3.5 sm:p-5 flex flex-col justify-between gap-3 sm:gap-4 min-w-0"
               >
                 <div className="space-y-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">

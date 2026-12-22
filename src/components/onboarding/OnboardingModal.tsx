@@ -309,10 +309,10 @@ export const OnboardingModal: React.FC = () => {
         if (data.suggestedMilestone.targetDate) setReleaseDate(data.suggestedMilestone.targetDate);
       }
 
-      setAiNotice("Setup structured for your Artist OS. Review or refine below.");
+      setAiNotice("We mapped your goals into your Artist Workspace. Review or adjust below.");
     } catch (err: any) {
       console.warn("Onboarding prompt fallback:", err);
-      setAiNotice("Mapped your input to your artist release framework.");
+      setAiNotice("Mapped your input to your release setup.");
     } finally {
       setIsInterpreting(false);
     }
@@ -320,7 +320,7 @@ export const OnboardingModal: React.FC = () => {
 
   const handleSubmit = async () => {
     if (!workspaceName.trim()) {
-      setError("Please provide an artist or project name for your Artist OS");
+      setError("Please enter an artist or project name for your workspace");
       return;
     }
 
@@ -358,7 +358,7 @@ export const OnboardingModal: React.FC = () => {
         // Ignore
       }
     } catch (err: any) {
-      setError(err.message || "Failed to finalize Artist OS setup");
+      setError(err.message || "Failed to finish workspace setup");
     } finally {
       setIsSubmitting(false);
     }
@@ -483,13 +483,13 @@ export const OnboardingModal: React.FC = () => {
             </div>
             <div className="min-w-0">
               <div className="font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--accent-pill-text)]">
-                KeedoHub OS Setup · Step {step} of 4
+                Workspace Setup · Step {step} of 4
               </div>
               <h2 className="font-['Space_Grotesk'] text-base sm:text-xl font-bold text-[var(--bento-text)] truncate [text-wrap:balance]">
-                {step === 1 && "Set Up Your Artist OS"}
+                {step === 1 && "Set Up Your Artist Workspace"}
                 {step === 2 && "Artist Identity & Sound"}
                 {step === 3 && "Release & Rollout Goal"}
-                {step === 4 && "Review & Launch Artist OS"}
+                {step === 4 && "Review & Open Workspace"}
               </h2>
             </div>
           </div>
@@ -862,13 +862,13 @@ export const OnboardingModal: React.FC = () => {
             <div className="space-y-4">
               <div className="workspace-os-stage bg-bento-grid p-4 sm:p-5 border-[var(--accent-border)]">
                 <div className="flex items-center gap-2 mb-1.5 font-mono text-[10px] font-bold text-[var(--accent-pill-text)] uppercase tracking-wider">
-                  <ShieldCheck className="h-4 w-4" /> Ready to launch your Artist OS
+                  <ShieldCheck className="h-4 w-4" /> Ready to open your Artist Workspace
                 </div>
                 <h3 className="font-['Space_Grotesk'] text-lg font-bold text-[var(--bento-text)]">
-                  {workspaceName || "My Artist OS"}
+                  {workspaceName || "My Artist Workspace"}
                 </h3>
                 <p className="text-xs text-[var(--bento-muted)] mt-0.5">
-                  Artist OS · {genreOrNiche || "Independent Music"}
+                  Artist Workspace · {genreOrNiche || "Independent Music"}
                 </p>
               </div>
 
@@ -975,8 +975,8 @@ export const OnboardingModal: React.FC = () => {
                   if (step === 2 && !workspaceName.trim()) {
                     setWorkspaceName(
                       user?.fullName
-                        ? `${user.fullName}'s Artist OS`
-                        : "My Artist OS"
+                        ? `${user.fullName}'s Workspace`
+                        : "My Artist Workspace"
                     );
                   }
                   setStep((prev) => (prev + 1) as any);
@@ -996,11 +996,11 @@ export const OnboardingModal: React.FC = () => {
                 {isSubmitting ? (
                   <>
                     <span className="animate-spin h-3.5 w-3.5 border-2 border-current border-t-transparent rounded-full" />
-                    Initializing Artist OS...
+                    Setting up Workspace...
                   </>
                 ) : (
                   <>
-                    <Sparkles className="h-4 w-4" /> Launch Artist OS
+                    <Sparkles className="h-4 w-4" /> Open Artist Workspace
                   </>
                 )}
               </button>

@@ -26,7 +26,7 @@ interface CultureArticleViewProps {
   onToggleSave: (slug: string) => void;
   onBack: () => void;
   onSelectArticle: (article: CmsBlogPost) => void;
-  onOpenToolTab: (toolId?: string) => void;
+  onOpenToolTab?: (toolId?: string) => void;
   onOpenAuth?: (mode: "login" | "signup", defaultIdentity?: "artist") => void;
   onNavigateTab?: (tab: string, section?: string) => void;
   activeWorkspaceId?: string;
@@ -401,7 +401,7 @@ export const CultureArticleView: React.FC<CultureArticleViewProps> = ({
             </div>
           )}
 
-          {article.linkedToolId && (
+          {article.linkedToolId && onOpenToolTab && (
             <div className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-5 space-y-3">
               <div className="flex items-center gap-2 font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--bento-muted)]">
                 <Sliders className="w-3.5 h-3.5 text-[var(--accent-pill-text)]" />

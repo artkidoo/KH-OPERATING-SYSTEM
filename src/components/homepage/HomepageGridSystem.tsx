@@ -9,8 +9,8 @@ import React from "react";
 export const HOMEPAGE_GRIDS = {
   /** 5-stage Artist Growth System: 2-col mobile (card 5 spans 2), 3-col tablet, 5-col desktop */
   growthSystem: "grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4 lg:gap-5",
-  /** 6-card Creative Infrastructure: 2-col mobile/tablet (3 rows), 3-col desktop (2 rows) */
-  infrastructure: "grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4 lg:gap-5",
+  /** 4-card Creative Infrastructure: 2-col mobile/tablet (2x2), 4-col desktop */
+  infrastructure: "grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 lg:gap-5",
   /** 4-column Discovery / Releases / Portfolio grid: 2-col mobile/tablet, 4-col desktop */
   discoveryFour: "grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 lg:gap-5",
   /** 3-column KH Culture / Editorial grid: 2-col mobile/tablet, 3-col desktop */

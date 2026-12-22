@@ -22,7 +22,7 @@ const MILESTONES = [
   {
     step: "03",
     phase: "The build",
-    copy: "A unified Artist OS aligning releases, visual direction, approvals, rights, and momentum.",
+    copy: "A unified Artist Workspace aligning releases, visual direction, approvals, rights, and momentum.",
   },
   {
     step: "04",

@@ -1280,7 +1280,7 @@ async function renderPromoPackPosterInternal(
           : `font ${monoFont} font-size 18 fill #475569 stroke none text 104,798 '${artistName} // ${genre}'`,
         buildInfoSlotChipMvg(104, 836, 424, 78, "RECAP VENUE OR CITY", fRecapCity.text, primaryHex, fRecapCity.isPlaceholder, isLight, displayFont, monoFont),
         buildInfoSlotChipMvg(552, 836, 424, 78, "ARTIST & RELEASE", `${artistName} / ${releaseTitle}`, accentHex, false, isLight, displayFont, monoFont),
-        `font ${monoFont} font-size 15 fill #1E293B stroke none text 104,956 'OFFICIAL CAMPAIGN ARCHIVE  //  ${releaseDate}'`,
+        `font ${monoFont} font-size 15 fill #1E293B stroke none text 104,956 'OFFICIAL CAMPAIGN ARCHIVE  //  ${artistName}  ·  ${genre}'`,
         buildChromeStarMvg(962, 704, 22, primaryHex)
       );
     }

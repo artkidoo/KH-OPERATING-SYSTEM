@@ -282,7 +282,7 @@ export function WorkspaceInspect({
             <div className="grid grid-cols-2 gap-2 text-[11px] text-theme-main md:grid-cols-4">
               <div><span className="block text-theme-muted">Customer</span>{data.owner?.fullName || "—"}</div>
               <div><span className="block text-theme-muted">Email</span>{data.owner?.email || "—"}</div>
-              <div><span className="block text-theme-muted">Type</span>{identity === "brand" ? "Legacy Brand" : "Artist OS"}</div>
+              <div><span className="block text-theme-muted">Type</span>{identity === "brand" ? "Legacy Brand" : "Artist Workspace"}</div>
               <div><span className="block text-theme-muted">Status</span><OpsPill v={ws.status || "active"} /></div>
             </div>
             <div className="mt-2 flex flex-wrap gap-3 text-[11px] text-theme-muted">
@@ -775,7 +775,7 @@ function ProjectsSection() {
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search projects…" className="rounded-lg border border-theme-main bg-theme-input px-3 py-2 text-xs text-theme-main outline-none focus:border-theme-accent" />
         <select value={identity} onChange={(e) => setIdentity(e.target.value)} className="rounded-lg border border-theme-main bg-theme-input px-3 py-2 text-xs text-theme-main">
           <option value="ALL">All Workspaces</option>
-          <option value="artist">Artist OS</option>
+          <option value="artist">Artist Workspace</option>
           <option value="brand">Historical Brand (Legacy)</option>
         </select>
       </div>
@@ -939,7 +939,7 @@ function RequestsSection({ ctx }: { ctx: OpsCtx }) {
         </select>
         <select value={identity} onChange={(e) => setIdentity(e.target.value)} className="rounded-lg border border-theme-main bg-theme-input px-3 py-2 text-xs text-theme-main">
           <option value="ALL">All Workspaces</option>
-          <option value="artist">Artist OS</option>
+          <option value="artist">Artist Workspace</option>
           <option value="brand">Historical Brand (Legacy)</option>
         </select>
       </div>
@@ -994,7 +994,7 @@ function QueueSection({ ctx }: { ctx: OpsCtx }) {
         </select>
         <select value={identity} onChange={(e) => setIdentity(e.target.value)} className="rounded-xl border border-[var(--bento-border)] bg-theme-input px-3 py-2 text-xs text-[var(--bento-text)]">
           <option value="ALL">All Workspaces</option>
-          <option value="artist">Artist OS</option>
+          <option value="artist">Artist Workspace</option>
           <option value="brand">Historical Brand (Legacy)</option>
         </select>
       </div>

@@ -176,7 +176,7 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
         title,
         description: isRelease
           ? "Per-Release Campaign Kit Activation"
-          : "KeedoHub Artist Operating System Membership",
+          : "KeedoHub Artist Workspace Membership",
         billingCycleLabel: isRelease
           ? "One-time release activation"
           : tx?.billingInterval === "annual"
@@ -531,7 +531,7 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
                 Membership &amp; Billing
               </h1>
               <p className="text-xs text-[var(--bento-muted)]">
-                Workspace: <span className="font-semibold text-[var(--bento-text)]">{data?.workspace.name}</span> · Artist Operating System
+                Workspace: <span className="font-semibold text-[var(--bento-text)]">{data?.workspace.name}</span> · Artist Workspace
               </p>
             </div>
           </div>
@@ -1142,7 +1142,7 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
                       : "Pending Admin Approval"}
                   </span>
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
                   {evergreenCatalog.products.map((prod) => {
                     const state = prod.accessState || "locked_admin_approval";
                     const label =

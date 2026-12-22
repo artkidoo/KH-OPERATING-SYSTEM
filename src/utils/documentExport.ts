@@ -911,9 +911,11 @@ export async function exportGeneratedDocumentPdf(
 
   const identity = (document.identitySnapshot || {}) as any;
   const values = (document.resolvedValues || {}) as Record<string, string>;
+  const getVal = (key: string) => String(values[key] ?? "").trim();
   const tokens = resolveVisualTokens(template, identity, document.designFamily);
   const [ar, ag, ab] = hexToRgb(tokens.accent);
   const [sr, sg, sb] = hexToRgb(tokens.secondary);
+  const [bgR, bgG, bgB] = hexToRgb(tokens.family.surfaceTint || "#FFFFFF");
 
   const isLetter = document.pageFormat === "Letter";
   const pdf = new jsPDF({
@@ -926,78 +928,721 @@ export async function exportGeneratedDocumentPdf(
   const pageHeight = pdf.internal.pageSize.getHeight();
   const margin = 44;
   const maxWidth = pageWidth - margin * 2;
-  const displayName = String(identity.displayName || values.organizationName || values.stageName || "KeedoHub Workspace");
-  const ownerName = String(identity.ownerName || values.issuedBy || "Authorized Signatory");
-  const currency = values.currency || identity.currency || "USD";
-  const refNum = values.reference || document.id;
-  const issueDate = values.date || values.effectiveDate || values.dispatchDate || String(document.approvedAt || "").slice(0, 10);
+  const displayName = String(identity.displayName || getVal("organizationName") || getVal("stageName") || "KeedoHub Workspace");
+  const ownerName = String(identity.ownerName || getVal("issuedBy") || "Authorized Signatory");
+  const currency = getVal("currency") || identity.currency || "USD";
+  const refNum = getVal("reference") || document.id || "DRAFT";
+  const issueDate =
+    getVal("date") ||
+    getVal("effectiveDate") ||
+    getVal("dispatchDate") ||
+    String(document.approvedAt || document.updatedAt || new Date().toISOString()).slice(0, 10);
+  const isDark = archetype.isDarkTheme;
+  const inkRgb: [number, number, number] = isDark ? [245, 242, 235] : [15, 23, 42];
+  const bodyInkRgb: [number, number, number] = isDark ? [220, 224, 232] : [30, 41, 59];
+  const mutedRgb: [number, number, number] = isDark ? [154, 163, 178] : [100, 116, 139];
+  const hairlineRgb: [number, number, number] = isDark ? [55, 65, 81] : [214, 219, 226];
 
-  let y = 52;
-  const ensureSpace = (needed = 40) => {
-    if (y + needed > pageHeight - 54) {
+  const paintPageBackground = () => {
+    if (isDark) {
+      pdf.setFillColor(17, 18, 22);
+      pdf.rect(0, 0, pageWidth, pageHeight, "F");
+    } else if (bgR !== 255 || bgG !== 255 || bgB !== 255) {
+      pdf.setFillColor(bgR, bgG, bgB);
+      pdf.rect(0, 0, pageWidth, pageHeight, "F");
+    }
+    pdf.setFillColor(ar, ag, ab);
+    pdf.rect(0, 0, pageWidth, 5, "F");
+  };
+
+  paintPageBackground();
+
+  let y = 46;
+  const ensureSpace = (needed = 44) => {
+    if (y + needed > pageHeight - 56) {
       pdf.addPage();
-      y = 52;
-      if (archetype.isDarkTheme) {
-        pdf.setFillColor(17, 18, 22);
-        pdf.rect(0, 0, pageWidth, pageHeight, "F");
-      }
+      paintPageBackground();
+      y = 46;
     }
   };
 
-  if (archetype.isDarkTheme) {
-    pdf.setFillColor(17, 18, 22);
-    pdf.rect(0, 0, pageWidth, pageHeight, "F");
-  }
+  const drawWrappedText = (
+    text: string,
+    x: number,
+    startY: number,
+    width: number,
+    lineHeight = 14.5,
+    fontSize = 10,
+    color: [number, number, number] = bodyInkRgb,
+    style: "normal" | "bold" | "italic" = "normal",
+    fontName: "helvetica" | "times" | "courier" = "helvetica"
+  ): number => {
+    if (!text) return startY;
+    pdf.setFont(fontName, style);
+    pdf.setFontSize(fontSize);
+    pdf.setTextColor(...color);
+    const lines = pdf.splitTextToSize(text, width) as string[];
+    let curY = startY;
+    for (const line of lines) {
+      if (curY + lineHeight > pageHeight - 56) {
+        pdf.addPage();
+        paintPageBackground();
+        curY = 46;
+        pdf.setFont(fontName, style);
+        pdf.setFontSize(fontSize);
+        pdf.setTextColor(...color);
+      }
+      pdf.text(line, x, curY);
+      curY += lineHeight;
+    }
+    return curY;
+  };
 
-  pdf.setFillColor(ar, ag, ab);
-  pdf.rect(0, 0, pageWidth, 6, "F");
+  const drawDoubleRule = (atY: number) => {
+    pdf.setDrawColor(ar, ag, ab);
+    pdf.setLineWidth(1.8);
+    pdf.line(margin, atY, pageWidth - margin, atY);
+    pdf.setDrawColor(sr, sg, sb);
+    pdf.setLineWidth(0.7);
+    pdf.line(margin, atY + 4, pageWidth - margin, atY + 4);
+  };
 
-  pdf.setFont("helvetica", "bold");
-  pdf.setFontSize(9);
-  pdf.setTextColor(ar, ag, ab);
-  pdf.text(`${archetype.classificationCode}  ·  ${archetype.classificationLabel}`, margin, y);
-  y += 16;
+  const drawDualSignatures = (
+    leftName: string,
+    leftRole: string,
+    rightName: string,
+    rightRole: string
+  ) => {
+    ensureSpace(88);
+    y += 14;
+    const colW = (maxWidth - 36) / 2;
+    const rx = margin + colW + 36;
+    pdf.setDrawColor(...mutedRgb);
+    pdf.setLineWidth(0.8);
+    pdf.line(margin, y + 28, margin + colW, y + 28);
+    pdf.line(rx, y + 28, rx + colW, y + 28);
+    pdf.setFont("helvetica", "bold");
+    pdf.setFontSize(9.5);
+    pdf.setTextColor(...inkRgb);
+    pdf.text(leftName || "Authorized Party", margin, y + 43);
+    pdf.text(rightName || "Counterparty Signatory", rx, y + 43);
+    pdf.setFont("courier", "normal");
+    pdf.setFontSize(7.5);
+    pdf.setTextColor(...mutedRgb);
+    pdf.text(leftRole, margin, y + 55);
+    pdf.text(rightRole, rx, y + 55);
+    y += 66;
+  };
 
-  pdf.setFontSize(20);
-  pdf.setTextColor(archetype.isDarkTheme ? 248 : 15, archetype.isDarkTheme ? 250 : 23, archetype.isDarkTheme ? 252 : 42);
-  const titleText = String(values.title || values.trackTitle || values.headline || document.title || template.name || displayName);
-  pdf.text(titleText, margin, y);
-  y += 18;
-
-  pdf.setFont("helvetica", "normal");
-  pdf.setFontSize(10);
-  pdf.setTextColor(archetype.isDarkTheme ? 160 : 100, archetype.isDarkTheme ? 174 : 116, archetype.isDarkTheme ? 192 : 139);
-  pdf.text(`${displayName}  ·  Ref: ${refNum}  ·  ${issueDate}`, margin, y);
-  y += 14;
-
-  pdf.setDrawColor(ar, ag, ab);
-  pdf.setLineWidth(1.5);
-  pdf.line(margin, y, pageWidth - margin, y);
-  y += 22;
-
-  const writeSection = (label: string, content: string) => {
+  const writeLabelBlock = (label: string, content: string, x = margin, w = maxWidth) => {
     if (!content) return;
     ensureSpace(46);
-    pdf.setFont("helvetica", "bold");
-    pdf.setFontSize(9);
+    pdf.setFont("courier", "bold");
+    pdf.setFontSize(8);
     pdf.setTextColor(ar, ag, ab);
-    pdf.text(label.toUpperCase(), margin, y);
+    pdf.text(label.toUpperCase(), x, y);
     y += 13;
-    pdf.setFont("helvetica", "normal");
-    pdf.setFontSize(10.5);
-    pdf.setTextColor(archetype.isDarkTheme ? 226 : 30, archetype.isDarkTheme ? 232 : 41, archetype.isDarkTheme ? 240 : 59);
-    const lines = pdf.splitTextToSize(content, maxWidth) as string[];
-    for (const line of lines) {
-      ensureSpace(16);
-      pdf.text(line, margin, y);
-      y += 14;
-    }
+    y = drawWrappedText(content, x, y, w, 14.5, 10, bodyInkRgb, "normal", "helvetica");
     y += 10;
   };
 
-  if (archetype.layoutMode === "financial-table") {
-    const summary = computeFinancialSummary(values.lineItems, values.taxRate, currency);
-    writeSection("Counterparty / Client", `${values.clientName || "Client"}${values.clientEmail ? ` (${values.clientEmail})` : ""}`);
+  if (archetype.layoutMode === "editorial-monograph") {
+    // AR-02 Professional Artist Biography — Two-Column Monograph + Right Rail
+    const portrait = await loadImageAsDataUrl(identity.logoUrl || identity.approvedImages?.[0]?.url);
+    const headerTextW = portrait ? maxWidth - 96 : maxWidth;
+
+    pdf.setFont("courier", "bold");
+    pdf.setFontSize(8.5);
+    pdf.setTextColor(ar, ag, ab);
+    pdf.text(`${archetype.classificationCode} · ${(getVal("genre") || identity.sector || "RECORDING ARTIST").toUpperCase()}`, margin, y);
+    y += 22;
+
+    pdf.setFont("times", "bold");
+    pdf.setFontSize(26);
+    pdf.setTextColor(...inkRgb);
+    const nameLines = pdf.splitTextToSize(getVal("stageName") || displayName, headerTextW) as string[];
+    pdf.text(nameLines, margin, y);
+    if (portrait) {
+      try {
+        pdf.addImage(portrait.dataUrl, portrait.format, pageWidth - margin - 76, 36, 76, 76, undefined, "FAST");
+        pdf.setDrawColor(ar, ag, ab);
+        pdf.setLineWidth(1);
+        pdf.rect(pageWidth - margin - 76, 36, 76, 76);
+      } catch {
+        // Ignore broken image frame cleanly
+      }
+    }
+    y += nameLines.length * 26 + 4;
+    if (identity.tagline || identity.address) {
+      pdf.setFont("helvetica", "normal");
+      pdf.setFontSize(9.5);
+      pdf.setTextColor(...mutedRgb);
+      pdf.text([identity.tagline, identity.address].filter(Boolean).join(" · "), margin, y);
+      y += 14;
+    }
+    const ruleY = Math.max(y + 4, portrait ? 124 : y + 4);
+    pdf.setDrawColor(ar, ag, ab);
+    pdf.setLineWidth(1.6);
+    pdf.line(margin, ruleY, pageWidth - margin, ruleY);
+    y = ruleY + 24;
+
+    const leftW = maxWidth * 0.62;
+    const rightX = margin + leftW + 22;
+    const rightW = maxWidth - leftW - 22;
+    let rightY = y;
+
+    const drawRailCard = (title: string, text: string) => {
+      if (!text) return;
+      pdf.setFont("courier", "bold");
+      pdf.setFontSize(7.5);
+      pdf.setTextColor(ar, ag, ab);
+      const bodyLines = pdf.splitTextToSize(text, rightW - 20) as string[];
+      const cardH = Math.max(54, 28 + bodyLines.length * 12.5);
+      if (rightY + cardH > pageHeight - 60) return;
+      pdf.setDrawColor(...hairlineRgb);
+      pdf.setFillColor(isDark ? 26 : 255, isDark ? 28 : 255, isDark ? 34 : 255);
+      pdf.roundedRect(rightX, rightY, rightW, cardH, 4, 4, "FD");
+      pdf.text(title.toUpperCase(), rightX + 10, rightY + 15);
+      pdf.setFont("helvetica", "normal");
+      pdf.setFontSize(8.5);
+      pdf.setTextColor(...bodyInkRgb);
+      pdf.text(bodyLines, rightX + 10, rightY + 28);
+      rightY += cardH + 12;
+    };
+
+    drawRailCard("Discography", getVal("discography") || identity.discography || "Selected Releases");
+    if (identity.highlights) {
+      drawRailCard("Career Highlights", identity.highlights);
+    }
+    drawRailCard(
+      "Representation",
+      [getVal("bookingContact") || ownerName, identity.email, identity.phone, identity.website].filter(Boolean).join("\n")
+    );
+
+    pdf.setFont("courier", "bold");
+    pdf.setFontSize(8);
+    pdf.setTextColor(ar, ag, ab);
+    pdf.text("ARTISTIC NARRATIVE & POSITIONING", margin, y);
+    y += 14;
+    y = drawWrappedText(getVal("bio") || identity.bio || "—", margin, y, leftW, 14.5, 10, bodyInkRgb, "normal", "helvetica");
+    y += 16;
+
+    const sonicText =
+      getVal("sonicSignature") ||
+      [identity.soundDescription, identity.visualDirection].filter(Boolean).join("\n\n");
+    if (sonicText) {
+      ensureSpace(46);
+      pdf.setFont("courier", "bold");
+      pdf.setFontSize(8);
+      pdf.setTextColor(ar, ag, ab);
+      pdf.text("SONIC & VISUAL WORLDBUILDING", margin, y);
+      y += 14;
+      y = drawWrappedText(sonicText, margin, y, leftW, 14.5, 10, bodyInkRgb, "normal", "helvetica");
+    }
+    y = Math.max(y, rightY);
+  } else if (archetype.layoutMode === "press-wire") {
+    // AR-03 Official Press Release — Newsroom Header + Artwork + Media Wire Box
+    const coverThumb = await loadImageAsDataUrl(identity.releaseCoverUrl);
+    pdf.setFillColor(ar, ag, ab);
+    pdf.roundedRect(margin, y - 10, 142, 20, 2, 2, "F");
+    pdf.setFont("courier", "bold");
+    pdf.setFontSize(8.5);
+    pdf.setTextColor(255, 255, 255);
+    pdf.text("FOR IMMEDIATE RELEASE", margin + 8, y + 3);
+
+    pdf.setFont("courier", "normal");
+    pdf.setFontSize(8.5);
+    pdf.setTextColor(...mutedRgb);
+    pdf.text(`${issueDate} · ${getVal("stageName") || displayName}`, pageWidth - margin, y + 3, { align: "right" });
+    y += 20;
+    pdf.setDrawColor(15, 23, 42);
+    pdf.setLineWidth(1.6);
+    pdf.line(margin, y, pageWidth - margin, y);
+    y += 24;
+
+    const headW = coverThumb ? maxWidth - 96 : maxWidth;
+    if (coverThumb) {
+      try {
+        pdf.addImage(coverThumb.dataUrl, coverThumb.format, pageWidth - margin - 82, y - 10, 82, 82, undefined, "FAST");
+        pdf.setDrawColor(...hairlineRgb);
+        pdf.rect(pageWidth - margin - 82, y - 10, 82, 82);
+      } catch {
+        // ignore broken image
+      }
+    }
+
+    y = drawWrappedText(
+      getVal("headline") || getVal("title") || document.title || template.name || displayName,
+      margin,
+      y,
+      headW,
+      24,
+      20,
+      inkRgb,
+      "bold",
+      "times"
+    );
+    if (getVal("subheadline")) {
+      y += 4;
+      y = drawWrappedText(getVal("subheadline"), margin, y, headW, 16, 11.5, mutedRgb, "italic", "times");
+    }
+    if (coverThumb && y < 185) y = 185;
+    y += 14;
+    pdf.setDrawColor(...hairlineRgb);
+    pdf.setLineWidth(0.6);
+    pdf.line(margin, y - 6, pageWidth - margin, y - 6);
+    y += 8;
+
+    y = drawWrappedText(getVal("pressBody") || "—", margin, y, maxWidth, 15, 10.5, bodyInkRgb, "normal", "helvetica");
+    y += 16;
+
+    const mediaBlock = getVal("mediaAssets");
+    if (mediaBlock) {
+      const mLines = pdf.splitTextToSize(mediaBlock, maxWidth - 24) as string[];
+      const boxH = 34 + mLines.length * 14;
+      ensureSpace(boxH + 12);
+      pdf.setFillColor(241, 244, 248);
+      pdf.rect(margin, y, maxWidth, boxH, "F");
+      pdf.setFillColor(ar, ag, ab);
+      pdf.rect(margin, y, 3.5, boxH, "F");
+      pdf.setFont("courier", "bold");
+      pdf.setFontSize(8);
+      pdf.setTextColor(ar, ag, ab);
+      pdf.text("APPROVED MEDIA & AUDIO LINKS", margin + 14, y + 16);
+      pdf.setFont("helvetica", "normal");
+      pdf.setFontSize(9.5);
+      pdf.setTextColor(...bodyInkRgb);
+      let my = y + 30;
+      for (const ml of mLines) {
+        const urlMatch = ml.match(/https?:\/\/\S+/i);
+        if (urlMatch && safeHref(urlMatch[0])) {
+          pdf.textWithLink(ml, margin + 14, my, { url: safeHref(urlMatch[0])! });
+        } else {
+          pdf.text(ml, margin + 14, my);
+        }
+        my += 14;
+      }
+      y += boxH + 12;
+    }
+  } else if (archetype.layoutMode === "legal-covenant") {
+    // AR-05 Music Collaboration Agreement, AR-07 Artist Management Agreement & Legal Covenants
+    const counterparty = getVal("clientName") || getVal("recipientName") || "Counterparty";
+    const docHeading = getVal("title") || template.name || displayName;
+    pdf.setFont("courier", "bold");
+    pdf.setFontSize(8.5);
+    pdf.setTextColor(ar, ag, ab);
+    pdf.text(`${archetype.classificationCode} · ${archetype.classificationLabel}`, pageWidth / 2, y, { align: "center" });
+    y += 20;
+    pdf.setFont("times", "bold");
+    pdf.setFontSize(20);
+    pdf.setTextColor(...inkRgb);
+    const titleLines = pdf.splitTextToSize(docHeading, maxWidth) as string[];
+    pdf.text(titleLines, pageWidth / 2, y, { align: "center" });
+    y += titleLines.length * 22;
+    pdf.setFont("courier", "normal");
+    pdf.setFontSize(8.5);
+    pdf.setTextColor(...mutedRgb);
+    pdf.text(`Ref ${refNum} · Effective ${issueDate}`, pageWidth / 2, y, { align: "center" });
+    y += 12;
+    drawDoubleRule(y);
+    y += 22;
+
+    y = drawWrappedText(
+      `Entered between ${displayName} ("First Party") and ${counterparty} ("Counterparty") on ${issueDate}.`,
+      margin,
+      y,
+      maxWidth,
+      14.5,
+      10,
+      inkRgb,
+      "normal",
+      "helvetica"
+    );
+    y += 12;
+
+    const clauses =
+      archetype.id === "brand-nda"
+        ? [
+            { n: "Clause 1 — Confidential Purpose", t: getVal("purpose") || "Protection of confidential business, product, and creative assets." },
+            { n: "Clause 2 — Non-Disclosure Covenant", t: getVal("confidentiality") || "Receiving Party agrees not to disclose or reproduce Confidential Information outside authorized team members." },
+            { n: "Clause 3 — Survival & Term", t: `Confidentiality covenant binds parties for ${getVal("termYears") || getVal("term") || "3 Years"} from ${issueDate}.` },
+            { n: "Clause 4 — Governing Law", t: `Governed by the laws of ${getVal("jurisdiction") || "agreed jurisdiction"}.` },
+          ]
+        : archetype.id === "artist-collaboration-agreement"
+        ? [
+            { n: "Clause 1 — Creative Deliverables", t: getVal("deliverables") || getVal("scope") || "Agreed songwriting, vocal, production, and visual master contributions." },
+            { n: "Clause 2 — Fees & Royalty Splits", t: getVal("fees") || getVal("compensation") || "Production compensation and publishing/master participation." },
+            { n: "Clause 3 — Ownership & Credits", t: getVal("ipTerms") || "Ownership remains apportioned per executed split sheet." },
+            { n: "Clause 4 — Dispute Resolution", t: getVal("disputeVenue") || "Mediation followed by binding arbitration." },
+          ]
+        : [
+            { n: "Clause 1 — Scope & Mandate", t: getVal("scope") || "Defined creative or managerial engagement scope." },
+            { n: "Clause 2 — Compensation & Accounting", t: getVal("paymentTerms") || getVal("compensation") || "Payment schedule, commission rates, and statement intervals." },
+            { n: "Clause 3 — Intellectual Property", t: getVal("ipClause") || getVal("ipTerms") || "Transfer/licensing of rights upon full settlement." },
+            { n: "Clause 4 — Term & Termination", t: getVal("termination") || getVal("confidentiality") || "Notice period and survival of accrued obligations." },
+          ];
+
+    for (const c of clauses) {
+      ensureSpace(48);
+      pdf.setFont("helvetica", "bold");
+      pdf.setFontSize(10);
+      pdf.setTextColor(ar, ag, ab);
+      pdf.text(c.n, margin, y);
+      y += 14;
+      y = drawWrappedText(c.t, margin, y, maxWidth, 14, 9.8, bodyInkRgb, "normal", "helvetica");
+      y += 6;
+      pdf.setDrawColor(...hairlineRgb);
+      pdf.setLineWidth(0.5);
+      pdf.line(margin, y, pageWidth - margin, y);
+      y += 14;
+    }
+
+    drawDualSignatures(ownerName, `For ${displayName}`, counterparty, "Authorized Execution");
+  } else if (archetype.layoutMode === "split-ledger") {
+    // AR-06 Track Credits & Split Sheet
+    const splits = parseSplitSheet(getVal("splitsTable"), ownerName);
+    pdf.setFont("courier", "bold");
+    pdf.setFontSize(8.5);
+    pdf.setTextColor(ar, ag, ab);
+    pdf.text(`${archetype.classificationCode} · SONGWRITER & MASTER SPLIT SHEET`, pageWidth / 2, y, { align: "center" });
+    y += 20;
+    pdf.setFont("times", "bold");
+    pdf.setFontSize(22);
+    pdf.setTextColor(...inkRgb);
+    pdf.text(getVal("trackTitle") || identity.releaseTitle || "Musical Work", pageWidth / 2, y, { align: "center" });
+    y += 16;
+    pdf.setFont("courier", "normal");
+    pdf.setFontSize(8.5);
+    pdf.setTextColor(...mutedRgb);
+    pdf.text(`Ref: ${refNum} · Date: ${issueDate} · ${getVal("stageName") || displayName}`, pageWidth / 2, y, { align: "center" });
+    y += 12;
+    drawDoubleRule(y);
+    y += 20;
+
+    ensureSpace(64);
+    pdf.setFillColor(15, 23, 42);
+    pdf.rect(margin, y, maxWidth, 24, "F");
+    pdf.setFont("courier", "bold");
+    pdf.setFontSize(8);
+    pdf.setTextColor(255, 255, 255);
+    pdf.text("CONTRIBUTOR", margin + 8, y + 15);
+    pdf.text("ROLE", margin + 172, y + 15);
+    pdf.text("PUB %", margin + maxWidth - 135, y + 15, { align: "right" });
+    pdf.text("MASTER %", margin + maxWidth - 75, y + 15, { align: "right" });
+    pdf.text("PRO", margin + maxWidth - 8, y + 15, { align: "right" });
+    y += 24;
+
+    for (const r of splits.rows) {
+      ensureSpace(24);
+      pdf.setFillColor(255, 255, 255);
+      pdf.setDrawColor(...hairlineRgb);
+      pdf.rect(margin, y, maxWidth, 22, "FD");
+      pdf.setFont("helvetica", "bold");
+      pdf.setFontSize(9.5);
+      pdf.setTextColor(15, 23, 42);
+      pdf.text(r.name.slice(0, 26), margin + 8, y + 14);
+      pdf.setFont("helvetica", "normal");
+      pdf.text(r.role.slice(0, 24), margin + 172, y + 14);
+      pdf.text(`${r.publishingPct}%`, margin + maxWidth - 135, y + 14, { align: "right" });
+      pdf.text(`${r.masterPct}%`, margin + maxWidth - 75, y + 14, { align: "right" });
+      pdf.setFont("courier", "normal");
+      pdf.setFontSize(8.5);
+      pdf.text((r.pro || "—").slice(0, 12), margin + maxWidth - 8, y + 14, { align: "right" });
+      y += 22;
+    }
+
+    ensureSpace(28);
+    pdf.setFillColor(241, 245, 249);
+    pdf.setDrawColor(...hairlineRgb);
+    pdf.rect(margin, y, maxWidth, 24, "FD");
+    pdf.setFont("helvetica", "bold");
+    pdf.setFontSize(9.5);
+    pdf.setTextColor(15, 23, 42);
+    pdf.text(
+      `Ownership Totals (${splits.isBalanced ? "100% Balanced" : "Check Imbalance"})`,
+      margin + 8,
+      y + 15
+    );
+    pdf.text(`${splits.totalPublishingPct}%`, margin + maxWidth - 135, y + 15, { align: "right" });
+    pdf.text(`${splits.totalMasterPct}%`, margin + maxWidth - 75, y + 15, { align: "right" });
+    y += 38;
+
+    if (getVal("ipTerms")) {
+      pdf.setDrawColor(...hairlineRgb);
+      const tLines = pdf.splitTextToSize(getVal("ipTerms"), maxWidth - 20) as string[];
+      const bH = 30 + tLines.length * 13.5;
+      ensureSpace(bH + 12);
+      pdf.roundedRect(margin, y, maxWidth, bH, 4, 4);
+      pdf.setFont("courier", "bold");
+      pdf.setFontSize(7.5);
+      pdf.setTextColor(ar, ag, ab);
+      pdf.text("ADMINISTRATION TERMS", margin + 10, y + 15);
+      pdf.setFont("helvetica", "normal");
+      pdf.setFontSize(9.5);
+      pdf.setTextColor(...bodyInkRgb);
+      pdf.text(tLines, margin + 10, y + 28);
+      y += bH + 12;
+    }
+
+    drawDualSignatures(
+      splits.rows[0]?.name || ownerName,
+      `Contributor 1 (${splits.rows[0]?.publishingPct || 50}% / ${splits.rows[0]?.masterPct || 50}%)`,
+      splits.rows[1]?.name || "Collaborator",
+      splits.rows[1]
+        ? `Contributor 2 (${splits.rows[1].publishingPct}% / ${splits.rows[1].masterPct}%)`
+        : "Counterparty Execution"
+    );
+  } else if (archetype.layoutMode === "performance-contract") {
+    // AR-08 Performance Agreement — Centered Masthead + 2-Col Event Cards + Fee/Rider Cards + Signatures
+    const counterparty = getVal("clientName") || getVal("recipientName") || "Promoter";
+    pdf.setFont("courier", "bold");
+    pdf.setFontSize(8.5);
+    pdf.setTextColor(ar, ag, ab);
+    pdf.text(`${archetype.classificationCode} · LIVE APPEARANCE CONTRACT`, pageWidth / 2, y, { align: "center" });
+    y += 20;
+    pdf.setFont("times", "bold");
+    pdf.setFontSize(22);
+    pdf.setTextColor(...inkRgb);
+    pdf.text("Performance Agreement", pageWidth / 2, y, { align: "center" });
+    y += 16;
+    pdf.setFont("courier", "normal");
+    pdf.setFontSize(8.5);
+    pdf.setTextColor(...mutedRgb);
+    pdf.text(`Booking #${refNum} · Artist: ${getVal("stageName") || displayName}`, pageWidth / 2, y, { align: "center" });
+    y += 12;
+    drawDoubleRule(y);
+    y += 22;
+
+    const cardW = (maxWidth - 14) / 2;
+    pdf.setDrawColor(...hairlineRgb);
+    pdf.setFillColor(255, 255, 255);
+    pdf.roundedRect(margin, y, cardW, 56, 4, 4, "FD");
+    pdf.roundedRect(margin + cardW + 14, y, cardW, 56, 4, 4, "FD");
+    pdf.setFont("courier", "bold");
+    pdf.setFontSize(7.5);
+    pdf.setTextColor(ar, ag, ab);
+    pdf.text("DATE & CALL TIME", margin + 12, y + 16);
+    pdf.text("VENUE & TERRITORY", margin + cardW + 26, y + 16);
+    pdf.setFont("helvetica", "bold");
+    pdf.setFontSize(10);
+    pdf.setTextColor(...inkRgb);
+    pdf.text(pdf.splitTextToSize(getVal("eventDate") || "TBA", cardW - 24).slice(0, 2) as string[], margin + 12, y + 32);
+    pdf.text(pdf.splitTextToSize(getVal("venue") || "TBA", cardW - 24).slice(0, 2) as string[], margin + cardW + 26, y + 32);
+    y += 72;
+
+    const drawBoxedSection = (title: string, text: string) => {
+      if (!text) return;
+      const lines = pdf.splitTextToSize(text, maxWidth - 24) as string[];
+      const boxH = 34 + lines.length * 14;
+      ensureSpace(boxH + 12);
+      pdf.setDrawColor(...hairlineRgb);
+      pdf.setFillColor(255, 255, 255);
+      pdf.roundedRect(margin, y, maxWidth, boxH, 4, 4, "FD");
+      pdf.setFont("courier", "bold");
+      pdf.setFontSize(8);
+      pdf.setTextColor(ar, ag, ab);
+      pdf.text(title.toUpperCase(), margin + 12, y + 17);
+      pdf.setFont("helvetica", "normal");
+      pdf.setFontSize(9.8);
+      pdf.setTextColor(...bodyInkRgb);
+      pdf.text(lines, margin + 12, y + 32);
+      y += boxH + 14;
+    };
+
+    drawBoxedSection("Fee, Deposit & Travel Terms", getVal("feeAndTerms") || "—");
+    drawBoxedSection("Stage, Audio & Hospitality Rider", getVal("techRider"));
+    drawDualSignatures(
+      getVal("stageName") || ownerName,
+      "Artist / Authorized Agent",
+      counterparty,
+      "Authorized Venue / Promoter"
+    );
+  } else if (archetype.layoutMode === "commercial-proposal") {
+    // AR-09 Booking & Performance Profile — Vertical Accent Spine + Numbered 01..04 Sections + Signatures
+    const counterparty = getVal("clientName") || getVal("recipientName");
+    const spineW = 18;
+    const drawSpine = () => {
+      pdf.setFillColor(ar, ag, ab);
+      pdf.rect(margin, 36, spineW, pageHeight - 92, "F");
+      pdf.setFont("courier", "bold");
+      pdf.setFontSize(7.5);
+      pdf.setTextColor(255, 255, 255);
+      pdf.text(archetype.classificationCode, margin + 12, 54 + 48, { angle: 90 });
+    };
+    drawSpine();
+
+    const contentX = margin + spineW + 18;
+    const contentW = maxWidth - spineW - 18;
+    pdf.setFont("courier", "bold");
+    pdf.setFontSize(8.5);
+    pdf.setTextColor(ar, ag, ab);
+    pdf.text(`${archetype.classificationLabel} · VALID: ${getVal("validity") || "30 Days"}`, contentX, y);
+    y += 20;
+    y = drawWrappedText(getVal("title") || document.title || template.name || displayName, contentX, y, contentW, 24, 19, inkRgb, "bold", "times");
+    if (counterparty) {
+      pdf.setFont("helvetica", "normal");
+      pdf.setFontSize(9.5);
+      pdf.setTextColor(...mutedRgb);
+      pdf.text(`Prepared for ${counterparty}`, contentX, y);
+      y += 16;
+    } else {
+      y += 8;
+    }
+
+    // 01 Strategic Objective card
+    const objText = getVal("summary") || getVal("executiveSummary") || identity.valueProposition || identity.bio || "—";
+    const objLines = pdf.splitTextToSize(objText, contentW - 22) as string[];
+    const objH = 34 + objLines.length * 14;
+    ensureSpace(objH + 14);
+    pdf.setDrawColor(...hairlineRgb);
+    pdf.setFillColor(255, 255, 255);
+    pdf.roundedRect(contentX, y, contentW, objH, 4, 4, "FD");
+    pdf.setFont("courier", "bold");
+    pdf.setFontSize(8);
+    pdf.setTextColor(ar, ag, ab);
+    pdf.text("01 · STRATEGIC OBJECTIVE & SUMMARY", contentX + 11, y + 17);
+    pdf.setFont("helvetica", "normal");
+    pdf.setFontSize(9.8);
+    pdf.setTextColor(...bodyInkRgb);
+    pdf.text(objLines, contentX + 11, y + 32);
+    y += objH + 14;
+
+    // 02 & 03 Side-by-Side Cards
+    const halfW = (contentW - 12) / 2;
+    const scopeLines = pdf.splitTextToSize(getVal("scope") || "—", halfW - 20) as string[];
+    const timeLines = pdf.splitTextToSize(getVal("timeline") || "—", halfW - 20) as string[];
+    const gridH = Math.max(70, 34 + Math.max(scopeLines.length, timeLines.length) * 13.5);
+    ensureSpace(gridH + 14);
+    pdf.setDrawColor(...hairlineRgb);
+    pdf.setFillColor(255, 255, 255);
+    pdf.roundedRect(contentX, y, halfW, gridH, 4, 4, "FD");
+    pdf.roundedRect(contentX + halfW + 12, y, halfW, gridH, 4, 4, "FD");
+    pdf.setFont("courier", "bold");
+    pdf.setFontSize(7.5);
+    pdf.setTextColor(ar, ag, ab);
+    pdf.text("02 · SCOPE & DELIVERABLES", contentX + 10, y + 16);
+    pdf.text("03 · ROLLOUT & MILESTONES", contentX + halfW + 22, y + 16);
+    pdf.setFont("helvetica", "normal");
+    pdf.setFontSize(9.2);
+    pdf.setTextColor(...bodyInkRgb);
+    pdf.text(scopeLines, contentX + 10, y + 30);
+    pdf.text(timeLines, contentX + halfW + 22, y + 30);
+    y += gridH + 14;
+
+    // 04 Investment Shaded Callout
+    const invText = getVal("pricing") || getVal("investment") || getVal("paymentTerms") || "As itemized in approved brief.";
+    const invLines = pdf.splitTextToSize(invText, contentW - 26) as string[];
+    const invH = 34 + invLines.length * 14;
+    ensureSpace(invH + 20);
+    pdf.setFillColor(241, 244, 248);
+    pdf.rect(contentX, y, contentW, invH, "F");
+    pdf.setFillColor(ar, ag, ab);
+    pdf.rect(contentX, y, 4, invH, "F");
+    pdf.setFont("courier", "bold");
+    pdf.setFontSize(8);
+    pdf.setTextColor(ar, ag, ab);
+    pdf.text("04 · COMMERCIAL INVESTMENT & TERMS", contentX + 14, y + 17);
+    pdf.setFont("helvetica", "bold");
+    pdf.setFontSize(9.8);
+    pdf.setTextColor(...inkRgb);
+    pdf.text(invLines, contentX + 14, y + 32);
+    y += invH + 18;
+
+    drawDualSignatures(
+      ownerName,
+      `For ${displayName}`,
+      counterparty || "Client Authorized Signatory",
+      "Acceptance Signature"
+    );
+  } else if (archetype.layoutMode === "technical-rider") {
+    // AR-10 Artist Tour and Technical Rider — Bold Underline + Checkboxes + Hospitality Notes + Technical Sign-off
+    const counterparty = getVal("clientName") || getVal("recipientName") || "Production Contact";
+    pdf.setFont("courier", "bold");
+    pdf.setFontSize(8.5);
+    pdf.setTextColor(ar, ag, ab);
+    pdf.text(`${archetype.classificationCode} · STAGE & TECHNICAL RIDER`, margin, y);
+    y += 20;
+    pdf.setFont("times", "bold");
+    pdf.setFontSize(22);
+    pdf.setTextColor(...inkRgb);
+    pdf.text(`${getVal("stageName") || displayName} — Production Manifest`, margin, y);
+    y += 16;
+    pdf.setFont("courier", "normal");
+    pdf.setFontSize(8.5);
+    pdf.setTextColor(...mutedRgb);
+    pdf.text(`Ref ${refNum} · Venue / Promoter: ${counterparty}`, margin, y);
+    y += 10;
+    pdf.setDrawColor(15, 23, 42);
+    pdf.setLineWidth(1.8);
+    pdf.line(margin, y, pageWidth - margin, y);
+    y += 22;
+
+    const items = (getVal("manifest") || getVal("lineItems") || "Stage Plot, FOH Mixing Console, In-Ear Monitoring & Backline")
+      .split(/\r?\n/)
+      .filter(Boolean);
+    for (const itemLine of items) {
+      const wrapped = pdf.splitTextToSize(itemLine, maxWidth - 26) as string[];
+      ensureSpace(wrapped.length * 14 + 14);
+      pdf.setDrawColor(ar, ag, ab);
+      pdf.setLineWidth(1.3);
+      pdf.rect(margin, y - 8, 9, 9);
+      pdf.setFont("helvetica", "normal");
+      pdf.setFontSize(10);
+      pdf.setTextColor(...bodyInkRgb);
+      pdf.text(wrapped, margin + 18, y);
+      y += wrapped.length * 14 + 6;
+      pdf.setDrawColor(...hairlineRgb);
+      pdf.setLineWidth(0.5);
+      pdf.line(margin, y - 2, pageWidth - margin, y - 2);
+      y += 8;
+    }
+
+    if (getVal("notes")) {
+      y += 8;
+      const nLines = pdf.splitTextToSize(getVal("notes"), maxWidth - 22) as string[];
+      const bH = 34 + nLines.length * 14;
+      ensureSpace(bH + 12);
+      pdf.setDrawColor(...hairlineRgb);
+      pdf.roundedRect(margin, y, maxWidth, bH, 4, 4);
+      pdf.setFont("courier", "bold");
+      pdf.setFontSize(7.5);
+      pdf.setTextColor(ar, ag, ab);
+      pdf.text("HOSPITALITY, SECURITY & SOUNDCHECK NOTES", margin + 11, y + 16);
+      pdf.setFont("helvetica", "normal");
+      pdf.setFontSize(9.5);
+      pdf.setTextColor(...bodyInkRgb);
+      pdf.text(nLines, margin + 11, y + 30);
+      y += bH + 10;
+    }
+
+    drawDualSignatures(
+      ownerName,
+      "Tour / Production Manager",
+      getVal("receivedBy") || counterparty || "Venue Technical Lead",
+      "Site Technical Sign-Off"
+    );
+  } else if (archetype.layoutMode === "financial-table") {
+    const summary = computeFinancialSummary(getVal("lineItems"), getVal("taxRate"), currency);
+    pdf.setFont("courier", "bold");
+    pdf.setFontSize(8.5);
+    pdf.setTextColor(ar, ag, ab);
+    pdf.text(`${archetype.classificationCode} · ${archetype.defaultBadge}`, margin, y);
+    y += 18;
+    pdf.setFont("times", "bold");
+    pdf.setFontSize(20);
+    pdf.setTextColor(...inkRgb);
+    pdf.text(displayName, margin, y);
+    pdf.setFont("courier", "normal");
+    pdf.setFontSize(8.5);
+    pdf.setTextColor(...mutedRgb);
+    pdf.text(`Ref: ${refNum} · Date: ${issueDate}`, pageWidth - margin, y, { align: "right" });
+    y += 14;
+    pdf.setDrawColor(15, 23, 42);
+    pdf.setLineWidth(1.5);
+    pdf.line(margin, y, pageWidth - margin, y);
+    y += 18;
+
+    writeLabelBlock("Counterparty / Client", `${getVal("clientName") || getVal("recipientName") || "Client"}${getVal("clientEmail") || getVal("recipientEmail") ? ` (${getVal("clientEmail") || getVal("recipientEmail")})` : ""}`);
     ensureSpace(50);
     pdf.setFillColor(15, 23, 42);
     pdf.rect(margin, y, maxWidth, 22, "F");
@@ -1021,86 +1666,91 @@ export async function exportGeneratedDocumentPdf(
       pdf.text(formatMoney(row.lineTotal, summary.currency), margin + maxWidth - 8, y + 10, { align: "right" });
       y += 20;
     }
-  } else if (archetype.layoutMode === "split-ledger") {
-    const splits = parseSplitSheet(values.splitsTable, ownerName);
-    ensureSpace(50);
-    pdf.setFillColor(15, 23, 42);
-    pdf.rect(margin, y, maxWidth, 22, "F");
+    y += 12;
     pdf.setFont("helvetica", "bold");
+    pdf.setFontSize(11);
+    pdf.text(`Grand Total: ${formatMoney(summary.grandTotal, summary.currency)}`, pageWidth - margin, y, { align: "right" });
+    y += 24;
+  } else if (archetype.layoutMode === "settlement-voucher") {
+    pdf.setFont("courier", "bold");
     pdf.setFontSize(8.5);
-    pdf.setTextColor(255, 255, 255);
-    pdf.text("CONTRIBUTOR", margin + 8, y + 14);
-    pdf.text("ROLE", margin + 170, y + 14);
-    pdf.text("PUB %", margin + maxWidth - 135, y + 14, { align: "right" });
-    pdf.text("MASTER %", margin + maxWidth - 75, y + 14, { align: "right" });
-    pdf.text("PRO", margin + maxWidth - 8, y + 14, { align: "right" });
-    y += 26;
-    pdf.setFont("helvetica", "normal");
-    for (const r of splits.rows) {
-      ensureSpace(22);
-      pdf.setTextColor(15, 23, 42);
-      pdf.text(r.name, margin + 8, y + 10);
-      pdf.text(r.role, margin + 170, y + 10);
-      pdf.text(`${r.publishingPct}%`, margin + maxWidth - 135, y + 10, { align: "right" });
-      pdf.text(`${r.masterPct}%`, margin + maxWidth - 75, y + 10, { align: "right" });
-      pdf.text(r.pro, margin + maxWidth - 8, y + 10, { align: "right" });
-      y += 20;
-    }
-    y += 8;
-    pdf.setFont("helvetica", "bold");
-    pdf.text(
-      `Ownership Verification: ${splits.totalPublishingPct}% Publishing / ${splits.totalMasterPct}% Master (${splits.isBalanced ? "100% Balanced" : "Check Imbalance"})`,
-      margin,
-      y
-    );
+    pdf.setTextColor(ar, ag, ab);
+    pdf.text(`${archetype.classificationCode} · SETTLEMENT VOUCHER`, margin, y);
+    y += 18;
+    pdf.setFont("times", "bold");
+    pdf.setFontSize(20);
+    pdf.setTextColor(...inkRgb);
+    pdf.text(displayName, margin, y);
     y += 22;
-    if (values.ipTerms) writeSection("Master & Publishing Terms", values.ipTerms);
-  } else if (archetype.layoutMode === "rollout-matrix") {
-    const milestones = parseRolloutMilestones(values.milestones);
-    for (const m of milestones) {
-      writeSection(`${m.phase} (${m.timing})`, m.deliverable);
-    }
-    if (values.dspStrategy) writeSection("DSP & Editorial Strategy", values.dspStrategy);
-    if (values.teamCredits) writeSection("Team Credits", values.teamCredits);
+    writeLabelBlock("Amount Settled", getVal("amountPaid") || formatMoney(0, currency));
+    writeLabelBlock("Received From", getVal("clientName") || getVal("recipientName") || "Payer");
+    writeLabelBlock("Payment Purpose", getVal("paymentPurpose") || getVal("paymentFor") || "—");
+    drawDualSignatures(ownerName, `Issuing Officer · ${displayName}`, getVal("clientName") || "Payer", "Acknowledged");
   } else if (archetype.layoutMode === "stationery-suite") {
+    pdf.setFont("courier", "bold");
+    pdf.setFontSize(8.5);
+    pdf.setTextColor(ar, ag, ab);
+    pdf.text(`${archetype.classificationCode} · IDENTITY STATIONERY SUITE`, margin, y);
+    y += 24;
     ensureSpace(160);
     pdf.setFillColor(sr, sg, sb);
-    pdf.roundedRect(margin, y, 240, 136, 6, 6, "F");
+    pdf.roundedRect(margin, y, 250, 142, 6, 6, "F");
+    pdf.setFillColor(ar, ag, ab);
+    pdf.rect(margin, y, 250, 4, "F");
     pdf.setTextColor(255, 255, 255);
     pdf.setFont("helvetica", "bold");
-    pdf.setFontSize(13);
-    pdf.text(displayName, margin + 16, y + 32);
-    y += 160;
+    pdf.setFontSize(14);
+    pdf.text(displayName, margin + 18, y + 36);
+    pdf.setFont("helvetica", "normal");
+    pdf.setFontSize(9.5);
+    pdf.text(identity.tagline || "Artist Identity", margin + 18, y + 96);
+    y += 168;
   } else {
-    for (const field of template.fields || []) {
-      const val = values[field.key];
-      if (!val) continue;
-      writeSection(field.label, val);
-    }
-  }
-
-  if (archetype.requiresSignatures) {
-    ensureSpace(80);
-    y += 12;
-    pdf.setDrawColor(100, 116, 139);
-    pdf.setLineWidth(0.75);
-    pdf.line(margin, y + 24, margin + 190, y + 24);
-    pdf.line(margin + 250, y + 24, margin + 440, y + 24);
-    pdf.setFont("helvetica", "bold");
+    pdf.setFont("courier", "bold");
     pdf.setFontSize(9);
-    pdf.setTextColor(archetype.isDarkTheme ? 248 : 15, archetype.isDarkTheme ? 250 : 23, archetype.isDarkTheme ? 252 : 42);
-    pdf.text(ownerName, margin, y + 38);
-    pdf.text(values.clientName || values.receivedBy || "Counterparty Signatory", margin + 250, y + 38);
+    pdf.setTextColor(ar, ag, ab);
+    pdf.text(`${archetype.classificationCode} · ${archetype.classificationLabel}`, margin, y);
+    y += 18;
+    pdf.setFont("times", "bold");
+    pdf.setFontSize(22);
+    pdf.setTextColor(...inkRgb);
+    const titleText = String(getVal("title") || getVal("trackTitle") || getVal("headline") || document.title || template.name || displayName);
+    y = drawWrappedText(titleText, margin, y, maxWidth, 24, 20, inkRgb, "bold", "times");
+    pdf.setFont("courier", "normal");
+    pdf.setFontSize(9);
+    pdf.setTextColor(...mutedRgb);
+    pdf.text(`${displayName} · Ref: ${refNum} · ${issueDate}`, margin, y + 4);
+    y += 18;
+    pdf.setDrawColor(ar, ag, ab);
+    pdf.setLineWidth(1.5);
+    pdf.line(margin, y, pageWidth - margin, y);
+    y += 22;
+
+    for (const field of template.fields || []) {
+      const val = getVal(field.key);
+      if (!val) continue;
+      writeLabelBlock(field.label, val);
+    }
+    if (archetype.requiresSignatures) {
+      drawDualSignatures(ownerName, `For ${displayName}`, getVal("clientName") || getVal("recipientName") || "Counterparty Signatory", "Authorized Execution");
+    }
   }
 
   const pageCount = pdf.getNumberOfPages();
   for (let i = 1; i <= pageCount; i += 1) {
     pdf.setPage(i);
-    pdf.setFont("helvetica", "normal");
-    pdf.setFontSize(8);
-    pdf.setTextColor(120, 128, 140);
-    pdf.text(`${displayName} · Authorized ${document.id}`, margin, pageHeight - 24);
-    pdf.text(`Page ${i} of ${pageCount}`, pageWidth - margin, pageHeight - 24, { align: "right" });
+    pdf.setDrawColor(...hairlineRgb);
+    pdf.setLineWidth(0.5);
+    pdf.line(margin, pageHeight - 36, pageWidth - margin, pageHeight - 36);
+    pdf.setFont("courier", "normal");
+    pdf.setFontSize(7.5);
+    pdf.setTextColor(...mutedRgb);
+    pdf.text(
+      `${identity.email || identity.website || displayName} · Auth ${document.id || refNum}`,
+      margin,
+      pageHeight - 22
+    );
+    pdf.text(`Page ${i} of ${pageCount}`, pageWidth - margin, pageHeight - 22, { align: "right" });
   }
 
   pdf.save(`${slugify(document.title || "keedohub-document")}.pdf`);

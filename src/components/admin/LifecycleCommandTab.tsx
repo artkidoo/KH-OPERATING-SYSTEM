@@ -105,13 +105,13 @@ export const LifecycleCommandTab: React.FC<LifecycleCommandTabProps> = ({
         <div className="space-y-1">
           <div className="flex items-center gap-2 font-mono text-[10px] font-bold uppercase tracking-[0.18em] text-[#FF1E1E]">
             <Activity className="w-3.5 h-3.5" />
-            <span>Phase 25 · Member Activation &amp; Lifecycle Command</span>
+            <span>Member Activation &amp; Retention</span>
           </div>
           <h2 className="font-['Space_Grotesk'] text-lg sm:text-xl font-bold text-[var(--bento-text)]">
-            Discovery, Onboarding, Activation &amp; Retention Telemetry
+            Onboarding, Activation &amp; Returning Artists
           </h2>
           <p className="text-xs text-[var(--bento-muted)]">
-            All metrics derived live from persisted workspace identities, production deliverables, outbox logs, and idempotent lifecycle events.
+            Live workspace setup progress, finished projects, and return activity across active artists.
           </p>
         </div>
 

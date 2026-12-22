@@ -23,12 +23,12 @@ KeedoHub replaces scattered toolsets with a unified artist career workspace and 
 
 ## 2. Core Artist Capabilities (RELEASE → CREATE → PROMOTE → DISCOVER → GROW)
 
-1. **Artist DNA & Profile:** Establish sonic identity, genre, bio, visual direction, press references, streaming/social links, and public showcase parameters (`ArtistProfileView`, accessible via profile/account triggers).
+1. **Artist DNA & Profile:** Establish sonic identity, genre, bio, visual mood, press highlights, gallery photos, streaming/social links, and public showcase parameters (`ArtistProfileView`, accessible via profile/account triggers).
 2. **Releases (`ReleasesView`):** One canonical release experience consolidating cover-artwork-first gating (`ADR-006`), release metadata, tracklist & private audio attachment, smart-link pages (`/r/:slug`), promo rollout packs, readiness checks, and automatic **KH Culture** release announcement publishing when status becomes `released`.
-3. **Artist Content Studio (`ArtistContentStudioView`) & Opportunities (`ArtistOpportunitiesPanel`):** Permanent artist content collections, migrated 10-post editorial templates, direct 1:1/4:5/9:16 customization & export, studio services, and curated discovery opportunities.
-4. **Documents (`DocumentsHub`):** One unified Artist Press, Release, Rights & Career document library filtered by category (`All`, `Press`, `Release`, `Rights & Admin`, `Career`) with status-aware collapsible sections, request verification, and approved PDF/HTML/Print export.
-5. **Membership (`MembershipView`):** Collapsible single-page billing and quota management across Starter and Pro artist tiers with Paystack/Flutterwave server-verified checkout.
-6. **Home & Career Journey (`ArtistHome`, `ArtistCareerJourneyView`, `ArtistPersonalizedFeedView`):** Active release readiness, daily cadence signals, persisted next actions, and culture pulse.
+3. **Artist Content Studio (`ArtistContentStudioView`) & Opportunities (`ArtistOpportunitiesPanel`):** Permanent artist content collections, migrated editorial templates, direct 1:1/4:5/9:16 customization & export, studio services, and curated discovery opportunities.
+4. **Documents (`DocumentsHub`):** Two clean destinations (**Artist Identity** and **Release Press Kits**) populated directly from Artist DNA and canonical releases, with editorial EPKs, press kits, status-aware workflows, and approved PDF/HTML/Print export.
+5. **Membership (`MembershipView`):** Collapsible billing and quota management across **Artist Pro** (`$14.99/mo` / `₦20,000/mo`) and **Artist Premier** (`$24.99/mo` / `₦34,000/mo`) tiers plus separate per-release campaign activation (`$10` / `$15` / `$20` / From `$30`), integrated with Paystack/Flutterwave server-verified checkout.
+6. **Home & Career Journey (`ArtistHome`, `ArtistCareerJourneyView`, `ArtistPersonalizedFeedView`):** Dismissible session welcome-back greeting, active release readiness, daily cadence signals, persisted next actions, and grid-first responsive layout.
 
 ---
 
@@ -39,8 +39,8 @@ Every member workspace renders inside a single unified workspace shell with 5 pr
 1. **Home** (`ArtistHome`, `ArtistCareerJourneyView`, `ArtistPersonalizedFeedView`, `ArtistCareerMapPanel`): Active release readiness, career objectives, milestones, persistent Next Actions, and culture pulse.
 2. **Creative Dept** (`CreativeDepartmentView`): Streamlined into 3 artist destinations — **Releases** (`ReleasesView`), **Artist Content Studio** (`ArtistContentStudioView`), and **Opportunities** (`ArtistOpportunitiesPanel`). Internal production/artwork tooling stays admin-only (`ArtistArtworkAdminPanel`).
 3. **My Work** (`MyWorkView`): Creative Requests, Review & Approvals, Projects, and Library (master audio and deliverables).
-4. **Documents** (`DocumentsHub`): Unified Press, Release, Rights & Admin, and Career document library.
-5. **Membership** (`MembershipView`): Starter & Pro artist tiers, infrastructure usage meters, collapsible plan/verification/history disclosures, and Paystack/Flutterwave billing.
+4. **Documents** (`DocumentsHub`): Artist Identity EPKs & agreements alongside Release Press Kits synced from Artist DNA.
+5. **Membership** (`MembershipView`): Artist Pro & Premier tiers, per-release activation pricing, infrastructure usage meters, collapsible billing/history panels, and Paystack/Flutterwave billing.
 
 > **Artist DNA & Settings:** Reachable via profile, onboarding, and shell header/footer triggers without expanding top-level navigation tabs.
 
@@ -54,7 +54,7 @@ Every member workspace renders inside a single unified workspace shell with 5 pr
 | **Backend** | Express.js (`server.ts`, `server/app.ts`, `server/routes.ts`, `server/routes/*`) running on Node.js 22+ |
 | **Styling & UI** | Tailwind CSS v4, Lucide icons (`lucide-react`), canvas-confetti, html2canvas, jspdf |
 | **AI** | `@google/genai` (server-side only for Creative Brain & Artwork Studio, with deterministic non-AI fallbacks when `GEMINI_API_KEY` is unset) |
-| **Persistence** | PostgreSQL (`PostgresStore` via `pg` across `88` array collections + `platform_settings` JSONB `kh_*` tables when `DATABASE_URL` is configured) or isolated local `JsonStore` fallback in dev/test; `server/db/supabase_schema.sql` is an unwired historical SQL file |
+| **Persistence** | PostgreSQL (`PostgresStore` via `pg` across `99` array collections + `platform_settings` JSONB `kh_*` tables when `DATABASE_URL` is configured) or isolated local `JsonStore` fallback in dev/test; `server/db/supabase_schema.sql` is an unwired historical SQL file |
 | **Audio & Artwork Storage** | Private local/POSIX disk (`KEEDOHUB_PRIVATE_AUDIO_DIR`) with HMAC-signed Byte-Range streaming (`server/audio/audioStorage.ts`) & ImageMagick `convert` optional for raster artwork export |
 
 ---
@@ -70,14 +70,14 @@ KH-OPERATING-SYSTEM/
 │   ├── ARTIST_ONLY_RETIREMENT.md    # Retired Brand/Business boundaries & cleanup tracking
 │   ├── INTEGRATIONS_INVENTORY.md    # Core gateways vs metadata-only workspace catalog
 │   ├── PHASE_STATUS.md              # Current status, active roadmap & historical phase archive
-│   ├── PRODUCTION_DEPLOYMENT_RUNBOOK.md # Production deployment, v26 schema, backup/restore & smoke flow
+│   ├── PRODUCTION_DEPLOYMENT_RUNBOOK.md # Production deployment, schema, backup/restore & smoke flow
 │   └── PRODUCTION_READINESS_CHECKLIST.md# Operator database/secret/provider audit checklist
 ├── src/
 │   ├── components/
 │   │   ├── workspace/               # WorkspaceShell, ArtistHome, CreativeDepartmentView, ReleasesView, ArtistContentStudioView, DocumentsHub, etc.
-│   │   ├── admin/                   # AdminDashboard, ArtistArtworkAdminPanel, Operations/Moderation/CMS tabs
-│   │   ├── culture/                 # Culture Hub, Pulse & Native Promotions
-│   │   ├── public/                  # Artist landing, public artist/release/smart-link pages, blog & portfolio
+│   │   ├── admin/                   # AdminDashboard, ArtistArtworkAdminPanel, Operations/Moderation/CMS & KH / MARKETING Studio tabs
+│   │   ├── culture/                 # Editorial culture cards, thumbnails & pulse
+│   │   ├── pages/                   # Artist landing sections, public discovery, documentation, pricing & simplified Culture journal
 │   │   └── MembershipView.tsx       # Membership tiers & checkout UI
 │   ├── context/                     # AuthContext, WorkspaceContext, CreativeBrainContext, ThemeContext
 │   ├── integrations/                # Metadata-only providerRegistry (25 connectors) & client helpers
@@ -85,15 +85,15 @@ KH-OPERATING-SYSTEM/
 │   └── utils/                       # Navigation (5-destination model), SEO & access helpers
 ├── server/
 │   ├── routes.ts                    # Core Express router + retirement guards
-│   ├── routes/                      # artistExperienceRoutes, audienceDiscoveryRoutes, careerNetworkRoutes, cultureRoutes, growthEngineRoutes, lifecycleRoutes
-│   ├── domain/                      # artistExperienceEngine, artistGrowthEngine, artistGrowthIntelligence, artistReleaseOS, creativeIntelligence, documentGovernance, lifecycleIntelligence, membershipBilling, productionLifecycle, internal CMS/BrandRoom
+│   ├── routes/                      # artistExperienceRoutes, audienceDiscoveryRoutes, careerNetworkRoutes, cultureRoutes, growthEngineRoutes, khMarketingRoutes, lifecycleRoutes
+│   ├── domain/                      # artistExperienceEngine, artistGrowthEngine, artistGrowthIntelligence, artistReleaseOS, khMarketingEngine, khMarketingRenderer, documentGovernance, lifecycleIntelligence, membershipBilling, productionLifecycle
 │   ├── ai/                          # aiRoutes, artistArtworkRoutes, creativeBrainService, illustratedArtworkEngine, geminiClient, memoryRetrievalService, productionOrchestrator
 │   ├── billing/                     # Paystack & Flutterwave checkout, verification & webhook routes
 │   ├── audio/                       # Private audio & artwork image inspection/storage
 │   ├── notifications/               # Outbox worker & Resend/SendGrid email adapter
-│   ├── db.ts & server/db/           # Database facade, PostgresStore/JsonStore & v26 domain migrations
+│   ├── db.ts & server/db/           # Database facade, PostgresStore/JsonStore & v35 domain migrations
 │   └── security/ & config/          # Tenant/RBAC guards, rate limits & production config validation
-├── tests/                           # 51 Node test suites covering security, migrations, releases, growth intelligence, career attribution & UI boundaries
+├── tests/                           # 77 Node test suites covering security, migrations, releases, KH Marketing, growth intelligence, career attribution & UI boundaries
 ├── server.ts                        # Express + Vite middleware entrypoint (port 3000)
 ├── .env.example                     # Documented environment variable placeholders
 └── package.json
@@ -140,8 +140,8 @@ Key variables from `.env.example`:
 
 ## 8. Database Setup & Migrations
 
-- Production persistence uses PostgreSQL (`PostgresStore`) across `88` array collections + `platform_settings` (`89` `kh_*` JSONB tables).
-- Startup domain migrations (`runDomainMigrations` in `server/db/migrations.ts`, currently at version **`v26`**) execute automatically and idempotently on server startup.
+- Production persistence uses PostgreSQL (`PostgresStore`) across `99` array collections + `platform_settings` (`100` `kh_*` JSONB tables).
+- Startup domain migrations (`runDomainMigrations` in `server/db/migrations.ts`, currently at version **`v35`**) execute automatically and idempotently on server startup.
 - `JsonStore` (`data/keedohub_db.json`) is strictly a dev/test/unconfigured fallback and remains clean empty baseline in Git.
 
 ---
@@ -188,7 +188,6 @@ Key variables from `.env.example`:
 - **[Architecture Decisions Record (ADR)](docs/ARCHITECTURE_DECISIONS.md)**
 - **[Production Deployment Runbook](docs/PRODUCTION_DEPLOYMENT_RUNBOOK.md)**
 - **[Connected Music Architecture & OAuth Setup](docs/INTEGRATIONS.md)**
-- **[KH Distribution Readiness & Partner Architecture](docs/KH_DISTRIBUTION_READINESS.md)**
 - **[Integrations Inventory](docs/INTEGRATIONS_INVENTORY.md)**
 - **[Artist-Only Retirement Record](docs/ARTIST_ONLY_RETIREMENT.md)**
 - **[Production Readiness & Restore Checklist](docs/PRODUCTION_READINESS_CHECKLIST.md)**

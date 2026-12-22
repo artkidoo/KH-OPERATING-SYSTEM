@@ -2033,8 +2033,41 @@ export function runDomainMigrations(data: DatabaseSchema): MigrationReport {
     appliedSteps.push("migrate_v34_pro_premier_release_activation");
   }
 
+  // ---- v35: Seed 7-Day KeedoHub Launch Campaign (idempotent, non-destructive) ----
+  let v35Touched = false;
+  if (data.platform_settings && !(data.platform_settings as any).khLaunchWeekSeeded_v35) {
+    const starter = buildStarterMarketingProgramme("system_seed");
+    const existingCampIds = new Set(((data as any).marketing_campaigns || []).map((c: any) => c.id));
+    for (const c of starter.campaigns) {
+      if (!existingCampIds.has(c.id)) {
+        (data as any).marketing_campaigns.push(c);
+        v35Touched = true;
+      }
+    }
+    const existingKitIds = new Set(((data as any).marketing_kits || []).map((k: any) => k.id));
+    for (const k of starter.kits) {
+      if (!existingKitIds.has(k.id)) {
+        (data as any).marketing_kits.push(k);
+        v35Touched = true;
+      }
+    }
+    const existingItemIds = new Set(((data as any).marketing_content_items || []).map((i: any) => i.id));
+    for (const i of starter.items) {
+      if (!existingItemIds.has(i.id)) {
+        (data as any).marketing_content_items.push(i);
+        v35Touched = true;
+      }
+    }
+    (data.platform_settings as any).khLaunchWeekSeeded_v35 = true;
+    v35Touched = true;
+  }
+  if (v35Touched) {
+    changed = true;
+    appliedSteps.push("migrate_v35_keedohub_launch_week_7day");
+  }
+
   return {
-    version: 34,
+    version: 35,
     appliedSteps,
     changed,
     stats,

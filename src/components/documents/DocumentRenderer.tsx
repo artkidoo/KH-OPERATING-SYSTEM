@@ -464,17 +464,19 @@ export const DocumentRenderer: React.FC<DocumentRendererProps> = ({
                 <h2 className="text-xl font-bold mt-1" style={{ fontFamily: tokens.headingFont }}>
                   {getVal("title") || template.name}
                 </h2>
-                {getVal("clientName") && (
+                {getVal("clientName") || getVal("recipientName") ? (
                   <p className="text-xs mt-1" style={{ color: mutedInk }}>
-                    Prepared for <strong style={{ color: ink }}>{getVal("clientName")}</strong>
+                    Prepared for <strong style={{ color: ink }}>{getVal("clientName") || getVal("recipientName")}</strong>
                   </p>
-                )}
+                ) : null}
               </div>
               <div className="rounded-md border p-3" style={{ borderColor: hairline }}>
                 <div className="font-mono text-[9px] font-bold uppercase mb-1" style={{ color: accent }}>
                   01 · Strategic Objective &amp; Summary
                 </div>
-                <p className="text-xs whitespace-pre-line leading-relaxed">{getVal("summary") || ctx.valueProposition || "—"}</p>
+                <p className="text-xs whitespace-pre-line leading-relaxed">
+                  {getVal("summary") || getVal("executiveSummary") || ctx.valueProposition || ctx.bio || "—"}
+                </p>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="rounded-md border p-3" style={{ borderColor: hairline }}>
@@ -494,9 +496,16 @@ export const DocumentRenderer: React.FC<DocumentRendererProps> = ({
                 <div className="font-mono text-[9px] font-bold uppercase mb-1" style={{ color: accent }}>
                   04 · Commercial Investment &amp; Terms
                 </div>
-                <p className="text-xs whitespace-pre-line font-medium">{getVal("pricing") || "As itemized in approved brief."}</p>
+                <p className="text-xs whitespace-pre-line font-medium">
+                  {getVal("pricing") || getVal("investment") || getVal("paymentTerms") || "As itemized in approved brief."}
+                </p>
               </div>
-              {renderDualSignatures(ownerName, `For ${displayName}`, getVal("clientName") || "Client Authorized Signatory", "Acceptance Signature")}
+              {renderDualSignatures(
+                ownerName,
+                `For ${displayName}`,
+                getVal("clientName") || getVal("recipientName") || "Client Authorized Signatory",
+                "Acceptance Signature"
+              )}
             </div>
           </div>
         );
@@ -647,26 +656,27 @@ export const DocumentRenderer: React.FC<DocumentRendererProps> = ({
         );
 
       case "legal-covenant": {
+        const counterparty = getVal("clientName") || getVal("recipientName") || "Counterparty";
         const clauses =
           archetype.id === "brand-nda"
             ? [
                 { n: "Clause 1 — Confidential Purpose", t: getVal("purpose") || "Protection of confidential business, product, and creative assets." },
-                { n: "Clause 2 — Non-Disclosure Covenant", t: "Receiving Party agrees not to disclose or reproduce Confidential Information outside authorized team members." },
-                { n: "Clause 3 — Survival & Term", t: `Confidentiality covenant binds parties for ${getVal("termYears") || "3 Years"} from ${issueDate}.` },
+                { n: "Clause 2 — Non-Disclosure Covenant", t: getVal("confidentiality") || "Receiving Party agrees not to disclose or reproduce Confidential Information outside authorized team members." },
+                { n: "Clause 3 — Survival & Term", t: `Confidentiality covenant binds parties for ${getVal("termYears") || getVal("term") || "3 Years"} from ${issueDate}.` },
                 { n: "Clause 4 — Governing Law", t: `Governed by the laws of ${getVal("jurisdiction") || "agreed jurisdiction"}.` },
               ]
             : archetype.id === "artist-collaboration-agreement"
             ? [
-                { n: "Clause 1 — Creative Deliverables", t: getVal("deliverables") || "Agreed songwriting, vocal, production, and visual master contributions." },
-                { n: "Clause 2 — Fees & Royalty Splits", t: getVal("fees") || "Production compensation and publishing/master participation." },
+                { n: "Clause 1 — Creative Deliverables", t: getVal("deliverables") || getVal("scope") || "Agreed songwriting, vocal, production, and visual master contributions." },
+                { n: "Clause 2 — Fees & Royalty Splits", t: getVal("fees") || getVal("compensation") || "Production compensation and publishing/master participation." },
                 { n: "Clause 3 — Ownership & Credits", t: getVal("ipTerms") || "Ownership remains apportioned per executed split sheet." },
                 { n: "Clause 4 — Dispute Resolution", t: getVal("disputeVenue") || "Mediation followed by binding arbitration." },
               ]
             : [
                 { n: "Clause 1 — Scope & Mandate", t: getVal("scope") || "Defined creative or managerial engagement scope." },
-                { n: "Clause 2 — Compensation & Accounting", t: getVal("paymentTerms") || "Payment schedule, commission rates, and statement intervals." },
-                { n: "Clause 3 — Intellectual Property", t: getVal("ipClause") || "Transfer/licensing of rights upon full settlement." },
-                { n: "Clause 4 — Term & Termination", t: getVal("termination") || "Notice period and survival of accrued obligations." },
+                { n: "Clause 2 — Compensation & Accounting", t: getVal("paymentTerms") || getVal("compensation") || "Payment schedule, commission rates, and statement intervals." },
+                { n: "Clause 3 — Intellectual Property", t: getVal("ipClause") || getVal("ipTerms") || "Transfer/licensing of rights upon full settlement." },
+                { n: "Clause 4 — Term & Termination", t: getVal("termination") || getVal("confidentiality") || "Notice period and survival of accrued obligations." },
               ];
         return (
           <div className="space-y-4">
@@ -674,12 +684,14 @@ export const DocumentRenderer: React.FC<DocumentRendererProps> = ({
               <div className="font-mono text-[10px] font-bold uppercase tracking-widest" style={{ color: accent }}>
                 {archetype.classificationCode} · {archetype.classificationLabel}
               </div>
-              <h2 className="text-xl font-bold" style={{ fontFamily: tokens.headingFont }}>{template.name}</h2>
+              <h2 className="text-xl font-bold" style={{ fontFamily: tokens.headingFont }}>
+                {getVal("title") || template.name}
+              </h2>
               <div className="font-mono text-[10px]" style={{ color: mutedInk }}>Ref {refNum} · Effective {issueDate}</div>
             </div>
             <div className="h-1.5 border-t-2 border-b" style={{ borderTopColor: accent, borderBottomColor: secondary }} />
             <p className="text-xs leading-relaxed">
-              Entered between <strong>{displayName}</strong> ("First Party") and <strong>{getVal("clientName") || "Counterparty"}</strong> ("Counterparty") on <strong>{issueDate}</strong>.
+              Entered between <strong>{displayName}</strong> ("First Party") and <strong>{counterparty}</strong> ("Counterparty") on <strong>{issueDate}</strong>.
             </p>
             <div className="space-y-2.5">
               {clauses.map((c) => (
@@ -689,7 +701,7 @@ export const DocumentRenderer: React.FC<DocumentRendererProps> = ({
                 </div>
               ))}
             </div>
-            {renderDualSignatures(ownerName, `For ${displayName}`, getVal("clientName") || "Counterparty Signatory", "Authorized Execution")}
+            {renderDualSignatures(ownerName, `For ${displayName}`, counterparty, "Authorized Execution")}
           </div>
         );
       }
@@ -1015,12 +1027,12 @@ export const DocumentRenderer: React.FC<DocumentRendererProps> = ({
                 <p className="text-[11px] whitespace-pre-line">{getVal("techRider")}</p>
               </div>
             )}
-            {renderDualSignatures(getVal("stageName") || ownerName, "Artist / Authorized Agent", getVal("clientName") || "Promoter", "Authorized Venue / Promoter")}
+            {renderDualSignatures(getVal("stageName") || ownerName, "Artist / Authorized Agent", getVal("clientName") || getVal("recipientName") || "Promoter", "Authorized Venue / Promoter")}
           </div>
         );
 
       case "technical-rider": {
-        const items = (getVal("manifest") || "Stage Plot, FOH Mixing Console, In-Ear Monitoring & Backline")
+        const items = (getVal("manifest") || getVal("lineItems") || "Stage Plot, FOH Mixing Console, In-Ear Monitoring & Backline")
           .split(/\r?\n/)
           .filter(Boolean);
         return (
@@ -1033,7 +1045,7 @@ export const DocumentRenderer: React.FC<DocumentRendererProps> = ({
                 {getVal("stageName") || displayName} — Production Manifest
               </h2>
               <div className="font-mono text-[10px]" style={{ color: mutedInk }}>
-                Ref {refNum} · Venue / Promoter: {getVal("clientName") || "Production Contact"}
+                Ref {refNum} · Venue / Promoter: {getVal("clientName") || getVal("recipientName") || "Production Contact"}
               </div>
             </div>
             <div className="space-y-1.5">
@@ -1044,7 +1056,15 @@ export const DocumentRenderer: React.FC<DocumentRendererProps> = ({
                 </div>
               ))}
             </div>
-            {renderDualSignatures(ownerName, "Tour / Production Manager", getVal("receivedBy") || getVal("clientName") || "Venue Technical Lead", "Site Technical Sign-Off")}
+            {getVal("notes") && (
+              <div className="rounded-md border p-3 text-[11px]" style={{ borderColor: hairline }}>
+                <div className="font-mono text-[9px] font-bold uppercase mb-1" style={{ color: accent }}>
+                  Hospitality, Security &amp; Soundcheck Notes
+                </div>
+                <p className="whitespace-pre-line">{getVal("notes")}</p>
+              </div>
+            )}
+            {renderDualSignatures(ownerName, "Tour / Production Manager", getVal("receivedBy") || getVal("clientName") || getVal("recipientName") || "Venue Technical Lead", "Site Technical Sign-Off")}
           </div>
         );
       }

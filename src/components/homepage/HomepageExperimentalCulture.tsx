@@ -1,6 +1,8 @@
 import React, { useMemo, useState } from "react";
 import {
   ActiveTab,
+  BillingCurrency,
+  BillingInterval,
   HomepageSharedContentBundle,
   HomepageVariantConfig,
 } from "../../types";
@@ -11,13 +13,14 @@ import {
   Send,
 } from "lucide-react";
 import {
-  formatMonthlyPriceSummary,
+  formatHomepageCurrency,
+  formatHomepagePlanPrice,
   formatStorageQuotaLabel,
   hasNoticeBanner,
   navigateToJournalSlug,
   navigateToPortfolioSlug,
+  resolveHomepageArtistPlans,
   resolveHomepageJournalCards,
-  resolveHomepagePlanPair,
   resolveHomepagePortfolioCards,
   resolveHomepageStudios,
   usePrefersReducedMotion,
@@ -41,6 +44,8 @@ export const HomepageExperimentalCulture: React.FC<HomepageVariantProps> = ({
 }) => {
   const { user, workspaces, activeWorkspace, switchWorkspace } = useAuth();
   const activeRole = "artist" as const;
+  const [billingInterval, setBillingInterval] = useState<BillingInterval>("monthly");
+  const [currency, setCurrency] = useState<BillingCurrency>("USD");
   const prefersReducedMotion = usePrefersReducedMotion();
 
   const animateTicker = !prefersReducedMotion;
@@ -60,9 +65,13 @@ export const HomepageExperimentalCulture: React.FC<HomepageVariantProps> = ({
     [sharedContent?.studios, activeRole]
   );
 
-  const { freePlan, proPlan } = useMemo(
-    () => resolveHomepagePlanPair(sharedContent?.membershipPlans, activeRole),
-    [sharedContent?.membershipPlans, activeRole]
+  const { proPlan, premierPlan, activationTiers } = useMemo(
+    () =>
+      resolveHomepageArtistPlans(
+        sharedContent?.membershipPlans,
+        sharedContent?.releaseActivationPackages
+      ),
+    [sharedContent?.membershipPlans, sharedContent?.releaseActivationPackages]
   );
 
   const handleOpenWorkspace = (_identity: "artist" | "brand" = "artist") => {
@@ -126,7 +135,7 @@ export const HomepageExperimentalCulture: React.FC<HomepageVariantProps> = ({
             </div>
 
             <div className="font-mono text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-[#FF1E1E]">
-              Artist OS · Release &amp; Promo Ready
+              Artist Workspace · Release &amp; Promo Ready
             </div>
           </div>
 
@@ -140,7 +149,7 @@ export const HomepageExperimentalCulture: React.FC<HomepageVariantProps> = ({
                     Sound built to stay seen.
                   </span>
                   <span className="hidden sm:inline font-mono text-[11px] text-[var(--bento-muted)]">
-                    ARTIST OS / 2026
+                    KEEDOHUB / 2026
                   </span>
                 </div>
 
@@ -496,46 +505,74 @@ export const HomepageExperimentalCulture: React.FC<HomepageVariantProps> = ({
 
         {/* Membership Ledger */}
         {showSection("membership") && (
-          <section id="membership" className="border-2 border-[var(--bento-border)] bg-[var(--bento-card)] p-6 sm:p-8 space-y-5">
+          <section id="membership" className="border-2 border-[var(--bento-border)] bg-[var(--bento-card)] p-4 sm:p-8 space-y-5">
             <div className="flex flex-wrap items-end justify-between gap-3 border-b border-[var(--bento-border)] pb-4">
               <div>
                 <div className="font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-[#FF1E1E]">
                   Infrastructure Access · Artist Plans
                 </div>
                 <h2 className="font-['Space_Grotesk'] text-2xl sm:text-3xl font-black uppercase text-[var(--bento-text)] mt-1">
-                  Studio Allocation Tiers
+                  Artist Pro &amp; Premier Tiers
                 </h2>
               </div>
-              <button
-                type="button"
-                onClick={() => openSignup(activeRole, "membership")}
-                className="font-mono text-xs font-bold uppercase text-[#FF1E1E] hover:underline cursor-pointer"
-              >
-                Compare All Plans →
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex border border-[var(--bento-border)] bg-[var(--bento-bg)] p-0.5 font-mono text-[10px]">
+                  {(["monthly", "annual"] as const).map((intv) => (
+                    <button
+                      key={intv}
+                      type="button"
+                      onClick={() => setBillingInterval(intv)}
+                      className={`px-2.5 py-1 uppercase font-bold cursor-pointer ${
+                        billingInterval === intv
+                          ? "bg-[var(--bento-elevated)] text-[var(--bento-text)]"
+                          : "text-[var(--bento-muted)]"
+                      }`}
+                    >
+                      {intv}
+                    </button>
+                  ))}
+                </div>
+                <div className="inline-flex border border-[var(--bento-border)] bg-[var(--bento-bg)] p-0.5 font-mono text-[10px]">
+                  {(["USD", "NGN"] as const).map((cur) => (
+                    <button
+                      key={cur}
+                      type="button"
+                      onClick={() => setCurrency(cur)}
+                      className={`px-2.5 py-1 uppercase font-bold cursor-pointer ${
+                        currency === cur
+                          ? "bg-[var(--bento-elevated)] text-[var(--bento-text)]"
+                          : "text-[var(--bento-muted)]"
+                      }`}
+                    >
+                      {cur}
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
 
             <div className="grid grid-cols-2 gap-3 sm:gap-4">
-              {[freePlan, proPlan].map((plan, idx) => {
-                const isPro = idx === 1;
+              {[proPlan, premierPlan].map((plan) => {
+                const isPremier = plan.plan === "artist_premier" || plan.tier === "premier";
                 return (
                   <div
                     key={plan.plan}
-                    className={`p-5 sm:p-6 border-2 flex flex-col justify-between gap-4 ${
-                      isPro
+                    className={`p-4 sm:p-6 border-2 flex flex-col justify-between gap-4 min-w-0 ${
+                      isPremier
                         ? "border-[#FF1E1E] bg-[var(--bento-elevated)]"
                         : "border-[var(--bento-border)] bg-[var(--bento-bg)]"
                     }`}
                   >
-                    <div className="space-y-2">
-                      <div className="flex items-center justify-between font-mono text-xs">
+                    <div className="space-y-2 min-w-0">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 font-mono text-xs">
                         <span className="font-bold uppercase text-[#FF1E1E]">{plan.label}</span>
-                        <span className="font-bold text-[var(--bento-text)]">
-                          {formatMonthlyPriceSummary(plan)}
+                        <span className="font-bold text-[var(--bento-text)] tabular-nums">
+                          {formatHomepagePlanPrice(plan, currency, billingInterval)}
+                          {billingInterval === "annual" ? "/yr" : "/mo"}
                         </span>
                       </div>
                       <p className="text-xs text-[var(--bento-muted)] leading-relaxed">{plan.blurb}</p>
-                      <div className="pt-2 font-mono text-[11px] text-[var(--bento-text)]">
+                      <div className="pt-2 font-mono text-[11px] text-[var(--bento-text)] tabular-nums">
                         {formatStorageQuotaLabel(plan.storageMB)} Vault · {plan.productionRequests} Briefs ·{" "}
                         {plan.revisions} Revision Rounds
                       </div>
@@ -544,17 +581,39 @@ export const HomepageExperimentalCulture: React.FC<HomepageVariantProps> = ({
                       type="button"
                       onClick={() => openSignup(activeRole, "membership")}
                       className={`min-h-10 font-mono text-xs font-bold uppercase tracking-wider px-4 py-2 flex items-center justify-center gap-2 cursor-pointer transition-colors ${
-                        isPro
+                        isPremier
                           ? "bg-[#FF1E1E] text-white hover:bg-[#DC1414]"
                           : "border border-[var(--bento-border)] text-[var(--bento-text)] hover:border-[#FF1E1E]"
                       }`}
                     >
-                      <span>{isPro ? "Activate Pro Studio" : "Start Free"}</span>
+                      <span>Choose {plan.label}</span>
                       <ArrowRight className="w-3.5 h-3.5" />
                     </button>
                   </div>
                 );
               })}
+            </div>
+
+            <div className="border border-[var(--bento-border)] bg-[var(--bento-bg)] p-4 space-y-2.5">
+              <div className="font-mono text-[10px] font-bold uppercase tracking-[0.18em] text-[#FF1E1E]">
+                Per-Release Campaign Activation · Separate from membership
+              </div>
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+                {activationTiers.map((pkgItem) => (
+                  <div
+                    key={pkgItem.key}
+                    className="border border-[var(--bento-border)] bg-[var(--bento-card)] p-2.5 space-y-0.5 min-w-0"
+                  >
+                    <div className="font-mono text-[10px] uppercase text-[var(--bento-muted)]">
+                      {pkgItem.label} · {pkgItem.trackRangeLabel}
+                    </div>
+                    <div className="font-mono text-sm font-bold text-[var(--bento-text)] tabular-nums">
+                      {pkgItem.isFromPrice ? "From " : ""}
+                      {formatHomepageCurrency(currency === "NGN" ? pkgItem.priceNGN : pkgItem.priceUSD, currency)}
+                    </div>
+                  </div>
+                ))}
+              </div>
             </div>
           </section>
         )}

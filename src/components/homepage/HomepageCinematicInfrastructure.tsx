@@ -1,6 +1,8 @@
 import React, { useMemo, useState } from "react";
 import {
   ActiveTab,
+  BillingCurrency,
+  BillingInterval,
   HomepageSharedContentBundle,
   HomepageVariantConfig,
 } from "../../types";
@@ -16,13 +18,14 @@ import {
   Send,
 } from "lucide-react";
 import {
-  formatMonthlyPriceSummary,
+  formatHomepageCurrency,
+  formatHomepagePlanPrice,
   formatStorageQuotaLabel,
   hasNoticeBanner,
   navigateToJournalSlug,
   navigateToPortfolioSlug,
+  resolveHomepageArtistPlans,
   resolveHomepageJournalCards,
-  resolveHomepagePlanPair,
   resolveHomepagePortfolioCards,
   resolveHomepageStudios,
   usePrefersReducedMotion,
@@ -47,6 +50,8 @@ export const HomepageCinematicInfrastructure: React.FC<HomepageVariantProps> = (
   const { user, workspaces, activeWorkspace, switchWorkspace } = useAuth();
   const activeRole = "artist" as const;
   const [stageIndex, setStageIndex] = useState(0);
+  const [billingInterval, setBillingInterval] = useState<BillingInterval>("monthly");
+  const [currency, setCurrency] = useState<BillingCurrency>("USD");
   const prefersReducedMotion = usePrefersReducedMotion();
 
   const shouldAnimate = !prefersReducedMotion;
@@ -66,9 +71,13 @@ export const HomepageCinematicInfrastructure: React.FC<HomepageVariantProps> = (
     [sharedContent?.studios, activeRole]
   );
 
-  const { freePlan, proPlan } = useMemo(
-    () => resolveHomepagePlanPair(sharedContent?.membershipPlans, activeRole),
-    [sharedContent?.membershipPlans, activeRole]
+  const { proPlan, premierPlan, activationTiers } = useMemo(
+    () =>
+      resolveHomepageArtistPlans(
+        sharedContent?.membershipPlans,
+        sharedContent?.releaseActivationPackages
+      ),
+    [sharedContent?.membershipPlans, sharedContent?.releaseActivationPackages]
   );
 
   const activeStageItem =
@@ -660,58 +669,85 @@ export const HomepageCinematicInfrastructure: React.FC<HomepageVariantProps> = (
                   Membership Allocation · Artist Plans
                 </div>
                 <h2 className="font-['Space_Grotesk'] text-xl sm:text-2xl font-bold text-[var(--bento-text)] mt-1">
-                  Infrastructure Built for Every Stage
+                  Artist Pro &amp; Premier Membership
                 </h2>
               </div>
-              <button
-                type="button"
-                onClick={() => openSignup(activeRole, "membership")}
-                className="inline-flex items-center gap-1.5 font-mono text-xs font-bold text-[#FF1E1E] hover:underline cursor-pointer"
-              >
-                <span>Compare Plans</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-0.5 font-mono text-[10px]">
+                  {(["monthly", "annual"] as const).map((intv) => (
+                    <button
+                      key={intv}
+                      type="button"
+                      onClick={() => setBillingInterval(intv)}
+                      className={`px-2.5 py-1 uppercase font-bold cursor-pointer ${
+                        billingInterval === intv
+                          ? "bg-[var(--bento-card)] text-[var(--bento-text)]"
+                          : "text-[var(--bento-muted)]"
+                      }`}
+                    >
+                      {intv}
+                    </button>
+                  ))}
+                </div>
+                <div className="inline-flex border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-0.5 font-mono text-[10px]">
+                  {(["USD", "NGN"] as const).map((cur) => (
+                    <button
+                      key={cur}
+                      type="button"
+                      onClick={() => setCurrency(cur)}
+                      className={`px-2.5 py-1 uppercase font-bold cursor-pointer ${
+                        currency === cur
+                          ? "bg-[var(--bento-card)] text-[var(--bento-text)]"
+                          : "text-[var(--bento-muted)]"
+                      }`}
+                    >
+                      {cur}
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
 
             <div className="grid grid-cols-2 gap-3 sm:gap-5">
-              {[freePlan, proPlan].map((plan, idx) => {
-                const isPro = idx === 1;
+              {[proPlan, premierPlan].map((plan) => {
+                const isPremier = plan.plan === "artist_premier" || plan.tier === "premier";
                 return (
                   <div
                     key={plan.plan}
-                    className={`p-6 sm:p-7 border flex flex-col justify-between gap-5 ${
-                      isPro
+                    className={`p-4 sm:p-7 border flex flex-col justify-between gap-5 min-w-0 ${
+                      isPremier
                         ? "bg-[#0B0B0B] text-white border-[#FF1E1E]"
                         : "bg-[var(--bento-card)] border-[var(--bento-border)] text-[var(--bento-text)]"
                     }`}
                   >
-                    <div className="space-y-3">
-                      <div className="flex items-center justify-between">
+                    <div className="space-y-3 min-w-0">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
                         <span className="font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-[#FF1E1E]">
-                          {isPro ? "PRO STUDIO ALLOCATION" : "FOUNDATION ALLOCATION"}
+                          {isPremier ? "PREMIER · TEAMS" : "CORE ARTIST OS"}
                         </span>
-                        <span className="font-mono text-sm font-bold">
-                          {formatMonthlyPriceSummary(plan)}
+                        <span className="font-mono text-sm font-bold tabular-nums">
+                          {formatHomepagePlanPrice(plan, currency, billingInterval)}
+                          {billingInterval === "annual" ? "/yr" : "/mo"}
                         </span>
                       </div>
-                      <h3 className="font-['Space_Grotesk'] text-xl font-bold">
+                      <h3 className="font-['Space_Grotesk'] text-lg sm:text-xl font-bold">
                         {plan.label}
                       </h3>
-                      <p className={`text-xs sm:text-sm ${isPro ? "text-zinc-300" : "text-[var(--bento-muted)]"}`}>
+                      <p className={`text-xs sm:text-sm ${isPremier ? "text-zinc-300" : "text-[var(--bento-muted)]"}`}>
                         {plan.blurb}
                       </p>
                       <div className="grid grid-cols-3 gap-2 pt-3 border-t border-current/15 font-mono text-[11px]">
                         <div>
                           <div className="text-[9px] opacity-70 uppercase">Vault Storage</div>
-                          <div className="font-bold">{formatStorageQuotaLabel(plan.storageMB)}</div>
+                          <div className="font-bold tabular-nums">{formatStorageQuotaLabel(plan.storageMB)}</div>
                         </div>
                         <div>
-                          <div className="text-[9px] opacity-70 uppercase">Monthly Briefs</div>
-                          <div className="font-bold">{plan.productionRequests}</div>
+                          <div className="text-[9px] opacity-70 uppercase">Briefs/Cycle</div>
+                          <div className="font-bold tabular-nums">{plan.productionRequests}</div>
                         </div>
                         <div>
-                          <div className="text-[9px] opacity-70 uppercase">QA Revisions</div>
-                          <div className="font-bold">{plan.revisions} rounds</div>
+                          <div className="text-[9px] opacity-70 uppercase">Revisions</div>
+                          <div className="font-bold tabular-nums">{plan.revisions} rounds</div>
                         </div>
                       </div>
                     </div>
@@ -720,17 +756,42 @@ export const HomepageCinematicInfrastructure: React.FC<HomepageVariantProps> = (
                       type="button"
                       onClick={() => openSignup(activeRole, "membership")}
                       className={`w-full min-h-10 font-bold text-xs px-4 py-2.5 flex items-center justify-center gap-2 transition-colors cursor-pointer ${
-                        isPro
+                        isPremier
                           ? "bg-[#FF1E1E] text-white hover:bg-[#DC1414]"
                           : "border border-[var(--bento-border)] bg-[var(--bento-elevated)] hover:border-[#FF1E1E]"
                       }`}
                     >
-                      <span>{isPro ? `Upgrade to ${plan.label}` : `Start with ${plan.label}`}</span>
+                      <span>Choose {plan.label}</span>
                       <ArrowRight className="w-3.5 h-3.5" />
                     </button>
                   </div>
                 );
               })}
+            </div>
+
+            <div className="border border-[var(--bento-border)] bg-[var(--bento-card)] p-4 sm:p-5 space-y-3">
+              <div className="font-mono text-[10px] font-bold uppercase tracking-[0.18em] text-[#FF1E1E]">
+                Per-Release Campaign Activation · Separate from membership (DSP distribution separate)
+              </div>
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
+                {activationTiers.map((pkgItem) => (
+                  <div
+                    key={pkgItem.key}
+                    className="border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-3 space-y-1 min-w-0"
+                  >
+                    <div className="font-mono text-[10px] text-[var(--bento-subtle)] uppercase">
+                      {pkgItem.trackRangeLabel}
+                    </div>
+                    <div className="font-['Space_Grotesk'] text-xs font-bold text-[var(--bento-text)] truncate">
+                      {pkgItem.label}
+                    </div>
+                    <div className="font-['Space_Grotesk'] text-base font-bold text-[var(--bento-text)] tabular-nums">
+                      {pkgItem.isFromPrice ? "From " : ""}
+                      {formatHomepageCurrency(currency === "NGN" ? pkgItem.priceNGN : pkgItem.priceUSD, currency)}
+                    </div>
+                  </div>
+                ))}
+              </div>
             </div>
           </section>
         )}

@@ -139,7 +139,7 @@ export const DocumentationPage: React.FC<PageProps> = ({ onNavigateTab }) => {
               </span>
             </div>
             <p className="text-xs text-[var(--bento-muted)] leading-relaxed">
-              Deterministic release readiness checks paired with server-side creative rollout workflows.
+              Automated release readiness checks paired with managed creative rollout workflows.
             </p>
           </div>
         </aside>
@@ -190,7 +190,7 @@ export const DocumentationPage: React.FC<PageProps> = ({ onNavigateTab }) => {
               2. 7-Pillar Music Release Engine
             </h2>
             <p className="text-xs sm:text-sm text-[var(--bento-muted)] leading-relaxed">
-              To ensure songs delivered to DSPs (Spotify, Apple Music, TIDAL) meet ingestion and editorial placement benchmarks, Artist OS evaluates readiness across 7 deterministic pillars:
+              To ensure songs delivered to streaming platforms (Spotify, Apple Music, TIDAL) meet upload and editorial standards, your Artist Workspace checks readiness across 7 clear pillars:
             </p>
             <div className="grid grid-cols-2 gap-2 sm:gap-3 text-xs">
               {PILLARS.map((pillar) => (
@@ -218,7 +218,7 @@ export const DocumentationPage: React.FC<PageProps> = ({ onNavigateTab }) => {
               3. Promotion, Deliverables &amp; Documents
             </h2>
             <p className="text-xs sm:text-sm text-[var(--bento-muted)] leading-relaxed">
-              Artist OS organizes canonical Artist DNA, Promotion &amp; Deliverables promo plans, and verified Artist Documents (<code>epk</code>, <code>release_schedule</code>, <code>press_kit</code>, and <code>artist_bio</code>) so releases keep gaining traction long after distribution.
+              KeedoHub connects your Artist DNA, ongoing promo plans, and verified Artist Documents (EPKs, release schedules, press kits, and bios) so releases keep gaining traction long after release day.
             </p>
           </section>
 

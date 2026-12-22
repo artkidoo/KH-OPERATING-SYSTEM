@@ -5878,8 +5878,21 @@ apiRouter.get("/workspaces/:workspaceId/artist-dna", requireAuth, requireWorkspa
 function validateArtistDnaPayload(body: Record<string, any>): { ok: true; error?: undefined } | { ok: false; error: string } {
   const logoCheck = validateAssetUrlField(body.logoUrl, "logoUrl");
   if (!logoCheck.ok) return { ok: false, error: (logoCheck as { ok: false; error: string }).error };
+  const pressPhotoCheck = validateAssetUrlField(body.pressPhotoUrl, "pressPhotoUrl");
+  if (!pressPhotoCheck.ok) return { ok: false, error: (pressPhotoCheck as { ok: false; error: string }).error };
+  const portraitCheck = validateAssetUrlField(body.portraitUrl, "portraitUrl");
+  if (!portraitCheck.ok) return { ok: false, error: (portraitCheck as { ok: false; error: string }).error };
   const websiteCheck = validateAssetUrlField(body.website, "website");
   if (!websiteCheck.ok) return { ok: false, error: (websiteCheck as { ok: false; error: string }).error };
+
+  if (Array.isArray(body.pressCoverage)) {
+    for (const mention of body.pressCoverage) {
+      if (mention?.url) {
+        const c = validateAssetUrlField(mention.url, "pressCoverage.url");
+        if (!c.ok) return { ok: false, error: (c as { ok: false; error: string }).error };
+      }
+    }
+  }
 
   for (const listKey of ["visualReferences", "moodReferences", "photography"] as const) {
     if (Array.isArray(body[listKey])) {

@@ -187,7 +187,7 @@ export function WorkspaceShell({
     const crumbs: BreadcrumbItem[] = [
       {
         id: "crumb-home",
-        label: "Artist OS",
+        label: "Artist Workspace",
         icon: <Home className="w-3.5 h-3.5" />,
         onClick:
           section === "home" && !openProject
@@ -288,7 +288,7 @@ export function WorkspaceShell({
         </h2>
         <p className="text-xs text-[var(--bento-muted)] leading-relaxed">
           {isAdminAccount
-            ? "Platform Owner and Admin accounts manage all artist workspaces from Admin HQ. To explore an artist workspace UI directly, sign in with an Artist account or launch Artist Demo from the portal."
+            ? "Operator accounts manage artist workspaces from Admin HQ. To preview the artist workspace view, switch to an Artist account or try the Artist Demo."
             : "Your session is active, but no Artist workspace is selected yet."}
         </p>
         <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
@@ -331,7 +331,7 @@ export function WorkspaceShell({
                   <span className="w-2 h-2 rounded-full bg-[var(--bento-border)]" />
                 </div>
                 <span className="font-mono text-[9px] font-bold tracking-[0.2em] text-[var(--accent-pill-text)] uppercase">
-                  Artist OS
+                  KeedoHub
                 </span>
               </div>
               <div className="min-w-0">
@@ -339,7 +339,7 @@ export function WorkspaceShell({
                   {activeWorkspace.name}
                 </p>
                 <p className="text-[10px] font-mono text-[var(--bento-subtle)] truncate">
-                  Release &amp; Rollout Desk
+                  Your Music Home
                 </p>
               </div>
             </div>
@@ -425,7 +425,7 @@ export function WorkspaceShell({
                   title="Return to Workspace Home"
                 >
                   <Home className="w-3 h-3 text-[var(--accent-pill-text)]" />
-                  <span className="hidden sm:inline">Desktop</span>
+                  <span className="hidden sm:inline">Home</span>
                 </button>
               )}
 

@@ -278,10 +278,12 @@ export function resolveWorkspaceDocumentIdentity(input: {
       ws.name ||
       "KeedoHub Workspace"
   ).trim();
-  const ownerName = String(u.fullName || u.name || ws.ownerName || "Workspace Owner").trim();
+  const bookingContact = String(aPrefs.bookingContact || aDna.bookingContact || "").trim();
+  const ownerName = String(bookingContact || u.fullName || u.name || ws.ownerName || "Workspace Owner").trim();
   const tagline = String(
     (isArtist
       ? aPrefs.tagline ||
+        aDna.tagline ||
         aDna.positioning ||
         aDna.subgenre ||
         aDna.soundDescription ||
@@ -295,9 +297,13 @@ export function resolveWorkspaceDocumentIdentity(input: {
     (isArtist ? aDna.primaryGenre || aDna.genre || ws.genreOrNiche : bCore.industry || bDna.businessCategory || ws.genreOrNiche) ||
       (isArtist ? "Recording Artist" : "Creative Brand")
   ).trim();
-  const email = String(bCore.contactEmail || bDna.email || aPrefs.email || u.email || "").trim();
+  const email = String(
+    bCore.contactEmail || bDna.email || aPrefs.pressEmail || aDna.pressEmail || aPrefs.email || u.email || ""
+  ).trim();
   const website = String(bCore.website || bDna.website || aPrefs.website || ws.website || "").trim();
-  const phone = String(bCore.phone || bDna.phone || aPrefs.phone || "").trim();
+  const phone = String(
+    bCore.phone || bDna.phone || aPrefs.pressPhone || aDna.pressPhone || aPrefs.phone || ""
+  ).trim();
   const address = String(bCore.location || bCore.address || bDna.location || aPrefs.location || aDna.location || "").trim();
 
   const artistPrimary = aPrefs.preferredColours?.primary;
@@ -318,7 +324,11 @@ export function resolveWorkspaceDocumentIdentity(input: {
   const bodyFont =
     String((isArtist ? aPrefs.typographyPreferences?.body : bCore.bodyFont || bDna.bodyFont) || "").trim() ||
     undefined;
-  const logoUrlRaw = String((isArtist ? aPrefs.logoUrl : bCore.logoUrl || bDna.logoUrl) || "").trim();
+  const logoUrlRaw = String(
+    (isArtist
+      ? aDna.pressPhotoUrl || aPrefs.pressPhotoUrl || aPrefs.portraitUrl || aPrefs.logoUrl
+      : bCore.logoUrl || bDna.logoUrl) || ""
+  ).trim();
   const logoUrl = isSafeHttpOrDataImageUrl(logoUrlRaw) ? logoUrlRaw : undefined;
 
   const registrationNumber = String(bDna.rc || bCore.registrationNumber || "").trim() || undefined;
@@ -328,7 +338,7 @@ export function resolveWorkspaceDocumentIdentity(input: {
   const bio = String(
     (isArtist ? aPrefs.bio || aDna.story : bCore.mission || bDna.story || bDna.positioning) || ws.bio || ""
   ).trim();
-  const artistBioShort = isArtist ? buildShortBio(aPrefs.shortBio || bio) : undefined;
+  const artistBioShort = isArtist ? buildShortBio(aPrefs.shortBio || aDna.shortBio || bio) : undefined;
   const artistBioExtended = isArtist ? String(aPrefs.extendedBio || aDna.story || bio || "").trim() : undefined;
   const soundDescription = isArtist ? String(aDna.soundDescription || "").trim() || undefined : undefined;
   const audienceProfile = isArtist ? String(aDna.audienceDemographics || "").trim() || undefined : undefined;
@@ -365,6 +375,9 @@ export function resolveWorkspaceDocumentIdentity(input: {
       const s = String(t || "").trim();
       if (s) highlightsList.push(s);
     }
+  }
+  if (highlightsList.length === 0 && careerGoals) {
+    highlightsList.push(careerGoals);
   }
   const highlights = highlightsList.join("\n");
 
@@ -417,6 +430,15 @@ export function resolveWorkspaceDocumentIdentity(input: {
   // Approved real images from workspace assets & approved release cover artwork (never fabricate likenesses)
   const approvedImages: DocumentImageAsset[] = [];
   const seenUrls = new Set<string>();
+  if (isArtist && logoUrl && !logoUrl.startsWith("/api/")) {
+    seenUrls.add(logoUrl);
+    approvedImages.push({
+      id: "dna_primary_portrait",
+      url: logoUrl,
+      caption: `${displayName} — Primary Press Portrait`,
+      category: "portrait",
+    });
+  }
   const assetsArr = Array.isArray(input.assets) ? input.assets : [];
   for (const asset of assetsArr) {
     if (!asset) continue;
@@ -513,6 +535,7 @@ export function resolveWorkspaceDocumentIdentity(input: {
   const dnaUpdatedAt = String(aDna.updatedAt || bDna.updatedAt || ws.updatedAt || "");
   const sourceHash = sha256Short({
     displayName,
+    ownerName,
     tagline,
     sector,
     email,
@@ -520,6 +543,8 @@ export function resolveWorkspaceDocumentIdentity(input: {
     phone,
     address,
     bio,
+    artistBioShort,
+    logoUrl: logoUrl ? logoUrl.slice(0, 96) : "",
     soundDescription,
     audienceProfile,
     positioning,
@@ -529,8 +554,8 @@ export function resolveWorkspaceDocumentIdentity(input: {
     highlights,
     socialLinks,
     discographyIds: discographyItems.map((d) => `${d.id}:${d.title}:${d.releaseDate}:${d.status}`),
-    pressCount: pressCoverage.length,
-    imageCount: approvedImages.length,
+    pressDigest: pressCoverage.map((p) => `${p.publication}:${p.headline}:${p.date || ""}:${p.quote || ""}:${p.url || ""}`),
+    imageDigest: approvedImages.map((img) => `${img.id}:${img.caption}:${img.url.slice(0, 64)}`),
   });
 
   const releaseUpdatedAt = selectedRelease ? String(selectedRelease.updatedAt || selectedRelease.createdAt || "") : undefined;
@@ -651,11 +676,19 @@ export function evaluateDocumentFreshness(
   const prev = (doc.identitySnapshot || {}) as Record<string, any>;
   const changedFields: string[] = [];
   if (prev.displayName !== currentIdentityCtx.displayName) changedFields.push("Artist Name");
-  if (prev.bio !== currentIdentityCtx.bio) changedFields.push("Biography");
+  if (prev.ownerName !== currentIdentityCtx.ownerName) changedFields.push("Booking Contact");
+  if (prev.bio !== currentIdentityCtx.bio || prev.artistBioShort !== currentIdentityCtx.artistBioShort) changedFields.push("Biography");
   if (prev.sector !== currentIdentityCtx.sector) changedFields.push("Genre");
   if (prev.email !== currentIdentityCtx.email) changedFields.push("Contact Email");
   if (prev.visualDirection !== currentIdentityCtx.visualDirection) changedFields.push("Visual Direction");
   if (prev.soundDescription !== currentIdentityCtx.soundDescription) changedFields.push("Sound Profile");
+  if (prev.highlights !== currentIdentityCtx.highlights) changedFields.push("Highlights");
+  if (JSON.stringify(prev.pressCoverage || []) !== JSON.stringify(currentIdentityCtx.pressCoverage || [])) {
+    changedFields.push("Press Coverage");
+  }
+  if ((prev.approvedImages?.length || 0) !== (currentIdentityCtx.approvedImages?.length || 0) || prev.logoUrl !== currentIdentityCtx.logoUrl) {
+    changedFields.push("Press Photos");
+  }
   if (scope === "release_specific") {
     if (prev.releaseTitle !== currentIdentityCtx.releaseTitle) changedFields.push("Release Title");
     if (prev.releaseDate !== currentIdentityCtx.releaseDate) changedFields.push("Release Date");
@@ -760,6 +793,27 @@ export function buildCanonicalDocumentPrefill(
   } else if (template.id === "artist-booking-proposal") {
     auto.title = `${identityCtx.displayName} — Live Appearance & Booking Profile`;
     auto.executiveSummary = identityCtx.artistBioExtended || identityCtx.bio || "";
+    auto.summary = identityCtx.artistBioExtended || identityCtx.bio || "";
+    if (identityCtx.highlightsList?.length) {
+      auto.highlights = identityCtx.highlightsList.join("\n");
+    }
+    auto.scope = [
+      identityCtx.soundDescription ? `Live Sonic Format: ${identityCtx.soundDescription}` : "",
+      identityCtx.audienceProfile ? `Listener Community: ${identityCtx.audienceProfile}` : "",
+      identityCtx.highlightsList?.length ? `Recent Highlights:\n• ${identityCtx.highlightsList.slice(0, 4).join("\n• ")}` : "",
+    ]
+      .filter(Boolean)
+      .join("\n\n");
+  } else if (template.id === "artist-tour-rider") {
+    auto.lineItems =
+      "Wireless Vocal Microphone System | 2 | RF Clear / FOH Checked\nIn-Ear Monitor Mixes or Floor Wedges | 2 | Stereo Mix\nDI / Playback Interface | 1 | Balanced XLR Stereo Feed";
+    auto.notes = [
+      identityCtx.ownerName ? `Tour / Booking Contact: ${identityCtx.ownerName}` : "",
+      identityCtx.email ? `Email: ${identityCtx.email}` : "",
+      identityCtx.phone ? `Telephone: ${identityCtx.phone}` : "",
+    ]
+      .filter(Boolean)
+      .join("\n");
   }
 
   return buildResolvedDocumentValues(template, identityCtx, auto);

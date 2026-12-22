@@ -13,8 +13,8 @@ const WORKFLOW_STAGES = [
     step: "01",
     meta: "Identity & Calibration",
     title: "Anchor Your Artist DNA",
-    desc: "Set your sonic world, visual mood, palette direction, and press bio once inside your dedicated Artist OS workspace.",
-    outputs: ["Isolated Artist OS Workspace", "Verified Bio, Sound & Visual Rules", "Consistent Across Every Release"],
+    desc: "Set your sonic world, visual mood, palette direction, and press bio once inside your dedicated Artist Workspace.",
+    outputs: ["Private Artist Workspace", "Verified Bio, Sound & Visual Rules", "Consistent Across Every Release"],
   },
   {
     step: "02",
@@ -70,7 +70,7 @@ export const HowItWorksPage: React.FC<HowItWorksPageProps> = ({
               onClick={() => onNavigateTab("for-artists")}
               className="workspace-os-panel inline-flex min-h-10 items-center gap-2 rounded-xl px-4 py-2 text-xs sm:text-sm font-semibold text-[var(--bento-text)] hover:border-[var(--accent-border)] transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
-              <span>Artist OS Overview</span>
+              <span>For Artists Overview</span>
             </button>
 
             <button
@@ -168,7 +168,7 @@ export const HowItWorksPage: React.FC<HowItWorksPageProps> = ({
               onClick={() => onNavigateTab("command-center")}
               className="shrink-0 min-h-10 inline-flex items-center justify-center gap-2 rounded-xl bg-theme-accent px-5 py-2.5 text-xs font-bold text-white hover:opacity-95 transition-opacity cursor-pointer whitespace-nowrap"
             >
-              <span>Enter Workspace OS</span>
+              <span>Open Artist Workspace</span>
               <ArrowRight className="w-3.5 h-3.5" />
             </button>
           </div>

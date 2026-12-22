@@ -62,8 +62,3 @@ Set `APP_URL` (or `APP_BASE_URL`) to your active origin so redirect URIs resolve
 - **Disconnect Revocation:** Revokes tokens upstream via `https://oauth2.googleapis.com/revoke`.
 - **No Unofficial Scraping:** Never scrapes YouTube Music private listening history or fabricates stream metrics.
 
----
-
-## 4. KH Distribution Readiness Blueprint
-- See [`docs/KH_DISTRIBUTION_READINESS.md`](KH_DISTRIBUTION_READINESS.md) for the white-label/API distribution partner evaluation, DDEX ERN/DSR architecture, KeedoHub single-`Release` reuse map, and explicit Rights & Earnings capability boundaries (assessment only; no live distribution active).
-

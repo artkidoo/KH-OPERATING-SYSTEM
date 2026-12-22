@@ -13,6 +13,7 @@ import {
   Fingerprint,
   Plus,
   Sparkles,
+  X,
 } from "lucide-react";
 
 import type {
@@ -96,6 +97,36 @@ export function ArtistHome({
 
   const [initialLoading, setInitialLoading] = useState(true);
   const [featuredCoverError, setFeaturedCoverError] = useState(false);
+
+  const welcomeDismissKey = `kh_welcome_dismissed_${activeWorkspace?.id || "default"}`;
+  const [welcomeDismissed, setWelcomeDismissed] = useState<boolean>(() => {
+    try {
+      return typeof window !== "undefined" && window.sessionStorage.getItem(welcomeDismissKey) === "1";
+    } catch {
+      return false;
+    }
+  });
+
+  useEffect(() => {
+    try {
+      setWelcomeDismissed(
+        typeof window !== "undefined" && window.sessionStorage.getItem(welcomeDismissKey) === "1"
+      );
+    } catch {
+      setWelcomeDismissed(false);
+    }
+  }, [welcomeDismissKey]);
+
+  const dismissWelcomeNote = useCallback(() => {
+    setWelcomeDismissed(true);
+    try {
+      if (typeof window !== "undefined") {
+        window.sessionStorage.setItem(welcomeDismissKey, "1");
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, [welcomeDismissKey]);
 
   const activeReleases = useMemo(
     () => releases.filter((r) => !r.archived && r.status !== "cancelled" && r.status !== "archived"),
@@ -251,7 +282,54 @@ export function ArtistHome({
   }, [currentRelease, coverStatus, featuredCoverResolution.canonicalUrl, handleNavigateTarget]);
 
   return (
-    <div className="workspace-page max-w-6xl mx-auto space-y-6">
+    <div className="workspace-page max-w-6xl mx-auto space-y-5">
+      {/* 0. SESSION-DISMISSIBLE WELCOME BACK NOTE */}
+      {!welcomeDismissed && (
+        <section
+          aria-label="Welcome back note"
+          className="bento-card border-[var(--accent-border)] bg-[var(--bento-card)] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+        >
+          <div className="min-w-0 space-y-1.5">
+            <div className="flex items-center gap-2 font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-[#FF1E1E]">
+              <span>Welcome Back</span>
+              <span className="text-[var(--bento-subtle)]">·</span>
+              <span className="text-[var(--bento-muted)]">{activeWorkspace?.name || "Artist Home"}</span>
+            </div>
+            <h2 className="font-['Space_Grotesk'] text-base sm:text-lg font-bold text-[var(--bento-text)] leading-snug">
+              Good to see you, {displayName}.{" "}
+              <span className="font-normal text-[var(--bento-muted)]">
+                {currentRelease
+                  ? `${currentRelease.title} is your active focus right now.`
+                  : "Set up your Artist DNA and start your first release whenever you're ready."}
+              </span>
+            </h2>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                dismissWelcomeNote();
+                featuredPrimaryAction.onClick();
+              }}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-theme-accent px-3.5 py-2 text-xs font-bold text-white cursor-pointer whitespace-nowrap"
+            >
+              <span>{currentRelease ? "Continue Release" : "Start Release"}</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={dismissWelcomeNote}
+              aria-label="Dismiss welcome note"
+              className="inline-flex items-center gap-1 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-elevated)] hover:text-[var(--bento-text)] px-3 py-2 text-xs font-semibold text-[var(--bento-muted)] cursor-pointer transition-colors"
+            >
+              <span>Dismiss</span>
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </section>
+      )}
+
       {/* 1. ARTIST IDENTITY MASTHEAD */}
       <header className="bento-card p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="min-w-0 space-y-1">
@@ -523,71 +601,71 @@ export function ArtistHome({
       </section>
 
       {/* 3. FOCUSED COMMAND STRIP (Artist Content Studio & Opportunity Highlight) */}
-      <section aria-label="Workspace Command Center" className="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <section aria-label="Workspace Shortcuts" className="grid grid-cols-2 gap-3 sm:gap-4">
         {/* Card A: Artist Content Studio Shortcut */}
-        <div className="bento-card p-5 flex flex-col justify-between gap-4">
-          <div className="space-y-2">
-            <div className="flex items-center gap-2.5">
-              <span className="w-8 h-8 rounded-xl bg-[var(--accent-light)] border border-[var(--accent-border)] text-[var(--accent-pill-text)] flex items-center justify-center shrink-0">
-                <Sparkles className="w-4 h-4" />
+        <div className="bento-card p-3.5 sm:p-5 flex flex-col justify-between gap-3 sm:gap-4 min-w-0">
+          <div className="space-y-2 min-w-0">
+            <div className="flex items-center gap-2">
+              <span className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-[var(--accent-light)] border border-[var(--accent-border)] text-[var(--accent-pill-text)] flex items-center justify-center shrink-0">
+                <Sparkles className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
               </span>
-              <p className="font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-[var(--accent-pill-text)]">
+              <p className="font-mono text-[9px] sm:text-[10px] font-bold uppercase tracking-[0.14em] text-[var(--accent-pill-text)] truncate">
                 Creative Dept
               </p>
             </div>
-            <h2 className="font-['Space_Grotesk'] text-base font-bold text-[var(--bento-text)]">
+            <h2 className="font-['Space_Grotesk'] text-sm sm:text-base font-bold text-[var(--bento-text)] leading-snug">
               Artist Content Studio
             </h2>
-            <p className="text-xs text-[var(--bento-muted)] leading-relaxed">
+            <p className="text-[11px] sm:text-xs text-[var(--bento-muted)] leading-relaxed line-clamp-3 sm:line-clamp-none">
               {catalogProducts.length === 0
-                ? "Permanent artist content collections, templates, and studio systems managed by KeedoHub."
+                ? "Ready-to-use artist promo collections, visual templates, and release packs."
                 : (() => {
                     const unlocked = catalogProducts.filter((p) => (p as any).accessState === "available").length;
                     const upgrade = catalogProducts.filter((p) => (p as any).accessState === "upgrade_required").length;
-                    if (unlocked > 0) return `${unlocked} permanent content system${unlocked === 1 ? "" : "s"} unlocked for your workspace.`;
-                    if (upgrade > 0) return `Approved — ${upgrade} system${upgrade === 1 ? "" : "s"} available with Pro.`;
-                    return "Preview collections now — exports unlock when enabled by KeedoHub Admin.";
+                    if (unlocked > 0) return `${unlocked} content pack${unlocked === 1 ? "" : "s"} unlocked in your workspace.`;
+                    if (upgrade > 0) return `${upgrade} studio pack${upgrade === 1 ? "" : "s"} available on Artist Pro.`;
+                    return "Preview collections now — downloads open once your studio access is active.";
                   })()}
             </p>
           </div>
           <button
             type="button"
             onClick={() => handleNavigateTarget("content-studio")}
-            className="w-full inline-flex items-center justify-between rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] hover:border-[var(--accent-border)] px-3.5 py-2.5 text-xs font-bold text-[var(--bento-text)] cursor-pointer transition-colors"
+            className="w-full inline-flex items-center justify-between rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] hover:border-[var(--accent-border)] px-3 py-2 text-[11px] sm:text-xs font-bold text-[var(--bento-text)] cursor-pointer transition-colors"
           >
-            <span>Open Content Studio</span>
+            <span className="truncate">Open Studio</span>
             <ArrowRight className="w-3.5 h-3.5 shrink-0" />
           </button>
         </div>
 
         {/* Card B: Single Relevant Opportunity Highlight */}
-        <div className="bento-card p-5 flex flex-col justify-between gap-4">
-          <div className="space-y-2">
-            <div className="flex items-center gap-2.5">
-              <span className="w-8 h-8 rounded-xl bg-[var(--accent-light)] border border-[var(--accent-border)] text-[var(--accent-pill-text)] flex items-center justify-center shrink-0">
-                <Compass className="w-4 h-4" />
+        <div className="bento-card p-3.5 sm:p-5 flex flex-col justify-between gap-3 sm:gap-4 min-w-0">
+          <div className="space-y-2 min-w-0">
+            <div className="flex items-center gap-2">
+              <span className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-[var(--accent-light)] border border-[var(--accent-border)] text-[var(--accent-pill-text)] flex items-center justify-center shrink-0">
+                <Compass className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
               </span>
-              <p className="font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-[var(--accent-pill-text)]">
-                Opportunity Highlight
+              <p className="font-mono text-[9px] sm:text-[10px] font-bold uppercase tracking-[0.14em] text-[var(--accent-pill-text)] truncate">
+                Opportunities
               </p>
             </div>
             {opportunities[0] ? (
               <>
-                <h2 className="font-['Space_Grotesk'] text-base font-bold text-[var(--bento-text)] line-clamp-1">
+                <h2 className="font-['Space_Grotesk'] text-sm sm:text-base font-bold text-[var(--bento-text)] line-clamp-2 sm:line-clamp-1">
                   {opportunities[0].title}
                 </h2>
-                <p className="text-xs text-[var(--bento-muted)] truncate">
+                <p className="text-[11px] sm:text-xs text-[var(--bento-muted)] truncate">
                   {opportunities[0].organizer}
                   {opportunities[0].deadline ? ` · Due ${formatShortDate(opportunities[0].deadline)}` : ""}
                 </p>
               </>
             ) : (
               <>
-                <h2 className="font-['Space_Grotesk'] text-base font-bold text-[var(--bento-text)]">
+                <h2 className="font-['Space_Grotesk'] text-sm sm:text-base font-bold text-[var(--bento-text)]">
                   Opportunities
                 </h2>
-                <p className="text-xs text-[var(--bento-muted)] leading-relaxed">
-                  Browse open showcases, sync briefs, editorial fellowships, and grant calls.
+                <p className="text-[11px] sm:text-xs text-[var(--bento-muted)] leading-relaxed line-clamp-3 sm:line-clamp-none">
+                  Browse open showcases, sync briefs, and grant calls.
                 </p>
               </>
             )}
@@ -595,9 +673,9 @@ export function ArtistHome({
           <button
             type="button"
             onClick={() => handleNavigateTarget("opportunities")}
-            className="w-full inline-flex items-center justify-between rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] hover:border-[var(--accent-border)] px-3.5 py-2.5 text-xs font-bold text-[var(--bento-text)] cursor-pointer transition-colors"
+            className="w-full inline-flex items-center justify-between rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] hover:border-[var(--accent-border)] px-3 py-2 text-[11px] sm:text-xs font-bold text-[var(--bento-text)] cursor-pointer transition-colors"
           >
-            <span>Explore Opportunities</span>
+            <span className="truncate">Explore Calls</span>
             <ArrowRight className="w-3.5 h-3.5 shrink-0" />
           </button>
         </div>

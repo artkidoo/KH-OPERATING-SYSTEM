@@ -13,12 +13,13 @@
    - Internal platform Brand Room / CMS (`/api/admin/brand-room/*`, `/api/admin/cms/*`) belongs strictly to KeedoHub editorial/operations staff (`admin` / `super_admin`), never customer workspaces.
 2. **Preserve the 5 Canonical Member Destinations:**
    - Primary workspace navigation (`src/utils/navigation.ts`, `src/components/workspace/WorkspaceShell.tsx`) must remain **5 destinations**:
-     1. `Home` (Overview, Career Journey, Personalized Feed)
-     2. `Creative Dept` (Releases & Release Launch Room, Artwork Studio, Creative Catalog, Content Engine, Growth Hub, Opportunities, Career Kits, Playbooks)
+     1. `Home` (Welcome-back banner, Overview, Career Journey, Personalized Feed)
+     2. `Creative Dept` (`ReleasesView` & `ReleaseLaunchRoom`, `ArtistContentStudioView`, `ArtistOpportunitiesPanel`)
      3. `My Work` (Requests, Review & Approvals, Projects, Library)
-     4. `Documents` (Artist press kits, bios, contracts, pitch materials)
-     5. `Membership` (Free/Pro tiers & billing)
+     4. `Documents` (Artist Identity EPKs, press kits & standing docs; Release Press Kits)
+     5. `Membership` (Artist Pro & Premier plans, per-release activation pricing, billing)
    - Keep `Artist DNA` (`ArtistProfileView`) and account/workspace settings reachable via profile/account/toolbar triggers without adding extra top-level sidebar tabs.
+   - Keep workspace & admin labels user-centered (avoid exposing internal build phases or developer jargon in member or operator UI).
    - Never expose customer-facing DIY canvas/design-editor tabs or re-enable routes under `STUDIO_TABS` / `RemovedTools` (`/removed`).
 3. **Reuse Before Creating:**
    - Extend existing domain modules (`server/domain/*`), route modules (`server/routes/*`, `server/ai/*`, `server/billing/*`), workspace components (`src/components/workspace/*`), and `src/services/api.ts` rather than introducing parallel dashboards or duplicate entity models.
@@ -28,9 +29,9 @@
 ## 2. Architecture, Persistence & Security Rules
 
 1. **Persistence (`server/db.ts`, `server/db/persistence.ts`, `server/db/migrations.ts`):**
-   - Production uses PostgreSQL (`PostgresStore`) storing **88** array collections + `platform_settings` (`89` `kh_*` JSONB tables). `server/db/supabase_schema.sql` is an unwired historical SQL file; do not assume runtime tables map to it.
+   - Production uses PostgreSQL (`PostgresStore`) storing **99** array collections + `platform_settings` (`100` `kh_*` JSONB tables). `server/db/supabase_schema.sql` is an unwired historical SQL file; do not assume runtime tables map to it.
    - `JsonStore` (`data/keedohub_db.json`) is strictly a dev/test/unconfigured standalone fallback. **Never commit user/demo data to `data/keedohub_db.json`** (`data/keedohub_db.example.json` and `data/keedohub_db.json` must remain clean empty baselines in Git/deployments).
-   - Startup domain migrations (`runDomainMigrations` in `server/db/migrations.ts`, currently **`v26`**) must remain deterministic, additive, and idempotent. Never write destructive migrations that drop or convert historical Brand/Business rows without an explicit retention/export process (`docs/PRODUCTION_READINESS_CHECKLIST.md`).
+   - Startup domain migrations (`runDomainMigrations` in `server/db/migrations.ts`, currently **`v35`**) must remain deterministic, additive, and idempotent. Never write destructive migrations that drop or convert historical Brand/Business rows without an explicit retention/export process (`docs/PRODUCTION_READINESS_CHECKLIST.md`).
    - Run `await db.flushPersistence()` on critical state transitions so persistence errors surface cleanly (`503 PERSISTENCE_WRITE_FAILED`).
 2. **Authorization & Tenant Isolation:**
    - All workspace routes must enforce `requireAuth`, `requireWorkspaceAccess`, and (for Artist customer endpoints) `requireWorkspaceIdentity("artist")` plus intra-workspace capability helpers (`canEditWorkspaceContent`, `canApproveInWorkspace`, etc.).
@@ -45,8 +46,8 @@
 
 ## 3. Codebase Map (Quick Reference)
 
-- **Frontend (`src/`):** `App.tsx`, `context/` (`AuthContext`, `WorkspaceContext`, `CreativeBrainContext`, `ThemeContext`), `components/workspace/` (`WorkspaceShell`, `ArtistHome`, `ArtistCareerJourneyView`, `ArtistPersonalizedFeedView`, `ArtistCareerMapPanel`, `CreativeDepartmentView`, `ReleaseLaunchRoom`, `ReleasesView`, `ArtistArtworkStudio`, `ArtistContentEngineView`, `ArtistGrowthHubView`, `ArtistOpportunitiesPanel`, `ArtistCreativeCatalogView`, `MyWorkView`, `ClientReviewRoom`, `DocumentsHub`, `AssetKitsView`, `ArtistProfileView`), `components/admin/`, `services/api.ts`, `utils/navigation.ts`.
-- **Backend (`server/`):** `server.ts`, `app.ts`, `db.ts`, `db/persistence.ts`, `db/migrations.ts`, `routes.ts`, `routes/` (`artistExperienceRoutes`, `audienceDiscoveryRoutes`, `careerNetworkRoutes`, `cultureRoutes`, `growthEngineRoutes`, `lifecycleRoutes`), `domain/` (`artistExperienceEngine`, `artistGrowthEngine`, `artistGrowthIntelligence`, `artistReleaseOS`, `creativeIntelligence`, `documentGovernance`, `lifecycleIntelligence`, `membershipBilling`, `productionLifecycle`, internal `homepageManager`/`cultureEngine`/`brandRoom`), `ai/` (`aiRoutes`, `artistArtworkRoutes`, `creativeBrainService`, `illustratedArtworkEngine`, `geminiClient`, `memoryRetrievalService`, `productionOrchestrator`, `artDirectionConsole`), `billing/`, `audio/`, `notifications/`, `security/`, `config/`.
+- **Frontend (`src/`):** `App.tsx`, `context/` (`AuthContext`, `WorkspaceContext`, `CreativeBrainContext`, `ThemeContext`), `components/HeroStudioOS.tsx`, `components/pages/` (`JournalPage`, `ForArtistsPage`, `HowItWorksPage`, `DocumentationPage`, `FAQPage`, `StoryPage`), `components/workspace/` (`WorkspaceShell`, `ArtistHome`, `ArtistCareerJourneyView`, `ArtistPersonalizedFeedView`, `ArtistCareerMapPanel`, `CreativeDepartmentView`, `ReleaseLaunchRoom`, `ReleasesView`, `ArtistContentStudioView`, `ArtistOpportunitiesPanel`, `MyWorkView`, `ClientReviewRoom`, `DocumentsHub`, `AssetKitsView`, `ArtistProfileView`), `components/admin/` (`AdminDashboard`, `marketing/KhMarketingStudio`, `marketing/MarketingOverviewView`), `services/api.ts`, `utils/navigation.ts`.
+- **Backend (`server/`):** `server.ts`, `app.ts`, `db.ts`, `db/persistence.ts`, `db/migrations.ts`, `routes.ts`, `routes/` (`artistExperienceRoutes`, `audienceDiscoveryRoutes`, `careerNetworkRoutes`, `cultureRoutes`, `growthEngineRoutes`, `khMarketingRoutes`, `lifecycleRoutes`), `domain/` (`artistExperienceEngine`, `artistGrowthEngine`, `artistGrowthIntelligence`, `artistReleaseOS`, `khMarketingEngine`, `khMarketingRenderer`, `documentGovernance`, `lifecycleIntelligence`, `membershipBilling`, `productionLifecycle`, internal `homepageManager`/`cultureEngine`/`brandRoom`), `ai/` (`aiRoutes`, `artistArtworkRoutes`, `creativeBrainService`, `illustratedArtworkEngine`, `geminiClient`, `memoryRetrievalService`, `productionOrchestrator`, `artDirectionConsole`), `billing/`, `audio/`, `notifications/`, `security/`, `config/`.
 
 ---
 
@@ -57,7 +58,7 @@ Run these checks from the repository root after code changes:
 ```bash
 npm run lint     # TypeScript typecheck (tsc --noEmit)
 npm run build    # Vite client bundle + esbuild server/server.ts -> dist/server.cjs
-npm test         # Node test runner across tests/*.test.ts (51 test files)
+npm test         # Node test runner across tests/*.test.ts (77 test files)
 ```
 
 > **Environment note:** Raster artwork export tests (`tests/phase28_artworkEngine.test.ts`) require system ImageMagick (`convert`) on `$PATH` and skip/fail cleanly when absent. External PostgreSQL, payment gateways, email providers, and live Gemini responses are not present in offline sandboxes and must not be claimed as live-verified without real staging credentials.

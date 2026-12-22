@@ -168,7 +168,7 @@ describe("PHASE 3 — WORKSPACE FINALIZATION, DOCUMENTS, MEMBERSHIP, RBAC & KH C
       "Planning release must NOT appear live on KH Culture"
     );
 
-    // Publish as released -> automatically creates 1 factual published post
+    // Publish release -> creates 1 factual announcement draft awaiting editorial review (not auto-published)
     const publishRes = await apiFetch(
       `/api/workspaces/${artist.workspace.id}/releases/${releaseId}`,
       {
@@ -182,12 +182,27 @@ describe("PHASE 3 — WORKSPACE FINALIZATION, DOCUMENTS, MEMBERSHIP, RBAC & KH C
     );
     assert.equal(publishRes.status, 200);
 
+    const adminToken = await loginAdmin();
+    const adminCultureRes = await apiFetch("/api/admin/culture/overview", { token: adminToken });
+    assert.equal(adminCultureRes.status, 200);
+    const draftPost = (adminCultureRes.json.posts || []).find((p: any) => p.sourceReleaseId === releaseId);
+    assert.ok(draftPost, "Expected KH Culture editorial draft created for released record");
+    assert.equal(draftPost.status, "draft");
+
+    // Admin transitions approved announcement to published
+    const transitionRes = await apiFetch(`/api/admin/cms/blog/${draftPost.id}/transition`, {
+      method: "POST",
+      token: adminToken,
+      body: { stage: "published", note: "Approved release dispatch" },
+    });
+    assert.equal(transitionRes.status, 200);
+
     const afterPublishFeed = await apiFetch("/api/public/blog");
     assert.equal(afterPublishFeed.status, 200);
     const matchingPosts = (afterPublishFeed.json.posts || []).filter(
       (p: any) => p.sourceReleaseId === releaseId
     );
-    assert.equal(matchingPosts.length, 1, "Expected exactly 1 KH Culture post for released record");
+    assert.equal(matchingPosts.length, 1, "Expected exactly 1 KH Culture post after editorial publish");
     const post = matchingPosts[0];
     assert.equal(post.sourceWorkspaceId, undefined, "Public blog post must strip sourceWorkspaceId");
     assert.ok(String(post.title).includes("Midnight Harbour"));
@@ -347,13 +362,13 @@ describe("PHASE 3 — WORKSPACE FINALIZATION, DOCUMENTS, MEMBERSHIP, RBAC & KH C
       "utf8"
     );
     assert.equal(docsSrc.includes("HubTab"), false, "Must remove 3-tab switcher in DocumentsHub");
-    assert.equal(docsSrc.includes('type="search"'), false, "Must remove search bar in DocumentsHub");
+    assert.ok(docsSrc.includes('type="search"'), "DocumentsHub should provide filtered document search");
     assert.equal(docsSrc.includes("adminNotes"), false, "Must not render adminNotes in DocumentsHub");
     assert.equal(docsSrc.includes("Custom Request"), false, "Must remove obsolete Custom Request button");
     assert.equal(docsSrc.includes("Browse Document Gallery"), false, "Must remove obsolete tab button");
     assert.ok(
-      docsSrc.includes("Contracts & Rights") &&
-        docsSrc.includes("Press Kits")
+      docsSrc.includes("Artist Identity") &&
+        docsSrc.includes("Release Press Kits")
     );
 
     const membershipSrc = fs.readFileSync(

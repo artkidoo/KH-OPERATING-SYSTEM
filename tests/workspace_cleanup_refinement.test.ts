@@ -283,12 +283,12 @@ describe("KEEDOHUB ARTIST OS WORKSPACE CLEANUP & REFINEMENT", () => {
 
     const vaultSrc = read("src/components/workspace/ArtistContentStudioView.tsx");
     assert.ok(vaultSrc.includes("Artist Content Studio"));
-    assert.ok(vaultSrc.includes("BundlePackThumbnail"));
+    assert.ok(vaultSrc.includes("Live thumbnail blob cache"));
     assert.ok(vaultSrc.includes("Locked"));
 
     const docsSrc = read("src/components/workspace/DocumentsHub.tsx");
-    assert.ok(docsSrc.includes("Contracts & Rights"));
-    assert.ok(docsSrc.includes("Press Kits"));
+    assert.ok(docsSrc.includes("Artist Identity"));
+    assert.ok(docsSrc.includes("Release Press Kits"));
     assert.equal(docsSrc.includes("setScopeFilter"), false);
 
     const kitSrc = read("src/components/workspace/ReleaseCampaignKitPanel.tsx");

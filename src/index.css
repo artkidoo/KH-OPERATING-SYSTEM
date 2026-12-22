@@ -501,28 +501,36 @@ html.light select {
   .kh-vec-draw,
   .kh-vec-orbit,
   .kh-vec-playhead,
-  .kh-vec-layer-pulse {
+  .kh-vec-layer-pulse,
+  .kh-motion-slow-push,
+  .kh-motion-macro-pan,
+  .kh-motion-beat-pulse,
+  .kh-motion-widescreen-glide,
+  .kh-motion-eq-bar {
     animation: none !important;
+    transform: none !important;
   }
 }
 
+/* ============================================================================
+   KeedoHub Animated Vector Loops & Campaign Motion Loops
+   All animations match start (0%) and end (100%) frames for seamless looping.
+   ============================================================================ */
+
 @keyframes kh-vec-draw {
-  0% {
+  0%, 100% {
     stroke-dashoffset: 180;
     opacity: 0.35;
   }
-  45%, 75% {
+  40%, 65% {
     stroke-dashoffset: 0;
     opacity: 1;
-  }
-  100% {
-    stroke-dashoffset: 0;
-    opacity: 0.85;
   }
 }
 
 .kh-vec-draw {
   stroke-dasharray: 180;
+  will-change: stroke-dashoffset, opacity;
   animation: kh-vec-draw 5.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
 }
 
@@ -538,25 +546,24 @@ html.light select {
 .kh-vec-orbit {
   transform-box: fill-box;
   transform-origin: center;
+  will-change: transform;
   animation: kh-vec-orbit 18s linear infinite;
 }
 
 @keyframes kh-vec-playhead {
-  0% {
-    transform: translateX(0px);
-    opacity: 0.7;
+  0%, 100% {
+    transform: translate3d(0px, 0, 0);
+    opacity: 0.72;
   }
   50% {
+    transform: translate3d(132px, 0, 0);
     opacity: 1;
-  }
-  100% {
-    transform: translateX(132px);
-    opacity: 0.7;
   }
 }
 
 .kh-vec-playhead {
-  animation: kh-vec-playhead 4.8s ease-in-out infinite alternate;
+  will-change: transform, opacity;
+  animation: kh-vec-playhead 4.8s ease-in-out infinite;
 }
 
 @keyframes kh-vec-layer-pulse {
@@ -569,7 +576,88 @@ html.light select {
 }
 
 .kh-vec-layer-pulse {
+  will-change: opacity;
   animation: kh-vec-layer-pulse 3.2s ease-in-out infinite;
+}
+
+@keyframes kh-motion-slow-push {
+  0%, 100% {
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+  50% {
+    transform: scale(1.06) translate3d(0, -1.5%, 0);
+  }
+}
+
+.kh-motion-slow-push {
+  will-change: transform;
+  animation: kh-motion-slow-push 8s ease-in-out infinite;
+}
+
+@keyframes kh-motion-macro-pan {
+  0%, 100% {
+    transform: scale(1.09) translate3d(-2%, 1.5%, 0);
+  }
+  50% {
+    transform: scale(1.13) translate3d(2%, -1.5%, 0);
+  }
+}
+
+.kh-motion-macro-pan {
+  will-change: transform;
+  animation: kh-motion-macro-pan 7.5s ease-in-out infinite;
+}
+
+@keyframes kh-motion-beat-pulse {
+  0%, 100% {
+    transform: scale(1);
+    filter: brightness(1);
+  }
+  30% {
+    transform: scale(1.045);
+    filter: brightness(1.08);
+  }
+  60% {
+    transform: scale(1.015);
+    filter: brightness(1.02);
+  }
+}
+
+.kh-motion-beat-pulse {
+  will-change: transform, filter;
+  animation: kh-motion-beat-pulse 1.5s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+@keyframes kh-motion-widescreen-glide {
+  0%, 100% {
+    transform: scale(1.07) translate3d(-2.5%, 0, 0);
+  }
+  50% {
+    transform: scale(1.07) translate3d(2.5%, 0, 0);
+  }
+}
+
+.kh-motion-widescreen-glide {
+  will-change: transform;
+  animation: kh-motion-widescreen-glide 9s ease-in-out infinite;
+}
+
+@keyframes kh-motion-eq-bar {
+  0%, 100% {
+    transform: scaleY(0.38);
+    opacity: 0.6;
+  }
+  50% {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+.kh-motion-eq-bar {
+  transform-box: fill-box;
+  transform-origin: bottom center;
+  will-change: transform, opacity;
+  animation: kh-motion-eq-bar 1.1s ease-in-out infinite;
 }
 
 @keyframes kh-marquee-scroll {

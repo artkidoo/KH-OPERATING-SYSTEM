@@ -53,7 +53,7 @@ export function CreativeBrainProvider({ children }: { children: ReactNode }) {
     {
       id: "init_msg",
       sender: "brain",
-      text: "Hi, I’m KH Chat.\n\nI help you organize your Artist OS, spot release blockers, and choose your next career action. What are you working on?",
+      text: "Hi, I’m KH Chat.\n\nI help you organize your Artist Workspace, spot missing release items, and pick your next move. What are you working on?",
       timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
       suggestedActions: [
         { label: "Show my next step", actionTab: "overview" },
@@ -67,7 +67,7 @@ export function CreativeBrainProvider({ children }: { children: ReactNode }) {
     setMessages([{
       id: `init_${workspace.id}`,
       sender: "brain",
-      text: "Hi, I’m KH Chat.\n\nI understand your Artist OS and can help with releases, artwork, content, promotion, and the next action in your workspace.",
+      text: "Hi, I’m KH Chat.\n\nI know your workspace and can help with releases, artwork, promo content, and your next move.",
       timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
     }]);
   }, [workspace?.id]);
@@ -256,7 +256,7 @@ export function CreativeBrainProvider({ children }: { children: ReactNode }) {
       {
         id: "reset_msg",
         sender: "brain",
-        text: "Your KH Chat context is refreshed.\n\nI’m ready to help with the next step in your Artist OS.",
+        text: "Your KH Chat context is refreshed.\n\nI’m ready to help with the next step in your Artist Workspace.",
         timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
       },
     ]);

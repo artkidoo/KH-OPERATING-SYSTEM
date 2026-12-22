@@ -168,7 +168,7 @@ export async function getSystemInventory(): Promise<SystemInventoryReport> {
       configSource: "requireWorkspaceAccess & requireWorkspaceIdentity middleware",
       backendModule: "server/routes.ts & server/security/guards.ts",
       apiRoutes: ["/api/workspaces", "/api/workspaces/:workspaceId/members"],
-      frontendSurface: "WorkspaceContext.tsx, WorkspaceMembersModal.tsx",
+      frontendSurface: "WorkspaceContext.tsx",
       persistence: "workspaces & workspace_members",
       status: "Active",
       operationalState: "Operational",

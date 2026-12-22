@@ -19,8 +19,15 @@ import {
   Loader2,
   Check,
   RefreshCw,
+  Camera,
+  Award,
+  Newspaper,
+  Plus,
+  Trash2,
+  Star,
+  Upload,
 } from "lucide-react";
-import { ArtistDNA, ArtistVisualIdentitySpec } from "../../types";
+import { ArtistDNA, ArtistPressMention, ArtistVisualIdentitySpec, Asset } from "../../types";
 import { GenreSelector } from "./GenreSelector";
 import { COMMON_TIMEZONES } from "../../utils/releaseOperations";
 
@@ -40,6 +47,48 @@ function parseRuleLines(input: string): string[] {
 
 function joinRuleLines(items?: string[]): string {
   return Array.isArray(items) ? items.join("\n") : "";
+}
+
+async function compressPressImageFile(
+  file: File,
+  maxDimension = 1280
+): Promise<{ dataUrl: string; width: number; height: number }> {
+  const rawDataUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ""));
+    reader.onerror = () => reject(new Error("Could not read image file."));
+    reader.readAsDataURL(file);
+  });
+
+  if (typeof Image === "undefined") {
+    return { dataUrl: rawDataUrl, width: 1200, height: 1200 };
+  }
+
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      const scale = Math.min(1, maxDimension / Math.max(img.width || 1, img.height || 1));
+      const w = Math.max(1, Math.round((img.width || 1) * scale));
+      const h = Math.max(1, Math.round((img.height || 1) * scale));
+      try {
+        const canvas = document.createElement("canvas");
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          resolve({ dataUrl: rawDataUrl, width: w, height: h });
+          return;
+        }
+        ctx.drawImage(img, 0, 0, w, h);
+        const compressed = canvas.toDataURL("image/jpeg", 0.85);
+        resolve({ dataUrl: compressed || rawDataUrl, width: w, height: h });
+      } catch {
+        resolve({ dataUrl: rawDataUrl, width: w, height: h });
+      }
+    };
+    img.onerror = () => resolve({ dataUrl: rawDataUrl, width: 1200, height: 1200 });
+    img.src = rawDataUrl;
+  });
 }
 
 export function ArtistProfileView({
@@ -127,6 +176,28 @@ export function ArtistProfileView({
   const [goals, setGoals] = useState("");
   const [audienceDemographics, setAudienceDemographics] = useState("");
   const [thingsToAvoidText, setThingsToAvoidText] = useState("");
+
+  // 7. Press Kit Assets: Press Coverage, Career Highlights, Press Desk Contact & Photos
+  const [tagline, setTagline] = useState("");
+  const [shortBio, setShortBio] = useState("");
+  const [bookingContact, setBookingContact] = useState("");
+  const [pressEmail, setPressEmail] = useState("");
+  const [pressPhone, setPressPhone] = useState("");
+  const [pressPhotoUrl, setPressPhotoUrl] = useState("");
+  const [highlights, setHighlights] = useState<string[]>([]);
+  const [newHighlightInput, setNewHighlightInput] = useState("");
+  const [pressCoverage, setPressCoverage] = useState<ArtistPressMention[]>([]);
+  const [pressFormOpen, setPressFormOpen] = useState(false);
+  const [pressDraft, setPressDraft] = useState<{
+    publication: string;
+    headline: string;
+    date: string;
+    quote: string;
+    url: string;
+  }>({ publication: "", headline: "", date: "", quote: "", url: "" });
+  const [pressAssets, setPressAssets] = useState<Asset[]>([]);
+  const [uploadingPressPhoto, setUploadingPressPhoto] = useState(false);
+  const pressFileInputRef = useRef<HTMLInputElement | null>(null);
 
   const loadedDnaRef = useRef<ArtistDNA | null>(null);
   const hydratedRef = useRef(false);
@@ -226,9 +297,50 @@ export function ArtistProfileView({
           ) {
             setShowShowcasePanel(true);
           }
+
+          setTagline(dna.tagline || dna.preferences?.tagline || "");
+          setShortBio(dna.shortBio || dna.preferences?.shortBio || "");
+          setBookingContact(dna.bookingContact || dna.preferences?.bookingContact || "");
+          setPressEmail(dna.pressEmail || dna.preferences?.pressEmail || dna.preferences?.email || "");
+          setPressPhone(dna.pressPhone || dna.preferences?.pressPhone || dna.preferences?.phone || "");
+          setPressPhotoUrl(
+            dna.pressPhotoUrl || dna.preferences?.pressPhotoUrl || dna.preferences?.portraitUrl || dna.logoUrl || ""
+          );
+          setHighlights(
+            Array.isArray(dna.highlights)
+              ? dna.highlights
+              : Array.isArray(dna.preferences?.highlights)
+              ? dna.preferences.highlights
+              : []
+          );
+          setPressCoverage(
+            Array.isArray(dna.pressCoverage)
+              ? dna.pressCoverage
+              : Array.isArray(dna.preferences?.pressCoverage)
+              ? dna.preferences.pressCoverage
+              : []
+          );
         } else if (mounted) {
           setArtistName(activeWorkspace?.name || "");
           setGenre(activeWorkspace?.genreOrNiche || "");
+        }
+
+        if (activeWorkspace?.id && mounted) {
+          try {
+            const assetsRes = await api.assets.list(activeWorkspace.id, { scope: "non_release" });
+            if (mounted && Array.isArray(assetsRes.assets)) {
+              const photos = assetsRes.assets.filter((a) => {
+                const cat = String(a.category || "").toLowerCase();
+                return (
+                  ["press", "portrait", "photo", "visual", "image"].some((k) => cat.includes(k)) &&
+                  Boolean(a.url)
+                );
+              });
+              setPressAssets(photos);
+            }
+          } catch {
+            // optional press gallery fetch
+          }
         }
       } catch {
         // fallback defaults
@@ -303,6 +415,15 @@ export function ArtistProfileView({
         .map((s) => s.trim())
         .filter(Boolean),
       collaborationNote: collaborationNote.trim() || undefined,
+      tagline: tagline.trim() || undefined,
+      shortBio: shortBio.trim() || undefined,
+      bookingContact: bookingContact.trim() || undefined,
+      pressEmail: pressEmail.trim() || undefined,
+      pressPhone: pressPhone.trim() || undefined,
+      pressPhotoUrl: pressPhotoUrl.trim() || undefined,
+      logoUrl: pressPhotoUrl.trim() || existing.logoUrl || undefined,
+      highlights,
+      pressCoverage,
       // Keep previously approved Creative Brain Visual Identity untouched until explicitly approved
       visualIdentity: savedVisualIdentity || existing.visualIdentity,
     };
@@ -339,6 +460,14 @@ export function ArtistProfileView({
     openToCollaborations,
     collaborationRoles,
     collaborationNote,
+    tagline,
+    shortBio,
+    bookingContact,
+    pressEmail,
+    pressPhone,
+    pressPhotoUrl,
+    highlights,
+    pressCoverage,
     savedVisualIdentity,
   ]);
 
@@ -420,6 +549,14 @@ export function ArtistProfileView({
     openToCollaborations,
     collaborationRoles,
     collaborationNote,
+    tagline,
+    shortBio,
+    bookingContact,
+    pressEmail,
+    pressPhone,
+    pressPhotoUrl,
+    highlights,
+    pressCoverage,
     isLoading,
     persistDNA,
   ]);
@@ -943,8 +1080,9 @@ export function ArtistProfileView({
                   type="button"
                   onClick={() => {
                     setBio(bioDraft.fullBio);
+                    if (!shortBio.trim()) setShortBio(bioDraft.shortBio);
                     setBioDraft(null);
-                    onNotify("Applied full SEO bio draft.", "success");
+                    onNotify("Applied full SEO bio draft (and short press intro).", "success");
                   }}
                   className="inline-flex items-center gap-1.5 rounded-lg bg-theme-accent px-3 py-1.5 text-[11px] font-bold text-white cursor-pointer"
                 >
@@ -1570,6 +1708,446 @@ export function ArtistProfileView({
               className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3.5 py-2.5 text-xs text-[var(--bento-text)]"
             />
           </div>
+        </div>
+      </section>
+
+      {/* SECTION 7: PRESS, HIGHLIGHTS & PRESS PHOTOS */}
+      <section className="bento-card p-5 sm:p-7 space-y-6">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--bento-border)] pb-4">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-8 h-8 rounded-lg bg-[var(--accent-light)] border border-[var(--accent-border)] flex items-center justify-center text-[var(--accent-pill-text)] shrink-0">
+              <Newspaper className="w-4 h-4" />
+            </div>
+            <div>
+              <h2 className="text-base font-bold text-[var(--bento-text)]">
+                7. Press, Highlights &amp; Press Photos
+              </h2>
+              <p className="text-xs text-[var(--bento-muted)]">
+                Verified press clippings, career markers, booking contacts, and approved press portraits synced directly to your Document Centre EPKs.
+              </p>
+            </div>
+          </div>
+          <span className="font-mono text-[10px] font-bold uppercase text-[var(--accent-pill-text)] shrink-0">
+            Syncs to EPK
+          </span>
+        </div>
+
+        {/* Press Desk & Cover Headline */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <div>
+            <label className="block text-xs font-semibold text-[var(--bento-text)] mb-1.5">
+              Editorial Cover Tagline
+            </label>
+            <input
+              type="text"
+              value={tagline}
+              onChange={(e) => setTagline(e.target.value)}
+              placeholder="e.g. Lagos Alt-Soul Voice · Official EPK"
+              className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)]"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-[var(--bento-text)] mb-1.5">
+              Booking / Mgmt Contact
+            </label>
+            <input
+              type="text"
+              value={bookingContact}
+              onChange={(e) => setBookingContact(e.target.value)}
+              placeholder="e.g. Amara Management / Artist Desk"
+              className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)]"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-[var(--bento-text)] mb-1.5">
+              Press &amp; Booking Email
+            </label>
+            <input
+              type="email"
+              value={pressEmail}
+              onChange={(e) => setPressEmail(e.target.value)}
+              placeholder="press@yourdomain.com"
+              className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)]"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-[var(--bento-text)] mb-1.5">
+              Press Desk Telephone
+            </label>
+            <input
+              type="text"
+              value={pressPhone}
+              onChange={(e) => setPressPhone(e.target.value)}
+              placeholder="+234 ... / +44 ..."
+              className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)]"
+            />
+          </div>
+        </div>
+
+        {/* Short Bio for EPK Page 2 */}
+        <div>
+          <label className="block text-xs font-semibold text-[var(--bento-text)] mb-1.5">
+            Short Press Bio <span className="text-[var(--bento-subtle)] font-normal">(optional 2–3 sentence opener for EPK &amp; one-sheets)</span>
+          </label>
+          <textarea
+            rows={2}
+            value={shortBio}
+            onChange={(e) => setShortBio(e.target.value)}
+            placeholder="Concise two-sentence editorial introduction used at the top of your EPK and release press releases."
+            className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3.5 py-2 text-xs text-[var(--bento-text)] leading-relaxed"
+          />
+        </div>
+
+        {/* Approved Press Photos Gallery */}
+        <div className="space-y-3 pt-2 border-t border-[var(--bento-border)]">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Camera className="w-4 h-4 text-[var(--accent-pill-text)]" />
+              <div>
+                <h3 className="text-xs font-bold text-[var(--bento-text)]">
+                  Approved Press Photos ({pressAssets.length})
+                </h3>
+                <p className="text-[11px] text-[var(--bento-muted)]">
+                  Upload portraits and editorial frames. Select one as your Primary EPK Portrait.
+                </p>
+              </div>
+            </div>
+            <div>
+              <input
+                ref={pressFileInputRef}
+                type="file"
+                accept="image/*"
+                multiple
+                className="hidden"
+                onChange={async (e) => {
+                  const files = Array.from(e.target.files || []);
+                  e.target.value = "";
+                  if (!files.length || !activeWorkspace?.id) return;
+                  setUploadingPressPhoto(true);
+                  let uploadedCount = 0;
+                  let latestUrl = "";
+                  try {
+                    for (const file of files.slice(0, 6)) {
+                      const { dataUrl, width, height } = await compressPressImageFile(file);
+                      const created = await api.assets.create(activeWorkspace.id, {
+                        name: file.name.replace(/\.[^.]+$/, "") || "Press Portrait",
+                        category: "image",
+                        url: dataUrl,
+                        size: file.size,
+                        mimeType: "image/jpeg",
+                        dimensions: `${width}x${height}`,
+                        tags: ["epk", "press"],
+                      });
+                      if (created?.asset) {
+                        setPressAssets((prev) => [created.asset, ...prev]);
+                        latestUrl = created.asset.url || dataUrl;
+                        uploadedCount++;
+                      }
+                    }
+                    if (uploadedCount > 0) {
+                      if (!pressPhotoUrl && latestUrl) {
+                        setPressPhotoUrl(latestUrl);
+                      }
+                      onNotify(
+                        `Uploaded ${uploadedCount} press ${uploadedCount === 1 ? "photo" : "photos"} to Artist DNA.`,
+                        "success"
+                      );
+                    }
+                  } catch (err: any) {
+                    onNotify(err?.message || "Failed to upload press photo.", "error");
+                  } finally {
+                    setUploadingPressPhoto(false);
+                  }
+                }}
+              />
+              <button
+                type="button"
+                disabled={uploadingPressPhoto}
+                onClick={() => pressFileInputRef.current?.click()}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--bento-elevated)] border border-[var(--bento-border)] px-3 py-1.5 text-xs font-semibold text-[var(--bento-text)] hover:border-[var(--accent-border)] cursor-pointer disabled:opacity-50"
+              >
+                {uploadingPressPhoto ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Upload className="w-3.5 h-3.5" />
+                )}
+                <span>{uploadingPressPhoto ? "Uploading..." : "Upload Press Photos"}</span>
+              </button>
+            </div>
+          </div>
+
+          {pressAssets.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-[var(--bento-border)] bg-[var(--bento-bg)] p-5 text-center text-xs text-[var(--bento-muted)]">
+              No press photos uploaded yet. Upload high-resolution portraits so your Artist EPK cover and photo plates populate automatically.
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-3">
+              {pressAssets.map((asset) => {
+                const isPrimary = Boolean(pressPhotoUrl && asset.url === pressPhotoUrl);
+                return (
+                  <div
+                    key={asset.id}
+                    className={`rounded-xl border overflow-hidden bg-[var(--bento-bg)] flex flex-col ${
+                      isPrimary ? "border-[var(--accent-color)]" : "border-[var(--bento-border)]"
+                    }`}
+                  >
+                    <div className="aspect-[4/3] w-full bg-black/40 relative overflow-hidden">
+                      <img
+                        src={asset.url}
+                        alt={asset.name || "Press photo"}
+                        className="w-full h-full object-cover"
+                      />
+                      {isPrimary && (
+                        <span className="absolute top-2 left-2 rounded px-1.5 py-0.5 bg-[var(--accent-color)] text-white font-mono text-[9px] font-bold uppercase">
+                          Cover Portrait
+                        </span>
+                      )}
+                    </div>
+                    <div className="p-2 flex items-center justify-between gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPressPhotoUrl(asset.url || "");
+                          onNotify("Primary EPK Portrait updated.", "success");
+                        }}
+                        className={`inline-flex items-center gap-1 text-[10px] font-semibold truncate cursor-pointer ${
+                          isPrimary ? "text-[var(--accent-pill-text)]" : "text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
+                        }`}
+                      >
+                        <Star className={`w-3 h-3 shrink-0 ${isPrimary ? "fill-current" : ""}`} />
+                        <span className="truncate">{isPrimary ? "Primary Cover" : "Set as Cover"}</span>
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Remove ${asset.name || "press photo"}`}
+                        onClick={async () => {
+                          if (!activeWorkspace?.id) return;
+                          try {
+                            await api.assets.delete(activeWorkspace.id, asset.id);
+                            setPressAssets((prev) => prev.filter((a) => a.id !== asset.id));
+                            if (pressPhotoUrl === asset.url) setPressPhotoUrl("");
+                            onNotify("Press photo removed.", "info");
+                          } catch (err: any) {
+                            onNotify(err?.message || "Could not remove photo.", "error");
+                          }
+                        }}
+                        className="p-1 text-[var(--bento-subtle)] hover:text-red-400 cursor-pointer shrink-0"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* Verified Career Highlights & Milestones */}
+        <div className="space-y-3 pt-2 border-t border-[var(--bento-border)]">
+          <div className="flex items-center gap-2">
+            <Award className="w-4 h-4 text-[var(--accent-pill-text)]" />
+            <div>
+              <h3 className="text-xs font-bold text-[var(--bento-text)]">
+                Career Highlights &amp; Milestones ({highlights.length})
+              </h3>
+              <p className="text-[11px] text-[var(--bento-muted)]">
+                Add confirmed festival slots, playlist editorial features, residencies, or label milestones.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex gap-2">
+            <input
+              type="text"
+              value={newHighlightInput}
+              onChange={(e) => setNewHighlightInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  const clean = newHighlightInput.trim();
+                  if (!clean) return;
+                  setHighlights((prev) => [...prev, clean].slice(0, 15));
+                  setNewHighlightInput("");
+                }
+              }}
+              placeholder="e.g. Performed at Lagos Afro-Indie Showcase 2026"
+              className="flex-1 min-w-0 rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3.5 py-2 text-xs text-[var(--bento-text)]"
+            />
+            <button
+              type="button"
+              onClick={() => {
+                const clean = newHighlightInput.trim();
+                if (!clean) return;
+                setHighlights((prev) => [...prev, clean].slice(0, 15));
+                setNewHighlightInput("");
+              }}
+              className="inline-flex items-center gap-1 rounded-xl bg-theme-accent px-3.5 py-2 text-xs font-bold text-white cursor-pointer shrink-0"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Add</span>
+            </button>
+          </div>
+
+          {highlights.length > 0 && (
+            <ul className="space-y-1.5">
+              {highlights.map((item, idx) => (
+                <li
+                  key={`${idx}-${item.slice(0, 16)}`}
+                  className="flex items-center justify-between gap-2 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] px-3 py-2 text-xs text-[var(--bento-text)]"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="font-mono text-[10px] font-bold text-[var(--accent-pill-text)] tabular-nums shrink-0">
+                      {String(idx + 1).padStart(2, "0")}
+                    </span>
+                    <span className="truncate">{item}</span>
+                  </div>
+                  <button
+                    type="button"
+                    aria-label="Remove highlight"
+                    onClick={() => setHighlights((prev) => prev.filter((_, i) => i !== idx))}
+                    className="p-1 text-[var(--bento-subtle)] hover:text-red-400 cursor-pointer shrink-0"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+
+        {/* Press Coverage & Clippings */}
+        <div className="space-y-3 pt-2 border-t border-[var(--bento-border)]">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-xs font-bold text-[var(--bento-text)]">
+                Press &amp; Editorial Coverage ({pressCoverage.length})
+              </h3>
+              <p className="text-[11px] text-[var(--bento-muted)]">
+                Confirmed interviews, reviews, and editorial features displayed in your EPK Press section.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setPressFormOpen((v) => !v)}
+              className="inline-flex items-center gap-1 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-3 py-1.5 text-xs font-semibold text-[var(--bento-text)] cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>{pressFormOpen ? "Close Form" : "Add Press Mention"}</span>
+            </button>
+          </div>
+
+          {pressFormOpen && (
+            <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-4 space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <input
+                  type="text"
+                  value={pressDraft.publication}
+                  onChange={(e) => setPressDraft((p) => ({ ...p, publication: e.target.value }))}
+                  placeholder="Publication * (e.g. NME, Native)"
+                  className="rounded-lg bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)]"
+                />
+                <input
+                  type="text"
+                  value={pressDraft.date}
+                  onChange={(e) => setPressDraft((p) => ({ ...p, date: e.target.value }))}
+                  placeholder="Date (e.g. Oct 2026)"
+                  className="rounded-lg bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)]"
+                />
+                <input
+                  type="url"
+                  value={pressDraft.url}
+                  onChange={(e) => setPressDraft((p) => ({ ...p, url: e.target.value }))}
+                  placeholder="Article URL (https://...)"
+                  className="rounded-lg bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)]"
+                />
+              </div>
+              <input
+                type="text"
+                value={pressDraft.headline}
+                onChange={(e) => setPressDraft((p) => ({ ...p, headline: e.target.value }))}
+                placeholder="Article Headline *"
+                className="w-full rounded-lg bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)]"
+              />
+              <textarea
+                rows={2}
+                value={pressDraft.quote}
+                onChange={(e) => setPressDraft((p) => ({ ...p, quote: e.target.value }))}
+                placeholder="Pull quote from article (optional)"
+                className="w-full rounded-lg bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)]"
+              />
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!pressDraft.publication.trim() || !pressDraft.headline.trim()) {
+                      onNotify("Publication and headline are required.", "error");
+                      return;
+                    }
+                    setPressCoverage((prev) => [
+                      ...prev,
+                      {
+                        id: `press_${Date.now()}`,
+                        publication: pressDraft.publication.trim(),
+                        headline: pressDraft.headline.trim(),
+                        date: pressDraft.date.trim() || undefined,
+                        quote: pressDraft.quote.trim() || undefined,
+                        url: pressDraft.url.trim() || undefined,
+                      },
+                    ].slice(0, 15));
+                    setPressDraft({ publication: "", headline: "", date: "", quote: "", url: "" });
+                    setPressFormOpen(false);
+                  }}
+                  className="rounded-lg bg-theme-accent px-3.5 py-1.5 text-xs font-bold text-white cursor-pointer"
+                >
+                  Save Press Feature
+                </button>
+              </div>
+            </div>
+          )}
+
+          {pressCoverage.length > 0 && (
+            <div className="grid grid-cols-2 gap-2.5">
+              {pressCoverage.map((mention, idx) => (
+                <div
+                  key={mention.id || idx}
+                  className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3 sm:p-3.5 flex items-start justify-between gap-2 min-w-0"
+                >
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-wider text-[var(--accent-pill-text)] font-bold">
+                      <span>{mention.publication}</span>
+                      {mention.date && <span className="text-[var(--bento-subtle)]">· {mention.date}</span>}
+                    </div>
+                    <p className="text-xs font-semibold text-[var(--bento-text)] leading-snug">
+                      {mention.quote ? `“${mention.quote}”` : mention.headline}
+                    </p>
+                    {mention.quote && (
+                      <p className="text-[11px] text-[var(--bento-muted)]">{mention.headline}</p>
+                    )}
+                    {mention.url && (
+                      <a
+                        href={mention.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-[10px] font-mono text-[var(--accent-pill-text)] hover:underline"
+                      >
+                        <span>Read feature</span>
+                        <ExternalLink className="w-2.5 h-2.5" />
+                      </a>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    aria-label="Remove press mention"
+                    onClick={() => setPressCoverage((prev) => prev.filter((_, i) => i !== idx))}
+                    className="p-1 text-[var(--bento-subtle)] hover:text-red-400 cursor-pointer shrink-0"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       </section>
     </div>

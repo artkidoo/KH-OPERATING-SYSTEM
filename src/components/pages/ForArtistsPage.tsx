@@ -145,9 +145,9 @@ export const ForArtistsPage: React.FC<ForArtistsPageProps> = ({
     <div className="space-y-8 sm:space-y-12 py-3 sm:py-6 animate-fade-in text-left">
       <PageVectorHero
         kind="artists"
-        eyebrow="For Artists · Artist Release OS"
+        eyebrow="For Artists · Artist Workspace"
         title="Release architecture for independent musicians."
-        description="Unify your artist identity, 3000×3000 cover art, and studio rollout deliverables inside one calm operating workspace."
+        description="Unify your artist identity, 3000×3000 cover art, and studio rollout deliverables inside one calm workspace."
         actions={
           <>
             <button
@@ -156,7 +156,7 @@ export const ForArtistsPage: React.FC<ForArtistsPageProps> = ({
               onClick={() => handleArtistWorkspace("releases")}
               className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-theme-accent px-4 py-2 font-['Space_Grotesk'] text-xs sm:text-sm font-bold text-white shadow-sm hover:opacity-95 transition-opacity cursor-pointer whitespace-nowrap shrink-0"
             >
-              <span>{user ? "Open Artist Workspace" : "Launch Artist OS"}</span>
+              <span>{user ? "Open Artist Workspace" : "Start Artist Workspace"}</span>
               <ArrowRight className="w-4 h-4 shrink-0" />
             </button>
 

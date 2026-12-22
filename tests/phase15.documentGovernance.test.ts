@@ -348,7 +348,7 @@ describe("Phase 15 — Central Document Governance, Art-Directed System & Approv
     assert.equal(approveRes.json.request.status, "approved");
     assert.ok(approveRes.json.generatedDocument?.id);
     const docId = approveRes.json.generatedDocument.id;
-    assert.equal(approveRes.json.generatedDocument.templateVersion, 1);
+    assert.equal(approveRes.json.generatedDocument.templateVersion, 2);
 
     // Cannot cancel already approved request
     const badCancelRes = await apiFetch(
@@ -361,17 +361,17 @@ describe("Phase 15 — Central Document Governance, Art-Directed System & Approv
     );
     assert.equal(badCancelRes.status, 400);
 
-    // 3. Updating master template to v2 must NOT mutate already-approved generated document v1
+    // 3. Updating master template to v3 must NOT mutate already-approved generated document v2
     const v2Res = await apiFetch("/api/admin/document-studio/templates/artist-epk", {
       method: "PUT",
       token: adminToken,
       body: {
-        name: "Electronic Press Kit v2 Renamed",
-        versionNote: "Updated v2 layout",
+        name: "Electronic Press Kit v3 Renamed",
+        versionNote: "Updated v3 layout",
       },
     });
     assert.equal(v2Res.status, 200);
-    assert.equal(v2Res.json.template.version, 2);
+    assert.equal(v2Res.json.template.version, 3);
 
     // 4. Download authorized endpoint works for owner, tracks count, and rejects cross-workspace Brand user
     const dlOk = await apiFetch(
@@ -379,8 +379,8 @@ describe("Phase 15 — Central Document Governance, Art-Directed System & Approv
       { token: artistToken }
     );
     assert.equal(dlOk.status, 200);
-    assert.equal(dlOk.json.document.templateVersion, 1);
-    assert.equal(dlOk.json.document.templateName, "Electronic Press Kit");
+    assert.equal(dlOk.json.document.templateVersion, 2);
+    assert.equal(dlOk.json.document.templateName, "Artist EPK / Career Profile");
     assert.equal(dlOk.json.document.downloadCount, 1);
     assert.ok(dlOk.json.html.includes("Live Audio &amp; Autumn Showcase EPK"));
 
@@ -459,5 +459,93 @@ describe("Phase 15 — Central Document Governance, Art-Directed System & Approv
     // Running again must be idempotent
     const secondPass = runDomainMigrations(sampleDb);
     assert.equal(secondPass.changed, false);
+  });
+
+  it("persists Artist DNA Press Coverage, Highlights & Press Photos and syncs cleanly with Documents on refresh", async () => {
+    const signup = await apiFetch("/api/auth/signup", {
+      method: "POST",
+      body: {
+        email: `syncpress-${Date.now()}@keedohub.test`,
+        password: "SyncPressPassword!2026",
+        fullName: "SyncPress Artist",
+        identityType: "artist",
+      },
+    });
+    assert.equal(signup.status, 201);
+    const localToken = signup.json.token as string;
+    const workspaceId = signup.json.workspaces[0].id as string;
+
+    // 1. Generate instant Artist EPK before adding Press/Highlights
+    const genRes = await apiFetch(`/api/workspaces/${workspaceId}/generated-documents/generate`, {
+      method: "POST",
+      token: localToken,
+      body: { templateId: "artist-epk" },
+    });
+    assert.equal(genRes.status, 201);
+    const epkDocId = genRes.json.document.id;
+    assert.equal(genRes.json.document.freshness?.isStale, false);
+
+    // Manually customize headline on EPK document
+    const patchDocRes = await apiFetch(`/api/workspaces/${workspaceId}/generated-documents/${epkDocId}`, {
+      method: "PATCH",
+      token: localToken,
+      body: {
+        values: { headline: "Custom Editorial Headline" },
+      },
+    });
+    assert.equal(patchDocRes.status, 200);
+
+    // 2. Update Artist DNA with Highlights, Press Coverage, Booking Contact & Press Photo
+    const dnaUpdateRes = await apiFetch(`/api/workspaces/${workspaceId}/artist-dna`, {
+      method: "PUT",
+      token: localToken,
+      body: {
+        bio: "Independent Afro-soul vocalist and multi-instrumentalist based in Lagos.",
+        shortBio: "Lagos Afro-soul voice blending analog warmth and percussion.",
+        bookingContact: "Amara Management",
+        pressEmail: "press@syncpress.test",
+        pressPhotoUrl: "https://cdn.example.test/portrait-syncpress.jpg",
+        highlights: ["Performed at Lagos Alt-Indie Night 2026", "BBC Radio 1Xtra Track of the Week"],
+        pressCoverage: [
+          {
+            publication: "The Native",
+            headline: "SyncPress crafts an intimate late-night debut",
+            date: "Oct 2026",
+            quote: "A remarkably poised debut.",
+            url: "https://thenativemag.example.test/syncpress",
+          },
+        ],
+      },
+    });
+    assert.equal(dnaUpdateRes.status, 200);
+    assert.equal(dnaUpdateRes.json.artistDNA.highlights.length, 2);
+    assert.equal(dnaUpdateRes.json.artistDNA.pressCoverage.length, 1);
+    assert.equal(dnaUpdateRes.json.artistDNA.pressPhotoUrl, "https://cdn.example.test/portrait-syncpress.jpg");
+
+    // 3. Catalog now flags EPK as stale because Highlights, Press Coverage & Press Photos changed
+    const catRes = await apiFetch(`/api/workspaces/${workspaceId}/document-catalog`, {
+      token: localToken,
+    });
+    assert.equal(catRes.status, 200);
+    const staleDoc = catRes.json.generatedDocuments.find((d: any) => d.id === epkDocId);
+    assert.ok(staleDoc?.freshness?.isStale, "EPK should detect Artist DNA Press/Highlights changes");
+    assert.ok(
+      staleDoc.freshness.changedFields.includes("Highlights") &&
+        staleDoc.freshness.changedFields.includes("Press Coverage") &&
+        staleDoc.freshness.changedFields.includes("Press Photos")
+    );
+
+    // 4. Refresh while preserving manual edits
+    const refreshRes = await apiFetch(`/api/workspaces/${workspaceId}/generated-documents/${epkDocId}/refresh`, {
+      method: "POST",
+      token: localToken,
+      body: { mode: "preserve_manual" },
+    });
+    assert.equal(refreshRes.status, 200);
+    assert.equal(refreshRes.json.document.freshness?.isStale, false);
+    assert.equal(refreshRes.json.document.resolvedValues.headline, "Custom Editorial Headline");
+    assert.ok(refreshRes.json.document.resolvedValues.highlights.includes("BBC Radio 1Xtra"));
+    assert.equal(refreshRes.json.document.identitySnapshot.pressCoverage.length, 1);
+    assert.equal(refreshRes.json.document.identitySnapshot.logoUrl, "https://cdn.example.test/portrait-syncpress.jpg");
   });
 });

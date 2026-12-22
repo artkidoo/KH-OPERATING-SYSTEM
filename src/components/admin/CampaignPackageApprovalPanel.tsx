@@ -20,9 +20,12 @@ import {
   X,
 } from "lucide-react";
 import { api } from "../../services/api";
+import { MotionVectorLoopPreview } from "../workspace/MotionVectorLoopPreview";
 import {
   DISTRIBUTION_STATUS_OPTIONS,
   getDistributionStatusMeta,
+  isAfterReleaseDayDeliverable,
+  isMotionDeliverableAsset,
   normalizeDistributionStatus,
   ReleaseDistributionStatus,
 } from "../../utils/releaseOperations";
@@ -1259,7 +1262,8 @@ export function CampaignPackageApprovalPanel({
                           <div className="min-w-0 flex-1 space-y-1">
                             <div className="flex flex-wrap items-center justify-between gap-1.5">
                               <span className="text-[10px] font-mono uppercase text-zinc-400">
-                                {d.offsetLabel} · {d.scheduledDate} · v{d.versionNumber}
+                                {d.offsetLabel}
+                                {!isAfterReleaseDayDeliverable(d) ? ` · ${d.scheduledDate}` : ""} · v{d.versionNumber}
                               </span>
                               <span className={`rounded border px-1.5 py-0.5 text-[9px] font-bold uppercase ${statusCls}`}>
                                 {statusText}
@@ -1275,12 +1279,12 @@ export function CampaignPackageApprovalPanel({
                               {d.videoStatus === "rendered_mp4" ? (
                                 <span className="rounded bg-purple-500/15 text-purple-300 border border-purple-500/30 px-1.5 py-0.5 text-[9px] font-bold flex items-center gap-1">
                                   <Film className="w-2.5 h-2.5" />
-                                  <span>MP4 Video Ready{d.videoDurationSeconds ? ` (${d.videoDurationSeconds}s)` : ""}</span>
+                                  <span>MP4 Motion Loop{d.videoDurationSeconds ? ` (${d.videoDurationSeconds}s)` : ""}</span>
                                 </span>
-                              ) : d.deliverableKind === "storyboard" ? (
-                                <span className="rounded bg-zinc-800 text-zinc-400 border border-zinc-700 px-1.5 py-0.5 text-[9px] font-bold flex items-center gap-1">
+                              ) : isMotionDeliverableAsset(d) ? (
+                                <span className="rounded bg-zinc-800 text-purple-200 border border-purple-500/30 px-1.5 py-0.5 text-[9px] font-bold flex items-center gap-1">
                                   <Film className="w-2.5 h-2.5" />
-                                  <span>Storyboard Only</span>
+                                  <span>Motion Loop / Storyboard</span>
                                 </span>
                               ) : null}
                             </div>
@@ -1288,7 +1292,9 @@ export function CampaignPackageApprovalPanel({
                               {d.provenanceLabel}
                             </p>
                             <p className="text-[10px] text-zinc-400">
-                              {d.primaryDimensions.label} · {d.platformVariants.length} variant(s)
+                              {isMotionDeliverableAsset(d)
+                                ? `Motion Loop${d.videoDurationSeconds ? ` · ${d.videoDurationSeconds}s` : ` · ${d.storyboard?.durationSeconds || 8}s`} · ${d.platformVariants[0]?.aspectRatio || "9:16"}`
+                                : `${d.primaryDimensions.label} · ${d.platformVariants.length} variant(s)`}
                             </p>
                           </div>
                         </div>
@@ -1465,7 +1471,8 @@ export function CampaignPackageApprovalPanel({
             <div className="flex items-start justify-between gap-2">
               <div>
                 <p className="text-[10px] font-mono uppercase text-red-400 font-bold">
-                  {previewItem.stageLabel} · {previewItem.offsetLabel} · {previewItem.scheduledDate}
+                  {previewItem.stageLabel} · {previewItem.offsetLabel}
+                  {!isAfterReleaseDayDeliverable(previewItem) ? ` · ${previewItem.scheduledDate}` : ""}
                 </p>
                 <h3 className="text-base font-bold text-white">{previewItem.title}</h3>
               </div>
@@ -1483,7 +1490,10 @@ export function CampaignPackageApprovalPanel({
                 <div className="w-full flex flex-col items-center gap-2">
                   <video
                     controls
+                    autoPlay
+                    muted
                     playsInline
+                    loop
                     preload="metadata"
                     poster={previewItem.visualPreviewUrl}
                     src={previewItem.videoPreviewUrl}
@@ -1494,10 +1504,22 @@ export function CampaignPackageApprovalPanel({
                     <span>
                       Rendered MP4 · {previewItem.videoWidth || 720}×{previewItem.videoHeight || 1280}
                       {previewItem.videoDurationSeconds ? ` · ${previewItem.videoDurationSeconds}s` : ""}
-                      {previewItem.videoHasAudio ? " · AAC Master Audio Muxed" : " · Silent Visual Reel"}
+                      {previewItem.videoHasAudio ? " · AAC Master Audio Muxed" : " · Silent Motion Loop"}
                     </span>
                   </div>
                 </div>
+              ) : isMotionDeliverableAsset(previewItem) ? (
+                <MotionVectorLoopPreview
+                  src={previewItem.visualPreviewUrl}
+                  alt={previewItem.title}
+                  motionPreset={previewItem.motionPreset || "slow_push"}
+                  aspectRatio={
+                    previewItem.platformVariants.find((v) => v.id === previewVariantId)?.aspectRatio ||
+                    previewItem.platformVariants[0]?.aspectRatio ||
+                    "9:16"
+                  }
+                  durationSeconds={previewItem.videoDurationSeconds || previewItem.storyboard?.durationSeconds || 8}
+                />
               ) : (
                 <img
                   src={previewItem.visualPreviewUrl}
@@ -1567,35 +1589,45 @@ export function CampaignPackageApprovalPanel({
 
             <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-zinc-800">
               <div className="flex flex-wrap items-center gap-2">
-                <a
-                  href={previewItem.visualPreviewUrl}
-                  download={`${previewItem.key}_v${previewItem.versionNumber}.png`}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs font-bold text-white"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  <span>Master PNG</span>
-                </a>
-                {previewItem.videoStatus === "rendered_mp4" && (
-                  <button
-                    type="button"
-                    disabled={Boolean(downloadingKey)}
-                    onClick={() => void handleDownloadExport(previewItem, "mp4")}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-purple-500/40 bg-purple-500/15 px-3 py-1.5 text-xs font-bold text-purple-200 hover:bg-purple-500/25 cursor-pointer disabled:opacity-50"
-                  >
-                    <Film className="w-3.5 h-3.5" />
-                    <span>MP4 Video</span>
-                  </button>
-                )}
-                {previewVariantId && (
-                  <button
-                    type="button"
-                    disabled={Boolean(downloadingKey)}
-                    onClick={() => void handleDownloadExport(previewItem, "png", previewVariantId)}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs font-bold text-cyan-200 cursor-pointer disabled:opacity-50"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    <span>Variant PNG</span>
-                  </button>
+                {isMotionDeliverableAsset(previewItem) ? (
+                  previewItem.videoStatus === "rendered_mp4" ? (
+                    <button
+                      type="button"
+                      disabled={Boolean(downloadingKey)}
+                      onClick={() => void handleDownloadExport(previewItem, "mp4")}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-purple-500/40 bg-purple-500/15 px-3 py-1.5 text-xs font-bold text-purple-200 hover:bg-purple-500/25 cursor-pointer disabled:opacity-50"
+                    >
+                      <Film className="w-3.5 h-3.5" />
+                      <span>Download MP4</span>
+                    </button>
+                  ) : (
+                    <span className="inline-flex items-center gap-1.5 rounded-xl border border-purple-500/30 bg-purple-500/10 px-3 py-1.5 text-xs font-bold text-purple-200">
+                      <Film className="w-3.5 h-3.5" />
+                      <span>Motion Loop (Artist renders MP4)</span>
+                    </span>
+                  )
+                ) : (
+                  <>
+                    <a
+                      href={previewItem.visualPreviewUrl}
+                      download={`${previewItem.key}_v${previewItem.versionNumber}.png`}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs font-bold text-white"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>Master PNG</span>
+                    </a>
+                    {previewVariantId && (
+                      <button
+                        type="button"
+                        disabled={Boolean(downloadingKey)}
+                        onClick={() => void handleDownloadExport(previewItem, "png", previewVariantId)}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs font-bold text-cyan-200 cursor-pointer disabled:opacity-50"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span>Variant PNG</span>
+                      </button>
+                    )}
+                  </>
                 )}
                 <button
                   type="button"
@@ -1653,11 +1685,25 @@ export function CampaignPackageApprovalPanel({
             </div>
 
             <div className="rounded-xl border border-zinc-800 bg-black p-3 flex justify-center">
-              <img
-                src={previewPromoPost.visualPreviewUrl}
-                alt={previewPromoPost.title}
-                className="max-h-[420px] w-auto object-contain rounded"
-              />
+              {previewPromoPost.videoStatus === "rendered_mp4" && previewPromoPost.videoPreviewUrl ? (
+                <video
+                  controls
+                  autoPlay
+                  muted
+                  playsInline
+                  loop
+                  preload="metadata"
+                  poster={previewPromoPost.visualPreviewUrl}
+                  src={previewPromoPost.videoPreviewUrl}
+                  className="max-h-[420px] w-auto object-contain rounded"
+                />
+              ) : (
+                <img
+                  src={previewPromoPost.visualPreviewUrl}
+                  alt={previewPromoPost.title}
+                  className="max-h-[420px] w-auto object-contain rounded"
+                />
+              )}
             </div>
 
             <div className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-3 space-y-1.5 text-xs">
@@ -1681,15 +1727,26 @@ export function CampaignPackageApprovalPanel({
 
             <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-zinc-800">
               <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  disabled={Boolean(downloadingKey)}
-                  onClick={() => void handleDownloadPromoAsset("post", previewPromoPost)}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-red-600 hover:bg-red-500 px-3.5 py-1.5 text-xs font-bold text-white cursor-pointer disabled:opacity-50"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  <span>Download 1080×1080 PNG</span>
-                </button>
+                {previewPromoPost.videoStatus === "rendered_mp4" && previewPromoPost.videoPreviewUrl ? (
+                  <a
+                    href={previewPromoPost.videoPreviewUrl}
+                    download={`${previewPromoPost.key}_motion.mp4`}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-red-600 hover:bg-red-500 px-3.5 py-1.5 text-xs font-bold text-white cursor-pointer"
+                  >
+                    <Film className="w-3.5 h-3.5" />
+                    <span>Download MP4</span>
+                  </a>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={Boolean(downloadingKey)}
+                    onClick={() => void handleDownloadPromoAsset("post", previewPromoPost)}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-red-600 hover:bg-red-500 px-3.5 py-1.5 text-xs font-bold text-white cursor-pointer disabled:opacity-50"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Download 1080×1080 PNG</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   disabled={Boolean(downloadingKey)}

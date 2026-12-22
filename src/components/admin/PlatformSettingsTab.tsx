@@ -274,7 +274,7 @@ export const PlatformSettingsTab: React.FC<PlatformSettingsTabProps> = ({
                     value={noticeMessage}
                     onChange={(e) => setNoticeMessage(e.target.value)}
                     disabled={!isSuperAdmin}
-                    placeholder="e.g., Keedohub Phase 16 Admin Control Center is now online!"
+                    placeholder="e.g., Scheduled platform update tonight at 11:00 PM UTC."
                     className="w-full p-2.5 rounded-xl border border-border/60 bg-card text-xs text-foreground"
                   />
                 </div>

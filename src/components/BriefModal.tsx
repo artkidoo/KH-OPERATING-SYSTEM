@@ -87,7 +87,7 @@ export const BriefModal: React.FC<BriefModalProps> = ({
 *Release Details, Links & Vision:*
 ${details || "Standard high-priority artist production request."}
 
-— Sent via Keedohub Artist OS Brief Portal`;
+— Sent via KeedoHub Artist Brief Portal`;
 
     const whatsappUrl = `${publicContact.whatsappHref}?text=${encodeURIComponent(message)}`;
     setReadyBrief({ message, whatsappUrl });

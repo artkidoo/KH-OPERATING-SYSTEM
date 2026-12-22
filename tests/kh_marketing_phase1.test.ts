@@ -43,20 +43,25 @@ describe("KH / MARKETING — Phase 1 Acceptance Suite", () => {
     assert.equal(STARTER_IDEA_BANK.length, 9);
   });
 
-  it("builds a genuine 4-week starter programme (4 campaigns, 6 kits, 20 distinct posts)", () => {
+  it("builds the 7-day launch campaign + 4-week starter programme (5 campaigns, 7 kits, 27 distinct posts)", () => {
     const starter = buildStarterMarketingProgramme("test_admin");
-    assert.equal(starter.campaigns.length, 4);
-    assert.equal(starter.kits.length, 6);
-    assert.equal(starter.items.length, 20);
+    assert.equal(starter.campaigns.length, 5);
+    assert.equal(starter.kits.length, 7);
+    assert.equal(starter.items.length, 27);
 
     const uniqueKeys = new Set(starter.items.map((i) => i.starterKey));
-    assert.equal(uniqueKeys.size, 20);
+    assert.equal(uniqueKeys.size, 27);
 
     const uniqueHeadlines = new Set(starter.items.map((i) => i.headline.toLowerCase()));
-    assert.equal(uniqueHeadlines.size, 20);
+    assert.equal(uniqueHeadlines.size, 27);
 
     const usedFamilies = new Set(starter.items.map((i) => i.compositionSignature.designFamily));
     assert.equal(usedFamilies.size, 5);
+
+    const launchItems = starter.items.filter((i) => i.campaignId === "mkt_camp_launch_week");
+    assert.equal(launchItems.length, 7);
+    const launchArchetypes = new Set(launchItems.map((i) => i.compositionSignature.compositionArchetype));
+    assert.equal(launchArchetypes.size, 7, "All 7 Launch Week posts must showcase 7 different design archetypes");
   });
 
   it("flags high similarity when duplicating an identical composition signature", () => {
@@ -72,14 +77,14 @@ describe("KH / MARKETING — Phase 1 Acceptance Suite", () => {
     assert.ok(warnings.some((w) => w.severity === "high" || w.severity === "warning"));
   });
 
-  it("runs migration v32/v33 idempotently and supports starter seeding without duplicating rows", () => {
+  it("runs migration v32-v35 idempotently and supports starter seeding without duplicating rows", () => {
     const res1 = runDomainMigrations((db as any).data);
-    assert.equal(res1.version, 33);
+    assert.equal(res1.version, 35);
     const countAfterFirst = db.getMarketingContentItems().length;
-    assert.ok(countAfterFirst >= 20);
+    assert.ok(countAfterFirst >= 27);
 
     const res2 = runDomainMigrations((db as any).data);
-    assert.equal(res2.version, 33);
+    assert.equal(res2.version, 35);
     assert.equal(db.getMarketingContentItems().length, countAfterFirst);
   });
 

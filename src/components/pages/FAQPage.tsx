@@ -26,16 +26,16 @@ const FAQ_DATA: FAQItem[] = [
   {
     id: "faq-2",
     category: "workspace",
-    question: "What is inside Artist OS?",
+    question: "What is inside the Artist Workspace?",
     answer:
-      "Artist OS organizes your career around five clear destinations: Home (release readiness & audio player), Creative Department (service catalog & studio requests), My Work (deliverables, approvals & asset library), Documents (EPKs, bios & release schedules), and Membership.",
+      "Your Artist Workspace organizes your career around five clear rooms: Home (release readiness & audio player), Creative Dept (cover art, content studio & studio requests), My Work (deliverables, approvals & asset library), Documents (EPKs, bios & release schedules), and Membership.",
   },
   {
     id: "faq-3",
     category: "artist",
     question: "What is the 7-Pillar Release Readiness standard?",
     answer:
-      "Every single or album inside Artist OS is audited across 7 criteria before drop day: (1) Master Audio WAV & LUFS loudness verification, (2) Synchronized LRC lyrics, (3) 100% locked producer and songwriter split sheets, (4) Official 3000×3000px 300DPI artwork, (5) Editorial DSP pitch dossier, (6) Smart Pre-save links, and (7) Press EPK kit.",
+      "Every single, EP, or album inside KeedoHub is checked across 7 pillars before release day: (1) Master Audio WAV verification, (2) Synchronized lyrics, (3) Split sheet alignment, (4) Official 3000×3000px artwork, (5) Pitch notes, (6) Smart Pre-save links, and (7) Press EPK kit.",
   },
   {
     id: "faq-4",
@@ -83,7 +83,7 @@ const FAQ_DATA: FAQItem[] = [
 
 const CATEGORIES = [
   { id: "all", label: "All Questions" },
-  { id: "workspace", label: "Artist OS" },
+  { id: "workspace", label: "Artist Workspace" },
   { id: "artist", label: "Releases & Studio" },
   { id: "promo", label: "Post-Release Promo" },
   { id: "legal", label: "Legal & IP" },
@@ -118,7 +118,7 @@ export const FAQPage: React.FC<PageProps> = ({ onNavigateTab }) => {
         kind="faq"
         eyebrow="Knowledge Base & FAQs"
         title="Frequently Asked Questions."
-        description="Answers about KeedoHub Artist OS, music release preparation, post-drop promotion, IP ownership, and studio production."
+        description="Answers about KeedoHub, your Artist Workspace, release preparation, ongoing promotion, ownership, and studio work."
       />
 
       {/* Search & Category Controls */}

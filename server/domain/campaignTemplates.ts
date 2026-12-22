@@ -1,7 +1,7 @@
 import type { BrainExecutionMode } from "../db.js";
 import type { CompositionAspect } from "./creativeIntelligence.js";
 
-export const CAMPAIGN_TEMPLATE_LIBRARY_VERSION = "3.0.0";
+export const CAMPAIGN_TEMPLATE_LIBRARY_VERSION = "3.1.0";
 
 export type CampaignStage =
   | "foundation"
@@ -819,7 +819,7 @@ export const CAMPAIGN_TEMPLATES: CampaignDeliverableTemplate[] = [
     layoutComposition: {
       grid: "Bold halftone & blurred backdrop lyric broadside with monumental serif pull-quote and torn lower attribution strip",
       focalPoint: "Authentic release lyric lines in editorial display serif",
-      hierarchy: ["Oversized quotation glyph & lyric pull-quote", "Song title attribution", "Artist signature & release date"],
+      hierarchy: ["Oversized quotation glyph & lyric pull-quote", "Song title attribution", "Artist signature & track attribution"],
       safeMargins: "15% generous broadside margin",
       antiCrowdingRule: "Uses verified release lyrics or thematic song story; max 3 quote lines",
     },

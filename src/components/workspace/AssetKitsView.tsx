@@ -520,11 +520,11 @@ export function AssetKitsView({
                 <span>Included Career Deliverables</span>
               </h3>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3">
+              <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
                 {selectedKit.deliverables.map((item, index) => (
                   <div
                     key={index}
-                    className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3 flex items-start gap-2.5"
+                    className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-2.5 sm:p-3 flex items-start gap-2 min-w-0"
                   >
                     <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
                     <div className="min-w-0">

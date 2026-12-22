@@ -37,11 +37,11 @@ describe("Workspace Simplification & DistroKid Partner Direction", () => {
 
   it("3. Documents uses two primary category cards and clearly separates Artist DNA prefill", () => {
     const docsSrc = read("src/components/workspace/DocumentsHub.tsx");
-    assert.ok(docsSrc.includes('"Contracts & Rights"'));
-    assert.ok(docsSrc.includes('"Press Kits"'));
+    assert.ok(docsSrc.includes('"Artist Identity"'));
+    assert.ok(docsSrc.includes('"Release Press Kits"'));
     assert.ok(docsSrc.includes("Prefilled from Artist DNA"));
     assert.ok(docsSrc.includes("Document-Specific Details"));
-    assert.ok(docsSrc.includes("Legal identity, ownership, rights, publishing splits, terms, and signatures are never invented"));
+    assert.ok(docsSrc.includes("Legal ownership, rights, publishing splits, terms and signatures are never invented"));
     assert.equal(docsSrc.includes("Contracts & Splits"), false);
     assert.equal(docsSrc.includes("Clearances & Rights"), false);
   });

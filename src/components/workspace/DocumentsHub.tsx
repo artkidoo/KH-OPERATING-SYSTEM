@@ -16,6 +16,7 @@ import {
   RefreshCw,
   Search,
   Send,
+  Share2,
   ShieldCheck,
   Sparkles,
   User,
@@ -96,7 +97,7 @@ export function DocumentsHub({
   onNavigateSection?: (sec: string) => void;
 }) {
   const { activeWorkspace, token } = useAuth();
-  const { releases, activeRelease } = useWorkspace();
+  const { releases, activeRelease, artistDNA } = useWorkspace();
   const { tier: membershipTier } = useMembership();
 
   const [templates, setTemplates] = useState<BusinessDocumentTemplate[]>([]);
@@ -138,6 +139,7 @@ export function DocumentsHub({
   const [isRefreshingDoc, setIsRefreshingDoc] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
   const [copiedSummary, setCopiedSummary] = useState(false);
+  const [copiedShowcaseUrl, setCopiedShowcaseUrl] = useState(false);
   const authorizedPrintRef = useRef<HTMLDivElement | null>(null);
 
   const activeReleasesList = useMemo(() => {
@@ -201,7 +203,7 @@ export function DocumentsHub({
         : undefined
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeWorkspace?.id, token, destination, effectiveReleaseId]);
+  }, [activeWorkspace?.id, token, destination, effectiveReleaseId, artistDNA?.updatedAt]);
 
   const tier: "free" | "pro" | "premier" =
     serverTier ||
@@ -601,6 +603,34 @@ export function DocumentsHub({
     }
   };
 
+  const publicShowcasePath =
+    artistDNA?.publicEnabled && artistDNA?.publicSlug
+      ? `/artist/${encodeURIComponent(String(artistDNA.publicSlug))}`
+      : "";
+
+  const handleCopyShowcaseUrl = async () => {
+    if (!publicShowcasePath) {
+      if (onNavigateSection) {
+        onNavigateSection("profile");
+        onNotify("Enable Public Artist Showcase in Artist DNA to publish a shareable press link.", "info");
+      }
+      return;
+    }
+    const url =
+      typeof window !== "undefined"
+        ? `${window.location.origin}${publicShowcasePath}`
+        : publicShowcasePath;
+    if (typeof navigator === "undefined" || !navigator.clipboard) return;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedShowcaseUrl(true);
+      onNotify("Public Artist Showcase link copied.", "success");
+      setTimeout(() => setCopiedShowcaseUrl(false), 1800);
+    } catch {
+      onNotify("Clipboard unavailable in this browser context.", "error");
+    }
+  };
+
   const handleCardAction = (tpl: BusinessDocumentTemplate) => {
     const existingDoc = findDocForTemplate(tpl);
     if (existingDoc) {
@@ -783,6 +813,24 @@ export function DocumentsHub({
                       Export PDF
                     </button>
                   )}
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyShowcaseUrl()}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-white/20 px-3.5 py-2.5 text-xs font-semibold text-[#F5F2EB]/90 hover:bg-white/5 cursor-pointer whitespace-nowrap"
+                  >
+                    {copiedShowcaseUrl ? (
+                      <Check className="w-3.5 h-3.5 text-emerald-400" />
+                    ) : (
+                      <Share2 className="w-3.5 h-3.5" />
+                    )}
+                    <span>
+                      {publicShowcasePath
+                        ? copiedShowcaseUrl
+                          ? "Showcase Link Copied"
+                          : "Copy Showcase Link"
+                        : "Enable Public Showcase"}
+                    </span>
+                  </button>
                 </div>
                 {flagshipEpkDoc?.freshness?.isStale && (
                   <p className="text-[11px] font-mono text-amber-400">
@@ -1165,6 +1213,7 @@ export function DocumentsHub({
                   type="button"
                   onClick={() => void handleCopySummary(studioDoc)}
                   aria-label="Copy summary"
+                  title="Copy press summary"
                   className="inline-flex items-center gap-1.5 rounded-lg border border-white/20 px-2.5 py-1.5 text-xs text-white/85 hover:bg-white/5 cursor-pointer"
                 >
                   {copiedSummary ? (
@@ -1172,6 +1221,22 @@ export function DocumentsHub({
                   ) : (
                     <Copy className="w-3.5 h-3.5" />
                   )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleCopyShowcaseUrl()}
+                  aria-label={publicShowcasePath ? "Copy showcase link" : "Enable public showcase"}
+                  title={publicShowcasePath ? "Copy public artist showcase URL" : "Enable public showcase in Artist DNA"}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-white/20 px-2.5 py-1.5 text-xs text-white/85 hover:bg-white/5 cursor-pointer"
+                >
+                  {copiedShowcaseUrl ? (
+                    <Check className="w-3.5 h-3.5 text-emerald-400" />
+                  ) : (
+                    <Share2 className="w-3.5 h-3.5" />
+                  )}
+                  <span className="hidden md:inline">
+                    {publicShowcasePath ? "Share Link" : "Showcase"}
+                  </span>
                 </button>
                 <button
                   type="button"

@@ -1631,7 +1631,7 @@ export const CmsAdminTab: React.FC<CmsAdminTabProps> = ({
                     </div>
                     <div className="space-y-1">
                       <div className="font-mono text-[10px] uppercase tracking-wider text-theme-muted">
-                        Automatic Deterministic Fallback
+                        Auto Editorial Cover Preview
                       </div>
                       <div className="rounded-xl overflow-hidden border border-theme-main">
                         <EditorialThumbnail

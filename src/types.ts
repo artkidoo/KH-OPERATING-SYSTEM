@@ -1363,13 +1363,24 @@ export interface ArtistVisualIdentitySpec {
   approvedBy?: string;
 }
 
+export interface ArtistPressMention {
+  id?: string;
+  publication: string;
+  headline: string;
+  date?: string;
+  quote?: string;
+  url?: string;
+}
+
 export interface ArtistDNA {
   id?: string;
   workspaceId?: string;
   // Identity
   artistName?: string;
   stageName?: string;
+  tagline?: string;
   bio?: string;
+  shortBio?: string;
   genre?: string;
   primaryGenre?: string;
   secondaryGenres?: string[];
@@ -1377,6 +1388,12 @@ export interface ArtistDNA {
   subgenres?: string[];
   location?: string;
   timezone?: string;
+  bookingContact?: string;
+  pressEmail?: string;
+  pressPhone?: string;
+  pressPhotoUrl?: string;
+  highlights?: string[];
+  pressCoverage?: ArtistPressMention[];
   socialLinks?: {
     instagram?: string;
     tiktok?: string;
@@ -5716,11 +5733,17 @@ export interface HomepageExperienceState {
 
 export interface HomepageSharedMembershipTier {
   plan: string;
+  tier?: 'free' | 'pro' | 'premier' | 'expansion';
+  availability?: 'active' | 'legacy' | 'coming_soon';
+  purchasable?: boolean;
   label: string;
   blurb: string;
+  audienceDescription?: string;
   storageMB: number;
   productionRequests: number;
   revisions: number;
+  contentStudioMonthlyLimit?: number;
+  features?: string[];
   pricing?: {
     monthlyUSD: number;
     annualUSD: number;
@@ -5740,6 +5763,7 @@ export interface HomepageSharedContentBundle {
   portfolio: PortfolioCaseStudy[];
   journalPosts: CmsBlogPost[];
   membershipPlans: HomepageSharedMembershipTier[];
+  releaseActivationPackages?: ReleaseActivationPackageItem[];
   studios: HomepageSharedStudioCapability[];
   systemNoticeBanner: {
     enabled: boolean;

@@ -31,7 +31,7 @@ export interface HomepageRouterProps {
   previewBundle?: PublicHomepageBundle | null;
 }
 
-const HOMEPAGE_CACHE_KEY = "kh_public_homepage_v1";
+const HOMEPAGE_CACHE_KEY = "kh_public_homepage_v2";
 
 function readCachedHomepage(): PublicHomepageBundle | null {
   if (typeof window === "undefined") return null;

@@ -49,6 +49,7 @@ import { evaluateBriefDirection } from "../ai/creativeIntelligenceService.js";
 import {
   buildRolloutSchedule,
   formatPlatformCaptionPack,
+  isAfterReleaseDayDeliverable,
   resolveCanonicalReleaseLinks,
 } from "../../src/utils/releaseOperations";
 import {
@@ -1105,7 +1106,7 @@ function sanitizeRenderOverrides(
   return { themeMode, accentColor, primaryColor, headline, releaseDate, cta };
 }
 
-function buildArtboardInputForVariant(params: {
+export function buildArtboardInputForVariant(params: {
   release: ReleaseRecord;
   deliverable: CampaignDeliverableRecord;
   variantId?: string;
@@ -1167,7 +1168,9 @@ function buildArtboardInputForVariant(params: {
       artistName: pkg?.artistName || params.release.artistName || "Artist",
       headline: cleanOverrides.headline || params.deliverable.headline,
       subline: params.deliverable.subline,
-      releaseDate: cleanOverrides.releaseDate || params.release.releaseDate,
+      releaseDate: isAfterReleaseDayDeliverable(params.deliverable)
+        ? ""
+        : cleanOverrides.releaseDate || params.release.releaseDate,
       genre: params.release.genre || "Contemporary",
       compositionFamilyId: params.deliverable.compositionFamilyId,
       versionNumber: params.deliverable.carouselSlide?.slideIndex || params.deliverable.versionNumber,
@@ -1713,7 +1716,9 @@ function buildDeterministicCaptionAndHashtags(input: {
       body = `One chapter closed, next sound loading. Thank you for living with "${cleanTitle}" — follow along before the next announcement hits.`;
       break;
     default:
-      body = `"${cleanTitle}" by ${artistName} (${release.releaseDate}). ${storySnippet || `Experience the new ${genre} sound.`}`;
+      body = `"${cleanTitle}" by ${artistName}${
+        !isAfterReleaseDayDeliverable(template) && release.releaseDate ? ` (${release.releaseDate})` : ""
+      }. ${storySnippet || `Experience the new ${genre} sound.`}`;
   }
 
   const footer = `${template.copyStructure.ctaLabel}: ${smartLinkUrl}${extraNote}`.replace(/\s+/g, " ").trim();
@@ -2694,6 +2699,9 @@ export async function assembleReleaseCampaignPackage(params: {
         const scheduledDate = addDaysToIsoDate(release.releaseDate, tpl.dayOffset) || release.releaseDate;
         const offsetLabel = resolveOffsetLabel(tpl.dayOffset);
         const stageSmartLinkUrl = resolveSmartLink(release, tpl.stage);
+        const tplHideDate = isAfterReleaseDayDeliverable(tpl);
+        const tplReleaseDate = tplHideDate ? "" : release.releaseDate;
+        const tplTokens = tplHideDate ? { ...tokens, releaseDate: "" } : tokens;
 
         if (tpl.deliverableKind === "carousel") {
           const slideDefs = [
@@ -2714,7 +2722,7 @@ export async function assembleReleaseCampaignPackage(params: {
                 subline: slideSubline,
                 artistName,
                 releaseTitle: release.title,
-                releaseDate: release.releaseDate,
+                releaseDate: tplReleaseDate,
                 genre,
                 offsetLabel: `${offsetLabel} · Slide ${sd.slideNum}/3`,
                 primaryColor: dnaReadiness.primaryColor,
@@ -2811,11 +2819,11 @@ export async function assembleReleaseCampaignPackage(params: {
         }
 
         const headline = cleanGraphicText(
-          interpolateTemplateText(tpl.copyStructure.headlineTemplate, tokens),
+          interpolateTemplateText(tpl.copyStructure.headlineTemplate, tplTokens),
           110
         );
         const subline = cleanGraphicText(
-          interpolateTemplateText(tpl.copyStructure.sublineTemplate, tokens),
+          interpolateTemplateText(tpl.copyStructure.sublineTemplate, tplTokens),
           140
         );
 
@@ -2827,7 +2835,7 @@ export async function assembleReleaseCampaignPackage(params: {
           subline,
           artistName,
           releaseTitle: release.title,
-          releaseDate: release.releaseDate,
+          releaseDate: tplReleaseDate,
           genre,
           offsetLabel,
           primaryColor: dnaReadiness.primaryColor,
@@ -2874,7 +2882,7 @@ export async function assembleReleaseCampaignPackage(params: {
               hookWindow: tpl.storyboardTemplate.hookWindow,
               shots: tpl.storyboardTemplate.shots.map((shot) => ({
                 ...shot,
-                textOverlay: interpolateTemplateText(shot.textOverlay, tokens),
+                textOverlay: interpolateTemplateText(shot.textOverlay, tplTokens),
               })),
             }
           : undefined;
@@ -3115,7 +3123,7 @@ export async function assembleReleaseCampaignPackage(params: {
         releaseTitle: release.title,
         artistName,
         genre,
-        releaseDate: release.releaseDate,
+        releaseDate: isAfterReleaseDayDeliverable(deliv) ? undefined : release.releaseDate,
         songStory: release.songStory,
         artistLocation: (artistDNA as any)?.location,
         canonicalLinks: resolveCanonicalReleaseLinks(release, deliv.stage),
@@ -3378,11 +3386,12 @@ export async function reviewCampaignDeliverable(params: {
     const lyricExcerpt = extractRealLyricExcerpt(release);
     const stageSmartLinkUrl = resolveSmartLink(release, tpl.stage);
 
+    const hideDate = isAfterReleaseDayDeliverable(tpl);
     const tokens = {
       releaseTitle: release.title,
       artistName: pkg.artistName,
       releaseType: release.releaseType || "Single",
-      releaseDate: release.releaseDate,
+      releaseDate: hideDate ? "" : release.releaseDate,
       genre: release.genre || artistDNA?.genre || "Contemporary",
       lyricExcerpt,
     };
@@ -3419,7 +3428,7 @@ export async function reviewCampaignDeliverable(params: {
       subline,
       artistName: pkg.artistName,
       releaseTitle: release.title,
-      releaseDate: release.releaseDate,
+      releaseDate: hideDate ? "" : release.releaseDate,
       genre: tokens.genre,
       offsetLabel: target.offsetLabel,
       primaryColor: dnaReadiness.primaryColor,
@@ -3537,7 +3546,7 @@ export async function reviewCampaignDeliverable(params: {
       releaseTitle: release.title,
       artistName: pkg.artistName,
       genre: tokens.genre,
-      releaseDate: release.releaseDate,
+      releaseDate: hideDate ? undefined : release.releaseDate,
       songStory: release.songStory,
       artistLocation: (artistDNA as any)?.location,
       canonicalLinks: resolveCanonicalReleaseLinks(release, target.stage),
@@ -4245,7 +4254,15 @@ export function buildCampaignDeliverableTextExport(
     `KEEDOHUB CAMPAIGN DELIVERABLE BRIEF`,
     `====================================`,
     `Release: ${releaseTitle} — ${artistName}`,
-    `Deliverable: ${deliverable.title} (${deliverable.offsetLabel} · Scheduled: ${deliverable.scheduledDate}${deliverable.suggestedTimeLocal ? ` ${deliverable.suggestedTimeLocal} ${deliverable.timezone || "UTC"}` : ""})`,
+    `Deliverable: ${deliverable.title} (${deliverable.offsetLabel}${
+      isAfterReleaseDayDeliverable(deliverable)
+        ? deliverable.suggestedTimeLocal
+          ? ` · Best time: ${deliverable.suggestedTimeLocal} ${deliverable.timezone || "UTC"}`
+          : ""
+        : ` · Scheduled: ${deliverable.scheduledDate}${
+            deliverable.suggestedTimeLocal ? ` ${deliverable.suggestedTimeLocal} ${deliverable.timezone || "UTC"}` : ""
+          }`
+    })`,
     `Stage: ${deliverable.stageLabel}`,
     `Type: ${deliverable.provenanceLabel}`,
     `Dimensions: ${deliverable.primaryDimensions.label}`,
@@ -4354,9 +4371,13 @@ export function buildCampaignDeliverablePdfBuffer(
   pdf.setFont("helvetica", "normal");
   pdf.setFontSize(10);
   pdf.setTextColor(71, 85, 105);
-  const scheduleMeta = `${deliverable.offsetLabel} · Scheduled ${deliverable.scheduledDate}${
-    deliverable.suggestedTimeLocal ? ` at ${deliverable.suggestedTimeLocal} (${deliverable.timezone || "UTC"})` : ""
-  }`;
+  const scheduleMeta = isAfterReleaseDayDeliverable(deliverable)
+    ? `${deliverable.offsetLabel}${
+        deliverable.suggestedTimeLocal ? ` · ${deliverable.suggestedTimeLocal} (${deliverable.timezone || "UTC"})` : ""
+      }`
+    : `${deliverable.offsetLabel} · Scheduled ${deliverable.scheduledDate}${
+        deliverable.suggestedTimeLocal ? ` at ${deliverable.suggestedTimeLocal} (${deliverable.timezone || "UTC"})` : ""
+      }`;
   pdf.text(sanitizePdfText(`${releaseTitle} — ${artistName}  ·  ${scheduleMeta}`), margin, y);
   y += 14;
 

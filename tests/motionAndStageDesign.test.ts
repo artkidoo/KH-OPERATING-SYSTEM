@@ -450,4 +450,144 @@ describe("Stage Artboard Designs, Split-Audio Cuts, and Motion Studio", () => {
     assert.equal(exportPromoMp4Res.headers.get("Content-Type"), "video/mp4");
     assert.ok(exportPromoMp4Res.buffer.length > 2000);
   });
+
+  it("4. Suppresses release and post-release dates after Release Day while preserving Motion/Image classification helpers", async () => {
+    const {
+      isAfterReleaseDayDeliverable,
+      isMotionDeliverableAsset,
+      formatPlatformCaptionPack,
+      resolveCanonicalReleaseLinks,
+    } = await import("../src/utils/releaseOperations");
+    const {
+      buildArtboardInputForVariant,
+      buildCampaignDeliverableTextExport,
+    } = await import("../server/domain/releaseCampaignEngine");
+
+    const release = db.getReleases(workspaceId, { includeArchived: true }).find((r) => r.id === releaseId)!;
+    assert.ok(release && release.releaseDate);
+    const pkg = release.campaignPackage as any;
+    assert.ok(pkg && Array.isArray(pkg.deliverables));
+
+    // Shared UI/Domain helpers accuracy
+    assert.equal(isAfterReleaseDayDeliverable({ stage: "pre_release", dayOffset: -5, key: "release_date_announcement" }), false);
+    assert.equal(isAfterReleaseDayDeliverable({ stage: "release_day", dayOffset: 0, key: "out_now_hero_poster" }), false);
+    assert.equal(isAfterReleaseDayDeliverable({ stage: "release_day", dayOffset: 1, key: "visualizer_short_loop" }), true);
+    assert.equal(isAfterReleaseDayDeliverable({ stage: "post_release", dayOffset: 4, key: "storytelling_track_breakdown" }), true);
+
+    assert.equal(isMotionDeliverableAsset({ key: "spotify_canvas_vertical_loop" }), true);
+    assert.equal(isMotionDeliverableAsset({ key: "apple_music_motion_artwork" }), true);
+    assert.equal(isMotionDeliverableAsset({ key: "visualizer_short_loop" }), true);
+    assert.equal(isMotionDeliverableAsset({ key: "teaser_reel_storyboard_1", deliverableKind: "storyboard" }), true);
+    assert.equal(isMotionDeliverableAsset({ key: "out_now_hero_poster", videoStatus: "rendered_mp4" }), true);
+    assert.equal(isMotionDeliverableAsset({ key: "cover_art_direction", deliverableKind: "poster" }), false);
+
+    // Pre-release & Release Day keep releaseDate
+    const preAnnouncement = pkg.deliverables.find((d: any) => d.key === "release_date_announcement");
+    const releaseDayPoster = pkg.deliverables.find((d: any) => d.key === "out_now_hero_poster");
+    assert.ok(preAnnouncement && releaseDayPoster);
+
+    const preArtboard = buildArtboardInputForVariant({
+      release,
+      deliverable: preAnnouncement,
+      overrides: { releaseDate: "2099-12-31" },
+    });
+    assert.equal(preArtboard.input.releaseDate, "2099-12-31");
+
+    // After Release Day (visualizer_short_loop T+1d and all post_release deliverables) omit dates in TXT, PDF, captions, and artboard input
+    const postItems = pkg.deliverables.filter((d: any) => isAfterReleaseDayDeliverable(d));
+    assert.ok(postItems.length >= 4, "Expected visualizer_short_loop and post_release deliverables");
+
+    for (const item of postItems) {
+      // Internal DB record retains scheduledDate for calendar sorting
+      assert.ok(/^\d{4}-\d{2}-\d{2}$/.test(item.scheduledDate), `${item.key} keeps internal scheduledDate`);
+
+      const artboardInput = buildArtboardInputForVariant({
+        release,
+        deliverable: item,
+        overrides: { releaseDate: "2099-12-31" },
+      });
+      assert.equal(artboardInput.input.releaseDate, "", `${item.key} artboardInput.input.releaseDate must be suppressed`);
+
+      const captionPack = formatPlatformCaptionPack({
+        deliverableTitle: item.title,
+        stage: item.stage,
+        baseCaption: "",
+        baseHashtags: item.hashtags,
+        baseCta: item.cta,
+        releaseTitle: release.title,
+        artistName: release.artistName,
+        genre: release.primaryGenre || release.genre,
+        releaseDate: "",
+        canonicalLinks: resolveCanonicalReleaseLinks(release, item.stage),
+      });
+      assert.equal(captionPack.platformCaptions.instagram.includes(release.releaseDate), false, `${item.key} IG caption omits releaseDate`);
+      assert.equal(captionPack.platformCaptions.x.includes(release.releaseDate), false, `${item.key} X caption omits releaseDate`);
+
+      const txt = buildCampaignDeliverableTextExport(item, release.title, release.artistName || "Artist");
+      assert.equal(txt.includes(`Scheduled: ${item.scheduledDate}`), false, `${item.key} TXT must omit Scheduled date`);
+      assert.equal(txt.includes(release.releaseDate), false, `${item.key} TXT must omit release.releaseDate`);
+
+      const txtExportRes = await apiFetch(
+        `/api/workspaces/${workspaceId}/releases/${releaseId}/campaign-kit/${item.key}/export?format=txt`,
+        { token: artistToken }
+      );
+      assert.equal(txtExportRes.status, 200);
+      assert.equal(txtExportRes.text.includes(`Scheduled: ${item.scheduledDate}`), false);
+      assert.equal(txtExportRes.text.includes(release.releaseDate), false);
+
+      const pdfExportRes = await apiFetch(
+        `/api/workspaces/${workspaceId}/releases/${releaseId}/campaign-kit/${item.key}/export?format=pdf`,
+        { token: artistToken }
+      );
+      assert.equal(pdfExportRes.status, 200);
+      assert.equal(pdfExportRes.headers.get("Content-Type"), "application/pdf");
+      assert.equal(pdfExportRes.text.includes(`Scheduled: ${item.scheduledDate}`), false);
+    }
+  });
+
+  it("5. Renders seamless looping MP4s across all 5 MotionPreset modes", async () => {
+    if (!hasFfmpeg) {
+      console.warn("FFmpeg unavailable; skipping all-presets loop render test");
+      return;
+    }
+
+    const videoRenderer = await import("../server/audio/videoRenderer");
+    const coverPath = path.join(tempCoversDir, "test_presets_cover.png");
+    fs.writeFileSync(coverPath, createValidCoverPngBuffer());
+    const wavPath = path.join(tempPrivateAudioDir, "test_presets_audio.wav");
+    fs.writeFileSync(wavPath, createWavBuffer(20));
+
+    const presets: import("../server/audio/videoRenderer").MotionPreset[] = [
+      "slow_push",
+      "beat_pulse_cut",
+      "vinyl_spin_split",
+      "detail_macro_pan",
+      "widescreen_glide",
+    ];
+
+    for (const motionPreset of presets) {
+      const w = motionPreset === "widescreen_glide" ? 1280 : 720;
+      const h = motionPreset === "widescreen_glide" ? 720 : 1280;
+      const res = await videoRenderer.renderVideoDeliverableMp4Async({
+        workspaceId,
+        releaseId,
+        deliverableKey: `preset_loop_${motionPreset}`,
+        coverPath,
+        audioPath: wavPath,
+        durationSeconds: 4,
+        motionPreset,
+        width: w,
+        height: h,
+        showWaveform: true,
+      });
+      assert.equal(res.success, true, `Preset ${motionPreset} failed: ${res.error}`);
+      assert.ok(res.outputPath && fs.existsSync(res.outputPath));
+      const probe = await videoRenderer.probeMp4Video(res.outputPath);
+      assert.equal(probe.valid, true, `Probe failed for ${motionPreset}`);
+      assert.equal(probe.width, w);
+      assert.equal(probe.height, h);
+      assert.equal(probe.hasVideo, true);
+    }
+  });
 });
+

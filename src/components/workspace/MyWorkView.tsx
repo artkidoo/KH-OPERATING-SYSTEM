@@ -490,13 +490,13 @@ export function MyWorkView({
             </h2>
 
             {activeWorkCards.length > 0 ? (
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+              <div className="grid grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-3.5">
                 {activeWorkCards.map((card) => {
                   const dateLabel = formatShortDate(card.updatedAt);
                   return (
                     <article
                       key={card.id}
-                      className="rounded-xl border border-[var(--bento-border)] bg-[#0B0B0B] p-4 flex flex-col justify-between gap-4 hover:border-[#FF1E1E]/40 transition-colors"
+                      className="rounded-xl border border-[var(--bento-border)] bg-[#0B0B0B] p-3 sm:p-4 flex flex-col justify-between gap-3 sm:gap-4 hover:border-[#FF1E1E]/40 transition-colors min-w-0"
                     >
                       <div className="space-y-1.5 min-w-0">
                         <div className="flex items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.12em]">

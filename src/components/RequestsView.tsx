@@ -309,13 +309,13 @@ export function RequestsView({
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
             <span className="text-[10px] font-bold tracking-[0.2em] text-[var(--accent-pill-text)] uppercase">
-              Artist OS · Studio Requests
+              Creative Dept · Studio Requests
             </span>
             <h1 className="mt-1 text-xl sm:text-2xl md:text-3xl font-bold text-[var(--bento-text)] tracking-tight">
-              Creative Request Desk
+              Studio Requests
             </h1>
               <p className="mt-1 text-xs text-[var(--bento-muted)]">
-                Commission bespoke release artwork, promo visuals, motion loops, and press assets linked directly to your releases and library.
+                Commission release artwork, promo visuals, motion loops, and press materials linked directly to your releases and library.
               </p>
               <div className="mt-2.5 flex flex-wrap items-center gap-2 text-[11px] font-mono tabular-nums text-[var(--bento-subtle)]">
                 <span className="rounded-md border border-[var(--bento-border)] bg-[var(--bento-bg)] px-2.5 py-1 text-[var(--bento-text)] font-semibold">

@@ -273,10 +273,10 @@ export function AuthModal({
       : mode === "forgot"
       ? "Verify your email and issue a fresh password"
       : mode === "signup"
-      ? "Set up your Artist OS in under a minute"
+      ? "Set up your Artist Workspace in under a minute"
       : adminContext
-      ? "Authorized KeedoHub operations access"
-      : "Access your Artist OS or Admin HQ session";
+      ? "Authorized KeedoHub team access"
+      : "Sign in to your Artist Workspace or Admin portal";
 
   const osPath =
     mode === "claim_owner"
@@ -483,7 +483,7 @@ export function AuthModal({
                 </div>
                 <div className="min-w-0">
                   <div className="text-xs font-bold text-[var(--bento-text)]">
-                    Artist OS Workspace
+                    Artist Workspace
                   </div>
                   <div className="text-[11px] text-[var(--bento-muted)] leading-snug">
                     Releases, 3000px cover art, promo content plans &amp; press kits

@@ -885,3 +885,40 @@ export async function performNativeAssetShare(
 
   return { method: "fallback" };
 }
+
+export const MOTION_DELIVERABLE_KEYS = new Set<string>([
+  "spotify_canvas_vertical_loop",
+  "apple_music_motion_artwork",
+  "visualizer_short_loop",
+  "streaming_canvas_banners",
+  "teaser_reel_storyboard_1",
+  "performance_session_storyboard",
+]);
+
+export function isAfterReleaseDayDeliverable(
+  item?: { stage?: string | null; dayOffset?: number | null; key?: string | null } | null
+): boolean {
+  if (!item) return false;
+  const stage = String(item.stage || "").trim().toLowerCase();
+  if (stage === "post_release") return true;
+  if (typeof item.dayOffset === "number" && item.dayOffset > 0) return true;
+  const key = String(item.key || "").trim().toLowerCase();
+  return key === "visualizer_short_loop";
+}
+
+export function isMotionDeliverableAsset(
+  item?: {
+    key?: string | null;
+    deliverableKind?: string | null;
+    deliveryNature?: string | null;
+    videoStatus?: string | null;
+  } | null
+): boolean {
+  if (!item) return false;
+  if (item.videoStatus === "rendered_mp4") return true;
+  if (item.deliverableKind === "storyboard") return true;
+  if (item.deliveryNature === "storyboard_and_visual_frame") return true;
+  const key = String(item.key || "").trim().toLowerCase();
+  return MOTION_DELIVERABLE_KEYS.has(key);
+}
+

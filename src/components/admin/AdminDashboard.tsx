@@ -655,7 +655,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             label: "Overview",
             shortLabel: "Overview",
             icon: <LayoutDashboard className="w-3.5 h-3.5" />,
-            description: "Weekly editorial slate, status counts, creative family balance, and Phase 1 posture",
+            description: "Weekly schedule, active campaigns, visual variety balance, and publishing status",
           },
           {
             id: "marketing-calendar",

@@ -107,6 +107,13 @@ type HeroVectorScene =
 function resolveHeroVectorScene(item: MarketingContentItemRecord): HeroVectorScene {
   const key = String(item.starterKey || "").toLowerCase();
   const keyMap: Record<string, HeroVectorScene> = {
+    launch_d1: "career_system_full",
+    launch_d2: "five_workspace_hub",
+    launch_d3: "visual_world_palette",
+    launch_d4: "readiness_checklist",
+    launch_d5: "vault_protection_shield",
+    launch_d6: "release_rollout_orbit",
+    launch_d7: "infrastructure_pillars",
     w1_mon_wisdom: "career_momentum_stairs",
     w1_tue_calling: "artist_blueprint_desk",
     w1_wed_inside: "release_rollout_orbit",
@@ -1034,7 +1041,12 @@ function buildMagickPosterArgs(
   const scene = resolveHeroVectorScene(item);
   const franchiseMeta = MARKETING_FRANCHISES.find((f) => f.id === item.franchise);
   const franchiseLabel = (franchiseMeta?.label || "KeedoHub Editorial").toUpperCase();
-  const weekTag = item.weekNumber ? `WK 0${item.weekNumber}` : "CAMPAIGN";
+  const weekTag =
+    item.campaignId === "mkt_camp_launch_week" || item.weekNumber === 0
+      ? (item.dayLabel || "LAUNCH WK").toUpperCase()
+      : item.weekNumber
+      ? `WK 0${item.weekNumber}`
+      : "CAMPAIGN";
   const headline = (item.headline || item.title || "KeedoHub").trim();
   const supporting = (item.supportingCopy || item.mainMessage || "").trim();
   const hook = (item.hook || "").trim();

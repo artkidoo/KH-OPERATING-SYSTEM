@@ -923,7 +923,7 @@ export function registerKhMarketingRoutes(apiRouter: Router, deps: KhMarketingRo
       if (chosen.length === 0) {
         return res.status(404).json({ error: "No marketing items available to render contact sheet." });
       }
-      const sheet = await renderMarketingContactSheetPng(chosen.slice(0, 20), { cols: 5, cellWidth: 280 });
+      const sheet = await renderMarketingContactSheetPng(chosen.slice(0, 30), { cols: 5, cellWidth: 280 });
       res.setHeader("Content-Type", "image/png");
       res.setHeader("X-Content-Type-Options", "nosniff");
       if (req.query.download === "1") {

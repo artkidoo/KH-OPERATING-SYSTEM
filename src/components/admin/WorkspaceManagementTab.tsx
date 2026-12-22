@@ -343,7 +343,7 @@ export const WorkspaceManagementTab: React.FC<WorkspaceManagementTabProps> = ({
             className="px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-card)] text-xs text-[var(--bento-text)] focus:outline-none focus:border-[var(--accent-color)]"
           >
             <option value="all">All Workspaces</option>
-            <option value="artist">Artist OS</option>
+            <option value="artist">Artist Workspace</option>
             <option value="brand">Historical Brand (Legacy)</option>
           </select>
 
@@ -574,7 +574,7 @@ export const WorkspaceManagementTab: React.FC<WorkspaceManagementTabProps> = ({
             ) : inspectTab === "artist-dna" ? (
               selectedWs.workspace?.identityType === "brand" ? (
                 <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 p-4 text-xs text-amber-300">
-                  Historical Brand workspace records are retired and read-only. Artist DNA applies strictly to active Artist OS workspaces.
+                  Historical Brand workspace records are retired and read-only. Artist DNA applies strictly to active Artist workspaces.
                 </div>
               ) : (
                 <AdminArtistDnaPanel

@@ -278,17 +278,17 @@ export const KhMarketingStudio: React.FC<KhMarketingStudioProps> = ({
         <div className="bg-theme-card border border-theme-main rounded-xl p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
           <div>
             <p className="text-[10px] font-mono uppercase tracking-[0.14em] text-[#FF1E1E]">
-              KH / MARKETING · SEO & Discovery
+              KH / MARKETING · SEO &amp; Discovery
             </p>
             <h3 className="text-sm font-bold text-theme-main mt-0.5">
-              Connected to Existing Platform SEO Engine
+              Site Metadata, Sitemap &amp; Search Readiness
             </h3>
             <p className="text-xs text-theme-muted mt-0.5">
-              Live meta audit, robots.txt, and sitemap controls below. Search Console, keyword tracking, and indexing analytics are planned for Phase 3.
+              Manage meta tags, robots.txt, and sitemap controls below. Direct Search Console analytics integration is coming in a future update.
             </p>
           </div>
           <span className="text-[11px] font-mono text-theme-muted shrink-0">
-            No fabricated GSC data
+            Live site checks only
           </span>
         </div>
         <SeoDiscoverabilityTab
@@ -303,7 +303,7 @@ export const KhMarketingStudio: React.FC<KhMarketingStudioProps> = ({
     return (
       <div className="py-16 flex flex-col items-center justify-center gap-3 text-theme-muted text-xs">
         <RefreshCw className="w-5 h-5 animate-spin text-[#FF1E1E]" />
-        <span>Loading KH / MARKETING operating system…</span>
+        <span>Loading Marketing Studio…</span>
       </div>
     );
   }
@@ -433,10 +433,10 @@ export const KhMarketingStudio: React.FC<KhMarketingStudioProps> = ({
             <div className="px-4 py-3 border-b border-theme-main flex items-center justify-between gap-3">
               <div>
                 <h3 className="text-sm font-bold text-theme-main">
-                  KH / MARKETING — 20-Post Visual Contact Sheet (5×4)
+                  KH / MARKETING — Visual Contact Sheet
                 </h3>
                 <p className="text-[11px] text-theme-muted">
-                  Rendered live via ImageMagick to inspect composition variety, typography, and brand cohesion side-by-side.
+                  Inspect layout variety, typography, and brand cohesion across campaign visuals side by side.
                 </p>
               </div>
               <div className="flex items-center gap-2">

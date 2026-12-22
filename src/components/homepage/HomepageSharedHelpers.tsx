@@ -1,11 +1,14 @@
 import { useEffect, useState } from "react";
 import type {
   ActiveTab,
+  BillingCurrency,
+  BillingInterval,
   CmsBlogPost,
   HomepageSharedContentBundle,
   HomepageSharedMembershipTier,
   HomepageSharedStudioCapability,
   PortfolioCaseStudy,
+  ReleaseActivationPackageItem,
 } from "../../types";
 import coverArtSpecimen from "../../assets/images/cover_art_direction_1796392256034.jpg";
 import releaseCampaignSpecimen from "../../assets/images/release_campaign_system_1796392257820.jpg";
@@ -144,35 +147,182 @@ export function resolveHomepageStudios(
   ];
 }
 
-export function resolveHomepagePlanPair(
+const DEFAULT_ARTIST_PRO_PLAN: HomepageSharedMembershipTier = {
+  plan: "artist_pro",
+  tier: "pro",
+  availability: "active",
+  purchasable: true,
+  label: "Artist Pro",
+  blurb: "Full Artist Workspace for active independent artists releasing and growing consistently.",
+  audienceDescription: "For independent artists shipping singles, EPs, and building consistent everyday content.",
+  storageMB: 51200,
+  productionRequests: 10,
+  revisions: 5,
+  contentStudioMonthlyLimit: 25,
+  features: [
+    "50 GB master release & asset library storage",
+    "Artist Content Studio access (25 saved creations / month)",
+    "Full Opportunities discovery & submission workspace",
+    "EPK packaging, motion kit generator & growth intelligence",
+    "10 studio briefs per 30-day cycle · 5 revision rounds per job",
+  ],
+  pricing: { monthlyUSD: 14.99, annualUSD: 149, monthlyNGN: 20000, annualNGN: 200000 },
+};
+
+const DEFAULT_ARTIST_PREMIER_PLAN: HomepageSharedMembershipTier = {
+  plan: "artist_premier",
+  tier: "premier",
+  availability: "active",
+  purchasable: true,
+  label: "Artist Premier",
+  blurb: "Higher-capacity Artist Workspace with expanded Content Studio allowances, priority intake, and team controls.",
+  audienceDescription: "For high-output artists, teams, and multi-release eras needing larger monthly allowances.",
+  storageMB: 153600,
+  productionRequests: 30,
+  revisions: 8,
+  contentStudioMonthlyLimit: 100,
+  features: [
+    "Everything in Artist Pro, plus:",
+    "150 GB master release & asset library storage",
+    "Expanded Artist Content Studio allowance (100 saved creations / month)",
+    "30 studio briefs per 30-day cycle · 8 revision rounds per job",
+    "Multi-collaborator workspace sharing & priority production queue",
+  ],
+  pricing: { monthlyUSD: 24.99, annualUSD: 249, monthlyNGN: 34000, annualNGN: 340000 },
+};
+
+const DEFAULT_HOMEPAGE_ACTIVATION_TIERS: ReleaseActivationPackageItem[] = [
+  {
+    key: "single",
+    label: "Single Release Kit",
+    trackRangeLabel: "1 track",
+    priceUSD: 10,
+    priceNGN: 15000,
+    summary: "30-day rollout, 10-post Promo Pack, and full-res campaign kit for 1 track.",
+    deliverables: [],
+    excludesNote: "DSP audio distribution is separate.",
+  },
+  {
+    key: "two_track",
+    label: "Two-Track Release Kit",
+    trackRangeLabel: "2 tracks",
+    priceUSD: 15,
+    priceNGN: 22500,
+    summary: "Dual-track rollout cadence, 10-post Promo Pack, and dual spotlights.",
+    deliverables: [],
+    excludesNote: "DSP audio distribution is separate.",
+  },
+  {
+    key: "ep",
+    label: "EP Release Kit",
+    trackRangeLabel: "3–6 tracks",
+    priceUSD: 20,
+    priceNGN: 30000,
+    summary: "Multi-track EP rollout calendar, tracklist spotlights, and campaign assets.",
+    deliverables: [],
+    excludesNote: "DSP audio distribution is separate.",
+  },
+  {
+    key: "album",
+    label: "Album Release Kit",
+    trackRangeLabel: "7+ tracks",
+    priceUSD: 30,
+    priceNGN: 45000,
+    isFromPrice: true,
+    summary: "Full-length album era activation kit, 10-post Promo Pack, and era narrative.",
+    deliverables: [],
+    excludesNote: "Starting at $30 / ₦45,000. DSP audio distribution is separate.",
+  },
+];
+
+export function resolveHomepageArtistPlans(
   plans: HomepageSharedMembershipTier[] | undefined,
-  _activeRole: "artist" | "brand" = "artist"
-): { freePlan: HomepageSharedMembershipTier; proPlan: HomepageSharedMembershipTier } {
+  releaseActivationPackages?: ReleaseActivationPackageItem[]
+): {
+  proPlan: HomepageSharedMembershipTier;
+  premierPlan: HomepageSharedMembershipTier;
+  activationTiers: ReleaseActivationPackageItem[];
+} {
   const list = Array.isArray(plans) ? plans : [];
-  const freeKey = "artist_free";
-  const proKey = "artist_pro";
+  const proMatch = list.find((p) => p.plan === "artist_pro");
+  const premierMatch = list.find((p) => p.plan === "artist_premier");
 
-  const freePlan = list.find((p) => p.plan === freeKey) || {
-    plan: freeKey,
-    label: "Artist Free",
-    blurb: "Essential artist workspace, audio vault, Artist DNA, and release brief submissions.",
-    storageMB: 2048,
-    productionRequests: 3,
-    revisions: 2,
-    pricing: { monthlyUSD: 0, annualUSD: 0, monthlyNGN: 0, annualNGN: 0 },
-  };
+  const proPlan: HomepageSharedMembershipTier = proMatch
+    ? {
+        ...DEFAULT_ARTIST_PRO_PLAN,
+        ...proMatch,
+        pricing: {
+          ...DEFAULT_ARTIST_PRO_PLAN.pricing!,
+          ...(proMatch.pricing || {}),
+        },
+        features:
+          Array.isArray(proMatch.features) && proMatch.features.length > 0
+            ? proMatch.features
+            : DEFAULT_ARTIST_PRO_PLAN.features,
+      }
+    : DEFAULT_ARTIST_PRO_PLAN;
 
-  const proPlan = list.find((p) => p.plan === proKey) || {
-    plan: proKey,
-    label: "Artist Pro",
-    blurb: "Priority studio production queue, expanded promo packs, bulk exports, and dedicated QA.",
-    storageMB: 51200,
-    productionRequests: 100,
-    revisions: 5,
-    pricing: { monthlyUSD: 19, annualUSD: 190, monthlyNGN: 25000, annualNGN: 250000 },
-  };
+  const premierPlan: HomepageSharedMembershipTier = premierMatch
+    ? {
+        ...DEFAULT_ARTIST_PREMIER_PLAN,
+        ...premierMatch,
+        pricing: {
+          ...DEFAULT_ARTIST_PREMIER_PLAN.pricing!,
+          ...(premierMatch.pricing || {}),
+        },
+        features:
+          Array.isArray(premierMatch.features) && premierMatch.features.length > 0
+            ? premierMatch.features
+            : DEFAULT_ARTIST_PREMIER_PLAN.features,
+      }
+    : DEFAULT_ARTIST_PREMIER_PLAN;
 
-  return { freePlan, proPlan };
+  const activationTiers =
+    Array.isArray(releaseActivationPackages) && releaseActivationPackages.length > 0
+      ? releaseActivationPackages
+      : DEFAULT_HOMEPAGE_ACTIVATION_TIERS;
+
+  return { proPlan, premierPlan, activationTiers };
+}
+
+export function formatHomepageCurrency(amount: number, currency: BillingCurrency): string {
+  if (currency === "NGN") {
+    return `₦${Math.round(amount).toLocaleString("en-NG")}`;
+  }
+  const hasFraction = Math.abs(amount - Math.round(amount)) > 0.001;
+  return hasFraction ? `$${amount.toFixed(2)}` : `$${Math.round(amount).toLocaleString("en-US")}`;
+}
+
+export function formatHomepagePlanPrice(
+  plan: HomepageSharedMembershipTier,
+  currency: BillingCurrency,
+  interval: BillingInterval
+): string {
+  const pricing = plan.pricing;
+  if (!pricing) return "—";
+  const amount =
+    currency === "NGN"
+      ? interval === "annual"
+        ? pricing.annualNGN
+        : pricing.monthlyNGN
+      : interval === "annual"
+      ? pricing.annualUSD
+      : pricing.monthlyUSD;
+  return formatHomepageCurrency(amount, currency);
+}
+
+export function computeHomepagePlanSavings(
+  plan: HomepageSharedMembershipTier,
+  currency: BillingCurrency
+): { amount: number; pct: number; annualAmount: number } {
+  const pricing = plan.pricing;
+  if (!pricing) return { amount: 0, pct: 0, annualAmount: 0 };
+  const monthly = currency === "NGN" ? pricing.monthlyNGN : pricing.monthlyUSD;
+  const annual = currency === "NGN" ? pricing.annualNGN : pricing.annualUSD;
+  const fullYear = Math.round(monthly * 12 * 100) / 100;
+  const savings = Math.max(0, Math.round((fullYear - annual) * 100) / 100);
+  const pct = fullYear > 0 ? Math.round((savings / fullYear) * 100) : 0;
+  return { amount: savings, pct, annualAmount: annual };
 }
 
 export function navigateToPortfolioSlug(
@@ -230,13 +380,15 @@ export function formatStorageQuotaLabel(storageMB: number): string {
   return `${storageMB} MB`;
 }
 
-export function formatMonthlyPriceSummary(plan: HomepageSharedMembershipTier): string {
-  const usd = plan.pricing?.monthlyUSD ?? 0;
-  const ngn = plan.pricing?.monthlyNGN ?? 0;
-  if (usd <= 0 && ngn <= 0) return "Free";
-  const ngnPart = ngn > 0 ? `₦${ngn.toLocaleString()}` : "";
-  const usdPart = usd > 0 ? `$${usd}` : "";
-  return [usdPart, ngnPart].filter(Boolean).join(" · ") + "/mo";
+export function formatMonthlyPriceSummary(
+  plan: HomepageSharedMembershipTier,
+  currency: BillingCurrency = "USD"
+): string {
+  const pricing = plan.pricing;
+  if (!pricing) return "";
+  const val = currency === "NGN" ? pricing.monthlyNGN : pricing.monthlyUSD;
+  if (val <= 0) return "";
+  return `${formatHomepageCurrency(val, currency)}/mo`;
 }
 
 export function hasNoticeBanner(sharedContent?: HomepageSharedContentBundle): boolean {

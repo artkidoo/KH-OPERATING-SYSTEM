@@ -1399,7 +1399,7 @@ export function ReleasesView({
               </button>
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-stretch">
+            <div className="grid grid-cols-2 gap-3 sm:gap-4 items-stretch">
               {filteredReleases.map((release) => {
                 const lifecycle = getLifecycleInfo(release);
                 const cardCoverUrl = resolveCanonicalReleaseCover({ release, assets }).canonicalUrl;
@@ -1443,14 +1443,14 @@ export function ReleasesView({
                 return (
                   <article
                     key={release.id}
-                    className="group h-full rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] hover:border-[var(--accent-border)] transition-colors overflow-hidden flex flex-col justify-between min-w-0 p-3.5 sm:p-4 gap-3 sm:gap-3.5"
+                    className="group h-full rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] hover:border-[var(--accent-border)] transition-colors overflow-hidden flex flex-col justify-between min-w-0 p-3 sm:p-4 gap-2.5 sm:gap-3.5"
                   >
-                    <div className="flex items-center gap-3.5 min-w-0">
+                    <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-3.5 min-w-0">
                       <button
                         type="button"
                         onClick={() => openReleaseDetail(release)}
                         aria-label={`Open ${release.title}`}
-                        className="w-20 h-20 rounded-xl bg-[var(--bento-elevated)] border border-[var(--bento-border)] overflow-hidden shrink-0 cursor-pointer"
+                        className="w-full aspect-square sm:w-20 sm:h-20 rounded-xl bg-[var(--bento-elevated)] border border-[var(--bento-border)] overflow-hidden shrink-0 cursor-pointer"
                       >
                         <ProgressiveArtworkImage
                           src={cardCoverUrl}

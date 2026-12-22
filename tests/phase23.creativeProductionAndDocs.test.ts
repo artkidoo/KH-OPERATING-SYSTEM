@@ -466,7 +466,7 @@ describe("Phase 23 — Creative Brain Orchestration, 6-State Provenance & 20 Bes
         assert.ok(approvedHtml.includes("100% Balanced"), "Split sheet should verify 100% total");
       }
       if (tpl.id === "artist-epk") {
-        assert.ok(approvedHtml.includes("#0F1014"), "Artist EPK must use bespoke dark editorial spread");
+        assert.ok(approvedHtml.includes("#080808"), "Artist EPK must use bespoke Obsidian editorial spread");
       }
     }
 

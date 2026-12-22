@@ -68,11 +68,11 @@ interface MarketingOverviewViewProps {
   seeding: boolean;
 }
 
-const PHASE_1_DELIVERED_ITEMS = [
-  "Campaign planner, 4-week editorial calendar & marketing kits",
-  "Creative Workshop with multi-format SVG/PNG render & safe-zone checks",
-  "Anti-repetition similarity monitor & 9-pillar idea bank",
-  "Existing SEO audit & metadata integration (manual export only)",
+const STUDIO_INCLUDED_ITEMS = [
+  "Campaign planner, monthly content calendar & marketing kits",
+  "Creative Workshop with instant artwork preview & safe-zone checks",
+  "Anti-repetition variety monitor & topic idea bank",
+  "Site SEO health checks & manual export downloads",
 ];
 
 export const MarketingOverviewView: React.FC<MarketingOverviewViewProps> = ({
@@ -91,6 +91,14 @@ export const MarketingOverviewView: React.FC<MarketingOverviewViewProps> = ({
   seeding,
 }) => {
   const activeItems = items.filter((i) => i.status !== "archived");
+  const launchItems = activeItems
+    .filter(
+      (i) =>
+        i.campaignId === "mkt_camp_launch_week" ||
+        String(i.starterKey || "").startsWith("launch_d")
+    )
+    .sort((a, b) => String(a.starterKey || a.id).localeCompare(String(b.starterKey || b.id)));
+
   const week1Lead = activeItems
     .filter((i) => i.weekNumber === 1)
     .sort((a, b) => String(a.plannedDate || "").localeCompare(String(b.plannedDate || "")));
@@ -98,11 +106,11 @@ export const MarketingOverviewView: React.FC<MarketingOverviewViewProps> = ({
     week1Lead.length >= 3
       ? week1Lead.slice(0, 5)
       : activeItems
+          .filter((i) => i.campaignId !== "mkt_camp_launch_week")
           .slice()
           .sort((a, b) => String(a.plannedDate || "9999").localeCompare(String(b.plannedDate || "9999")))
           .slice(0, 5);
 
-  const reviewQueue = activeItems.filter((i) => i.status === "in_review");
   const statusCounts = summary?.statusCounts || {};
   const approvedCount =
     (statusCounts.approved || 0) +
@@ -183,7 +191,7 @@ export const MarketingOverviewView: React.FC<MarketingOverviewViewProps> = ({
             className="px-3.5 py-2 text-xs font-semibold rounded-lg border border-theme-main bg-theme-card text-theme-main hover:bg-theme-elevated flex items-center gap-1.5 cursor-pointer transition-colors"
           >
             <Grid className="w-3.5 h-3.5" />
-            <span>20-Post Contact Sheet</span>
+            <span>Contact Sheet Preview</span>
           </button>
           {canMutate && (
             <button
@@ -197,6 +205,70 @@ export const MarketingOverviewView: React.FC<MarketingOverviewViewProps> = ({
           )}
         </div>
       </div>
+
+      {/* 7-Day KeedoHub Launch Campaign — 7 Distinct Design Vibes */}
+      {launchItems.length > 0 && (
+        <section className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <p className="text-[10px] font-mono uppercase tracking-[0.16em] text-[#FF1E1E] font-bold">
+                1-Week Launch Campaign · 7 Design Vibes
+              </p>
+              <h3 className="text-base sm:text-lg font-extrabold tracking-tight text-theme-main mt-0.5">
+                KeedoHub Official Launch Pack (Day 1 – Day 7)
+              </h3>
+              <p className="text-xs text-theme-muted mt-0.5">
+                Seven distinct visual compositions introducing KeedoHub — click any launch day to edit copy, swap theme, or export PNG.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigateTab("kits")}
+              className="text-xs font-semibold text-theme-main hover:text-[#FF1E1E] flex items-center gap-1 cursor-pointer shrink-0 transition-colors"
+            >
+              <span>Inspect Launch Kit</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7 gap-3">
+            {launchItems.map((item, idx) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => onOpenWorkshop(item.id)}
+                className="group text-left bg-theme-card border border-theme-main rounded-xl overflow-hidden hover:border-[#FF1E1E]/70 transition-colors cursor-pointer flex flex-col min-w-0"
+              >
+                <div className="relative aspect-square w-full overflow-hidden bg-[#080808]">
+                  <AuthMarketingImg
+                    itemId={item.id}
+                    format="fb_feed_1x1"
+                    cacheKey={`${item.updatedAt}_${item.headline}_${item.cta}_lv1`}
+                    alt={item.title}
+                    className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
+                  />
+                </div>
+                <div className="p-2.5 space-y-1 flex-1 flex flex-col justify-between min-w-0">
+                  <div>
+                    <div className="flex items-center justify-between gap-1 text-[10px] font-mono uppercase tracking-wider text-[#FF1E1E] font-bold">
+                      <span>Day {idx + 1}</span>
+                      <span className="text-theme-muted truncate font-normal">
+                        {FAMILY_CODE[item.compositionSignature?.designFamily || "culture_editorial"]}
+                      </span>
+                    </div>
+                    <h4 className="text-[11px] font-bold text-theme-main mt-1 line-clamp-2 leading-snug">
+                      {item.headline}
+                    </h4>
+                  </div>
+                  <p className="text-[10px] text-theme-muted pt-1 border-t border-theme-main/60 truncate">
+                    {item.compositionSignature?.compositionArchetype?.replace(/_/g, " ")}
+                  </p>
+                </div>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* 5-Day Editorial Rhythm — Live Rendered Slate */}
       <section className="space-y-4">
@@ -221,9 +293,9 @@ export const MarketingOverviewView: React.FC<MarketingOverviewViewProps> = ({
 
         {thisWeekItems.length === 0 ? (
           <div className="border border-dashed border-theme-main rounded-xl p-8 text-center space-y-3 bg-theme-card">
-            <p className="text-sm font-semibold text-theme-main">No starter posts loaded yet</p>
+            <p className="text-sm font-semibold text-theme-main">No campaign posts loaded yet</p>
             <p className="text-xs text-theme-muted max-w-md mx-auto">
-              Load the 4-week starter programme (4 campaigns, 6 marketing kits, 20 distinct creative posts).
+              Load the KeedoHub 7-day Launch Campaign and 4-week starter editorial schedule.
             </p>
             {canMutate && (
               <button
@@ -233,7 +305,7 @@ export const MarketingOverviewView: React.FC<MarketingOverviewViewProps> = ({
                 className="px-4 py-2 text-xs font-bold rounded-lg bg-[#FF1E1E] text-white hover:bg-[#e01818] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${seeding ? "animate-spin" : ""}`} />
-                <span>Load 4-Week Starter Programme</span>
+                <span>Load Launch &amp; Starter Packs</span>
               </button>
             )}
           </div>
@@ -282,7 +354,7 @@ export const MarketingOverviewView: React.FC<MarketingOverviewViewProps> = ({
           <div className="bg-theme-card border border-theme-main rounded-xl p-5 space-y-4">
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-base font-extrabold tracking-tight text-theme-main">
-                Four-Week Starter Campaigns
+                Active Campaigns
               </h3>
               <button
                 type="button"
@@ -389,28 +461,28 @@ export const MarketingOverviewView: React.FC<MarketingOverviewViewProps> = ({
           </div>
         </div>
 
-        {/* Honest Phase Scope & Manual-First Safeguard */}
+        {/* Studio Workflow & Manual Export Guardrail */}
         <div className="xl:col-span-5 space-y-5">
           <div className="bg-theme-card border border-theme-main rounded-xl p-5 space-y-4">
             <div>
               <p className="text-[10px] font-mono uppercase tracking-[0.14em] text-[#FF1E1E]">
-                Phase 1 Posture · Human-Led
+                Publishing Mode · Manual Export
               </p>
               <h3 className="text-sm font-bold text-theme-main mt-1">
-                Internal Production & Export Only
+                Creative Production &amp; Export Desk
               </h3>
               <p className="text-xs text-theme-muted mt-1 leading-relaxed">
-                Human-led internal planning, creative production, review, and manual export only — no automatic posting or unverified external analytics.
+                Approve visuals, download PNGs, and post on your schedule — KeedoHub never auto-posts or displays unverified social stats.
               </p>
             </div>
 
             <div className="space-y-3 pt-2 border-t border-theme-main/60">
               <div>
                 <p className="text-[11px] font-bold text-theme-main">
-                  Active in Phase 1{roadmapPosture?.phase1Status ? ` (${roadmapPosture.phase1Status})` : ""}
+                  Ready Now
                 </p>
                 <ul className="mt-1.5 space-y-1 text-[11px] text-theme-muted">
-                  {PHASE_1_DELIVERED_ITEMS.map((line, idx) => (
+                  {STUDIO_INCLUDED_ITEMS.map((line, idx) => (
                     <li key={idx} className="flex items-start gap-2">
                       <span className="w-1 h-1 rounded-full bg-emerald-500 mt-1.5 shrink-0" />
                       <span>{line}</span>
@@ -420,7 +492,7 @@ export const MarketingOverviewView: React.FC<MarketingOverviewViewProps> = ({
               </div>
 
               <div>
-                <p className="text-[11px] font-bold text-theme-main">Deferred to Phase 2 (Publishing)</p>
+                <p className="text-[11px] font-bold text-theme-main">Upcoming Social Connections</p>
                 {roadmapPosture?.phase2Publishing?.note && (
                   <p className="text-[11px] text-theme-muted mt-1 leading-relaxed">
                     {roadmapPosture.phase2Publishing.note}
@@ -437,7 +509,7 @@ export const MarketingOverviewView: React.FC<MarketingOverviewViewProps> = ({
               </div>
 
               <div>
-                <p className="text-[11px] font-bold text-theme-main">Deferred to Phase 3 (Search & Growth)</p>
+                <p className="text-[11px] font-bold text-theme-main">Upcoming Search &amp; Analytics</p>
                 {roadmapPosture?.phase3SearchAndGrowth?.note && (
                   <p className="text-[11px] text-theme-muted mt-1 leading-relaxed">
                     {roadmapPosture.phase3SearchAndGrowth.note}
@@ -460,7 +532,7 @@ export const MarketingOverviewView: React.FC<MarketingOverviewViewProps> = ({
                 onClick={() => onNavigateTab("seo")}
                 className="text-xs font-semibold text-theme-main hover:text-[#FF1E1E] inline-flex items-center gap-1 cursor-pointer"
               >
-                <span>Open Existing SEO Audit</span>
+                <span>Open Site SEO Audit</span>
                 <ArrowRight className="w-3.5 h-3.5" />
               </button>
               <span className="text-theme-muted">·</span>
@@ -469,7 +541,7 @@ export const MarketingOverviewView: React.FC<MarketingOverviewViewProps> = ({
                 onClick={() => onNavigateTab("library")}
                 className="text-xs font-semibold text-theme-main hover:text-[#FF1E1E] inline-flex items-center gap-1 cursor-pointer"
               >
-                <span>9-Pillar Idea Bank</span>
+                <span>Browse Idea Bank</span>
                 <ArrowRight className="w-3.5 h-3.5" />
               </button>
             </div>

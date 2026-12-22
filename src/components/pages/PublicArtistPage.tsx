@@ -57,7 +57,17 @@ interface PublicArtistPayload {
   subgenre?: string;
   location?: string;
   bio?: string;
+  tagline?: string;
   visualMood?: string;
+  highlights?: string[];
+  pressCoverage?: Array<{
+    id?: string;
+    publication: string;
+    headline: string;
+    date?: string;
+    quote?: string;
+    url?: string;
+  }>;
   socialLinks: Record<string, string>;
   streamingLinks: Record<string, string>;
   website?: string;
@@ -730,6 +740,72 @@ export const PublicArtistPage: React.FC<{
                           className="inline-flex items-center gap-1 text-[11px] font-bold text-red-400 hover:underline"
                         >
                           Read More <ArrowUpRight className="w-3 h-3" />
+                        </a>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* Verified Highlights & Press Clippings */}
+      {((artist.highlights && artist.highlights.length > 0) ||
+        (artist.pressCoverage && artist.pressCoverage.length > 0)) && (
+        <section className="grid grid-cols-1 md:grid-cols-2 gap-5">
+          {artist.highlights && artist.highlights.length > 0 && (
+            <div className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-5 space-y-3">
+              <div className="flex items-center gap-2 text-sm font-bold text-[var(--bento-text)]">
+                <BookOpen className="w-4 h-4 text-red-400" />
+                <span>Career Highlights</span>
+              </div>
+              <ul className="space-y-2 text-xs text-[var(--bento-muted)]">
+                {artist.highlights.map((item, idx) => (
+                  <li key={idx} className="flex items-start gap-2.5">
+                    <span className="font-mono text-[10px] font-bold text-red-400 tabular-nums shrink-0 mt-0.5">
+                      {String(idx + 1).padStart(2, "0")}
+                    </span>
+                    <span className="text-[var(--bento-text)] leading-relaxed">{item}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {artist.pressCoverage && artist.pressCoverage.length > 0 && (
+            <div className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-5 space-y-3">
+              <div className="flex items-center gap-2 text-sm font-bold text-[var(--bento-text)]">
+                <Mic2 className="w-4 h-4 text-red-400" />
+                <span>Selected Press</span>
+              </div>
+              <div className="space-y-2.5">
+                {artist.pressCoverage.map((mention, idx) => {
+                  const pressHref = sanitizeSafeExternalUrl(mention.url);
+                  return (
+                    <div
+                      key={mention.id || idx}
+                      className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-3.5 space-y-1 text-xs"
+                    >
+                      <div className="flex items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-wider text-red-400 font-bold">
+                        <span>{mention.publication}</span>
+                        {mention.date && <span className="text-[var(--bento-subtle)]">{mention.date}</span>}
+                      </div>
+                      <p className="font-semibold text-[var(--bento-text)] leading-snug">
+                        {mention.quote ? `“${mention.quote}”` : mention.headline}
+                      </p>
+                      {mention.quote && (
+                        <p className="text-[11px] text-[var(--bento-muted)]">{mention.headline}</p>
+                      )}
+                      {pressHref && (
+                        <a
+                          href={pressHref}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 text-[11px] font-bold text-red-400 hover:underline"
+                        >
+                          Read Feature <ArrowUpRight className="w-3 h-3" />
                         </a>
                       )}
                     </div>

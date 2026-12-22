@@ -565,7 +565,7 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({
                 const total = stats.totalWorkspaces || 1;
                 const percent = Math.round((numericCount / total) * 100);
                 const barColor = type === "artist" ? "bg-[var(--accent-color)]" : "bg-[var(--bento-subtle)]";
-                const label = type === "artist" ? "Artist OS" : "Historical Brand (Retired)";
+                const label = type === "artist" ? "Artist Workspace" : "Historical Brand (Retired)";
                 return (
                   <div key={type} className="space-y-1.5">
                     <div className="flex items-center justify-between text-xs">
