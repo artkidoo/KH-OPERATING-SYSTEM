@@ -140,7 +140,7 @@ describe("KEEDOHUB PHASE 2 — ARTIST PRODUCT & OPERATIONS TRANSFORMATION", () =
 
     const creativeDeptSrc = fs.readFileSync(path.resolve(process.cwd(), "src/components/workspace/CreativeDepartmentView.tsx"), "utf8");
     assert.ok(creativeDeptSrc.includes("ReleasesView"));
-    assert.ok(creativeDeptSrc.includes("PromotionDeliverablesView"));
+    assert.ok(creativeDeptSrc.includes("ArtistContentStudioView"));
     assert.ok(creativeDeptSrc.includes("ArtistOpportunitiesPanel"));
     assert.equal(creativeDeptSrc.includes("ArtistCreativeCatalogView"), false);
     assert.equal(creativeDeptSrc.includes("ArtistContentEngineView"), false);

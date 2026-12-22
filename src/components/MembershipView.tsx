@@ -828,7 +828,7 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--bento-text)]">
-                      Evergreen Content Engine Entitlements
+                      Artist Content Studio Entitlements
                     </h3>
                     <p className="text-[11px] text-[var(--bento-muted)]">
                       Synced directly with Admin approval and your current membership tier.

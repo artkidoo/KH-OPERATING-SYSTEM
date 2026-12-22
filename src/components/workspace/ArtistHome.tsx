@@ -522,9 +522,9 @@ export function ArtistHome({
         )}
       </section>
 
-      {/* 3. FOCUSED COMMAND STRIP (Evergreen Content Engine & Opportunity Highlight) */}
+      {/* 3. FOCUSED COMMAND STRIP (Artist Content Studio & Opportunity Highlight) */}
       <section aria-label="Workspace Command Center" className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {/* Card A: Evergreen Content Engine Shortcut */}
+        {/* Card A: Artist Content Studio Shortcut */}
         <div className="bento-card p-5 flex flex-col justify-between gap-4">
           <div className="space-y-2">
             <div className="flex items-center gap-2.5">
@@ -536,26 +536,26 @@ export function ArtistHome({
               </p>
             </div>
             <h2 className="font-['Space_Grotesk'] text-base font-bold text-[var(--bento-text)]">
-              Evergreen Content Engine
+              Artist Content Studio
             </h2>
             <p className="text-xs text-[var(--bento-muted)] leading-relaxed">
               {catalogProducts.length === 0
-                ? "Year-round visual series and catalog systems managed by KeedoHub."
+                ? "Permanent artist content collections, templates, and studio systems managed by KeedoHub."
                 : (() => {
                     const unlocked = catalogProducts.filter((p) => (p as any).accessState === "available").length;
                     const upgrade = catalogProducts.filter((p) => (p as any).accessState === "upgrade_required").length;
-                    if (unlocked > 0) return `${unlocked} year-round system${unlocked === 1 ? "" : "s"} unlocked for your workspace.`;
+                    if (unlocked > 0) return `${unlocked} permanent content system${unlocked === 1 ? "" : "s"} unlocked for your workspace.`;
                     if (upgrade > 0) return `Approved — ${upgrade} system${upgrade === 1 ? "" : "s"} available with Pro.`;
-                    return "Locked until enabled for this workspace by KeedoHub Admin.";
+                    return "Preview collections now — exports unlock when enabled by KeedoHub Admin.";
                   })()}
             </p>
           </div>
           <button
             type="button"
-            onClick={() => handleNavigateTarget("promotion-deliverables")}
+            onClick={() => handleNavigateTarget("content-studio")}
             className="w-full inline-flex items-center justify-between rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] hover:border-[var(--accent-border)] px-3.5 py-2.5 text-xs font-bold text-[var(--bento-text)] cursor-pointer transition-colors"
           >
-            <span>Open Content Engine</span>
+            <span>Open Content Studio</span>
             <ArrowRight className="w-3.5 h-3.5 shrink-0" />
           </button>
         </div>

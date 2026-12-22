@@ -120,14 +120,15 @@ export function MyWorkView({
     };
   }, [activeWorkspace?.id, creativeRequests.length, projects.length]);
 
-  // Strict ownership: exclude release-owned jobs/requests/projects and evergreen review duplicates.
-  // Release work belongs inside its Release workspace; Evergreen reviews belong inside Content Engine.
+  // Strict ownership: exclude release-owned jobs/requests/projects and Content Studio review duplicates.
+  // Release work belongs inside its Release workspace; permanent studio work belongs inside Artist Content Studio.
   const nonReleaseJobs = useMemo(
     () =>
       allJobs.filter(
         (j: any) =>
           !j.releaseId &&
           !j.metadata?.evergreenEngine &&
+          !j.metadata?.contentStudio &&
           j.metadata?.source !== "release_campaign_kit"
       ),
     [allJobs]

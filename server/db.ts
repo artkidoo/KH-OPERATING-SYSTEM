@@ -61,6 +61,10 @@ import type {
   SeoPlatformConfig,
   KhSessionCharacterRecord,
   KhSessionEpisodeRecord,
+  MarketingCampaignRecord,
+  MarketingContentItemRecord,
+  MarketingKitRecord,
+  ArtistContentStudioSavedItem,
   KhSessionHostConfig,
   HomepageExperienceState,
   HomepageVariantConfig,
@@ -3044,6 +3048,10 @@ export interface DatabaseSchema {
   kh_session_episodes: KhSessionEpisodeRecord[];
   kh_session_characters: KhSessionCharacterRecord[];
   collaboration_requests: CollaborationRequestRecord[];
+  marketing_campaigns: MarketingCampaignRecord[];
+  marketing_kits: MarketingKitRecord[];
+  marketing_content_items: MarketingContentItemRecord[];
+  artist_content_studio_items: ArtistContentStudioSavedItem[];
   platform_settings: PlatformSettingsRecord;
 }
 
@@ -13705,6 +13713,224 @@ export class Database {
     Object.assign(rec, updates, { updatedAt: new Date().toISOString() });
     this.persist();
     return rec;
+  }
+
+  // ---- KH / MARKETING (Internal Marketing Operating System — Phase 1) ----
+
+  public getMarketingCampaigns(): MarketingCampaignRecord[] {
+    return Array.isArray(this.data.marketing_campaigns)
+      ? [...this.data.marketing_campaigns].sort((a, b) => (a.startDate || a.createdAt).localeCompare(b.startDate || b.createdAt))
+      : [];
+  }
+
+  public getMarketingCampaignById(id: string): MarketingCampaignRecord | undefined {
+    return (this.data.marketing_campaigns || []).find((c) => c.id === id);
+  }
+
+  public createMarketingCampaign(
+    input: Omit<MarketingCampaignRecord, "id" | "createdAt" | "updatedAt">
+  ): MarketingCampaignRecord {
+    if (!Array.isArray(this.data.marketing_campaigns)) this.data.marketing_campaigns = [];
+    const now = new Date().toISOString();
+    const record: MarketingCampaignRecord = {
+      id: "mkt_camp_" + crypto.randomUUID().replace(/-/g, "").slice(0, 10),
+      ...input,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.data.marketing_campaigns.unshift(record);
+    this.persist();
+    return record;
+  }
+
+  public updateMarketingCampaign(
+    id: string,
+    updates: Partial<Omit<MarketingCampaignRecord, "id" | "createdAt">>
+  ): MarketingCampaignRecord | undefined {
+    const rec = (this.data.marketing_campaigns || []).find((c) => c.id === id);
+    if (!rec) return undefined;
+    Object.assign(rec, updates, { updatedAt: new Date().toISOString() });
+    this.persist();
+    return rec;
+  }
+
+  public deleteMarketingCampaign(id: string): boolean {
+    if (!Array.isArray(this.data.marketing_campaigns)) return false;
+    const before = this.data.marketing_campaigns.length;
+    this.data.marketing_campaigns = this.data.marketing_campaigns.filter((c) => c.id !== id);
+    if (this.data.marketing_campaigns.length === before) return false;
+    this.persist();
+    return true;
+  }
+
+  public getMarketingKits(): MarketingKitRecord[] {
+    return Array.isArray(this.data.marketing_kits)
+      ? [...this.data.marketing_kits].sort((a, b) => (b.updatedAt || b.createdAt).localeCompare(a.updatedAt || a.createdAt))
+      : [];
+  }
+
+  public getMarketingKitById(id: string): MarketingKitRecord | undefined {
+    return (this.data.marketing_kits || []).find((k) => k.id === id);
+  }
+
+  public createMarketingKit(
+    input: Omit<MarketingKitRecord, "id" | "createdAt" | "updatedAt">
+  ): MarketingKitRecord {
+    if (!Array.isArray(this.data.marketing_kits)) this.data.marketing_kits = [];
+    const now = new Date().toISOString();
+    const record: MarketingKitRecord = {
+      id: "mkt_kit_" + crypto.randomUUID().replace(/-/g, "").slice(0, 10),
+      ...input,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.data.marketing_kits.unshift(record);
+    this.persist();
+    return record;
+  }
+
+  public updateMarketingKit(
+    id: string,
+    updates: Partial<Omit<MarketingKitRecord, "id" | "createdAt">>
+  ): MarketingKitRecord | undefined {
+    const rec = (this.data.marketing_kits || []).find((k) => k.id === id);
+    if (!rec) return undefined;
+    Object.assign(rec, updates, { updatedAt: new Date().toISOString() });
+    this.persist();
+    return rec;
+  }
+
+  public deleteMarketingKit(id: string): boolean {
+    if (!Array.isArray(this.data.marketing_kits)) return false;
+    const before = this.data.marketing_kits.length;
+    this.data.marketing_kits = this.data.marketing_kits.filter((k) => k.id !== id);
+    if (this.data.marketing_kits.length === before) return false;
+    this.persist();
+    return true;
+  }
+
+  public getMarketingContentItems(): MarketingContentItemRecord[] {
+    return Array.isArray(this.data.marketing_content_items)
+      ? [...this.data.marketing_content_items].sort((a, b) =>
+          (a.plannedDate || "9999-99-99").localeCompare(b.plannedDate || "9999-99-99") ||
+          (b.updatedAt || b.createdAt).localeCompare(a.updatedAt || a.createdAt)
+        )
+      : [];
+  }
+
+  public getMarketingContentItemById(id: string): MarketingContentItemRecord | undefined {
+    return (this.data.marketing_content_items || []).find((i) => i.id === id);
+  }
+
+  public createMarketingContentItem(
+    input: Omit<MarketingContentItemRecord, "id" | "createdAt" | "updatedAt">
+  ): MarketingContentItemRecord {
+    if (!Array.isArray(this.data.marketing_content_items)) this.data.marketing_content_items = [];
+    const now = new Date().toISOString();
+    const record: MarketingContentItemRecord = {
+      id: "mkt_item_" + crypto.randomUUID().replace(/-/g, "").slice(0, 10),
+      ...input,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.data.marketing_content_items.unshift(record);
+    this.persist();
+    return record;
+  }
+
+  public updateMarketingContentItem(
+    id: string,
+    updates: Partial<Omit<MarketingContentItemRecord, "id" | "createdAt">>
+  ): MarketingContentItemRecord | undefined {
+    const rec = (this.data.marketing_content_items || []).find((i) => i.id === id);
+    if (!rec) return undefined;
+    Object.assign(rec, updates, { updatedAt: new Date().toISOString() });
+    this.persist();
+    return rec;
+  }
+
+  public deleteMarketingContentItem(id: string): boolean {
+    if (!Array.isArray(this.data.marketing_content_items)) return false;
+    const before = this.data.marketing_content_items.length;
+    this.data.marketing_content_items = this.data.marketing_content_items.filter((i) => i.id !== id);
+    if (this.data.marketing_content_items.length === before) return false;
+    this.persist();
+    return true;
+  }
+
+  public seedMissingStarterMarketingData(starter: {
+    campaigns: MarketingCampaignRecord[];
+    kits: MarketingKitRecord[];
+    items: MarketingContentItemRecord[];
+  }): { addedCampaigns: number; addedKits: number; addedItems: number } {
+    if (!Array.isArray(this.data.marketing_campaigns)) this.data.marketing_campaigns = [];
+    if (!Array.isArray(this.data.marketing_kits)) this.data.marketing_kits = [];
+    if (!Array.isArray(this.data.marketing_content_items)) this.data.marketing_content_items = [];
+    let addedCampaigns = 0;
+    let addedKits = 0;
+    let addedItems = 0;
+    const campIds = new Set(this.data.marketing_campaigns.map((c) => c.id));
+    for (const c of starter.campaigns) {
+      if (!campIds.has(c.id)) {
+        this.data.marketing_campaigns.push(c);
+        addedCampaigns++;
+      }
+    }
+    const kitIds = new Set(this.data.marketing_kits.map((k) => k.id));
+    for (const k of starter.kits) {
+      if (!kitIds.has(k.id)) {
+        this.data.marketing_kits.push(k);
+        addedKits++;
+      }
+    }
+    const itemIds = new Set(this.data.marketing_content_items.map((i) => i.id));
+    for (const i of starter.items) {
+      if (!itemIds.has(i.id)) {
+        this.data.marketing_content_items.push(i);
+        addedItems++;
+      }
+    }
+    if (addedCampaigns || addedKits || addedItems) {
+      this.persist();
+    }
+    return { addedCampaigns, addedKits, addedItems };
+  }
+
+  public getArtistContentStudioItems(workspaceId: string): ArtistContentStudioSavedItem[] {
+    if (!Array.isArray(this.data.artist_content_studio_items)) return [];
+    return this.data.artist_content_studio_items
+      .filter((i) => i.workspaceId === workspaceId && i.ownership === "content_studio")
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  }
+
+  public createArtistContentStudioItem(
+    input: Omit<ArtistContentStudioSavedItem, "id" | "createdAt" | "updatedAt" | "ownership">
+  ): ArtistContentStudioSavedItem {
+    if (!Array.isArray(this.data.artist_content_studio_items)) {
+      this.data.artist_content_studio_items = [];
+    }
+    const now = new Date().toISOString();
+    const record: ArtistContentStudioSavedItem = {
+      ...input,
+      id: "acs_" + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4),
+      ownership: "content_studio",
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.data.artist_content_studio_items.unshift(record);
+    this.persist();
+    return record;
+  }
+
+  public deleteArtistContentStudioItem(workspaceId: string, id: string): boolean {
+    if (!Array.isArray(this.data.artist_content_studio_items)) return false;
+    const before = this.data.artist_content_studio_items.length;
+    this.data.artist_content_studio_items = this.data.artist_content_studio_items.filter(
+      (i) => !(i.id === id && i.workspaceId === workspaceId)
+    );
+    if (this.data.artist_content_studio_items.length === before) return false;
+    this.persist();
+    return true;
   }
 
   public getModerationReports(status?: ModerationReportRecord["status"]): ModerationReportRecord[] {

@@ -352,7 +352,7 @@ describe("Artist Workspace Transformation & Product Connection Fix", () => {
     assert.ok(!artistHomeSrc.includes("Recent Updates"));
     assert.ok(artistHomeSrc.includes("resolveCanonicalReleaseCover"));
     assert.ok(artistHomeSrc.includes("computeFactualReleaseReadiness"));
-    assert.ok(artistHomeSrc.includes("Evergreen Content Engine"));
+    assert.ok(artistHomeSrc.includes("Artist Content Studio"));
     assert.ok(artistHomeSrc.includes("Opportunity Highlight"));
     assert.ok(!artistHomeSrc.includes("Work Desk"));
 
@@ -370,11 +370,11 @@ describe("Artist Workspace Transformation & Product Connection Fix", () => {
     assert.ok(resourcesSrc.includes("grid-cols-2"));
 
     const vaultSrc = fs.readFileSync(
-      path.join(process.cwd(), "src/components/workspace/PromotionDeliverablesView.tsx"),
+      path.join(process.cwd(), "src/components/workspace/ArtistContentStudioView.tsx"),
       "utf8"
     );
-    assert.ok(vaultSrc.includes("Evergreen Content Engine"));
-    assert.ok(vaultSrc.includes("campaign_kit_deliverable"));
+    assert.ok(vaultSrc.includes("Artist Content Studio"));
+    assert.ok(vaultSrc.includes("api.contentStudio"));
 
     const releasesSrc = fs.readFileSync(
       path.join(process.cwd(), "src/components/workspace/ReleasesView.tsx"),

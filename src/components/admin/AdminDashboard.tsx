@@ -79,6 +79,7 @@ import { LifecycleCommandTab } from "./LifecycleCommandTab";
 import { AdminGrowthDiscoveryTab } from "./AdminGrowthDiscoveryTab";
 import { CultureGrowthStudio } from "./CultureGrowthStudio";
 import { AdminKhSessionsPanel } from "./AdminKhSessionsPanel";
+import { KhMarketingStudio, type KhMarketingSection } from "./marketing/KhMarketingStudio";
 import { ProductionCenter } from "../ProductionCenter";
 import { hasAdminAccess, hasFullAdminAccess, getEffectiveAdminRole } from "../../utils/adminAccess";
 import { OpsConsole, OpsSection } from "./OpsConsole";
@@ -113,6 +114,12 @@ export type AdminSubTab =
   | "culture-community"
   | "public-site"
   | "culture-promotions"
+  | "marketing-overview"
+  | "marketing-calendar"
+  | "marketing-kits"
+  | "marketing-workshop"
+  | "marketing-library"
+  | "marketing-seo"
   | "diagnostics";
 
 export type AdminDomainId =
@@ -120,6 +127,7 @@ export type AdminDomainId =
   | "artists"
   | "production"
   | "culture"
+  | "marketing"
   | "finance-settings";
 
 const SUB_TAB_PATH: Record<AdminSubTab, string> = {
@@ -162,6 +170,12 @@ const SUB_TAB_PATH: Record<AdminSubTab, string> = {
   "culture-community": "community",
   "public-site": "public-site",
   "culture-promotions": "promotions",
+  "marketing-overview": "marketing",
+  "marketing-calendar": "marketing-calendar",
+  "marketing-kits": "marketing-kits",
+  "marketing-workshop": "marketing-workshop",
+  "marketing-library": "marketing-library",
+  "marketing-seo": "marketing-seo",
   diagnostics: "diagnostics",
 };
 
@@ -630,6 +644,57 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         ],
       },
       {
+        id: "marketing",
+        label: "KH / MARKETING",
+        icon: <Sparkles className="w-4 h-4" />,
+        summary: "Internal marketing calendar, campaign kits, creative workshop, content library, and SEO",
+        defaultTab: "marketing-overview",
+        items: [
+          {
+            id: "marketing-overview",
+            label: "Overview",
+            shortLabel: "Overview",
+            icon: <LayoutDashboard className="w-3.5 h-3.5" />,
+            description: "Weekly editorial slate, status counts, creative family balance, and Phase 1 posture",
+          },
+          {
+            id: "marketing-calendar",
+            label: "Content Calendar",
+            shortLabel: "Calendar",
+            icon: <Clock className="w-3.5 h-3.5" />,
+            description: "Week and Month planning with drag-and-drop rescheduling and franchise filters",
+          },
+          {
+            id: "marketing-kits",
+            label: "Marketing Kits",
+            shortLabel: "Kits",
+            icon: <Layers className="w-3.5 h-3.5" />,
+            description: "Coordinated multi-asset campaign kits linking posts, stories, carousels, and reels",
+          },
+          {
+            id: "marketing-workshop",
+            label: "Creative Workshop",
+            shortLabel: "Workshop",
+            icon: <Wand2 className="w-3.5 h-3.5" />,
+            description: "Live PNG preview, WhatsApp Status safe zones, anti-repetition alerts, and approvals",
+          },
+          {
+            id: "marketing-library",
+            label: "Content Library",
+            shortLabel: "Library",
+            icon: <FolderOpen className="w-3.5 h-3.5" />,
+            description: "All campaign posts, 9-pillar starter Idea Bank, and 5×4 contact sheet viewer",
+          },
+          {
+            id: "marketing-seo",
+            label: "SEO & Discovery",
+            shortLabel: "SEO",
+            icon: <Globe className="w-3.5 h-3.5" />,
+            description: "Platform meta audit, sitemap, and robots.txt controls connected to existing SEO engine",
+          },
+        ],
+      },
+      {
         id: "finance-settings",
         label: "Finance & Settings",
         icon: <Settings className="w-4 h-4" />,
@@ -727,6 +792,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       ].includes(safeSubTab)
     ) {
       return visibleDomains.find((h) => h.id === "culture") || visibleDomains[0];
+    }
+    if (
+      [
+        "marketing-overview",
+        "marketing-calendar",
+        "marketing-kits",
+        "marketing-workshop",
+        "marketing-library",
+        "marketing-seo",
+      ].includes(safeSubTab)
+    ) {
+      return visibleDomains.find((h) => h.id === "marketing") || visibleDomains[0];
     }
     if (
       [
@@ -1864,6 +1941,22 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   />
                 )}
               </div>
+            )}
+
+            {/* 4B. KH / MARKETING OPERATING SYSTEM */}
+            {activeDomain.id === "marketing" && (
+              <KhMarketingStudio
+                section={
+                  (safeSubTab.startsWith("marketing-")
+                    ? safeSubTab.replace("marketing-", "")
+                    : "overview") as KhMarketingSection
+                }
+                onChangeSection={(nextSection) =>
+                  navigateAdmin(`marketing-${nextSection}` as AdminSubTab)
+                }
+                currentUserRole={effectiveRole}
+                onRefreshStats={fetchOverviewStats}
+              />
             )}
 
             {/* 5. FINANCE & SETTINGS DESTINATION */}

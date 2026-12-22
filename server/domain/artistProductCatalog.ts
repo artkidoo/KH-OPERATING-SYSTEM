@@ -51,10 +51,10 @@ export interface ArtistSelfServeToolItem {
 export const MASTER_SELF_SERVE_TOOLS: ArtistSelfServeToolItem[] = [
   {
     id: "tool-release-campaign-kit",
-    title: "30-Day Release Kit & 10-Post 1080×1080 Promo Suite",
+    title: "30-Day Release Campaign Kit",
     category: "Release Rollout",
     description:
-      "Every active release includes your 19-deliverable rollout calendar, 1080×1080 social pack, captions, and MP4 reels in Creative & Rollout.",
+      "Every active release includes your release-specific rollout deliverables, captions, and MP4 reels inside the Release Launch Room. Permanent artist templates live in Artist Content Studio.",
     accessType: "included_in_membership",
     accessLabel: "Included in Releases",
     destinationSection: "releases",
@@ -83,9 +83,9 @@ export const MASTER_SELF_SERVE_TOOLS: ArtistSelfServeToolItem[] = [
 ];
 
 /**
- * 8 Evergreen Content Engine Products — year-round creative & career systems
+ * 8 Artist Content Studio Systems — permanent year-round creative systems
  * designed for active artists BETWEEN and OUTSIDE release cycles (distinct from
- * release-specific 30-day rollout kits and 10-post promo packs).
+ * release-specific rollout kits inside Releases).
  */
 export const MASTER_CREATIVE_CATALOG_ITEMS: ArtistCreativeProductItem[] = [
   {
@@ -99,11 +99,11 @@ export const MASTER_CREATIVE_CATALOG_ITEMS: ArtistCreativeProductItem[] = [
       "Cohesive visual identity kit matched to your Artist DNA so every non-release studio diary, portrait, or announcement looks unmistakably yours.",
     published: true,
     recommendedStage: "evergreen",
-    requestType: "Evergreen Content",
+    requestType: "Artist Content Studio",
     serviceName: "Signature Visual World & Grid System",
     accessType: "studio_service",
     actionMode: "commission",
-    destinationSection: "promotion-deliverables",
+    destinationSection: "content-studio",
   },
   {
     id: "evergreen-shortform-series",
@@ -116,11 +116,11 @@ export const MASTER_CREATIVE_CATALOG_ITEMS: ArtistCreativeProductItem[] = [
       "Repeatable weekly series formats (studio breakdowns, acoustic flips, storytellers) so you publish consistently even between singles.",
     published: true,
     recommendedStage: "evergreen",
-    requestType: "Evergreen Content",
+    requestType: "Artist Content Studio",
     serviceName: "Recurring Short-Form Video Series Formats",
     accessType: "studio_service",
     actionMode: "commission",
-    destinationSection: "promotion-deliverables",
+    destinationSection: "content-studio",
   },
   {
     id: "evergreen-catalog-revival",
@@ -133,11 +133,11 @@ export const MASTER_CREATIVE_CATALOG_ITEMS: ArtistCreativeProductItem[] = [
       "Repackage earlier songs, live gems, and fan favorites into fresh discovery moments year-round without waiting on a new drop.",
     published: true,
     recommendedStage: "evergreen",
-    requestType: "Evergreen Content",
+    requestType: "Artist Content Studio",
     serviceName: "Back-Catalog Revival & Throwback Engine",
     accessType: "studio_service",
     actionMode: "commission",
-    destinationSection: "promotion-deliverables",
+    destinationSection: "content-studio",
   },
   {
     id: "evergreen-live-tour-kit",
@@ -154,7 +154,7 @@ export const MASTER_CREATIVE_CATALOG_ITEMS: ArtistCreativeProductItem[] = [
     serviceName: "Live Set, Residency & Tour Visual Suite",
     accessType: "studio_service",
     actionMode: "commission",
-    destinationSection: "promotion-deliverables",
+    destinationSection: "content-studio",
   },
   {
     id: "evergreen-fan-club-drops",
@@ -167,15 +167,15 @@ export const MASTER_CREATIVE_CATALOG_ITEMS: ArtistCreativeProductItem[] = [
       "Always-on superfan engagement kits built for IG Broadcast Channels, WhatsApp communities, Discord, and mailing list check-ins.",
     published: true,
     recommendedStage: "evergreen",
-    requestType: "Evergreen Content",
+    requestType: "Artist Content Studio",
     serviceName: "Fan Community, Broadcast & SMS Drop Series",
     accessType: "studio_service",
     actionMode: "commission",
-    destinationSection: "promotion-deliverables",
+    destinationSection: "content-studio",
   },
   {
     id: "evergreen-dsp-storefront-refresh",
-    title: "Evergreen DSP Profile & Channel Art Refresh",
+    title: "DSP Profile & Channel Art Refresh",
     category: "release_artwork",
     deliverableFormat: "Spotify Artist Header + Apple Music + YouTube Channel Banner",
     tierAccess: "free",
@@ -185,10 +185,10 @@ export const MASTER_CREATIVE_CATALOG_ITEMS: ArtistCreativeProductItem[] = [
     published: true,
     recommendedStage: "evergreen",
     requestType: "DSP Storefront Refresh",
-    serviceName: "Evergreen DSP Profile & Channel Art Refresh",
+    serviceName: "DSP Profile & Channel Art Refresh",
     accessType: "studio_service",
     actionMode: "commission",
-    destinationSection: "promotion-deliverables",
+    destinationSection: "content-studio",
   },
   {
     id: "evergreen-sync-brand-lookbook",
@@ -205,7 +205,7 @@ export const MASTER_CREATIVE_CATALOG_ITEMS: ArtistCreativeProductItem[] = [
     serviceName: "Sync, Brand & Talent Buyer Showcase Deck",
     accessType: "studio_service",
     actionMode: "commission",
-    destinationSection: "promotion-deliverables",
+    destinationSection: "content-studio",
   },
   {
     id: "evergreen-story-press-moments",
@@ -218,11 +218,11 @@ export const MASTER_CREATIVE_CATALOG_ITEMS: ArtistCreativeProductItem[] = [
       "Highlight songwriting roots, city scenes, creative process, and verified career moments to fuel year-round storytelling.",
     published: true,
     recommendedStage: "evergreen",
-    requestType: "Evergreen Content",
+    requestType: "Artist Content Studio",
     serviceName: "Always-On Artist Story & Press Portrait Kit",
     accessType: "studio_service",
     actionMode: "commission",
-    destinationSection: "promotion-deliverables",
+    destinationSection: "content-studio",
   },
 ];
 
@@ -286,7 +286,7 @@ export function resolveArtistCreativeCatalog(
           ["release_artwork", "motion_visual", "social_promo", "press_media"].includes(raw.category)
             ? raw.category
             : "social_promo",
-        deliverableFormat: String(raw.deliverableFormat || "Evergreen Content Package").trim(),
+        deliverableFormat: String(raw.deliverableFormat || "Artist Content Studio System").trim(),
         tierAccess: raw.tierAccess === "pro" ? "pro" : "free",
         estimatedTurnaround: String(raw.estimatedTurnaround || "3–5 days").trim(),
         description: String(raw.description || "").trim(),
@@ -297,7 +297,7 @@ export function resolveArtistCreativeCatalog(
         linkedReleaseTab: raw.linkedReleaseTab || "creative",
         accessType: raw.accessType || "studio_service",
         actionMode: raw.actionMode || "commission",
-        destinationSection: raw.destinationSection || "promotion-deliverables",
+        destinationSection: raw.destinationSection || "content-studio",
       });
     }
   }
@@ -376,8 +376,8 @@ export function evaluateEvergreenProductAccess(params: {
       eligibleForPlan: planEligible,
       accessState: "locked_admin_approval",
       accessReason: isRevoked
-        ? "This Evergreen Content Engine item is currently disabled for your workspace."
-        : "Evergreen Content Engine access has not yet been enabled for this workspace by KeedoHub Admin.",
+        ? "This Artist Content Studio item is currently disabled for your workspace."
+        : "Artist Content Studio access has not yet been enabled for this workspace by KeedoHub Admin.",
       accessType: product.accessType === "included_in_membership" ? "included_in_membership" : "studio_service",
       actionMode: "locked",
       accessLabel: "Pending Admin Approval",
@@ -390,7 +390,7 @@ export function evaluateEvergreenProductAccess(params: {
       planEligible: false,
       eligibleForPlan: false,
       accessState: "upgrade_required",
-      accessReason: "Approved for your workspace. Upgrade to Pro to unlock this Evergreen Content Engine product.",
+      accessReason: "Approved for your workspace. Upgrade to Pro to unlock this Artist Content Studio item.",
       accessType: "paid_product",
       actionMode: "upgrade",
       accessLabel: "Upgrade to Pro",
@@ -425,7 +425,7 @@ export function evaluateEvergreenProductAccess(params: {
 /**
  * Canonical ownership predicate: returns true if an asset record belongs
  * exclusively to a music release (and must NOT appear in non-release Library
- * or Evergreen Content Engine galleries).
+ * or Artist Content Studio galleries).
  */
 export function isReleaseOwnedAsset(asset: any): boolean {
   if (!asset || typeof asset !== "object") return false;

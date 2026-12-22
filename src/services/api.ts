@@ -1464,6 +1464,13 @@ export const api = {
       );
     },
 
+    attachDemoSampleAudio: async (workspaceId: string, releaseId: string) => {
+      return request<{ asset: Asset; release: Release; track?: NonNullable<Release["tracks"]>[number] }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/releases/${encodeURIComponent(releaseId)}/audio/demo-sample`,
+        { method: "POST" }
+      );
+    },
+
     getCampaignKit: async (workspaceId: string, releaseId: string) => {
       return request<{
         success: boolean;
@@ -1512,7 +1519,7 @@ export const api = {
       workspaceId: string,
       releaseId: string,
       deliverableKey: string,
-      format: "txt" | "json" | "png" | "mp4" = "txt",
+      format: "pdf" | "txt" | "json" | "png" | "mp4" = "pdf",
       variantId?: string,
       overrides?: {
         themeMode?: "dna" | "obsidian" | "ivory";
@@ -1538,7 +1545,7 @@ export const api = {
       workspaceId: string,
       releaseId: string,
       deliverableKey: string,
-      format: "txt" | "json" | "png" | "mp4" = "txt",
+      format: "pdf" | "txt" | "json" | "png" | "mp4" = "pdf",
       variantId?: string,
       overrides?: {
         themeMode?: "dna" | "obsidian" | "ivory";
@@ -1558,7 +1565,16 @@ export const api = {
       if (overrides?.releaseDate) qs.set("releaseDate", overrides.releaseDate);
       if (overrides?.cta) qs.set("cta", overrides.cta);
       const url = `/api/workspaces/${encodeURIComponent(workspaceId)}/releases/${encodeURIComponent(releaseId)}/campaign-kit/${encodeURIComponent(deliverableKey)}/export?${qs.toString()}`;
-      const ext = format === "png" ? "png" : format === "json" ? "json" : format === "mp4" ? "mp4" : "txt";
+      const ext =
+        format === "png"
+          ? "png"
+          : format === "json"
+          ? "json"
+          : format === "mp4"
+          ? "mp4"
+          : format === "pdf"
+          ? "pdf"
+          : "txt";
       const filename = variantId ? `${releaseId}_${deliverableKey}_${variantId}.${ext}` : `${releaseId}_${deliverableKey}.${ext}`;
       await downloadAuthorizedFile(url, filename);
     },
@@ -2846,13 +2862,22 @@ export const api = {
       downloadExport: async (
         releaseId: string,
         deliverableKey: string,
-        format: "txt" | "json" | "png" | "mp4" = "txt",
+        format: "pdf" | "txt" | "json" | "png" | "mp4" = "pdf",
         variantId?: string
       ) => {
         const qs = new URLSearchParams({ format });
         if (variantId) qs.set("variantId", variantId);
         const url = `/api/admin/production/campaigns/${encodeURIComponent(releaseId)}/deliverables/${encodeURIComponent(deliverableKey)}/export?${qs.toString()}`;
-        const ext = format === "png" ? "png" : format === "json" ? "json" : format === "mp4" ? "mp4" : "txt";
+        const ext =
+          format === "png"
+            ? "png"
+            : format === "json"
+            ? "json"
+            : format === "mp4"
+            ? "mp4"
+            : format === "pdf"
+            ? "pdf"
+            : "txt";
         await downloadAuthorizedFile(url, `${releaseId}_${deliverableKey}_studio.${ext}`);
       },
       updatePromoPackDetails: async (releaseId: string, details: PromoPackDetails) => {
@@ -7471,6 +7496,440 @@ export const api = {
       return request<{ success: boolean; character: import("../types").KhSessionCharacterRecord }>(
         `/api/admin/culture/sessions/characters/${encodeURIComponent(characterId)}/revoke`,
         { method: "POST", body: JSON.stringify({ note }) }
+      );
+    },
+  },
+
+  khMarketing: {
+    getOverview: async () => {
+      return request<{
+        success: boolean;
+        summary: {
+          totalCampaigns: number;
+          activeCampaigns: number;
+          totalKits: number;
+          activeKits: number;
+          totalItems: number;
+          activeItems: number;
+          statusCounts: Record<string, number>;
+          franchiseCounts: Record<string, number>;
+          familyCounts: Record<string, number>;
+          similarityAlertsCount: number;
+        };
+        campaigns: import("../types").MarketingCampaignRecord[];
+        kits: import("../types").MarketingKitRecord[];
+        upcomingItems: import("../types").MarketingContentItemRecord[];
+        similarityAlerts: Array<{
+          itemId: string;
+          title: string;
+          warnings: import("../types").MarketingSimilarityWarning[];
+        }>;
+        taxonomy: {
+          franchises: Array<{
+            id: import("../types").MarketingEditorialFranchise;
+            dayName: string;
+            shortLabel: string;
+            label: string;
+            tagline: string;
+            purpose: string;
+            defaultTime: string;
+            recommendedFamilies: import("../types").MarketingDesignFamilyId[];
+            recommendedObjective: import("../types").MarketingContentObjective;
+          }>;
+          pillars: Array<{
+            id: import("../types").MarketingContentPillar;
+            label: string;
+            description: string;
+          }>;
+          designFamilies: Array<{
+            id: import("../types").MarketingDesignFamilyId;
+            code: string;
+            label: string;
+            vibe: string;
+            paletteNotes: string;
+            bestFor: string[];
+          }>;
+          archetypes: Array<{
+            id: import("../types").MarketingCompositionArchetype;
+            label: string;
+            family: import("../types").MarketingDesignFamilyId;
+            summary: string;
+            defaultSignature: import("../types").MarketingCompositionSignature;
+          }>;
+          formats: Record<
+            import("../types").MarketingPlatformFormat,
+            {
+              format: import("../types").MarketingPlatformFormat;
+              platformLabel: string;
+              ratio: string;
+              width: number;
+              height: number;
+              safeTop: number;
+              safeBottom: number;
+              safeLeft: number;
+              safeRight: number;
+              notes: string;
+              locked?: boolean;
+            }
+          >;
+          ideaBank: import("../types").MarketingIdeaBankItem[];
+        };
+        roadmapPosture: {
+          phase1Status: string;
+          phase2Publishing: {
+            status: string;
+            note: string;
+            capabilities: string[];
+          };
+          phase3SearchAndGrowth: {
+            status: string;
+            note: string;
+            capabilities: string[];
+          };
+        };
+      }>("/api/admin/marketing/overview");
+    },
+
+    listCampaigns: async () => {
+      return request<{ success: boolean; campaigns: import("../types").MarketingCampaignRecord[] }>(
+        "/api/admin/marketing/campaigns"
+      );
+    },
+
+    createCampaign: async (payload: Partial<import("../types").MarketingCampaignRecord>) => {
+      return request<{ success: boolean; campaign: import("../types").MarketingCampaignRecord }>(
+        "/api/admin/marketing/campaigns",
+        { method: "POST", body: JSON.stringify(payload) }
+      );
+    },
+
+    updateCampaign: async (id: string, payload: Partial<import("../types").MarketingCampaignRecord>) => {
+      return request<{ success: boolean; campaign: import("../types").MarketingCampaignRecord }>(
+        `/api/admin/marketing/campaigns/${encodeURIComponent(id)}`,
+        { method: "PATCH", body: JSON.stringify(payload) }
+      );
+    },
+
+    deleteCampaign: async (id: string) => {
+      return request<{ success: boolean }>(
+        `/api/admin/marketing/campaigns/${encodeURIComponent(id)}`,
+        { method: "DELETE" }
+      );
+    },
+
+    listKits: async () => {
+      return request<{ success: boolean; kits: import("../types").MarketingKitRecord[] }>(
+        "/api/admin/marketing/kits"
+      );
+    },
+
+    createKit: async (payload: Partial<import("../types").MarketingKitRecord>) => {
+      return request<{ success: boolean; kit: import("../types").MarketingKitRecord }>(
+        "/api/admin/marketing/kits",
+        { method: "POST", body: JSON.stringify(payload) }
+      );
+    },
+
+    updateKit: async (id: string, payload: Partial<import("../types").MarketingKitRecord>) => {
+      return request<{ success: boolean; kit: import("../types").MarketingKitRecord }>(
+        `/api/admin/marketing/kits/${encodeURIComponent(id)}`,
+        { method: "PATCH", body: JSON.stringify(payload) }
+      );
+    },
+
+    duplicateKit: async (id: string) => {
+      return request<{ success: boolean; kit: import("../types").MarketingKitRecord }>(
+        `/api/admin/marketing/kits/${encodeURIComponent(id)}/duplicate`,
+        { method: "POST" }
+      );
+    },
+
+    deleteKit: async (id: string) => {
+      return request<{ success: boolean }>(
+        `/api/admin/marketing/kits/${encodeURIComponent(id)}`,
+        { method: "DELETE" }
+      );
+    },
+
+    listItems: async (params?: Record<string, string>) => {
+      const qs = new URLSearchParams();
+      if (params) {
+        Object.entries(params).forEach(([k, v]) => {
+          if (v) qs.set(k, v);
+        });
+      }
+      const query = qs.toString() ? `?${qs.toString()}` : "";
+      return request<{
+        success: boolean;
+        items: import("../types").MarketingContentItemRecord[];
+        total: number;
+      }>(`/api/admin/marketing/items${query}`);
+    },
+
+    getItem: async (id: string) => {
+      return request<{
+        success: boolean;
+        item: import("../types").MarketingContentItemRecord;
+        similarityWarnings: import("../types").MarketingSimilarityWarning[];
+      }>(`/api/admin/marketing/items/${encodeURIComponent(id)}`);
+    },
+
+    createItem: async (payload: Partial<import("../types").MarketingContentItemRecord>) => {
+      return request<{
+        success: boolean;
+        item: import("../types").MarketingContentItemRecord;
+        similarityWarnings: import("../types").MarketingSimilarityWarning[];
+      }>("/api/admin/marketing/items", { method: "POST", body: JSON.stringify(payload) });
+    },
+
+    updateItem: async (id: string, payload: Partial<import("../types").MarketingContentItemRecord>) => {
+      return request<{
+        success: boolean;
+        item: import("../types").MarketingContentItemRecord;
+        similarityWarnings: import("../types").MarketingSimilarityWarning[];
+      }>(`/api/admin/marketing/items/${encodeURIComponent(id)}`, {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+      });
+    },
+
+    updateItemStatus: async (
+      id: string,
+      status: import("../types").MarketingContentStatus,
+      options?: { note?: string; plannedDate?: string }
+    ) => {
+      return request<{ success: boolean; item: import("../types").MarketingContentItemRecord }>(
+        `/api/admin/marketing/items/${encodeURIComponent(id)}/status`,
+        { method: "POST", body: JSON.stringify({ status, ...options }) }
+      );
+    },
+
+    duplicateItem: async (id: string) => {
+      return request<{ success: boolean; item: import("../types").MarketingContentItemRecord }>(
+        `/api/admin/marketing/items/${encodeURIComponent(id)}/duplicate`,
+        { method: "POST" }
+      );
+    },
+
+    deleteItem: async (id: string) => {
+      return request<{ success: boolean }>(
+        `/api/admin/marketing/items/${encodeURIComponent(id)}`,
+        { method: "DELETE" }
+      );
+    },
+
+    checkSimilarity: async (
+      compositionSignature: import("../types").MarketingCompositionSignature,
+      excludeItemId?: string
+    ) => {
+      return request<{
+        success: boolean;
+        warnings: import("../types").MarketingSimilarityWarning[];
+      }>("/api/admin/marketing/similarity-check", {
+        method: "POST",
+        body: JSON.stringify({ compositionSignature, excludeItemId }),
+      });
+    },
+
+    fetchRenderBlob: async (
+      id: string,
+      options?: { format?: import("../types").MarketingPlatformFormat; safeZones?: boolean; download?: boolean }
+    ): Promise<Blob> => {
+      const qs = new URLSearchParams();
+      if (options?.format) qs.set("format", options.format);
+      if (options?.safeZones) qs.set("safeZones", "1");
+      if (options?.download) qs.set("download", "1");
+      const token = getStoredToken();
+      const res = await fetch(
+        `/api/admin/marketing/items/${encodeURIComponent(id)}/render${qs.toString() ? `?${qs.toString()}` : ""}`,
+        {
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
+          credentials: "same-origin",
+        }
+      );
+      if (!res.ok) {
+        let msg = `Render failed (${res.status})`;
+        try {
+          const data = await res.json();
+          if (data?.error) msg = data.error;
+        } catch {
+          // ignore
+        }
+        throw new Error(msg);
+      }
+      return res.blob();
+    },
+
+    fetchContactSheetBlob: async (download = false): Promise<Blob> => {
+      const token = getStoredToken();
+      const res = await fetch(
+        `/api/admin/marketing/contact-sheet${download ? "?download=1" : ""}`,
+        {
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
+          credentials: "same-origin",
+        }
+      );
+      if (!res.ok) {
+        let msg = `Contact sheet failed (${res.status})`;
+        try {
+          const data = await res.json();
+          if (data?.error) msg = data.error;
+        } catch {
+          // ignore
+        }
+        throw new Error(msg);
+      }
+      return res.blob();
+    },
+
+    listApprovedAssets: async () => {
+      return request<{
+        success: boolean;
+        assets: Array<{
+          id: string;
+          source: "brand_room" | "portfolio" | "cms_journal";
+          label: string;
+          url: string;
+          status: string;
+        }>;
+      }>("/api/admin/marketing/approved-assets");
+    },
+
+    seedStarter: async () => {
+      return request<{
+        success: boolean;
+        addedCampaigns: number;
+        addedKits: number;
+        addedItems: number;
+      }>("/api/admin/marketing/seed-starter", { method: "POST" });
+    },
+
+    autoPrepareItem: async (id: string, variantIndex?: number) => {
+      return request<{
+        success: boolean;
+        item: import("../types").MarketingContentItemRecord;
+        source: "ai" | "demo_fallback";
+      }>(`/api/admin/marketing/items/${encodeURIComponent(id)}/auto-prepare`, {
+        method: "POST",
+        body: JSON.stringify({ variantIndex }),
+      });
+    },
+
+    getSeoSummary: async () => {
+      return request<{
+        success: boolean;
+        audit: import("../types").SeoAuditReport;
+        roadmap: {
+          status: string;
+          note: string;
+          capabilities: string[];
+        };
+      }>("/api/admin/marketing/seo-summary");
+    },
+  },
+
+  contentStudio: {
+    getOverview: async (workspaceId: string) => {
+      return request<{
+        success: boolean;
+        effectiveTier: "free" | "pro";
+        studioAccess: {
+          studioApproved: boolean;
+          availableCount: number;
+          upgradeCount: number;
+          lockedCount: number;
+        };
+        artistPalette: {
+          artistName: string;
+          genre: string;
+          primaryHex: string;
+          accentHex: string;
+          secondaryHex: string;
+          bgHex: string;
+        };
+        collections: import("../types").ArtistContentStudioCollectionMeta[];
+        templates: Array<
+          import("../types").ArtistContentStudioTemplate & {
+            unlocked: boolean;
+            accessState: "available" | "upgrade_required" | "locked_admin_approval";
+            accessReason: string;
+          }
+        >;
+        savedItems: import("../types").ArtistContentStudioSavedItem[];
+      }>(`/api/workspaces/${encodeURIComponent(workspaceId)}/content-studio`);
+    },
+
+    renderTemplatePng: async (
+      workspaceId: string,
+      templateKey: string,
+      payload: {
+        aspectRatio: import("../types").ArtistContentStudioAspectRatio;
+        themeMode: import("../types").ArtistContentStudioThemeMode;
+        accentHex?: string;
+        customFields?: Record<string, string>;
+        preview?: boolean;
+        download?: boolean;
+      }
+    ): Promise<Blob> => {
+      const token = getStoredToken();
+      const res = await fetch(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/content-studio/templates/${encodeURIComponent(templateKey)}/render`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          },
+          credentials: "same-origin",
+          body: JSON.stringify(payload),
+        }
+      );
+      if (!res.ok) {
+        let msg = `Render failed (${res.status})`;
+        try {
+          const data = await res.json();
+          if (data?.error) msg = data.error;
+        } catch {
+          // ignore
+        }
+        throw new Error(msg);
+      }
+      return res.blob();
+    },
+
+    saveItem: async (
+      workspaceId: string,
+      templateKey: string,
+      payload: {
+        title?: string;
+        aspectRatio: import("../types").ArtistContentStudioAspectRatio;
+        themeMode: import("../types").ArtistContentStudioThemeMode;
+        accentHex?: string;
+        customFields?: Record<string, string>;
+        caption?: string;
+      }
+    ) => {
+      return request<{ success: boolean; item: import("../types").ArtistContentStudioSavedItem }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/content-studio/templates/${encodeURIComponent(templateKey)}/save`,
+        { method: "POST", body: JSON.stringify(payload) }
+      );
+    },
+
+    deleteSavedItem: async (workspaceId: string, itemId: string) => {
+      return request<{ success: boolean }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/content-studio/saved/${encodeURIComponent(itemId)}`,
+        { method: "DELETE" }
+      );
+    },
+
+    openProduct: async (workspaceId: string, productId: string) => {
+      return request<{
+        success: boolean;
+        product: any;
+        relatedRequests: Array<{ id: string; title: string; status: string; createdAt: string; updatedAt: string }>;
+      }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/content-studio/products/${encodeURIComponent(productId)}/open`,
+        { method: "POST" }
       );
     },
   },

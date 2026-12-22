@@ -12,8 +12,8 @@ import {
 const ReleasesView = lazyWithRetry(() =>
   import("./ReleasesView").then((m) => ({ default: m.ReleasesView }))
 );
-const PromotionDeliverablesView = lazyWithRetry(() =>
-  import("./PromotionDeliverablesView").then((m) => ({ default: m.PromotionDeliverablesView }))
+const ArtistContentStudioView = lazyWithRetry(() =>
+  import("./ArtistContentStudioView").then((m) => ({ default: m.ArtistContentStudioView }))
 );
 const ArtistOpportunitiesPanel = lazyWithRetry(() =>
   import("./ArtistOpportunitiesPanel").then((m) => ({ default: m.ArtistOpportunitiesPanel }))
@@ -21,10 +21,11 @@ const ArtistOpportunitiesPanel = lazyWithRetry(() =>
 
 const CreativeSubViewFallback = <WorkspaceModuleSkeleton cards={4} />;
 
-type ArtistSubTab = "releases" | "promotion-deliverables" | "opportunities";
+type ArtistSubTab = "releases" | "content-studio" | "opportunities";
 
 function mapSectionToSubTab(initialSection: string): ArtistSubTab {
   if (
+    initialSection === "content-studio" ||
     initialSection === "promotion-deliverables" ||
     initialSection === "asset-kits" ||
     initialSection === "brand-kits" ||
@@ -32,7 +33,7 @@ function mapSectionToSubTab(initialSection: string): ArtistSubTab {
     initialSection === "marketing" ||
     initialSection === "creative"
   ) {
-    return "promotion-deliverables";
+    return "content-studio";
   }
   if (
     initialSection === "opportunities" ||
@@ -76,8 +77,8 @@ export function CreativeDepartmentView({
   const subTabs: { id: ArtistSubTab; label: string; shortLabel?: string; icon: React.ReactNode }[] = [
     { id: "releases", label: "Releases", icon: <Disc3 className="w-3.5 h-3.5 shrink-0" /> },
     {
-      id: "promotion-deliverables",
-      label: "Evergreen Content Engine",
+      id: "content-studio",
+      label: "Artist Content Studio",
       icon: <Sparkles className="w-3.5 h-3.5 shrink-0" />,
     },
     { id: "opportunities", label: "Opportunities", icon: <Award className="w-3.5 h-3.5 shrink-0" /> },
@@ -120,8 +121,8 @@ export function CreativeDepartmentView({
           />
         )}
 
-        {artistTab === "promotion-deliverables" && (
-          <PromotionDeliverablesView
+        {artistTab === "content-studio" && (
+          <ArtistContentStudioView
             onNotify={onNotify}
             onNavigateSection={onNavigateSection}
           />

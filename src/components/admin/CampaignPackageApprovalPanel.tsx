@@ -198,7 +198,7 @@ export function CampaignPackageApprovalPanel({
 
   const handleDownloadExport = async (
     item: CampaignDeliverableItem,
-    format: "txt" | "json" | "png" | "mp4",
+    format: "pdf" | "txt" | "json" | "png" | "mp4",
     variantId?: string
   ) => {
     if (!selectedEntry) return;
@@ -1600,11 +1600,16 @@ export function CampaignPackageApprovalPanel({
                 <button
                   type="button"
                   disabled={Boolean(downloadingKey)}
-                  onClick={() => void handleDownloadExport(previewItem, "txt")}
+                  onClick={() => void handleDownloadExport(previewItem, "pdf")}
                   className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs font-bold text-zinc-200 cursor-pointer disabled:opacity-50"
                 >
-                  <Calendar className="w-3.5 h-3.5" />
-                  <span>Brief (.txt)</span>
+                  <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" className="w-4 h-4 shrink-0">
+                    <path d="M6 2.75h8.25L18.75 7.25v14a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-17.5a1 1 0 0 1 1-1Z" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" />
+                    <path d="M14 2.75v4.5h4.75" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" />
+                    <rect x="3" y="12.5" width="14" height="6.5" rx="1.4" fill="#FF1E1E" />
+                    <text x="10" y="17.3" textAnchor="middle" fill="#FFFFFF" fontSize="4.9" fontWeight="800" fontFamily="system-ui, sans-serif">PDF</text>
+                  </svg>
+                  <span>Brief (.pdf)</span>
                 </button>
                 <button
                   type="button"

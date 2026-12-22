@@ -7900,3 +7900,330 @@ export interface KhSessionCapabilityReport {
   }>;
 }
 
+// ============================================================================
+// KH / MARKETING — INTERNAL MARKETING OPERATING SYSTEM (PHASE 1)
+// ============================================================================
+
+export type MarketingEditorialFranchise =
+  | 'monday_wisdom'
+  | 'tuesday_artist_calling'
+  | 'wednesday_inside_keedohub'
+  | 'thursday_creative_file'
+  | 'friday_spotlight'
+  | 'weekend_special';
+
+export type MarketingContentPillar =
+  | 'artist_problems_solutions'
+  | 'music_culture_industry'
+  | 'inside_keedohub'
+  | 'artist_community'
+  | 'founder_perspective'
+  | 'product_education'
+  | 'creative_inspiration'
+  | 'proof_progress'
+  | 'conversion_invitations';
+
+export type MarketingContentObjective =
+  | 'awareness'
+  | 'education'
+  | 'engagement'
+  | 'community'
+  | 'trust'
+  | 'product_discovery'
+  | 'conversion';
+
+export type MarketingDesignFamilyId =
+  | 'culture_editorial'
+  | 'underground_raw'
+  | 'future_technology'
+  | 'cinematic_human'
+  | 'experimental_play';
+
+export type MarketingCompositionArchetype =
+  | 'magazine_cover'
+  | 'underground_flyer'
+  | 'tech_blueprint'
+  | 'cinematic_frame'
+  | 'experimental_diagonal'
+  | 'manifesto_monograph'
+  | 'product_interface_crop'
+  | 'casting_call_ticket'
+  | 'vinyl_editorial_split'
+  | 'split_billboard_stack';
+
+export type MarketingPlatformFormat =
+  | 'ig_feed_4x5'
+  | 'fb_feed_1x1'
+  | 'ig_story_9x16'
+  | 'whatsapp_status_9x16'
+  | 'ig_carousel_4x5'
+  | 'general_landscape_16x9';
+
+export type MarketingContentStatus =
+  | 'idea'
+  | 'draft'
+  | 'in_review'
+  | 'approved'
+  | 'scheduled'
+  | 'published'
+  | 'archived';
+
+export interface MarketingCompositionSignature {
+  designFamily: MarketingDesignFamilyId;
+  compositionArchetype: MarketingCompositionArchetype;
+  imagePlacement: 'top_bleed' | 'split_left' | 'split_right' | 'center_frame' | 'full_bleed' | 'diagram_inset' | 'none_typo_led';
+  headlinePlacement: 'top_mast' | 'upper_third' | 'center_hero' | 'lower_third' | 'split_column' | 'diagonal_band';
+  typographyTreatment: 'condensed_display' | 'editorial_serif' | 'mono_technical' | 'mixed_contrast' | 'heavy_billboard';
+  backgroundTreatment: 'obsidian_dark' | 'signal_red' | 'warm_paper' | 'slate_glass' | 'charcoal_grain' | 'split_duotone';
+  layeringApproach: 'flat_editorial' | 'torn_collage' | 'wireframe_overlay' | 'letterbox_matte' | 'diagonal_cut';
+  mainFocalPoint: 'headline_type' | 'product_diagram' | 'vinyl_symbol' | 'editorial_frame' | 'callout_ticket' | 'chapter_numeral';
+  accentTreatment: 'signal_red_block' | 'hairline_rule' | 'stamp_badge' | 'chrome_line' | 'ivory_highlight' | 'duotone_bar';
+  aspectRatio: '4:5' | '1:1' | '9:16' | '16:9';
+}
+
+export interface MarketingSimilarityWarning {
+  comparableItemId: string;
+  comparableTitle: string;
+  comparableDate?: string;
+  similarityScore: number;
+  severity: 'info' | 'warning' | 'high';
+  overlappingAttributes: string[];
+  suggestion: string;
+}
+
+export interface MarketingAssetReference {
+  id: string;
+  source: 'brand_room' | 'portfolio' | 'cms_journal' | 'uploaded_url';
+  label: string;
+  url: string;
+  mimeType?: string;
+  attachedAt: string;
+}
+
+export interface MarketingAuditEntry {
+  id: string;
+  action: string;
+  actorId: string;
+  actorName: string;
+  actorRole: string;
+  note?: string;
+  fromStatus?: MarketingContentStatus;
+  toStatus?: MarketingContentStatus;
+  at: string;
+}
+
+export interface MarketingPlatformAdaptation {
+  format: MarketingPlatformFormat;
+  label: string;
+  width: number;
+  height: number;
+  aspectRatio: '4:5' | '1:1' | '9:16' | '16:9';
+  placement: string;
+  compositionNote: string;
+  safeZoneNote?: string;
+  captionOverride?: string;
+  suggestedTime?: string;
+}
+
+export interface MarketingCampaignRecord {
+  id: string;
+  name: string;
+  weekNumber?: number;
+  theme: string;
+  objective: MarketingContentObjective;
+  audience: string;
+  keyMessage: string;
+  description: string;
+  startDate: string;
+  endDate: string;
+  status: 'active' | 'draft' | 'completed' | 'archived';
+  accentHex?: string;
+  isStarterSeed?: boolean;
+  createdBy: string;
+  updatedBy?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface MarketingKitRecord {
+  id: string;
+  name: string;
+  slug: string;
+  category:
+    | 'awareness'
+    | 'education'
+    | 'artist_calling'
+    | 'product_campaign'
+    | 'founder_journal'
+    | 'culture_editorial'
+    | 'custom';
+  objective: MarketingContentObjective;
+  audience: string;
+  campaignTheme: string;
+  keyMessage: string;
+  visualDirection: string;
+  status: 'active' | 'draft' | 'archived';
+  primaryPostIds: string[];
+  supportingStories: string[];
+  carouselConcepts: string[];
+  reelConcepts: string[];
+  defaultCaptions: string[];
+  defaultCta: string;
+  suggestedCalendarNotes: string;
+  reusableAssets: MarketingAssetReference[];
+  isStarterSeed?: boolean;
+  createdBy: string;
+  updatedBy?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface MarketingContentItemRecord {
+  id: string;
+  starterKey?: string;
+  title: string;
+  weekNumber?: number;
+  dayLabel?: string;
+  franchise: MarketingEditorialFranchise;
+  pillar: MarketingContentPillar;
+  objective: MarketingContentObjective;
+  audience: string;
+  mainMessage: string;
+  hook: string;
+  headline: string;
+  supportingCopy: string;
+  caption: string;
+  cta: string;
+  suggestedDestination: string;
+  hashtags: string[];
+  creativeConcept: string;
+  imageDirection: string;
+  typographyNotes: string;
+  preferredFormat: MarketingPlatformFormat;
+  platformAdaptations: MarketingPlatformAdaptation[];
+  compositionSignature: MarketingCompositionSignature;
+  campaignId?: string;
+  kitId?: string;
+  plannedDate?: string;
+  suggestedPublishTime?: string;
+  status: MarketingContentStatus;
+  approvalNote?: string;
+  approvedBy?: string;
+  approvedAt?: string;
+  attachedAssets: MarketingAssetReference[];
+  accentOverride?: string;
+  themeOverride?: 'default' | 'obsidian' | 'paper' | 'red';
+  auditHistory: MarketingAuditEntry[];
+  isStarterSeed?: boolean;
+  createdBy: string;
+  updatedBy?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface MarketingIdeaBankItem {
+  id: string;
+  title: string;
+  franchise: MarketingEditorialFranchise;
+  pillar: MarketingContentPillar;
+  objective: MarketingContentObjective;
+  audience: string;
+  hook: string;
+  mainMessage: string;
+  suggestedCta: string;
+  suggestedFormat: MarketingPlatformFormat;
+  recommendedFamily: MarketingDesignFamilyId;
+  recommendedArchetype: MarketingCompositionArchetype;
+}
+
+// ============================================================================
+// ARTIST CONTENT STUDIO — PERMANENT ARTIST CONTENT COLLECTIONS
+// (Replaces legacy Evergreen Content Engine; strictly separated from Releases)
+// ============================================================================
+
+export type ArtistContentStudioCollectionId =
+  | 'artist_identity'
+  | 'editorial_statements'
+  | 'music_listening_culture'
+  | 'behind_the_music'
+  | 'fan_engagement'
+  | 'artist_announcements'
+  | 'community_culture';
+
+export type ArtistContentStudioAspectRatio = '1:1' | '4:5' | '9:16';
+
+export type ArtistContentStudioThemeMode = 'dna' | 'obsidian' | 'ivory';
+
+export interface ArtistContentStudioCollectionMeta {
+  id: ArtistContentStudioCollectionId;
+  label: string;
+  shortLabel: string;
+  description: string;
+  artDirectionNote: string;
+  order: number;
+}
+
+export interface ArtistContentStudioTemplate {
+  key: string;
+  id: string;
+  collectionId: ArtistContentStudioCollectionId;
+  title: string;
+  subtitle: string;
+  creativePurpose: string;
+  artDirectionLabel: string;
+  compositionStyle: string;
+  sourceEngine: 'migrated_promo_pack' | 'editorial_studio';
+  legacyPromoPackKey?: string;
+  tierAccess: 'free' | 'pro';
+  defaultAspectRatio: ArtistContentStudioAspectRatio;
+  supportedAspectRatios: ArtistContentStudioAspectRatio[];
+  editableFields: Array<{
+    key:
+      | 'headline'
+      | 'subline'
+      | 'cta'
+      | 'gigVenue'
+      | 'gigCity'
+      | 'gigDate'
+      | 'gigDoorsTime'
+      | 'ticketUrl'
+      | 'clubName'
+      | 'clubCity'
+      | 'clubDate'
+      | 'clubTime'
+      | 'tourTitle'
+      | 'tourDatesSummary'
+      | 'tourCities'
+      | 'bookingEmail'
+      | 'bookingPhone'
+      | 'bookingAgent'
+      | 'downloadUrl'
+      | 'listeningPartyVenue'
+      | 'listeningPartyDate'
+      | 'listeningPartyTime'
+      | 'listeningPartyRsvp'
+      | 'socialHandle'
+      | 'recapVenueOrCity';
+    label: string;
+    placeholder: string;
+  }>;
+  captionPrompt: string;
+}
+
+export interface ArtistContentStudioSavedItem {
+  id: string;
+  workspaceId: string;
+  ownership: 'content_studio';
+  templateKey: string;
+  collectionId: ArtistContentStudioCollectionId;
+  title: string;
+  aspectRatio: ArtistContentStudioAspectRatio;
+  themeMode: ArtistContentStudioThemeMode;
+  accentHex?: string;
+  customFields: Record<string, string>;
+  caption?: string;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+

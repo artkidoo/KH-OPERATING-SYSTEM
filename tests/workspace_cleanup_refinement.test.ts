@@ -278,11 +278,11 @@ describe("KEEDOHUB ARTIST OS WORKSPACE CLEANUP & REFINEMENT", () => {
     const creativeDeptSrc = read("src/components/workspace/CreativeDepartmentView.tsx");
     assert.equal(creativeDeptSrc.includes("animate-ping"), false);
     assert.ok(creativeDeptSrc.includes("ReleasesView"));
-    assert.ok(creativeDeptSrc.includes("PromotionDeliverablesView"));
+    assert.ok(creativeDeptSrc.includes("ArtistContentStudioView"));
     assert.ok(creativeDeptSrc.includes("ArtistOpportunitiesPanel"));
 
-    const vaultSrc = read("src/components/workspace/PromotionDeliverablesView.tsx");
-    assert.ok(vaultSrc.includes("Evergreen Content Engine"));
+    const vaultSrc = read("src/components/workspace/ArtistContentStudioView.tsx");
+    assert.ok(vaultSrc.includes("Artist Content Studio"));
     assert.ok(vaultSrc.includes("BundlePackThumbnail"));
     assert.ok(vaultSrc.includes("Locked"));
 

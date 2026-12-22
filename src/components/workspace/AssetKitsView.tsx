@@ -336,7 +336,7 @@ export function AssetKitsView({
               <span>
                 {artistDNA?.genre || artistDNA?.subgenre
                   ? `${artistDNA.genre || artistDNA.subgenre} · Career Infrastructure`
-                  : "Evergreen Career Infrastructure"}
+                  : "Permanent Artist Infrastructure"}
               </span>
             </div>
             <h1 className="text-2xl md:text-3xl font-bold text-[var(--bento-text)]">

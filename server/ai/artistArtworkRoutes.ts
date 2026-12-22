@@ -572,82 +572,93 @@ export function registerArtistArtworkRoutes(
     }
   );
 
+  const handleUpdateContentStudioAccess = async (req: any, res: Response) => {
+    if (!isFullSystemAdmin(req.user?.systemRole)) {
+      return res.status(403).json({ error: "Forbidden: Admin privileges required" });
+    }
+    const workspaceId = String(req.params.workspaceId || "").trim();
+    const ws = db.getWorkspaceById(workspaceId);
+    if (!ws) {
+      return res.status(404).json({ error: "Workspace not found" });
+    }
+    if (ws.identityType !== "artist") {
+      return res.status(400).json({ error: "Artist Content Studio applies to Artist workspaces only." });
+    }
+    const body = req.body || {};
+    const catalog = resolveArtistCreativeCatalog(db.getPlatformSettings()?.artistCreativeCatalog);
+    const validIds = new Set(catalog.map((c) => c.id));
+    const filterValidIds = (arr: unknown): string[] | undefined => {
+      if (!Array.isArray(arr)) return undefined;
+      return Array.from(
+        new Set(
+          arr
+            .map((v) => (typeof v === "string" ? v.trim() : ""))
+            .filter((id) => Boolean(id) && validIds.has(id))
+        )
+      );
+    };
+
+    const prevAccess = db.getWorkspaceEvergreenAccess(workspaceId);
+    const patch = {
+      ...(typeof body.engineApproved === "boolean" ? { engineApproved: body.engineApproved } : {}),
+      ...(Array.isArray(body.approvedProductIds)
+        ? { approvedProductIds: filterValidIds(body.approvedProductIds) || [] }
+        : {}),
+      ...(Array.isArray(body.revokedProductIds)
+        ? { revokedProductIds: filterValidIds(body.revokedProductIds) || [] }
+        : {}),
+      ...(typeof body.notes === "string" ? { notes: body.notes.trim().slice(0, 500) } : {}),
+    };
+    const updated = db.updateWorkspaceEvergreenAccess(
+      workspaceId,
+      patch,
+      req.user!.email
+    );
+    try {
+      await db.flushPersistence();
+    } catch (err: any) {
+      return res.status(503).json({
+        error: "Failed to persist Artist Content Studio access change.",
+        code: "PERSISTENCE_WRITE_FAILED",
+      });
+    }
+    db.createAdminAuditLog({
+      adminUserId: req.user!.id,
+      adminEmail: req.user!.email,
+      adminName: req.user!.fullName,
+      adminRole: req.user!.systemRole || "admin",
+      action: "CONTENT_STUDIO_ACCESS_UPDATED",
+      targetType: "workspace",
+      targetId: ws.id,
+      targetName: ws.name,
+      details: {
+        previous: normalizeEvergreenAccess(prevAccess),
+        next: updated.evergreenAccess,
+      },
+      ipAddress: req.ip || "127.0.0.1",
+      result: "success",
+    });
+    return res.json({
+      success: true,
+      workspaceId: ws.id,
+      contentStudioAccess: updated.evergreenAccess,
+      evergreenAccess: updated.evergreenAccess,
+    });
+  };
+
+  apiRouter.put(
+    "/admin/artwork-studio/workspaces/:workspaceId/content-studio-access",
+    requireAuth,
+    requireAdmin(["super_admin", "admin"]),
+    handleUpdateContentStudioAccess
+  );
+
+  // Legacy route alias kept for backward compatibility
   apiRouter.put(
     "/admin/artwork-studio/workspaces/:workspaceId/evergreen-access",
     requireAuth,
     requireAdmin(["super_admin", "admin"]),
-    async (req: any, res: Response) => {
-      if (!isFullSystemAdmin(req.user?.systemRole)) {
-        return res.status(403).json({ error: "Forbidden: Admin privileges required" });
-      }
-      const workspaceId = String(req.params.workspaceId || "").trim();
-      const ws = db.getWorkspaceById(workspaceId);
-      if (!ws) {
-        return res.status(404).json({ error: "Workspace not found" });
-      }
-      if (ws.identityType !== "artist") {
-        return res.status(400).json({ error: "Evergreen Content Engine applies to Artist workspaces only." });
-      }
-      const body = req.body || {};
-      const catalog = resolveArtistCreativeCatalog(db.getPlatformSettings()?.artistCreativeCatalog);
-      const validIds = new Set(catalog.map((c) => c.id));
-      const filterValidIds = (arr: unknown): string[] | undefined => {
-        if (!Array.isArray(arr)) return undefined;
-        return Array.from(
-          new Set(
-            arr
-              .map((v) => (typeof v === "string" ? v.trim() : ""))
-              .filter((id) => Boolean(id) && validIds.has(id))
-          )
-        );
-      };
-
-      const prevAccess = db.getWorkspaceEvergreenAccess(workspaceId);
-      const patch = {
-        ...(typeof body.engineApproved === "boolean" ? { engineApproved: body.engineApproved } : {}),
-        ...(Array.isArray(body.approvedProductIds)
-          ? { approvedProductIds: filterValidIds(body.approvedProductIds) || [] }
-          : {}),
-        ...(Array.isArray(body.revokedProductIds)
-          ? { revokedProductIds: filterValidIds(body.revokedProductIds) || [] }
-          : {}),
-        ...(typeof body.notes === "string" ? { notes: body.notes.trim().slice(0, 500) } : {}),
-      };
-      const updated = db.updateWorkspaceEvergreenAccess(
-        workspaceId,
-        patch,
-        req.user!.email
-      );
-      try {
-        await db.flushPersistence();
-      } catch (err: any) {
-        return res.status(503).json({
-          error: "Failed to persist Evergreen access change.",
-          code: "PERSISTENCE_WRITE_FAILED",
-        });
-      }
-      db.createAdminAuditLog({
-        adminUserId: req.user!.id,
-        adminEmail: req.user!.email,
-        adminName: req.user!.fullName,
-        adminRole: req.user!.systemRole || "admin",
-        action: "EVERGREEN_ACCESS_UPDATED",
-        targetType: "workspace",
-        targetId: ws.id,
-        targetName: ws.name,
-        details: {
-          previous: normalizeEvergreenAccess(prevAccess),
-          next: updated.evergreenAccess,
-        },
-        ipAddress: req.ip || "127.0.0.1",
-        result: "success",
-      });
-      return res.json({
-        success: true,
-        workspaceId: ws.id,
-        evergreenAccess: updated.evergreenAccess,
-      });
-    }
+    handleUpdateContentStudioAccess
   );
 
   // =========================================================================

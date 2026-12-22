@@ -25,7 +25,7 @@ KeedoHub replaces scattered toolsets with a unified artist career workspace and 
 
 1. **Artist DNA & Profile:** Establish sonic identity, genre, bio, visual direction, press references, streaming/social links, and public showcase parameters (`ArtistProfileView`, accessible via profile/account triggers).
 2. **Releases (`ReleasesView`):** One canonical release experience consolidating cover-artwork-first gating (`ADR-006`), release metadata, tracklist & private audio attachment, smart-link pages (`/r/:slug`), promo rollout packs, readiness checks, and automatic **KH Culture** release announcement publishing when status becomes `released`.
-3. **Promotion & Deliverables (`PromotionDeliverablesView`) & Opportunities (`ArtistOpportunitiesPanel`):** Promotional assets, briefs, deliverables tracking, curated discovery opportunities, and studio pipeline coordination.
+3. **Artist Content Studio (`ArtistContentStudioView`) & Opportunities (`ArtistOpportunitiesPanel`):** Permanent artist content collections, migrated 10-post editorial templates, direct 1:1/4:5/9:16 customization & export, studio services, and curated discovery opportunities.
 4. **Documents (`DocumentsHub`):** One unified Artist Press, Release, Rights & Career document library filtered by category (`All`, `Press`, `Release`, `Rights & Admin`, `Career`) with status-aware collapsible sections, request verification, and approved PDF/HTML/Print export.
 5. **Membership (`MembershipView`):** Collapsible single-page billing and quota management across Starter and Pro artist tiers with Paystack/Flutterwave server-verified checkout.
 6. **Home & Career Journey (`ArtistHome`, `ArtistCareerJourneyView`, `ArtistPersonalizedFeedView`):** Active release readiness, daily cadence signals, persisted next actions, and culture pulse.
@@ -37,7 +37,7 @@ KeedoHub replaces scattered toolsets with a unified artist career workspace and 
 ### Five Canonical Member Destinations (`WorkspaceShell`)
 Every member workspace renders inside a single unified workspace shell with 5 primary destinations:
 1. **Home** (`ArtistHome`, `ArtistCareerJourneyView`, `ArtistPersonalizedFeedView`, `ArtistCareerMapPanel`): Active release readiness, career objectives, milestones, persistent Next Actions, and culture pulse.
-2. **Creative Dept** (`CreativeDepartmentView`): Streamlined into 3 artist destinations — **Releases** (`ReleasesView`), **Promotion & Deliverables** (`PromotionDeliverablesView`), and **Opportunities** (`ArtistOpportunitiesPanel`). Internal production/artwork tooling stays admin-only (`ArtistArtworkAdminPanel`).
+2. **Creative Dept** (`CreativeDepartmentView`): Streamlined into 3 artist destinations — **Releases** (`ReleasesView`), **Artist Content Studio** (`ArtistContentStudioView`), and **Opportunities** (`ArtistOpportunitiesPanel`). Internal production/artwork tooling stays admin-only (`ArtistArtworkAdminPanel`).
 3. **My Work** (`MyWorkView`): Creative Requests, Review & Approvals, Projects, and Library (master audio and deliverables).
 4. **Documents** (`DocumentsHub`): Unified Press, Release, Rights & Admin, and Career document library.
 5. **Membership** (`MembershipView`): Starter & Pro artist tiers, infrastructure usage meters, collapsible plan/verification/history disclosures, and Paystack/Flutterwave billing.
@@ -74,7 +74,7 @@ KH-OPERATING-SYSTEM/
 │   └── PRODUCTION_READINESS_CHECKLIST.md# Operator database/secret/provider audit checklist
 ├── src/
 │   ├── components/
-│   │   ├── workspace/               # WorkspaceShell, ArtistHome, CreativeDepartmentView, ReleasesView, PromotionDeliverablesView, DocumentsHub, etc.
+│   │   ├── workspace/               # WorkspaceShell, ArtistHome, CreativeDepartmentView, ReleasesView, ArtistContentStudioView, DocumentsHub, etc.
 │   │   ├── admin/                   # AdminDashboard, ArtistArtworkAdminPanel, Operations/Moderation/CMS tabs
 │   │   ├── culture/                 # Culture Hub, Pulse & Native Promotions
 │   │   ├── public/                  # Artist landing, public artist/release/smart-link pages, blog & portfolio

@@ -38,6 +38,7 @@ import {
   PHASE24_ADDITIONAL_ARTICLES,
   PHASE24_ARTICLE_ENRICHMENTS,
 } from "../domain/cultureEngine";
+import { buildStarterMarketingProgramme } from "../domain/khMarketingEngine";
 
 export interface MigrationReport {
   version: number;
@@ -1903,8 +1904,64 @@ export function runDomainMigrations(data: DatabaseSchema): MigrationReport {
     appliedSteps.push("migrate_v31_artist_growth_ecosystem");
   }
 
+  // ---------------------------------------------------------------------------
+  // V32: KH / MARKETING — Internal Marketing Operating System (Phase 1)
+  // Additive, idempotent initialization of marketing_campaigns, marketing_kits,
+  // and marketing_content_items plus one-time seeding of the 4-week, 20-post
+  // starter editorial programme (never overwrites existing founder edits).
+  // ---------------------------------------------------------------------------
+  let v32Touched = false;
+  if (!Array.isArray((data as any).marketing_campaigns)) {
+    (data as any).marketing_campaigns = [];
+    v32Touched = true;
+  }
+  if (!Array.isArray((data as any).marketing_kits)) {
+    (data as any).marketing_kits = [];
+    v32Touched = true;
+  }
+  if (!Array.isArray((data as any).marketing_content_items)) {
+    (data as any).marketing_content_items = [];
+    v32Touched = true;
+  }
+  if (!(data.platform_settings as any).khMarketingInitialized_v32) {
+    const starter = buildStarterMarketingProgramme("system_seed");
+    const existingCampIds = new Set(((data as any).marketing_campaigns || []).map((c: any) => c.id));
+    for (const c of starter.campaigns) {
+      if (!existingCampIds.has(c.id)) (data as any).marketing_campaigns.push(c);
+    }
+    const existingKitIds = new Set(((data as any).marketing_kits || []).map((k: any) => k.id));
+    for (const k of starter.kits) {
+      if (!existingKitIds.has(k.id)) (data as any).marketing_kits.push(k);
+    }
+    const existingItemIds = new Set(((data as any).marketing_content_items || []).map((i: any) => i.id));
+    for (const i of starter.items) {
+      if (!existingItemIds.has(i.id)) (data as any).marketing_content_items.push(i);
+    }
+    (data.platform_settings as any).khMarketingInitialized_v32 = true;
+    v32Touched = true;
+  }
+  if (v32Touched) {
+    changed = true;
+    appliedSteps.push("migrate_v32_kh_marketing_engine");
+  }
+
+  // ---- v33: Artist Content Studio collection separation (non-destructive) ----
+  let v33Touched = false;
+  if (!Array.isArray((data as any).artist_content_studio_items)) {
+    (data as any).artist_content_studio_items = [];
+    v33Touched = true;
+  }
+  if (!(data.platform_settings as any).artistContentStudioMigrated_v33) {
+    (data.platform_settings as any).artistContentStudioMigrated_v33 = true;
+    v33Touched = true;
+  }
+  if (v33Touched) {
+    changed = true;
+    appliedSteps.push("migrate_v33_artist_content_studio");
+  }
+
   return {
-    version: 31,
+    version: 33,
     appliedSteps,
     changed,
     stats,

@@ -690,12 +690,12 @@ export const WorkspaceManagementTab: React.FC<WorkspaceManagementTabProps> = ({
                   </div>
                 )}
 
-                {/* Evergreen Content Engine Admin Approval Toggle */}
+                {/* Artist Content Studio Admin Approval Toggle */}
                 {selectedWs.workspace?.identityType !== "brand" && selectedWs.workspace?.id && (
                   <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)]/25 p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
                     <div className="min-w-0">
                       <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--bento-muted)] block">
-                        Evergreen Content Engine Access
+                        Artist Content Studio Access
                       </span>
                       <span className="text-[var(--bento-text)] font-semibold">
                         {selectedWs.workspace?.settings?.evergreenAccess?.engineApproved
@@ -731,7 +731,7 @@ export const WorkspaceManagementTab: React.FC<WorkspaceManagementTabProps> = ({
                             );
                             setNotification({
                               type: "success",
-                              message: `Evergreen Content Engine ${
+                              message: `Artist Content Studio ${
                                 !current ? "enabled" : "locked"
                               } for "${selectedWs.workspace.name}".`,
                             });
@@ -739,7 +739,7 @@ export const WorkspaceManagementTab: React.FC<WorkspaceManagementTabProps> = ({
                           } catch (err: any) {
                             setNotification({
                               type: "error",
-                              message: err?.message || "Failed to update Evergreen access",
+                              message: err?.message || "Failed to update Artist Content Studio access",
                             });
                           }
                         }}
@@ -750,8 +750,8 @@ export const WorkspaceManagementTab: React.FC<WorkspaceManagementTabProps> = ({
                         }`}
                       >
                         {selectedWs.workspace?.settings?.evergreenAccess?.engineApproved
-                          ? "Lock Engine"
-                          : "Approve Engine"}
+                          ? "Lock Studio"
+                          : "Approve Studio"}
                       </button>
                     )}
                   </div>

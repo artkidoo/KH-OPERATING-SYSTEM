@@ -6,6 +6,7 @@ import { execFile, spawnSync } from "child_process";
 import { promisify } from "util";
 import zlib from "zlib";
 import JSZip from "jszip";
+import { jsPDF } from "jspdf";
 import {
   ArtistDNARecord,
   AssetRecord,
@@ -1375,16 +1376,17 @@ export async function buildCampaignZipBuffer(params: {
       }
     }
 
-    const txtBrief = buildCampaignDeliverableTextExport(
+    const pdfBrief = buildCampaignDeliverablePdfBuffer(
       { ...d, platformVariants: normalizedVariants },
       releaseTitle,
-      artistName
+      artistName,
+      cleanOverrides.accentColor || (params.release.campaignPackage as any)?.contextBrief?.visualPalette?.[2]
     );
-    itemFolder.file(`${safeKey}_brief.txt`, txtBrief);
+    itemFolder.file(`${safeKey}_brief.pdf`, pdfBrief);
     fileCount += 1;
 
     manifestLines.push(
-      `- [${d.stageLabel}] ${d.title} (${renderedPngs.length} PNG${mp4Included ? " + 1 motion MP4" : ""} + 1 brief TXT)`
+      `- [${d.stageLabel}] ${d.title} (${renderedPngs.length} PNG${mp4Included ? " + 1 motion MP4" : ""} + 1 brief PDF)`
     );
   }
 
@@ -4279,6 +4281,174 @@ export function buildCampaignDeliverableTextExport(
   }
 
   return lines.join("\n");
+}
+
+function sanitizePdfText(raw: string): string {
+  return String(raw || "")
+    .replace(/\u2014|\u2013/g, "-")
+    .replace(/\u2018|\u2019/g, "'")
+    .replace(/\u201C|\u201D/g, '"')
+    .replace(/\u2026/g, "...")
+    .replace(/[^\x09\x0A\x0D\x20-\xFF]/g, "");
+}
+
+function parseHexRgb(hex?: string): [number, number, number] {
+  const clean = String(hex || "").replace("#", "").trim();
+  if (clean.length === 6) {
+    const r = parseInt(clean.slice(0, 2), 16);
+    const g = parseInt(clean.slice(2, 4), 16);
+    const b = parseInt(clean.slice(4, 6), 16);
+    if (!Number.isNaN(r) && !Number.isNaN(g) && !Number.isNaN(b)) {
+      return [r, g, b];
+    }
+  }
+  return [255, 30, 30];
+}
+
+export function buildCampaignDeliverablePdfBuffer(
+  deliverable: CampaignDeliverableRecord,
+  releaseTitle: string,
+  artistName: string,
+  accentHex?: string
+): Buffer {
+  const pdf = new jsPDF({
+    orientation: "portrait",
+    unit: "pt",
+    format: "a4",
+  });
+  const [ar, ag, ab] = parseHexRgb(accentHex);
+  const pageWidth = pdf.internal.pageSize.getWidth();
+  const pageHeight = pdf.internal.pageSize.getHeight();
+  const margin = 44;
+  const maxWidth = pageWidth - margin * 2;
+  let y = 52;
+
+  const ensureSpace = (needed = 40) => {
+    if (y + needed > pageHeight - 54) {
+      pdf.addPage();
+      pdf.setFillColor(ar, ag, ab);
+      pdf.rect(0, 0, pageWidth, 4, "F");
+      y = 48;
+    }
+  };
+
+  // Top accent strip
+  pdf.setFillColor(ar, ag, ab);
+  pdf.rect(0, 0, pageWidth, 6, "F");
+
+  // Masthead
+  pdf.setFont("helvetica", "bold");
+  pdf.setFontSize(9);
+  pdf.setTextColor(ar, ag, ab);
+  pdf.text(sanitizePdfText(`KEEDOHUB CAMPAIGN BRIEF  ·  ${deliverable.stageLabel.toUpperCase()}`), margin, y);
+  y += 18;
+
+  pdf.setFontSize(19);
+  pdf.setTextColor(15, 23, 42);
+  const titleLines = pdf.splitTextToSize(sanitizePdfText(deliverable.title), maxWidth) as string[];
+  for (const line of titleLines) {
+    pdf.text(line, margin, y);
+    y += 22;
+  }
+
+  pdf.setFont("helvetica", "normal");
+  pdf.setFontSize(10);
+  pdf.setTextColor(71, 85, 105);
+  const scheduleMeta = `${deliverable.offsetLabel} · Scheduled ${deliverable.scheduledDate}${
+    deliverable.suggestedTimeLocal ? ` at ${deliverable.suggestedTimeLocal} (${deliverable.timezone || "UTC"})` : ""
+  }`;
+  pdf.text(sanitizePdfText(`${releaseTitle} — ${artistName}  ·  ${scheduleMeta}`), margin, y);
+  y += 14;
+
+  pdf.setDrawColor(ar, ag, ab);
+  pdf.setLineWidth(1.5);
+  pdf.line(margin, y, pageWidth - margin, y);
+  y += 22;
+
+  const writeSection = (label: string, body: string) => {
+    const cleanBody = sanitizePdfText(body).trim();
+    if (!cleanBody) return;
+    ensureSpace(44);
+    pdf.setFont("helvetica", "bold");
+    pdf.setFontSize(9);
+    pdf.setTextColor(ar, ag, ab);
+    pdf.text(sanitizePdfText(label.toUpperCase()), margin, y);
+    y += 13;
+
+    pdf.setFont("helvetica", "normal");
+    pdf.setFontSize(10.5);
+    pdf.setTextColor(30, 41, 59);
+    const wrapped = pdf.splitTextToSize(cleanBody, maxWidth) as string[];
+    for (const line of wrapped) {
+      ensureSpace(16);
+      pdf.text(line, margin, y);
+      y += 14;
+    }
+    y += 10;
+  };
+
+  if (deliverable.headline || deliverable.subline || deliverable.purpose) {
+    const angleText = [
+      deliverable.headline ? `Headline: ${deliverable.headline}` : "",
+      deliverable.subline ? `Subline: ${deliverable.subline}` : "",
+      deliverable.purpose ? `Purpose: ${deliverable.purpose}` : "",
+    ]
+      .filter(Boolean)
+      .join("\n");
+    writeSection("Creative Angle & Direction", angleText);
+  }
+
+  writeSection("Ready-to-Post Caption", deliverable.caption);
+
+  if (deliverable.platformCaptions && Object.keys(deliverable.platformCaptions).length > 0) {
+    const platBlock = Object.entries(deliverable.platformCaptions)
+      .map(([plat, txt]) => `[${plat.toUpperCase()}]\n${txt}`)
+      .join("\n\n");
+    writeSection("Platform-Tailored Captions", platBlock);
+  }
+
+  const actionBlock = [
+    deliverable.hashtags?.length ? `Hashtags: ${deliverable.hashtags.join(" ")}` : "",
+    deliverable.cta ? `Call to Action: ${deliverable.cta}` : "",
+    deliverable.smartLinkUrl ? `Target Link: ${deliverable.smartLinkUrl}` : "",
+    deliverable.provenanceLabel ? `Asset Type: ${deliverable.provenanceLabel}` : "",
+    deliverable.primaryDimensions?.label ? `Master Size: ${deliverable.primaryDimensions.label}` : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
+  writeSection("Distribution Copy & Specs", actionBlock);
+
+  if (deliverable.platformVariants?.length) {
+    const variantsBlock = deliverable.platformVariants
+      .map(
+        (v) =>
+          `- ${v.platform} (${v.placement}): ${v.width}x${v.height} (${v.aspectRatio})${v.notes ? ` — ${v.notes}` : ""}`
+      )
+      .join("\n");
+    writeSection("Standardized Export Formats", variantsBlock);
+  }
+
+  if (deliverable.storyboard) {
+    const sbBlock = [
+      `Duration: ${deliverable.storyboard.durationSeconds}s · Hook Window: ${deliverable.storyboard.hookWindow}`,
+      ...deliverable.storyboard.shots.map(
+        (s) => `[${s.timecode}] ${s.visualAction} | Overlay: "${s.textOverlay}" | Audio: ${s.audioCue}`
+      ),
+    ].join("\n");
+    writeSection("Shot-by-Shot Video Storyboard", sbBlock);
+  }
+
+  const totalPages = pdf.getNumberOfPages();
+  for (let i = 1; i <= totalPages; i += 1) {
+    pdf.setPage(i);
+    pdf.setFont("helvetica", "normal");
+    pdf.setFontSize(8);
+    pdf.setTextColor(120, 128, 140);
+    pdf.text(sanitizePdfText(`${releaseTitle} · ${deliverable.key} · KeedoHub Campaign Brief`), margin, pageHeight - 24);
+    pdf.text(`Page ${i} of ${totalPages}`, pageWidth - margin, pageHeight - 24, { align: "right" });
+  }
+
+  return Buffer.from(pdf.output("arraybuffer"));
 }
 
 // ============================================================================

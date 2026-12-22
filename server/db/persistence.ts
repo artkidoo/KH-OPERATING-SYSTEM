@@ -115,6 +115,10 @@ const ARRAY_COLLECTIONS = [
   "kh_session_episodes",
   "kh_session_characters",
   "collaboration_requests",
+  "marketing_campaigns",
+  "marketing_kits",
+  "marketing_content_items",
+  "artist_content_studio_items",
 ] as const;
 
 export type ArrayCollectionKey = (typeof ARRAY_COLLECTIONS)[number];
@@ -220,6 +224,10 @@ export function createEmptyDatabase(): DatabaseSchema {
     kh_session_episodes: [],
     kh_session_characters: [],
     collaboration_requests: [],
+    marketing_campaigns: [],
+    marketing_kits: [],
+    marketing_content_items: [],
+    artist_content_studio_items: [],
     platform_settings: {
       id: "global",
       maintenanceMode: false,

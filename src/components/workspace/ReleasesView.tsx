@@ -27,6 +27,8 @@ import {
   MoreHorizontal,
   X,
   Trash2,
+  Music,
+  Link2,
 } from "lucide-react";
 import {
   ArtistReleasePlan,
@@ -39,7 +41,11 @@ import {
 import { ReleaseCampaignKitPanel } from "./ReleaseCampaignKitPanel";
 import { resolveCanonicalReleaseCover } from "../../utils/canonicalCover";
 import { GenreSelector } from "./GenreSelector";
-import { computeFactualReleaseReadiness } from "../../utils/releaseOperations";
+import {
+  computeFactualReleaseReadiness,
+  DISTRIBUTION_STATUS_OPTIONS,
+  normalizeDistributionStatus,
+} from "../../utils/releaseOperations";
 import { AttentionBeacon } from "./AttentionBeacon";
 
 type ReleaseStatusFilter = "all" | "draft" | "upcoming" | "active" | "released" | "archived";
@@ -283,7 +289,7 @@ export function ReleasesView({
     submitStudioRequest,
     refreshWorkspace,
   } = useWorkspace();
-  const { activeWorkspace } = useAuth();
+  const { activeWorkspace, isDemo } = useAuth();
 
   const dnaArtistName =
     artistDNA?.stageName?.trim() ||
@@ -339,6 +345,11 @@ export function ReleasesView({
   const [editReleaseType, setEditReleaseType] = useState("Single");
   const [editSongStory, setEditSongStory] = useState("");
   const [editCreativeNotes, setEditCreativeNotes] = useState("");
+  const [showDistributionForm, setShowDistributionForm] = useState(false);
+  const [distStatusInput, setDistStatusInput] = useState("not_submitted");
+  const [mainLinkInput, setMainLinkInput] = useState("");
+  const [preSaveLinkInput, setPreSaveLinkInput] = useState("");
+  const [distFormError, setDistFormError] = useState<string | null>(null);
 
   // Cover upload & Proof review states
   const [coverUploading, setCoverUploading] = useState(false);
@@ -698,6 +709,28 @@ export function ReleasesView({
     } finally {
       setAudioUploading(false);
       if (audioFileInputRef.current) audioFileInputRef.current.value = "";
+    }
+  };
+
+  const handleAttachDemoSampleAudio = async () => {
+    if (!activeWorkspace?.id || !selectedRelease?.id || !isDemo) return;
+    setAudioError(null);
+    setAudioUploading(true);
+    setAudioUploadProgress(35);
+    try {
+      await api.releases.attachDemoSampleAudio(activeWorkspace.id, selectedRelease.id);
+      setAudioUploadProgress(100);
+      stopCardAudioPlayback();
+      await refreshWorkspace();
+      await loadReleaseWorkspaceData();
+      onNotify(`Sample MP3 master audio attached to "${selectedRelease.title}".`, "success");
+    } catch (err: any) {
+      const msg = err?.message || "Failed to load sample MP3";
+      setAudioError(msg);
+      onNotify(msg, "error");
+    } finally {
+      setAudioUploading(false);
+      setAudioUploadProgress(0);
     }
   };
 
@@ -1176,6 +1209,50 @@ export function ReleasesView({
     }
   };
 
+  const openDistributionDrawer = () => {
+    if (!selectedRelease) return;
+    setDistStatusInput(normalizeDistributionStatus(selectedRelease.distributionStatus));
+    setMainLinkInput(selectedRelease.smartLinkUrl || selectedRelease.streamingLink || "");
+    setPreSaveLinkInput(selectedRelease.preSaveUrl || selectedRelease.preSaveLink || "");
+    setDistFormError(null);
+    setShowDistributionForm((v) => !v);
+    setShowEditForm(false);
+    setShowRescheduleForm(false);
+    setShowPostponeForm(false);
+  };
+
+  const handleSaveDistributionLinks = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedRelease) return;
+    const cleanMain = mainLinkInput.trim();
+    const cleanPre = preSaveLinkInput.trim();
+    if (distStatusInput === "live" && !/^https?:\/\//i.test(cleanMain)) {
+      setDistFormError("Add a valid https:// Main Release Link before marking this release Live.");
+      return;
+    }
+    setDistFormError(null);
+    setIsUpdatingLifecycle(true);
+    try {
+      await updateRelease(selectedRelease.id, {
+        distributionStatus: distStatusInput,
+        smartLinkUrl: cleanMain,
+        streamingLink: cleanMain,
+        preSaveUrl: cleanPre,
+        preSaveLink: cleanPre,
+      } as any);
+      setShowDistributionForm(false);
+      await loadAllReleases();
+      await loadReleaseWorkspaceData();
+      onNotify("Streaming links and release status updated.", "success");
+    } catch (err: any) {
+      const msg = err?.message || "Unable to save streaming links";
+      setDistFormError(msg);
+      onNotify(msg, "error");
+    } finally {
+      setIsUpdatingLifecycle(false);
+    }
+  };
+
   const isPlanSwitching = Boolean(selectedRelease && releasePlan?.releaseId !== selectedRelease.id);
   const activeReleasePlan = isPlanSwitching ? null : releasePlan;
   const activeCoverJob = activeReleasePlan?.activeJobs.find(
@@ -1228,8 +1305,8 @@ export function ReleasesView({
       {/* MODE 1: CANONICAL EDITORIAL RELEASE LISTING                            */}
       {/* ===================================================================== */}
       {viewMode === "list" || !selectedRelease ? (
-        <div className="space-y-5">
-          <div className="rounded-3xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-5 sm:p-7 space-y-4">
+        <div className="space-y-4 sm:space-y-5">
+          <div className="rounded-2xl sm:rounded-3xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-4 sm:p-7 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="space-y-1">
                 <div className="inline-flex items-center gap-2 font-mono text-[10px] font-bold tracking-[0.18em] text-[var(--accent-pill-text)] uppercase">
@@ -1366,7 +1443,7 @@ export function ReleasesView({
                 return (
                   <article
                     key={release.id}
-                    className="group h-full rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] hover:border-[var(--accent-border)] transition-colors overflow-hidden flex flex-col justify-between min-w-0 p-4 gap-3.5"
+                    className="group h-full rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] hover:border-[var(--accent-border)] transition-colors overflow-hidden flex flex-col justify-between min-w-0 p-3.5 sm:p-4 gap-3 sm:gap-3.5"
                   >
                     <div className="flex items-center gap-3.5 min-w-0">
                       <button
@@ -1483,17 +1560,30 @@ export function ReleasesView({
               {!selectedRelease.archived &&
                 selectedRelease.status !== "cancelled" &&
                 releaseTracks.length === 0 && (
-                  <button
-                    type="button"
-                    disabled={audioUploading}
-                    onClick={() => audioFileInputRef.current?.click()}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-theme-accent px-3.5 py-2 text-xs font-bold text-white cursor-pointer disabled:opacity-50 whitespace-nowrap"
-                  >
-                    <Upload className="w-3.5 h-3.5" />
-                    <span>
-                      {audioUploading ? `Uploading (${audioUploadProgress}%)` : "Upload Audio"}
-                    </span>
-                  </button>
+                  <>
+                    {isDemo && (
+                      <button
+                        type="button"
+                        disabled={audioUploading}
+                        onClick={() => void handleAttachDemoSampleAudio()}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--accent-border)] bg-[var(--accent-light)] px-3.5 py-2 text-xs font-bold text-[var(--accent-pill-text)] cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                      >
+                        <Music className="w-3.5 h-3.5" />
+                        <span>{audioUploading ? "Loading MP3..." : "Use Sample MP3"}</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      disabled={audioUploading}
+                      onClick={() => audioFileInputRef.current?.click()}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-theme-accent px-3.5 py-2 text-xs font-bold text-white cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                    >
+                      <Upload className="w-3.5 h-3.5" />
+                      <span>
+                        {audioUploading ? `Uploading (${audioUploadProgress}%)` : "Upload Audio"}
+                      </span>
+                    </button>
+                  </>
                 )}
 
               {!selectedRelease.archived &&
@@ -1567,6 +1657,18 @@ export function ReleasesView({
                           >
                             <RefreshCw className="w-3.5 h-3.5 text-[var(--bento-muted)]" />
                             <span>Reschedule Date</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowManageMenu(false);
+                              openDistributionDrawer();
+                            }}
+                            className="w-full flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-medium text-[var(--bento-text)] hover:bg-[var(--bento-elevated)] cursor-pointer text-left"
+                          >
+                            <Link2 className="w-3.5 h-3.5 text-[var(--bento-muted)]" />
+                            <span>Streaming Links</span>
                           </button>
 
                           {releaseTracks.length > 0 && (
@@ -1773,7 +1875,7 @@ export function ReleasesView({
 
               {/* 4-Cell Editorial Spec Strip (Clean, Scannable Studio Data) */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-px rounded-xl border border-[var(--bento-border)] bg-[var(--bento-border)] overflow-hidden">
-                <div className="bg-[var(--bento-bg)]/60 px-3 py-2.5">
+                <div className="bg-[var(--bento-bg)]/60 px-2.5 sm:px-3 py-2 sm:py-2.5">
                   <p className="font-mono text-[9px] uppercase tracking-[0.14em] text-[var(--bento-subtle)]">
                     Release Date
                   </p>
@@ -1790,7 +1892,7 @@ export function ReleasesView({
                   </p>
                 </div>
 
-                <div className="bg-[var(--bento-bg)]/60 px-3 py-2.5 flex items-center justify-between gap-2">
+                <div className="bg-[var(--bento-bg)]/60 px-2.5 sm:px-3 py-2 sm:py-2.5 flex items-center justify-between gap-2">
                   <div className="min-w-0">
                     <p className="font-mono text-[9px] uppercase tracking-[0.14em] text-[var(--bento-subtle)]">
                       Master Audio
@@ -1836,7 +1938,7 @@ export function ReleasesView({
                   )}
                 </div>
 
-                <div className="bg-[var(--bento-bg)]/60 px-3 py-2.5">
+                <div className="bg-[var(--bento-bg)]/60 px-2.5 sm:px-3 py-2 sm:py-2.5">
                   <p className="font-mono text-[9px] uppercase tracking-[0.14em] text-[var(--bento-subtle)]">
                     Cover Art
                   </p>
@@ -1851,26 +1953,37 @@ export function ReleasesView({
                   </p>
                 </div>
 
-                <div className="bg-[var(--bento-bg)]/60 px-3 py-2.5">
-                  <p className="font-mono text-[9px] uppercase tracking-[0.14em] text-[var(--bento-subtle)]">
-                    Distribution
-                  </p>
-                  <p className="mt-0.5 font-mono text-xs font-semibold text-[var(--bento-text)] truncate">
-                    {selectedRelease.distributionStatus === "live"
-                      ? "Live on DSPs"
-                      : selectedRelease.distributionStatus === "submitted"
-                        ? "Submitted to DSPs"
-                        : selectedRelease.distributionStatus === "pending_delivery"
-                          ? "Pending URI"
-                          : selectedRelease.preSaveUrl || selectedRelease.preSaveLink
-                            ? "Pre-Save Active"
-                            : selectedRelease.smartLinkUrl ||
-                                selectedRelease.streamingLink ||
-                                Object.values(selectedRelease.dspLinks || {}).some(Boolean) ||
-                                Object.values(selectedRelease.smartLinks || {}).some(Boolean)
-                              ? "Links Connected"
-                              : "Not Connected"}
-                  </p>
+                <div className="bg-[var(--bento-bg)]/60 px-2.5 sm:px-3 py-2 sm:py-2.5 flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="font-mono text-[9px] uppercase tracking-[0.14em] text-[var(--bento-subtle)]">
+                      Distribution
+                    </p>
+                    <p className="mt-0.5 font-mono text-xs font-semibold text-[var(--bento-text)] truncate">
+                      {selectedRelease.distributionStatus === "live"
+                        ? "Live on DSPs"
+                        : selectedRelease.distributionStatus === "submitted"
+                          ? "Submitted to DSPs"
+                          : selectedRelease.distributionStatus === "pending_delivery"
+                            ? "Pending URI"
+                            : selectedRelease.preSaveUrl || selectedRelease.preSaveLink
+                              ? "Pre-Save Active"
+                              : selectedRelease.smartLinkUrl ||
+                                  selectedRelease.streamingLink ||
+                                  Object.values(selectedRelease.dspLinks || {}).some(Boolean) ||
+                                  Object.values(selectedRelease.smartLinks || {}).some(Boolean)
+                                ? "Links Connected"
+                                : "Not Connected"}
+                    </p>
+                  </div>
+                  {!selectedRelease.archived && selectedRelease.status !== "cancelled" && (
+                    <button
+                      type="button"
+                      onClick={openDistributionDrawer}
+                      className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-card)] hover:border-[var(--accent-border)] px-2 py-1 text-[10px] font-bold text-[var(--bento-text)] cursor-pointer shrink-0 whitespace-nowrap"
+                    >
+                      {showDistributionForm ? "Close" : "Update"}
+                    </button>
+                  )}
                 </div>
               </div>
 
@@ -1934,14 +2047,26 @@ export function ReleasesView({
                           </>
                         )}
                         {releaseTracks.length === 0 && (
-                          <button
-                            type="button"
-                            disabled={audioUploading}
-                            onClick={() => audioFileInputRef.current?.click()}
-                            className="rounded-lg border border-amber-400/40 bg-black/25 px-3 py-1.5 text-[11px] font-bold text-amber-200 cursor-pointer disabled:opacity-50"
-                          >
-                            {audioUploading ? `Uploading (${audioUploadProgress}%)` : "Upload Audio"}
-                          </button>
+                          <>
+                            {isDemo && (
+                              <button
+                                type="button"
+                                disabled={audioUploading}
+                                onClick={() => void handleAttachDemoSampleAudio()}
+                                className="rounded-lg bg-amber-500 px-3 py-1.5 text-[11px] font-bold text-black cursor-pointer disabled:opacity-50"
+                              >
+                                {audioUploading ? "Loading MP3..." : "Use Sample MP3"}
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              disabled={audioUploading}
+                              onClick={() => audioFileInputRef.current?.click()}
+                              className="rounded-lg border border-amber-400/40 bg-black/25 px-3 py-1.5 text-[11px] font-bold text-amber-200 cursor-pointer disabled:opacity-50"
+                            >
+                              {audioUploading ? `Uploading (${audioUploadProgress}%)` : "Upload Audio"}
+                            </button>
+                          </>
                         )}
                       </div>
                     </div>
@@ -2078,6 +2203,88 @@ export function ReleasesView({
                 >
                   Apply New Date
                 </button>
+              </form>
+            )}
+
+            {showDistributionForm && (
+              <form
+                onSubmit={handleSaveDistributionLinks}
+                className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3.5 sm:p-4 space-y-3"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--accent-pill-text)] font-bold">
+                      Release Destinations &amp; Status
+                    </p>
+                    <p className="text-[11px] text-[var(--bento-muted)]">
+                      Connect your live smart link or pre-save link so campaign posters and social share buttons point fans directly to your music.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <label className="space-y-1">
+                    <span className="block text-[10px] font-bold uppercase tracking-wider text-[var(--bento-subtle)]">
+                      Distribution Status
+                    </span>
+                    <select
+                      value={distStatusInput}
+                      onChange={(e) => setDistStatusInput(e.target.value)}
+                      className="w-full rounded-lg bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)]"
+                    >
+                      {DISTRIBUTION_STATUS_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label className="space-y-1">
+                    <span className="block text-[10px] font-bold uppercase tracking-wider text-[var(--bento-subtle)]">
+                      Main Release Link
+                    </span>
+                    <input
+                      type="url"
+                      value={mainLinkInput}
+                      onChange={(e) => setMainLinkInput(e.target.value)}
+                      placeholder="https://open.spotify.com/album/..."
+                      className="w-full rounded-lg bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)]"
+                    />
+                  </label>
+
+                  <label className="space-y-1">
+                    <span className="block text-[10px] font-bold uppercase tracking-wider text-[var(--bento-subtle)]">
+                      Pre-Save Link (Optional)
+                    </span>
+                    <input
+                      type="url"
+                      value={preSaveLinkInput}
+                      onChange={(e) => setPreSaveLinkInput(e.target.value)}
+                      placeholder="https://distrokid.com/hyperfollow/..."
+                      className="w-full rounded-lg bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)]"
+                    />
+                  </label>
+                </div>
+
+                {distFormError && <p className="text-xs text-rose-400">{distFormError}</p>}
+
+                <div className="flex flex-wrap justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowDistributionForm(false)}
+                    className="rounded-lg bg-[var(--bento-elevated)] px-3 py-1.5 text-xs text-[var(--bento-muted)] cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={isUpdatingLifecycle}
+                    className="bg-theme-accent rounded-lg px-4 py-1.5 text-xs font-bold text-white cursor-pointer disabled:opacity-50"
+                  >
+                    {isUpdatingLifecycle ? "Saving..." : "Save Release Links"}
+                  </button>
+                </div>
               </form>
             )}
 

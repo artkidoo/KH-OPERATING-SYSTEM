@@ -316,7 +316,7 @@ describe("MASTER ARTIST WORKSPACE RESTRUCTURE & INTEGRATION", () => {
       token: artist.token,
     });
     assert.equal(openHidden.status, 404);
-    assert.equal(openHidden.json.code, "EVERGREEN_PRODUCT_UNAVAILABLE");
+    assert.equal(openHidden.json.code, "CONTENT_STUDIO_PRODUCT_UNAVAILABLE");
 
     // Re-publish free product & ensure it's free tier
     await apiFetch(`/api/admin/artwork-studio/catalog/${freeProd.id}`, {

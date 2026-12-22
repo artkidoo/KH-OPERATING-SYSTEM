@@ -10,7 +10,7 @@ describe("Workspace Simplification & DistroKid Partner Direction", () => {
     const homeSrc = read("src/components/workspace/ArtistHome.tsx");
     assert.ok(homeSrc.includes("Featured Release"));
     assert.ok(homeSrc.includes("Workspace Command Center"));
-    assert.ok(homeSrc.includes("Evergreen Content Engine"));
+    assert.ok(homeSrc.includes("Artist Content Studio"));
     assert.ok(homeSrc.includes("Opportunity Highlight"));
     assert.ok(homeSrc.includes("Sparkles"));
     assert.ok(homeSrc.includes("Compass"));
@@ -58,7 +58,7 @@ describe("Workspace Simplification & DistroKid Partner Direction", () => {
     const creativeSrc = read("src/components/workspace/CreativeDepartmentView.tsx");
     assert.equal(creativeSrc.includes("NativePromotionSlot"), false);
     assert.ok(creativeSrc.includes("ReleasesView"));
-    assert.ok(creativeSrc.includes("PromotionDeliverablesView"));
+    assert.ok(creativeSrc.includes("ArtistContentStudioView"));
     assert.ok(creativeSrc.includes("ArtistOpportunitiesPanel"));
 
     const shellSrc = read("src/components/workspace/WorkspaceShell.tsx");

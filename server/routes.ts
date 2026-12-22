@@ -1,5 +1,6 @@
 import crypto from "crypto";
 import fs from "fs";
+import path from "path";
 import { Router, Request, Response, NextFunction } from "express";
 import { db, IdentityType, MemberRole, UserRecord, SessionRecord, AssetCategory, CreativeMemoryCategory, CreativeMemoryScope, ProductionDeliverableRecord } from "./db";
 import type { AdminAuditLogRecord, ContentPlatform, WorkspaceGoalCategory, WorkspaceGoalRecord, WorkspaceGoalStatus } from "./db";
@@ -64,6 +65,8 @@ import { registerLifecycleRoutes } from "./routes/lifecycleRoutes";
 import { registerArtistArtworkRoutes } from "./ai/artistArtworkRoutes";
 import { registerGrowthEngineRoutes, sanitizeContentPerformancePayload } from "./routes/growthEngineRoutes";
 import { registerKhSessionsRoutes } from "./routes/khSessionsRoutes";
+import { registerKhMarketingRoutes } from "./routes/khMarketingRoutes";
+import { registerArtistContentStudioRoutes } from "./routes/artistContentStudioRoutes";
 import { registerAudienceDiscoveryRoutes } from "./routes/audienceDiscoveryRoutes";
 import { registerCareerNetworkRoutes } from "./routes/careerNetworkRoutes";
 import { registerArtistExperienceRoutes } from "./routes/artistExperienceRoutes";
@@ -184,6 +187,7 @@ import {
   sanitizeCampaignPackageForArtist,
   updateArtistDeliverableProgress,
   buildCampaignDeliverableTextExport,
+  buildCampaignDeliverablePdfBuffer,
   buildCampaignZipBuffer,
   renderCampaignVariantPngBufferAsync,
   type CampaignVariantRenderOverrides,
@@ -1171,7 +1175,7 @@ apiRouter.post("/auth/demo", authRateLimit, async (req: Request, res: Response) 
       tasks: [],
     });
       
-      db.createRelease(demoWorkspace.id, {
+      const demoRelease = db.createRelease(demoWorkspace.id, {
         title: "ENU WIRE",
         artistName: "Ziko Lomoyen",
         genre: "Afro-Fusion",
@@ -1183,6 +1187,40 @@ apiRouter.post("/auth/demo", authRateLimit, async (req: Request, res: Response) 
         phases: [],
         checklist: [],
       });
+
+      // Attach real playable sample MP3 master audio for demo sessions
+      try {
+        const sampleMp3Path = path.resolve(process.cwd(), "server/assets/demo-sample-master.mp3");
+        if (fs.existsSync(sampleMp3Path)) {
+          const sampleBuf = fs.readFileSync(sampleMp3Path);
+          const storedSample = storePrivateAudioBuffer({
+            workspaceId: demoWorkspace.id,
+            releaseId: demoRelease.id,
+            ext: ".mp3",
+            buffer: sampleBuf,
+          });
+          db.attachReleaseMasterAudio(demoWorkspace.id, demoRelease.id, {
+            name: "ENU_WIRE_Demo_Master.mp3",
+            category: "audio",
+            url: "",
+            size: storedSample.sizeBytes,
+            mimeType: "audio/mpeg",
+            fileExtension: ".mp3",
+            sha256: storedSample.sha256,
+            storageKey: storedSample.storageKey,
+            formatLabel: "MP3",
+            tags: ["master-audio", "MP3", "demo-sample", demoRelease.title],
+            metadata: {
+              releaseId: demoRelease.id,
+              releaseTitle: demoRelease.title,
+              uploadedByUserId: persistedDemoUser.id,
+              isDemoSample: true,
+            },
+          });
+        }
+      } catch (sampleErr) {
+        console.warn("Could not attach demo sample MP3:", sampleErr);
+      }
       
       db.createAsset(demoWorkspace.id, {
         name: "ENU WIRE Cover Art",
@@ -1657,7 +1695,7 @@ apiRouter.get("/workspaces/:workspaceId/overview", requireAuth, requireWorkspace
   });
 });
 
-// Published Evergreen Content Engine & Creative Catalog (single source of truth from Admin + per-workspace approval)
+// Published Artist Content Studio & Creative Catalog (single source of truth from Admin + per-workspace approval)
 apiRouter.get(
   "/workspaces/:workspaceId/creative-catalog",
   requireAuth,
@@ -1689,7 +1727,7 @@ apiRouter.get(
           accessType: evalResult.accessType,
           actionMode: evalResult.actionMode,
           accessLabel: evalResult.accessLabel,
-          destinationSection: item.destinationSection || "promotion-deliverables",
+          destinationSection: item.destinationSection || "content-studio",
         };
       });
 
@@ -1722,9 +1760,9 @@ apiRouter.get(
   }
 );
 
-// Server-verified Evergreen product open/use endpoint (enforces published + Admin approval + membership tier)
+// Server-verified Artist Content Studio product open/use endpoint (enforces published + Admin approval + membership tier)
 apiRouter.post(
-  "/workspaces/:workspaceId/evergreen/:productId/open",
+  ["/workspaces/:workspaceId/content-studio/products/:productId/open", "/workspaces/:workspaceId/evergreen/:productId/open"],
   requireAuth,
   requireWorkspaceAccess,
   requireWorkspaceIdentity("artist"),
@@ -1735,8 +1773,8 @@ apiRouter.post(
     const product = allProducts.find((item) => item.id === productId);
     if (!product || product.published === false) {
       return res.status(404).json({
-        error: "Evergreen product is not published or unavailable.",
-        code: "EVERGREEN_PRODUCT_UNAVAILABLE",
+        error: "Artist Content Studio item is not published or unavailable.",
+        code: "CONTENT_STUDIO_PRODUCT_UNAVAILABLE",
       });
     }
     const entitlements = db.getWorkspaceEntitlements(workspaceId, true);
@@ -3688,6 +3726,65 @@ apiRouter.post(
   }
 );
 
+// Demo-only helper to attach the bundled playable sample MP3 to a demo release
+apiRouter.post(
+  "/workspaces/:workspaceId/releases/:releaseId/audio/demo-sample",
+  requireAuth,
+  requireWorkspaceAccess,
+  requireWorkspaceIdentity("artist"),
+  (req: AuthenticatedRequest, res: Response) => {
+    const isDemoUser = Boolean(req.user?.email?.toLowerCase().endsWith("@keedohub.demo"));
+    if (!isDemoModeEnabled() || !isDemoUser) {
+      return res.status(403).json({
+        error: "Sample demo audio is only available inside demo sessions.",
+      });
+    }
+    const { workspaceId, releaseId } = req.params;
+    if (!canEditWorkspaceContent(req.user!, workspaceId)) {
+      return res.status(403).json({ error: "Forbidden: Insufficient permissions to attach release audio" });
+    }
+    const release = db.getReleases(workspaceId).find((r) => r.id === releaseId);
+    if (!release) {
+      return res.status(404).json({ error: "Release not found in this workspace" });
+    }
+    const sampleMp3Path = path.resolve(process.cwd(), "server/assets/demo-sample-master.mp3");
+    if (!fs.existsSync(sampleMp3Path)) {
+      return res.status(404).json({ error: "Demo sample MP3 asset is not available." });
+    }
+    const sampleBuf = fs.readFileSync(sampleMp3Path);
+    const stored = storePrivateAudioBuffer({
+      workspaceId,
+      releaseId,
+      ext: ".mp3",
+      buffer: sampleBuf,
+    });
+    const fileLabel = `${(release.title || "demo_track").replace(/[^a-zA-Z0-9_-]+/g, "_").slice(0, 40)}_Demo_Master.mp3`;
+    const result = db.attachReleaseMasterAudio(workspaceId, releaseId, {
+      name: fileLabel,
+      category: "audio",
+      url: "",
+      size: stored.sizeBytes,
+      mimeType: "audio/mpeg",
+      fileExtension: ".mp3",
+      sha256: stored.sha256,
+      storageKey: stored.storageKey,
+      formatLabel: "MP3",
+      tags: ["master-audio", "MP3", "demo-sample", release.title],
+      metadata: {
+        releaseId,
+        releaseTitle: release.title,
+        uploadedByUserId: req.user!.id,
+        isDemoSample: true,
+      },
+    });
+    res.status(201).json({
+      asset: result.asset,
+      release: result.release,
+      track: result.track,
+    });
+  }
+);
+
 apiRouter.delete(
   "/workspaces/:workspaceId/releases/:releaseId/audio",
   requireAuth,
@@ -4846,6 +4943,23 @@ apiRouter.get(
         `attachment; filename="${safeFilePrefix}_brief.json"`
       );
       return res.send(JSON.stringify(sanitized, null, 2));
+    }
+
+    if (format === "pdf") {
+      const overrides = parseCampaignOverridesFromQuery(req.query as Record<string, any>);
+      const pdfBuf = buildCampaignDeliverablePdfBuffer(
+        deliverable,
+        pkg.releaseTitle,
+        pkg.artistName,
+        overrides.accentColor || pkg.contextBrief?.visualPalette?.[2]
+      );
+      res.setHeader("Content-Type", "application/pdf");
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      res.setHeader(
+        "Content-Disposition",
+        `attachment; filename="${safeFilePrefix}_brief.pdf"`
+      );
+      return res.send(pdfBuf);
     }
 
     const txt = buildCampaignDeliverableTextExport(deliverable, pkg.releaseTitle, pkg.artistName);
@@ -8197,13 +8311,14 @@ apiRouter.post("/workspaces/:workspaceId/creative-requests", requireAuth, requir
 
   const ws = db.getWorkspaceById(req.params.workspaceId);
 
-  // Server-side Evergreen Content Engine access enforcement (Admin approval + plan tier)
+  // Server-side Artist Content Studio access enforcement (Admin approval + plan tier)
   const reqCatalogProductId =
     typeof req.body?.metadata?.catalogProductId === "string" && req.body.metadata.catalogProductId.trim()
       ? req.body.metadata.catalogProductId.trim()
       : undefined;
   const isEvergreenRequest =
     req.body?.metadata?.evergreenEngine === true ||
+    req.body?.metadata?.contentStudio === true ||
     Boolean(reqCatalogProductId && reqCatalogProductId.startsWith("evergreen-"));
   if (isEvergreenRequest || reqCatalogProductId) {
     const resolvedCatalog = resolveArtistCreativeCatalog(db.getPlatformSettings()?.artistCreativeCatalog);
@@ -8216,14 +8331,14 @@ apiRouter.post("/workspaces/:workspaceId/creative-requests", requireAuth, requir
         );
     if (isEvergreenRequest && (!catalogItem || catalogItem.published === false)) {
       return res.status(404).json({
-        error: "This Evergreen Content Engine product is not published or unavailable.",
+        error: "This Artist Content Studio product is not published or unavailable.",
         code: "EVERGREEN_PRODUCT_UNAVAILABLE",
       });
     }
     if (catalogItem) {
       if (catalogItem.published === false) {
         return res.status(404).json({
-          error: "This Evergreen Content Engine product is not published or unavailable.",
+          error: "This Artist Content Studio product is not published or unavailable.",
           code: "EVERGREEN_PRODUCT_UNAVAILABLE",
         });
       }
@@ -10259,6 +10374,19 @@ apiRouter.get(
       res.setHeader("Content-Disposition", `attachment; filename="${safeFilePrefix}_studio.json"`);
       return res.send(JSON.stringify(deliv, null, 2));
     }
+    if (format === "pdf") {
+      const pdfBuf = buildCampaignDeliverablePdfBuffer(
+        deliv,
+        pkg.releaseTitle,
+        pkg.artistName,
+        pkg.contextBrief?.visualPalette?.[2]
+      );
+      res.setHeader("Content-Type", "application/pdf");
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      res.setHeader("Content-Disposition", `attachment; filename="${safeFilePrefix}_brief.pdf"`);
+      return res.send(pdfBuf);
+    }
+
     const txt = buildCampaignDeliverableTextExport(deliv, pkg.releaseTitle, pkg.artistName);
     res.setHeader("Content-Type", "text/plain; charset=utf-8");
     res.setHeader("Content-Disposition", `attachment; filename="${safeFilePrefix}_studio.txt"`);
@@ -11221,14 +11349,14 @@ apiRouter.post("/workspaces/:workspaceId/studio/requests", requireAuth, requireW
       : undefined;
     if (isStudioEvergreen && (!catalogItem || catalogItem.published === false)) {
       return res.status(404).json({
-        error: "This Evergreen Content Engine product is not published or unavailable.",
+        error: "This Artist Content Studio product is not published or unavailable.",
         code: "EVERGREEN_PRODUCT_UNAVAILABLE",
       });
     }
     if (catalogItem) {
       if (catalogItem.published === false) {
         return res.status(404).json({
-          error: "This Evergreen Content Engine product is not published or unavailable.",
+          error: "This Artist Content Studio product is not published or unavailable.",
           code: "EVERGREEN_PRODUCT_UNAVAILABLE",
         });
       }
@@ -20465,6 +20593,19 @@ registerKhSessionsRoutes(apiRouter, {
   requireWorkspaceIdentity,
   requireAdmin,
   isFullSystemAdmin,
+});
+
+registerKhMarketingRoutes(apiRouter, {
+  requireAuth,
+  requireAdmin,
+  isFullSystemAdmin,
+});
+
+registerArtistContentStudioRoutes(apiRouter, {
+  requireAuth,
+  requireWorkspaceAccess,
+  requireWorkspaceIdentity,
+  canEditWorkspaceContent,
 });
 
 

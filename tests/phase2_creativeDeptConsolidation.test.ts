@@ -129,7 +129,7 @@ describe("PHASE 2 — CREATIVE DEPARTMENT & CANONICAL RELEASE CONSOLIDATION", ()
       "utf8"
     );
     assert.ok(creativeDeptSrc.includes("ReleasesView"));
-    assert.ok(creativeDeptSrc.includes("PromotionDeliverablesView"));
+    assert.ok(creativeDeptSrc.includes("ArtistContentStudioView"));
     assert.ok(creativeDeptSrc.includes("ArtistOpportunitiesPanel"));
     const shellSrc = fs.readFileSync(
       path.resolve(process.cwd(), "src/components/workspace/WorkspaceShell.tsx"),

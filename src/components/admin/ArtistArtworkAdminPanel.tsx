@@ -1177,16 +1177,16 @@ export const ArtistArtworkAdminPanel: React.FC<{
             </div>
           </div>
 
-          {/* Per-Artist Workspace Evergreen Content Engine Access Control */}
+          {/* Per-Artist Workspace Artist Content Studio Access Control */}
           <div className="rounded-2xl border border-theme-main bg-theme-card p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h3 className="text-sm font-bold text-theme-main flex items-center gap-2">
                   <Lock className="w-4 h-4 text-theme-accent" />
-                  <span>Artist Workspace Evergreen Access Approvals</span>
+                  <span>Artist Content Studio Access Approvals</span>
                 </h3>
                 <p className="text-xs text-theme-muted">
-                  Enable the Evergreen Content Engine for individual artist workspaces or override access per product. Membership tier eligibility is enforced automatically on the server.
+                  Enable Artist Content Studio for individual artist workspaces or override access per service. Membership tier eligibility is enforced automatically on the server.
                 </p>
               </div>
               <span className="text-[11px] font-mono text-theme-muted">
@@ -1217,7 +1217,7 @@ export const ArtistArtworkAdminPanel: React.FC<{
                           </p>
                           <p className="text-[10px] font-mono uppercase text-theme-muted">
                             {ws.name} · Plan: {tier} ·{" "}
-                            {access.engineApproved ? "Engine Enabled" : "Engine Locked"}
+                            {access.engineApproved ? "Studio Enabled" : "Studio Locked"}
                           </p>
                         </div>
                         {canMutate && (
@@ -1239,14 +1239,14 @@ export const ArtistArtworkAdminPanel: React.FC<{
                                 );
                                 setNotice({
                                   type: "success",
-                                  text: `${ws.name}: Evergreen Content Engine ${
+                                  text: `${ws.name}: Artist Content Studio ${
                                     nextApproved ? "approved" : "locked"
                                   }.`,
                                 });
                               } catch (err: any) {
                                 setNotice({
                                   type: "error",
-                                  text: err?.message || "Failed to update Evergreen access",
+                                  text: err?.message || "Failed to update Artist Content Studio access",
                                 });
                               }
                             }}
@@ -1256,7 +1256,7 @@ export const ArtistArtworkAdminPanel: React.FC<{
                                 : "bg-emerald-500/15 text-emerald-400 hover:bg-emerald-500/25"
                             }`}
                           >
-                            {access.engineApproved ? "Lock Engine" : "Approve Engine"}
+                            {access.engineApproved ? "Lock Studio" : "Approve Studio"}
                           </button>
                         )}
                       </div>
