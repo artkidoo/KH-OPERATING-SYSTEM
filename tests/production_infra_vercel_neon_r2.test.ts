@@ -368,9 +368,18 @@ describe("Production Infrastructure — Vercel, Neon PostgreSQL & Cloudflare R2"
     it("has valid vercel.json routing static frontend separately from serverless API", () => {
       const vercelPath = path.resolve(process.cwd(), "vercel.json");
       const raw = JSON.parse(fs.readFileSync(vercelPath, "utf8"));
-      assert.equal(raw.buildCommand, "npm run build:client");
+      assert.equal(raw.buildCommand, "npm run build:client && npm run build:serverless");
       assert.equal(raw.outputDirectory, "dist");
       assert.ok(raw.functions?.["api/index.ts"]);
+      assert.ok(
+        String(raw.functions["api/index.ts"].includeFiles || "").includes("dist-serverless/index.cjs")
+      );
+      assert.ok(
+        String(raw.functions["api/index.ts"].includeFiles || "").includes("server/assets/**")
+      );
+      const apiEntry = fs.readFileSync(path.resolve(process.cwd(), "api/index.ts"), "utf8");
+      assert.ok(apiEntry.includes('"../dist-serverless/index.cjs"'));
+      assert.ok(!apiEntry.includes('"../server/serverless"'));
       const destinations = (raw.rewrites || []).map((r: any) => `${r.source}->${r.destination}`);
       assert.ok(destinations.includes("/api/(.*)->/api/index"));
       assert.ok(destinations.includes("/uploads/covers/(.*)->/api/index"));
