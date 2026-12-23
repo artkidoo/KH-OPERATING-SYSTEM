@@ -3649,7 +3649,7 @@ apiRouter.get("/workspaces/:workspaceId/releases/:releaseId/plan", requireAuth, 
     const jobs = db.getProductionJobs(workspaceId);
     const assets = db.getAssets(workspaceId);
     const ws = db.getWorkspaceById(workspaceId);
-    const planTier = resolveServerWorkspacePlan(ws);
+    const planTier = resolveServerWorkspacePlan(ws, db.getWorkspaceEntitlements(workspaceId, true)?.effectiveTier);
     const plan = buildArtistReleasePlan({
       release,
       artistDNA,
@@ -4372,7 +4372,10 @@ apiRouter.put(
         requests,
         jobs,
         assets,
-        planTier: resolveServerWorkspacePlan(db.getWorkspaceById(workspaceId)),
+        planTier: resolveServerWorkspacePlan(
+          db.getWorkspaceById(workspaceId),
+          db.getWorkspaceEntitlements(workspaceId, true)?.effectiveTier
+        ),
       });
       patch.releaseBlueprint = buildEditableReleaseBlueprint({
         release,
@@ -5175,6 +5178,8 @@ apiRouter.get(
         error:
           access.reason === "refunded"
             ? "Campaign activation was refunded. Reactivate this release to download deliverable assets."
+            : access.reason === "revoked"
+            ? "Campaign access has been revoked by an administrator."
             : "Activate this release campaign to download full-resolution deliverable assets.",
         code: "RELEASE_ACTIVATION_REQUIRED",
         activationAccess: access,
@@ -5608,7 +5613,7 @@ const handleReleaseAiRecommendations = (req: AuthenticatedRequest, res: Response
     const jobs = db.getProductionJobs(workspaceId);
     const assets = db.getAssets(workspaceId);
     const ws = db.getWorkspaceById(workspaceId);
-    const planTier = resolveServerWorkspacePlan(ws);
+    const planTier = resolveServerWorkspacePlan(ws, db.getWorkspaceEntitlements(workspaceId, true)?.effectiveTier);
     const plan = buildArtistReleasePlan({
       release,
       artistDNA,
@@ -6244,7 +6249,7 @@ apiRouter.patch("/workspaces/:workspaceId/brand-dna", requireAuth, requireWorksp
 
 function computeWorkspaceBrandPlan(workspaceId: string) {
   const ws = db.getWorkspaceById(workspaceId)!;
-  const planTier = resolveServerWorkspacePlan(ws);
+  const planTier = resolveServerWorkspacePlan(ws, db.getWorkspaceEntitlements(workspaceId, true)?.effectiveTier);
   const brandCore = db.getBrandCore(workspaceId);
   const brandDNA = db.getBrandDNA(workspaceId);
   const products = db.getProducts(workspaceId);
@@ -6360,7 +6365,8 @@ apiRouter.post("/workspaces/:workspaceId/brand-os/opportunities/:opportunityId/d
         });
       }
     }
-    const serverEntitlement = entitlements?.effectivePlanCode || resolveServerWorkspacePlan(ws);
+    const serverEntitlement =
+      entitlements?.effectivePlanCode || resolveServerWorkspacePlan(ws, entitlements?.effectiveTier);
     const parsedBudget = Number(budget);
     const safeBudget = Number.isFinite(parsedBudget) && parsedBudget >= 0 ? parsedBudget : 0;
 
@@ -8966,7 +8972,8 @@ apiRouter.post("/workspaces/:workspaceId/creative-requests", requireAuth, requir
     }
   }
 
-  const serverEntitlement = entitlements?.effectivePlanCode || resolveServerWorkspacePlan(ws);
+  const serverEntitlement =
+    entitlements?.effectivePlanCode || resolveServerWorkspacePlan(ws, entitlements?.effectiveTier);
   const parsedBudget = Number(budget);
   const safeBudget = Number.isFinite(parsedBudget) && parsedBudget >= 0 ? parsedBudget : 0;
 
@@ -9270,15 +9277,31 @@ apiRouter.post("/workspaces/:workspaceId/creative-requests/:requestId/revision",
   }
   const ws = db.getWorkspaceById(req.params.workspaceId);
   const entitlements = db.getWorkspaceEntitlements(req.params.workspaceId, true);
+  const resolvedPlan = ws
+    ? resolveServerWorkspacePlan(ws, entitlements?.effectiveTier)
+    : ((found.membershipEntitlement as string) || "artist_free");
   const revLimit = entitlements
     ? entitlements.limits.revisions
-    : (() => {
-        const plan = ws ? resolveServerWorkspacePlan(ws) : ((found.membershipEntitlement as string) || "artist_free");
-        return (plan.endsWith("_pro") || plan === "agency" || plan === "label" || plan === "enterprise") ? 5 : 2;
-      })();
+    : resolvedPlan.endsWith("_premier") || resolvedPlan === "premier"
+    ? 8
+    : resolvedPlan.endsWith("_pro") ||
+      resolvedPlan === "pro" ||
+      resolvedPlan === "agency" ||
+      resolvedPlan === "label" ||
+      resolvedPlan === "enterprise"
+    ? 5
+    : 2;
   const used = Math.max(found.revisionCount || 0, found.revisions?.length || 0);
   if (used >= revLimit) {
-    return res.status(429).json({ error: `Revision limit reached for your current membership (${used}/${revLimit}). Upgrade to Pro for a higher allowance.` });
+    const upgradeHint =
+      resolvedPlan.endsWith("_premier") || resolvedPlan === "premier"
+        ? "Contact Studio support if you need additional rounds."
+        : resolvedPlan.endsWith("_pro") || resolvedPlan === "pro"
+        ? "Upgrade to Premier for a higher allowance."
+        : "Upgrade to Pro or Premier for a higher allowance.";
+    return res.status(429).json({
+      error: `Revision limit reached for your current membership (${used}/${revLimit}). ${upgradeHint}`,
+    });
   }
   // db.addCreativeRequestRevision syncs status and revision record onto the paired production_job in one atomic step
   const revision = db.addCreativeRequestRevision(found.id, {
@@ -9479,15 +9502,31 @@ apiRouter.post(["/workspaces/:workspaceId/production-jobs/:jobId/revision", "/wo
   const ws = db.getWorkspaceById(req.params.workspaceId);
   const linkedReq = job.requestId ? db.getCreativeRequestById(job.requestId) : undefined;
   const entitlements = db.getWorkspaceEntitlements(req.params.workspaceId, true);
+  const resolvedPlan = ws
+    ? resolveServerWorkspacePlan(ws, entitlements?.effectiveTier)
+    : (linkedReq?.membershipEntitlement || "artist_free");
   const revLimit = entitlements
     ? entitlements.limits.revisions
-    : (() => {
-        const plan = ws ? resolveServerWorkspacePlan(ws) : (linkedReq?.membershipEntitlement || "artist_free");
-        return (plan.endsWith("_pro") || plan === "agency" || plan === "label" || plan === "enterprise") ? 5 : 2;
-      })();
+    : resolvedPlan.endsWith("_premier") || resolvedPlan === "premier"
+    ? 8
+    : resolvedPlan.endsWith("_pro") ||
+      resolvedPlan === "pro" ||
+      resolvedPlan === "agency" ||
+      resolvedPlan === "label" ||
+      resolvedPlan === "enterprise"
+    ? 5
+    : 2;
   const used = Math.max(linkedReq?.revisionCount || 0, job.revisions?.length || 0);
   if (used >= revLimit) {
-    return res.status(429).json({ error: `Revision limit reached for your current membership (${used}/${revLimit}). Upgrade to Pro for a higher allowance.` });
+    const upgradeHint =
+      resolvedPlan.endsWith("_premier") || resolvedPlan === "premier"
+        ? "Contact Studio support if you need additional rounds."
+        : resolvedPlan.endsWith("_pro") || resolvedPlan === "pro"
+        ? "Upgrade to Premier for a higher allowance."
+        : "Upgrade to Pro or Premier for a higher allowance.";
+    return res.status(429).json({
+      error: `Revision limit reached for your current membership (${used}/${revLimit}). ${upgradeHint}`,
+    });
   }
 
   const result = db.addJobRevision(job.id, {
@@ -12069,7 +12108,10 @@ apiRouter.post("/workspaces/:workspaceId/studio/quotes/:quoteId/status", require
           title: result.project?.title || result.quote.serviceName,
           requestType: sReq?.serviceName || "studio",
           lifecycleStatus: "IN_PRODUCTION",
-          membershipEntitlement: resolveServerWorkspacePlan(ws),
+          membershipEntitlement: resolveServerWorkspacePlan(
+            ws,
+            db.getWorkspaceEntitlements(req.params.workspaceId, true)?.effectiveTier
+          ),
           priority: "high",
           studioQuoteId: result.quote.id,
         } as any);
@@ -13920,8 +13962,7 @@ apiRouter.get(
 
       const unreadCount = notifications.filter(n => !n.read && !n.resolved).length;
       const payload = { notifications: filtered, unreadCount };
-      res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
-      res.setHeader("Vary", "Authorization, Accept-Encoding");
+      if (handleConditionalGet(req, res, payload)) return;
       res.json(payload);
     } catch (err: any) {
       console.error("[Workflow Notifications Error]", err);
@@ -15911,8 +15952,7 @@ apiRouter.get(
       const canAccessProduction = isFullSystemAdmin(req.user!.systemRole);
       const data = db.getAdminNotifications(req.user!.id, { canAccessProduction });
       const payload = { success: true, ...data };
-      res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
-      res.setHeader("Vary", "Authorization, Accept-Encoding");
+      if (handleConditionalGet(req, res, payload)) return;
       res.json(payload);
     } catch (err: any) {
       console.error("[Admin Notifications Feed Error]", err);

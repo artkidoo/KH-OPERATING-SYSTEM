@@ -1006,6 +1006,7 @@ export interface ReleaseCampaignAccessResult {
     | "admin_granted"
     | "legacy_delivered"
     | "refunded"
+    | "revoked"
     | "pending_payment"
     | "activation_required";
   statusLabel: string;
@@ -1015,10 +1016,14 @@ export interface ReleaseCampaignAccessResult {
  * Single source of truth for whether a release's full-resolution campaign kit
  * assets and downloads are unlocked for the artist workspace.
  *
- * - Demo sandbox releases (`ws_demo_*` or `demo_sandbox`) are unlocked inside the isolated demo.
+ * - Refunded (`refunded`) and revoked (`revoked`) activations always lock the kit immediately.
+ * - Demo sandbox releases (`ws_demo_*` or `demo_sandbox`) unlock ONLY in non-production
+ *   or when ALLOW_DEMO_MODE=true is explicitly enabled.
  * - Paid one-time release activations (`active`) and audited Admin grants (`admin_granted`) unlock the kit.
- * - Refunded activations (`refunded`) always lock the kit immediately, even if legacy deliverables exist.
- * - Legacy/Admin-approved & delivered campaign packages remain unlocked unless explicitly refunded.
+ * - In production, `legacy_delivered` MUST NOT bypass activation payment. Founder approval
+ *   or delivered status alone never substitutes for a verified payment or audited Admin grant.
+ * - In non-production dev/test environments, legacy delivered/approved packages remain accessible
+ *   unless explicitly refunded or revoked.
  */
 export function evaluateReleaseCampaignAccess(params: {
   workspaceId: string;
@@ -1030,8 +1035,11 @@ export function evaluateReleaseCampaignAccess(params: {
       promoPack?: { posts?: Array<{ approvalStatus?: string }> };
     } | null;
   } | null | undefined;
+  env?: NodeJS.ProcessEnv;
 }): ReleaseCampaignAccessResult {
-  const { workspaceId, release } = params;
+  const { workspaceId, release, env = process.env } = params;
+  const isProd = (env.NODE_ENV || "").toLowerCase().trim() === "production";
+  const demoAllowed = !isProd || (env.ALLOW_DEMO_MODE || "").toLowerCase().trim() === "true";
   const activationStatus = release?.campaignActivation?.status;
 
   if (activationStatus === "refunded") {
@@ -1041,11 +1049,25 @@ export function evaluateReleaseCampaignAccess(params: {
       statusLabel: "Activation Refunded",
     };
   }
-  if (activationStatus === "demo_sandbox" || workspaceId.startsWith("ws_demo_")) {
+  if (activationStatus === "revoked") {
     return {
-      unlocked: true,
-      reason: "demo_sandbox",
-      statusLabel: "Demo Sandbox Preview",
+      unlocked: false,
+      reason: "revoked",
+      statusLabel: "Access Revoked",
+    };
+  }
+  if (activationStatus === "demo_sandbox" || workspaceId.startsWith("ws_demo_")) {
+    if (demoAllowed) {
+      return {
+        unlocked: true,
+        reason: "demo_sandbox",
+        statusLabel: "Demo Sandbox Preview",
+      };
+    }
+    return {
+      unlocked: false,
+      reason: "activation_required",
+      statusLabel: "Activation Required",
     };
   }
   if (activationStatus === "admin_granted") {
@@ -1067,6 +1089,15 @@ export function evaluateReleaseCampaignAccess(params: {
       unlocked: false,
       reason: "pending_payment",
       statusLabel: "Payment Pending",
+    };
+  }
+
+  // Production strictly requires verified payment or an explicit audited admin grant.
+  if (isProd) {
+    return {
+      unlocked: false,
+      reason: "activation_required",
+      statusLabel: "Activation Required",
     };
   }
 

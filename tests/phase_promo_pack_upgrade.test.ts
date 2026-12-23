@@ -364,7 +364,7 @@ describe("10-Post Premium Artist Promo Pack Upgrade", () => {
       `/api/workspaces/${artist.workspace.id}/releases/${releaseId}/promo-pack/contact-sheet`,
       { token: artist.token }
     );
-    assert.equal(artistPreSheet.status, 409);
+    assert.equal(artistPreSheet.status, 402, "Unactivated release campaign must require activation (402)");
 
     // 5. Admin populates verified real details -> clears placeholders and bumps versions
     const detailsRes = await apiFetch(
@@ -488,6 +488,7 @@ describe("10-Post Premium Artist Promo Pack Upgrade", () => {
     assert.equal(artistReleaseList.json.promoPacks.length, 1);
     assert.equal(artistReleaseList.json.promoPacks[0].posts.length, 10);
 
+    // Delivered promo pack exports succeed 200 (unlocked via legacy_delivered)
     const artistPostPng = await apiFetch(
       `/api/workspaces/${artist.workspace.id}/releases/${releaseId}/promo-pack/promo_05_out_now/export`,
       { token: artist.token }

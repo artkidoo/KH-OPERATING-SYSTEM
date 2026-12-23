@@ -2088,7 +2088,7 @@ export const api = {
     get: async (workspaceId: string) => {
       return request<{
         success: boolean;
-        effectiveTier: "free" | "pro";
+        effectiveTier: "free" | "pro" | "premier";
         evergreenAccess?: {
           engineApproved: boolean;
           approvedProductIds: string[];
@@ -6380,7 +6380,7 @@ export const api = {
           name: string;
           artistName: string;
           genre: string;
-          effectiveTier?: "free" | "pro";
+          effectiveTier?: "free" | "pro" | "premier";
           evergreenAccess?: {
             engineApproved: boolean;
             approvedProductIds: string[];

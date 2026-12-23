@@ -125,6 +125,7 @@ test("KeedoHub Phase 10 — Production Config & Secret Strength Validation", asy
       DATABASE_URL: "postgres://user:pass@db.internal:5432/keedohub",
       APP_BASE_URL: "https://app.keedohub.com",
       KEEDOHUB_AUDIO_SIGNING_SECRET: "prod_audio_signing_secret_0123456789abcdef",
+      CAMPAIGN_MEDIA_SIGNING_SECRET: "prod_campaign_media_secret_0123456789abcdef",
       SESSION_SECRET: "prod_session_secret_0123456789abcdef_extra",
       ADMIN_BOOTSTRAP_EMAIL: "ops@keedohub.com",
       ADMIN_BOOTSTRAP_PASSWORD: "SuperStrongAdminPassword!2026",

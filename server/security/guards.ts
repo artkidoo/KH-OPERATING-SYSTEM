@@ -2,7 +2,12 @@ import type { Request, Response, NextFunction } from "express";
 import type { WorkspaceRecord, IdentityType } from "../db";
 import { isDevTempDemoEnabled } from "../config/devDemoConfig";
 
-export type ServerMembershipPlan = "artist_free" | "artist_pro" | "brand_free" | "brand_pro";
+export type ServerMembershipPlan =
+  | "artist_free"
+  | "artist_pro"
+  | "artist_premier"
+  | "brand_free"
+  | "brand_pro";
 
 /**
  * Server-authoritative membership plan resolution.
@@ -10,13 +15,23 @@ export type ServerMembershipPlan = "artist_free" | "artist_pro" | "brand_free" |
  */
 export function resolveServerWorkspacePlan(
   workspace: Pick<WorkspaceRecord, "identityType" | "settings"> | undefined | null,
-  evaluatedTier?: "free" | "pro"
+  evaluatedTier?: "free" | "pro" | "premier"
 ): ServerMembershipPlan {
   const identity: IdentityType = workspace?.identityType === "brand" ? "brand" : "artist";
   const rawTier =
     evaluatedTier || (workspace?.settings as Record<string, unknown> | undefined)?.membershipTier;
-  const tier = rawTier === "pro" ? "pro" : "free";
-  return `${identity}_${tier}` as ServerMembershipPlan;
+  const normalized = typeof rawTier === "string" ? rawTier.toLowerCase().trim() : "";
+  if (normalized === "premier" || normalized === "artist_premier") {
+    return identity === "artist" ? "artist_premier" : "brand_pro";
+  }
+  if (
+    normalized === "pro" ||
+    normalized === "artist_pro" ||
+    normalized === "brand_pro"
+  ) {
+    return `${identity}_pro` as ServerMembershipPlan;
+  }
+  return `${identity}_free` as ServerMembershipPlan;
 }
 
 /**
@@ -157,19 +172,92 @@ const SAFE_DATA_URI_PREFIXES = [
   "data:application/pdf;base64,",
 ];
 
-function isBlockedHost(hostname: string): boolean {
-  const host = hostname.toLowerCase().replace(/^\[|\]$/g, "");
+function isBlockedIpv4(octets: number[]): boolean {
+  if (octets.length !== 4 || octets.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) {
+    return false;
+  }
+  const [a, b] = octets;
+  if (a === 0) return true; // 0.0.0.0/8 (unspecified / "this host")
+  if (a === 10) return true; // 10.0.0.0/8 (RFC1918 private)
+  if (a === 100 && b >= 64 && b <= 127) return true; // 100.64.0.0/10 (CGNAT)
+  if (a === 127) return true; // 127.0.0.0/8 (loopback)
+  if (a === 169 && b === 254) return true; // 169.254.0.0/16 (link-local & cloud metadata)
+  if (a === 172 && b >= 16 && b <= 31) return true; // 172.16.0.0/12 (RFC1918 private)
+  if (a === 192 && b === 168) return true; // 192.168.0.0/16 (RFC1918 private)
+  if (a >= 224) return true; // 224.0.0.0/4 multicast, 240.0.0.0/4 reserved, 255.255.255.255
+  return false;
+}
+
+function parseIpv4Dotted(host: string): number[] | null {
+  const parts = host.split(".");
+  if (parts.length !== 4) return null;
+  if (!parts.every((p) => /^\d{1,3}$/.test(p))) return null;
+  const nums = parts.map((p) => Number(p));
+  if (nums.some((n) => n < 0 || n > 255)) return null;
+  return nums;
+}
+
+export function isBlockedHost(hostname: string): boolean {
+  const host = hostname.toLowerCase().trim().replace(/^\[|\]$/g, "").replace(/\.+$/, "");
   if (!host) return true;
+
+  // Reject localhost, localhost subdomains, and internal metadata/local names
   if (
-    host === "0.0.0.0" ||
-    host === "::" ||
-    host === "169.254.169.254" ||
-    host.startsWith("169.254.") ||
+    host === "localhost" ||
+    host.endsWith(".localhost") ||
+    host === "localhost.localdomain" ||
+    host.endsWith(".localhost.localdomain") ||
+    host.endsWith(".local") ||
     host === "metadata.google.internal" ||
-    host === "metadata"
+    host === "metadata.goog" ||
+    host === "metadata" ||
+    host === "instance-data"
   ) {
     return true;
   }
+
+  // Reject plain IPv4 loopback, unspecified, private, link-local, CGNAT, multicast/reserved
+  const ipv4 = parseIpv4Dotted(host);
+  if (ipv4) {
+    return isBlockedIpv4(ipv4);
+  }
+
+  // Reject IPv6 loopback, unspecified, unique-local (fc00::/7), link-local (fe80::/10),
+  // multicast (ff00::/8), and IPv4-mapped IPv6 addresses (::ffff:a.b.c.d or ::ffff:xxxx:xxxx)
+  if (host.includes(":")) {
+    const cleanV6 = host.split("%")[0]; // Strip zone identifier (e.g. fe80::1%eth0)
+    if (cleanV6 === "::" || cleanV6 === "::1" || cleanV6 === "0:0:0:0:0:0:0:1" || cleanV6 === "0:0:0:0:0:0:0:0") {
+      return true;
+    }
+    const mappedDottedMatch = cleanV6.match(/^::ffff:(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/);
+    if (mappedDottedMatch) {
+      const mapped = parseIpv4Dotted(mappedDottedMatch[1]);
+      return mapped ? isBlockedIpv4(mapped) : true;
+    }
+    const mappedHexMatch = cleanV6.match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
+    if (mappedHexMatch) {
+      const hi = parseInt(mappedHexMatch[1], 16);
+      const lo = parseInt(mappedHexMatch[2], 16);
+      return isBlockedIpv4([(hi >> 8) & 0xff, hi & 0xff, (lo >> 8) & 0xff, lo & 0xff]);
+    }
+    const firstHextetMatch = cleanV6.match(/^([0-9a-f]{1,4}):/);
+    if (firstHextetMatch) {
+      const firstHextet = parseInt(firstHextetMatch[1], 16);
+      if ((firstHextet & 0xfe00) === 0xfc00) return true; // fc00::/7 unique local
+      if ((firstHextet & 0xffc0) === 0xfe80) return true; // fe80::/10 link-local
+      if ((firstHextet & 0xff00) === 0xff00) return true; // ff00::/8 multicast
+      if (firstHextet === 0) {
+        // Also catch expanded loopback/unspecified or IPv4-compatible/mapped forms
+        const expanded = cleanV6.split(":");
+        const last = expanded[expanded.length - 1];
+        if (last === "1" && expanded.slice(0, -1).every((g) => g === "" || /^0+$/.test(g))) return true;
+        if (expanded.every((g) => g === "" || /^0+$/.test(g))) return true;
+        const lastV4 = parseIpv4Dotted(last);
+        if (lastV4 && isBlockedIpv4(lastV4)) return true;
+      }
+    }
+  }
+
   return false;
 }
 

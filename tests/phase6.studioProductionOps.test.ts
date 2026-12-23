@@ -783,7 +783,8 @@ describe("Phase 6 — Studio Production Operations", () => {
     let notifs = (await apiFetch(`/api/workspaces/${brand.workspace.id}/notifications`, { token: brand.token })).json.notifications;
     assert.equal(notifs.filter((n: any) => n.fingerprint === `pjob_clarify:${job.id}`).length, 0);
 
-    // Re-enable blockedAlerts and emit twice with same condition -> deduplicated to 1 active item
+    // Re-enable blockedAlerts and verify active deduplication, resolution on unblock,
+    // and non-resurrection of resolved notifications (matching notificationInvestigation invariant)
     await apiFetch(`/api/workspaces/${brand.workspace.id}/notification-preferences`, {
       method: "PUT",
       token: brand.token,
@@ -794,20 +795,27 @@ describe("Phase 6 — Studio Production Operations", () => {
       token: adminToken,
       body: { reason: "Pending barcode ISBN" },
     });
+    notifs = (await apiFetch(`/api/workspaces/${brand.workspace.id}/notifications`, { token: brand.token })).json.notifications;
+    const activeAfterFirstBlock = notifs.filter((n: any) => !n.resolved && n.fingerprint === `pjob_blocked:${job.id}`);
+    assert.equal(activeAfterFirstBlock.length, 1);
+
     await apiFetch(`/api/admin/production/jobs/${job.id}/unblock`, {
       method: "POST",
       token: adminToken,
       body: { targetStatus: "IN_PRODUCTION" },
     });
+    notifs = (await apiFetch(`/api/workspaces/${brand.workspace.id}/notifications`, { token: brand.token })).json.notifications;
+    const activeAfterUnblock = notifs.filter((n: any) => !n.resolved && n.fingerprint === `pjob_blocked:${job.id}`);
+    assert.equal(activeAfterUnblock.length, 0);
+
     await apiFetch(`/api/admin/production/jobs/${job.id}/block`, {
       method: "POST",
       token: adminToken,
       body: { reason: "Still pending barcode ISBN" },
     });
-
     notifs = (await apiFetch(`/api/workspaces/${brand.workspace.id}/notifications`, { token: brand.token })).json.notifications;
-    const activeBlocked = notifs.filter((n: any) => !n.resolved && n.fingerprint === `pjob_blocked:${job.id}`);
-    assert.equal(activeBlocked.length, 1);
+    const resolvedSameFingerprint = notifs.filter((n: any) => n.resolved && n.fingerprint === `pjob_blocked:${job.id}`);
+    assert.equal(resolvedSameFingerprint.length, 1);
   });
 
   it("runs v6 migration reconcile_phase6_studio_ops cleanly and idempotently on legacy records", async () => {

@@ -12,6 +12,7 @@ import {
   buildMergedPlanCatalog,
   buildReleaseActivationCatalog,
   addBillingInterval,
+  evaluateReleaseCampaignAccess,
   getDefaultCanonicalPlan,
   getPlanPrice,
   getReleaseActivationPrice,
@@ -2381,6 +2382,222 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
         success: true,
         subscription: updatedSub,
         entitlements: db.getWorkspaceEntitlements(ws.id, true),
+      });
+    }
+  );
+
+  // Explicit, separately audited administrative complimentary release campaign grant.
+  // Restricted strictly to admin / super_admin; support and customer roles receive 403.
+  apiRouter.post(
+    "/admin/billing/workspaces/:workspaceId/releases/:releaseId/campaign-access/grant",
+    requireAuth,
+    requireAdmin(["super_admin", "admin"]),
+    async (req: Request, res: Response) => {
+      const user = getRequestUser(req)!;
+      const { workspaceId, releaseId } = req.params;
+      if (workspaceId.startsWith("ws_demo_")) {
+        return res.status(400).json({
+          error: "Complimentary admin grants cannot be applied to isolated demo sandbox workspaces.",
+          code: "DEMO_WORKSPACE_ISOLATED",
+        });
+      }
+      const ws = db.getWorkspaceById(workspaceId);
+      if (!ws) return res.status(404).json({ error: "Workspace not found" });
+      const release = db.getReleases(workspaceId, { includeArchived: true }).find((r) => r.id === releaseId);
+      if (!release) return res.status(404).json({ error: "Release not found in workspace" });
+
+      const { packageKey, reason } = req.body || {};
+      const allowedPackages = new Set(["single", "two_track", "ep", "album"]);
+      const resolvedPkgKey = (typeof packageKey === "string" ? packageKey.trim().toLowerCase() : "single") as ReleaseActivationTierKey;
+      if (!allowedPackages.has(resolvedPkgKey)) {
+        return res.status(400).json({ error: "Invalid packageKey. Expected single, two_track, ep, or album." });
+      }
+      if (typeof reason !== "string" || reason.trim().length < 8) {
+        return res.status(400).json({ error: "An explicit audit reason (at least 8 characters) is required." });
+      }
+      const cleanReason = reason.trim().slice(0, 500);
+      const nowIso = new Date().toISOString();
+      const prevStatus = release.campaignActivation?.status || "none";
+
+      const activation = {
+        status: "admin_granted" as const,
+        packageKey: resolvedPkgKey,
+        provider: "manual" as const,
+        activatedAt: nowIso,
+        grantedByUserId: user.id,
+        grantedByEmail: user.email,
+        grantReason: cleanReason,
+      };
+      db.setReleaseCampaignActivation(releaseId, workspaceId, activation);
+
+      db.createBillingAuditLog({
+        workspaceId,
+        actorUserId: user.id,
+        actorEmail: user.email,
+        actorRole: user.systemRole || "admin",
+        action: "RELEASE_CAMPAIGN_ADMIN_GRANTED",
+        previousStatus: prevStatus,
+        newPlan: `release_activation:${resolvedPkgKey}`,
+        newStatus: "admin_granted",
+        reason: cleanReason,
+        metadata: {
+          releaseId,
+          packageKey: resolvedPkgKey,
+          grantedByUserId: user.id,
+          grantedByEmail: user.email,
+          grantedAt: nowIso,
+        },
+      });
+      db.createAdminAuditLog({
+        adminUserId: user.id,
+        adminEmail: user.email,
+        adminName: user.fullName,
+        adminRole: user.systemRole || "admin",
+        action: "RELEASE_CAMPAIGN_ADMIN_GRANTED",
+        targetType: "release",
+        targetId: releaseId,
+        targetName: release.title || releaseId,
+        details: {
+          workspaceId,
+          packageKey: resolvedPkgKey,
+          reason: cleanReason,
+          previousStatus: prevStatus,
+        },
+        ipAddress: req.ip || "127.0.0.1",
+        result: "success",
+      });
+      try {
+        db.logActivity(
+          workspaceId,
+          user.id,
+          user.email,
+          "RELEASE_CAMPAIGN_ADMIN_GRANTED",
+          "release",
+          releaseId,
+          `Admin granted complimentary ${resolvedPkgKey} campaign access`
+        );
+      } catch {
+        // Non-fatal
+      }
+
+      try {
+        await db.flushPersistence();
+      } catch {
+        return res.status(503).json({ error: "Persistence write failed; please retry.", code: "PERSISTENCE_WRITE_FAILED" });
+      }
+
+      res.json({
+        success: true,
+        activation,
+        activationAccess: evaluateReleaseCampaignAccess({
+          workspaceId,
+          release: { ...release, campaignActivation: activation },
+        }),
+      });
+    }
+  );
+
+  // Explicit, audited administrative revocation of release campaign access.
+  apiRouter.post(
+    "/admin/billing/workspaces/:workspaceId/releases/:releaseId/campaign-access/revoke",
+    requireAuth,
+    requireAdmin(["super_admin", "admin"]),
+    async (req: Request, res: Response) => {
+      const user = getRequestUser(req)!;
+      const { workspaceId, releaseId } = req.params;
+      const ws = db.getWorkspaceById(workspaceId);
+      if (!ws) return res.status(404).json({ error: "Workspace not found" });
+      const release = db.getReleases(workspaceId, { includeArchived: true }).find((r) => r.id === releaseId);
+      if (!release) return res.status(404).json({ error: "Release not found in workspace" });
+
+      const { reason } = req.body || {};
+      if (typeof reason !== "string" || reason.trim().length < 8) {
+        return res.status(400).json({ error: "An explicit revocation reason (at least 8 characters) is required." });
+      }
+      const cleanReason = reason.trim().slice(0, 500);
+      const nowIso = new Date().toISOString();
+      const existing = release.campaignActivation;
+      const prevStatus = existing?.status || "none";
+
+      const revoked = {
+        status: "revoked" as const,
+        packageKey: existing?.packageKey || ("single" as const),
+        ...(existing?.amountPaid !== undefined ? { amountPaid: existing.amountPaid } : {}),
+        ...(existing?.currency ? { currency: existing.currency } : {}),
+        ...(existing?.provider ? { provider: existing.provider } : {}),
+        ...(existing?.reference ? { reference: existing.reference } : {}),
+        ...(existing?.transactionId ? { transactionId: existing.transactionId } : {}),
+        activatedAt: existing?.activatedAt || nowIso,
+        ...(existing?.grantedByUserId ? { grantedByUserId: existing.grantedByUserId } : {}),
+        ...(existing?.grantedByEmail ? { grantedByEmail: existing.grantedByEmail } : {}),
+        ...(existing?.grantReason ? { grantReason: existing.grantReason } : {}),
+        revokedAt: nowIso,
+        revokedByUserId: user.id,
+        revokedByEmail: user.email,
+        revokeReason: cleanReason,
+      };
+      db.setReleaseCampaignActivation(releaseId, workspaceId, revoked);
+
+      db.createBillingAuditLog({
+        workspaceId,
+        actorUserId: user.id,
+        actorEmail: user.email,
+        actorRole: user.systemRole || "admin",
+        action: "RELEASE_CAMPAIGN_ADMIN_REVOKED",
+        previousStatus: prevStatus,
+        newStatus: "revoked",
+        reason: cleanReason,
+        metadata: {
+          releaseId,
+          revokedByUserId: user.id,
+          revokedByEmail: user.email,
+          revokedAt: nowIso,
+        },
+      });
+      db.createAdminAuditLog({
+        adminUserId: user.id,
+        adminEmail: user.email,
+        adminName: user.fullName,
+        adminRole: user.systemRole || "admin",
+        action: "RELEASE_CAMPAIGN_ADMIN_REVOKED",
+        targetType: "release",
+        targetId: releaseId,
+        targetName: release.title || releaseId,
+        details: {
+          workspaceId,
+          reason: cleanReason,
+          previousStatus: prevStatus,
+        },
+        ipAddress: req.ip || "127.0.0.1",
+        result: "success",
+      });
+      try {
+        db.logActivity(
+          workspaceId,
+          user.id,
+          user.email,
+          "RELEASE_CAMPAIGN_ADMIN_REVOKED",
+          "release",
+          releaseId,
+          "Admin revoked release campaign access"
+        );
+      } catch {
+        // Non-fatal
+      }
+
+      try {
+        await db.flushPersistence();
+      } catch {
+        return res.status(503).json({ error: "Persistence write failed; please retry.", code: "PERSISTENCE_WRITE_FAILED" });
+      }
+
+      res.json({
+        success: true,
+        activation: revoked,
+        activationAccess: evaluateReleaseCampaignAccess({
+          workspaceId,
+          release: { ...release, campaignActivation: revoked },
+        }),
       });
     }
   );

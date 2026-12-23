@@ -372,13 +372,18 @@ describe("Distribution Readiness Preflight Inspector", () => {
     });
     const releaseId = seededRel.id;
 
-    // Initial check: missing artwork, missing audio, missing compliance, missing splits -> needs_attention
-    const initialPreflight = await apiFetch(
+    // The HTTP distribution-readiness route was intentionally retired (workspace simplification / DistroKid direction)
+    const retiredPreflight = await apiFetch(
       `/api/workspaces/${artistWorkspaceId}/releases/${releaseId}/distribution-readiness`,
       { token: ownerToken }
     );
-    assert.equal(initialPreflight.status, 200);
-    const r0 = initialPreflight.json.report;
+    assert.equal(retiredPreflight.status, 404);
+
+    // Pure inspector continues to evaluate draft honestly with 0 connected accounts
+    const r0 = inspectReleaseDistributionReadiness({
+      release: db.getReleaseByIdGlobal(releaseId)!,
+      assets: db.getAssets(artistWorkspaceId),
+    });
     assert.equal(r0.overallStatus, "needs_attention");
     assert.equal(r0.externalDistributionActive, false);
     assert.equal(r0.liveSubmissionClaimed, false);
@@ -421,21 +426,20 @@ describe("Distribution Readiness Preflight Inspector", () => {
     assert.equal(mp3Upload.status, 201);
     const trackId = mp3Upload.json.track.id;
 
-    const midPreflight = await apiFetch(
-      `/api/workspaces/${artistWorkspaceId}/releases/${releaseId}/distribution-readiness`,
-      { token: ownerToken }
-    );
-    assert.equal(midPreflight.status, 200);
-    assert.equal(midPreflight.json.report.overallStatus, "needs_attention");
-    assert.equal(midPreflight.json.report.artwork.colorProfileStatus, "cmyk");
-    assert.equal(midPreflight.json.report.audio.allLossless, false);
+    const midReport = inspectReleaseDistributionReadiness({
+      release: db.getReleaseByIdGlobal(releaseId)!,
+      assets: db.getAssets(artistWorkspaceId),
+    });
+    assert.equal(midReport.overallStatus, "needs_attention");
+    assert.equal(midReport.artwork.colorProfileStatus, "cmyk");
+    assert.equal(midReport.audio.allLossless, false);
 
     assert.equal(
-      midPreflight.json.report.checks.find((c: any) => c.id === "artwork_color_profile")?.status,
+      midReport.checks.find((c: any) => c.id === "artwork_color_profile")?.status,
       "needs_attention"
     );
     assert.equal(
-      midPreflight.json.report.checks.find((c: any) => c.id === "audio_lossless_format")?.status,
+      midReport.checks.find((c: any) => c.id === "audio_lossless_format")?.status,
       "needs_attention"
     );
 
@@ -471,12 +475,12 @@ describe("Distribution Readiness Preflight Inspector", () => {
       body: { upc: "12345" },
     });
     assert.equal(badUpcSave.status, 200);
-    const badUpcCheck = await apiFetch(
-      `/api/workspaces/${artistWorkspaceId}/releases/${releaseId}/distribution-readiness`,
-      { token: ownerToken }
-    );
+    const badUpcReport = inspectReleaseDistributionReadiness({
+      release: db.getReleaseByIdGlobal(releaseId)!,
+      assets: db.getAssets(artistWorkspaceId),
+    });
     assert.equal(
-      badUpcCheck.json.report.checks.find((c: any) => c.id === "identifier_upc")?.status,
+      badUpcReport.checks.find((c: any) => c.id === "identifier_upc")?.status,
       "needs_attention"
     );
 
@@ -509,15 +513,15 @@ describe("Distribution Readiness Preflight Inspector", () => {
       },
     });
 
-    const splitMismatchReport = await apiFetch(
-      `/api/workspaces/${artistWorkspaceId}/releases/${releaseId}/distribution-readiness`,
-      { token: ownerToken }
-    );
-    assert.equal(splitMismatchReport.json.report.ownership.master.status, "ready");
-    assert.equal(splitMismatchReport.json.report.ownership.master.totalPercentage, 100);
-    assert.equal(splitMismatchReport.json.report.ownership.publishing.status, "needs_attention");
-    assert.equal(splitMismatchReport.json.report.ownership.publishing.totalPercentage, 80);
-    assert.equal(splitMismatchReport.json.report.overallStatus, "needs_attention");
+    const splitMismatchReport = inspectReleaseDistributionReadiness({
+      release: db.getReleaseByIdGlobal(releaseId)!,
+      assets: db.getAssets(artistWorkspaceId),
+    });
+    assert.equal(splitMismatchReport.ownership.master.status, "ready");
+    assert.equal(splitMismatchReport.ownership.master.totalPercentage, 100);
+    assert.equal(splitMismatchReport.ownership.publishing.status, "needs_attention");
+    assert.equal(splitMismatchReport.ownership.publishing.totalPercentage, 80);
+    assert.equal(splitMismatchReport.overallStatus, "needs_attention");
 
     // Balance publishing to 100% -> entire release reaches honest overall "ready"
     await apiFetch(`/api/workspaces/${artistWorkspaceId}/releases/${releaseId}`, {
@@ -534,15 +538,14 @@ describe("Distribution Readiness Preflight Inspector", () => {
       },
     });
 
-    const finalReport = await apiFetch(
-      `/api/workspaces/${artistWorkspaceId}/releases/${releaseId}/distribution-readiness`,
-      { token: ownerToken }
-    );
-    assert.equal(finalReport.status, 200);
-    assert.equal(finalReport.json.report.overallStatus, "ready");
-    assert.equal(finalReport.json.report.counts.needs_attention, 0);
-    assert.equal(finalReport.json.report.counts.requires_confirmation, 0);
-    assert.equal(finalReport.json.report.ownership.publishing.legalVerifiedByKeedoHub, false);
+    const finalReport = inspectReleaseDistributionReadiness({
+      release: db.getReleaseByIdGlobal(releaseId)!,
+      assets: db.getAssets(artistWorkspaceId),
+    });
+    assert.equal(finalReport.overallStatus, "ready");
+    assert.equal(finalReport.counts.needs_attention, 0);
+    assert.equal(finalReport.counts.requires_confirmation, 0);
+    assert.equal(finalReport.ownership.publishing.legalVerifiedByKeedoHub, false);
   });
 
   it("enforces releaseType vs track-count rules (Single/EP/Album), disputed ownership, and strict WebP rejection", () => {
@@ -651,26 +654,14 @@ describe("Distribution Readiness Preflight Inspector", () => {
     assert.equal(publicRel.status, 201);
     const rel = publicRel.json.release;
 
-    // Owner and Editor allowed (200)
-    const edGet = await apiFetch(
-      `/api/workspaces/${artistWorkspaceId}/releases/${rel.id}/distribution-readiness`,
-      { token: editorToken }
-    );
-    assert.equal(edGet.status, 200);
-
-    // Viewer blocked from private ownership & preflight inspection (403)
-    const vwGet = await apiFetch(
-      `/api/workspaces/${artistWorkspaceId}/releases/${rel.id}/distribution-readiness`,
-      { token: viewerToken }
-    );
-    assert.equal(vwGet.status, 403);
-
-    // Other workspace tenant blocked (403)
-    const otherGet = await apiFetch(
-      `/api/workspaces/${artistWorkspaceId}/releases/${rel.id}/distribution-readiness`,
-      { token: otherTenantToken }
-    );
-    assert.equal(otherGet.status, 403);
+    // Retired HTTP distribution-readiness endpoint stays 404 across roles/tenants
+    for (const token of [editorToken, viewerToken, otherTenantToken]) {
+      const retiredGet = await apiFetch(
+        `/api/workspaces/${artistWorkspaceId}/releases/${rel.id}/distribution-readiness`,
+        { token }
+      );
+      assert.equal(retiredGet.status, 404);
+    }
 
     // Publish release via PUT (honors release lifecycle where newly registered releases remain private until published)
     const pubSet = await apiFetch(`/api/workspaces/${artistWorkspaceId}/releases/${rel.id}`, {

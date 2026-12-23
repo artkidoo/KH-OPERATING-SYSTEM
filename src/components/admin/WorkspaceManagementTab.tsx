@@ -690,7 +690,7 @@ export const WorkspaceManagementTab: React.FC<WorkspaceManagementTabProps> = ({
                   </div>
                 )}
 
-                {/* Artist Content Studio Admin Approval Toggle */}
+                {/* Artist Content Studio Access Status (canonical control lives in Artwork Studio) */}
                 {selectedWs.workspace?.identityType !== "brand" && selectedWs.workspace?.id && (
                   <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)]/25 p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
                     <div className="min-w-0">
@@ -703,55 +703,13 @@ export const WorkspaceManagementTab: React.FC<WorkspaceManagementTabProps> = ({
                           : "Locked — Pending Admin Approval"}
                       </span>
                     </div>
-                    {canModifyWorkspaces && (
+                    {onOpenArtworkStudio && (
                       <button
                         type="button"
-                        onClick={async () => {
-                          try {
-                            const current = Boolean(
-                              selectedWs.workspace?.settings?.evergreenAccess?.engineApproved
-                            );
-                            const res = await api.adminArtworkStudio.updateWorkspaceEvergreenAccess(
-                              selectedWs.workspace.id,
-                              { engineApproved: !current }
-                            );
-                            setSelectedWs((prev: any) =>
-                              prev
-                                ? {
-                                    ...prev,
-                                    workspace: {
-                                      ...prev.workspace,
-                                      settings: {
-                                        ...(prev.workspace?.settings || {}),
-                                        evergreenAccess: res.evergreenAccess,
-                                      },
-                                    },
-                                  }
-                                : prev
-                            );
-                            setNotification({
-                              type: "success",
-                              message: `Artist Content Studio ${
-                                !current ? "enabled" : "locked"
-                              } for "${selectedWs.workspace.name}".`,
-                            });
-                            void fetchWorkspaces();
-                          } catch (err: any) {
-                            setNotification({
-                              type: "error",
-                              message: err?.message || "Failed to update Artist Content Studio access",
-                            });
-                          }
-                        }}
-                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer ${
-                          selectedWs.workspace?.settings?.evergreenAccess?.engineApproved
-                            ? "bg-amber-500/15 text-amber-400 hover:bg-amber-500/25"
-                            : "bg-emerald-500/15 text-emerald-400 hover:bg-emerald-500/25"
-                        }`}
+                        onClick={() => onOpenArtworkStudio(selectedWs.workspace.id)}
+                        className="px-2.5 py-1 rounded-lg border border-[var(--bento-border)] hover:border-[var(--accent-border)] text-[11px] font-bold text-[var(--bento-text)] cursor-pointer"
                       >
-                        {selectedWs.workspace?.settings?.evergreenAccess?.engineApproved
-                          ? "Lock Studio"
-                          : "Approve Studio"}
+                        Manage in Artwork Studio →
                       </button>
                     )}
                   </div>

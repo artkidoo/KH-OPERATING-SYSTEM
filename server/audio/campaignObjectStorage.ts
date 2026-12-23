@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { ensureCoverStorageDir } from "./imageInspector.js";
+import { isStrongSecret } from "../config/productionConfig.js";
 
 export type CampaignMediaRetention = "draft" | "delivered";
 export type CampaignMediaDriver = "posix" | "s3_compatible";
@@ -46,13 +47,32 @@ const RETRYABLE_FS_CODES = new Set(["EBUSY", "EIO", "EPERM", "EAGAIN"]);
 
 const EPHEMERAL_SIGNING_SECRET = crypto.randomBytes(32).toString("hex");
 
-function getSigningSecret(): string {
+export class CampaignMediaSigningConfigurationError extends Error {
+  constructor(message = "CAMPAIGN_MEDIA_SIGNING_SECRET is missing or too weak for production (requires >= 32 non-default characters).") {
+    super(message);
+    this.name = "CampaignMediaSigningConfigurationError";
+  }
+}
+
+export function resolveCampaignMediaSigningSecret(env: NodeJS.ProcessEnv = process.env): string {
+  const isProd = (env.NODE_ENV || "").toLowerCase().trim() === "production";
+  const dedicated = env.CAMPAIGN_MEDIA_SIGNING_SECRET?.trim() || "";
+  if (isProd) {
+    if (!isStrongSecret(dedicated, 32)) {
+      throw new CampaignMediaSigningConfigurationError();
+    }
+    return dedicated;
+  }
   return (
-    process.env.CAMPAIGN_MEDIA_SIGNING_SECRET?.trim() ||
-    process.env.SESSION_SECRET?.trim() ||
-    process.env.JWT_SECRET?.trim() ||
+    dedicated ||
+    env.SESSION_SECRET?.trim() ||
+    env.JWT_SECRET?.trim() ||
     EPHEMERAL_SIGNING_SECRET
   );
+}
+
+function getSigningSecret(): string {
+  return resolveCampaignMediaSigningSecret(process.env);
 }
 
 export function extractSafeFileName(input: string): string | null {

@@ -198,7 +198,14 @@ describe("Production Intelligence & 30-Day Release Campaign Engine", () => {
     assert.ok(coverCard.visualPreviewUrl.endsWith(".png"));
     assert.ok(!coverCard.visualPreviewUrl.includes("data:image/svg+xml"));
 
-    const pngFetch = await fetch(`${baseUrl}${coverCard.visualPreviewUrl}`);
+    // Protected campaign media must reject unauthenticated requests (403)
+    const unauthPngFetch = await fetch(`${baseUrl}${coverCard.visualPreviewUrl}`);
+    assert.equal(unauthPngFetch.status, 403, "Protected campaign media must require signed URL or authorized session");
+
+    // Authorized admin session can inspect the real PNG bytes
+    const pngFetch = await fetch(`${baseUrl}${coverCard.visualPreviewUrl}`, {
+      headers: { Authorization: `Bearer ${founder.token}` },
+    });
     assert.equal(pngFetch.status, 200);
     const pngBytes = Buffer.from(await pngFetch.arrayBuffer());
     assert.deepEqual(pngBytes.subarray(0, 4), Buffer.from([137, 80, 78, 71]));
@@ -222,12 +229,12 @@ describe("Production Intelligence & 30-Day Release Campaign Engine", () => {
     assert.equal(preDeliveryArtist.json.campaignPackage.delivered, false);
     assert.equal(preDeliveryArtist.json.campaignPackage.deliverables.length, 0);
 
-    // Export before delivery is blocked 409
+    // Export before approval/activation is blocked 402
     const preExport = await apiFetch(
       `/api/workspaces/${artistA.workspace.id}/releases/${releaseId}/campaign-kit/${coverCard.key}/export?format=txt`,
       { token: artistA.token }
     );
-    assert.equal(preExport.status, 409);
+    assert.equal(preExport.status, 402);
 
     // 4. Hard Human Approval Gate: Delivery before approval fails 409
     const earlyDeliver = await apiFetch(`/api/admin/production/campaigns/${releaseId}/deliver`, {

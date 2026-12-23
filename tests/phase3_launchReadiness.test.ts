@@ -471,8 +471,19 @@ describe("KEEDOHUB PHASE 3 — FINAL EXPERIENCE, INTEGRATION & LAUNCH READINESS"
     const activeArtistPlans = (memberRes.json.availablePlans || []).filter(
       (p: any) => p.availability === "active"
     );
-    assert.ok(activeArtistPlans.some((p: any) => p.plan === "artist_free"));
+    assert.equal(
+      activeArtistPlans.some((p: any) => p.plan === "artist_free"),
+      false,
+      "Retired artist_free must not be presented as an active plan"
+    );
+    const freePlanEntry = (memberRes.json.availablePlans || []).find(
+      (p: any) => p.plan === "artist_free"
+    );
+    if (freePlanEntry) {
+      assert.equal(freePlanEntry.purchasable, false);
+    }
     assert.ok(activeArtistPlans.some((p: any) => p.plan === "artist_pro" && p.purchasable === true));
+    assert.ok(activeArtistPlans.some((p: any) => p.plan === "artist_premier" && p.purchasable === true));
     assert.equal(
       (memberRes.json.availablePlans || []).some((p: any) => String(p.plan).startsWith("brand_")),
       false

@@ -643,7 +643,9 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
               disabled={lifecycleBusy}
               className="px-3.5 py-2 rounded-xl bg-theme-accent text-white text-xs font-bold cursor-pointer disabled:opacity-50"
             >
-              Resume Pro Access
+              {entitlements.effectiveTier === "premier"
+                ? "Resume Premier Access"
+                : "Resume Pro Access"}
             </button>
           </div>
         )}
@@ -1037,7 +1039,7 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
                 Benefits &amp; Access
               </h2>
               <p className="text-[11px] text-[var(--bento-muted)]">
-                Usage headroom, included workspace allowances, Pro unlocks, and Studio production scope
+                Usage headroom, included workspace allowances, Pro &amp; Premier unlocks, and Studio production scope
               </p>
             </div>
           </div>
@@ -1594,7 +1596,7 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
             </h3>
             <p className="text-xs text-[var(--bento-muted)] leading-relaxed">
               Your projects, releases, Artist DNA, uploaded files, and delivered KeedoHub Studio work are never
-              deleted. Active Pro access remains through your paid period unless you choose an immediate switch.
+              deleted. Active {entitlements?.effectiveTier === "premier" ? "Premier" : "Pro"} access remains through your paid period unless you choose an immediate switch.
             </p>
 
             {showCancelModal === "downgrade" && (

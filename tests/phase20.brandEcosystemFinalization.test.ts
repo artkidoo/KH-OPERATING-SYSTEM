@@ -79,7 +79,9 @@ describe("Artist catalog and retired customer product boundaries", () => {
   it("shows only Artist plans and rejects the retired customer catalog alias", async () => {
     const artistCatalog = await apiFetch("/api/membership/catalog?identityType=artist");
     assert.equal(artistCatalog.status, 200);
-    assert.ok(artistCatalog.json.plans.some((plan: any) => plan.plan === "artist_free"));
+    assert.equal(artistCatalog.json.plans.some((plan: any) => plan.plan === "artist_free"), false);
+    assert.ok(artistCatalog.json.plans.some((plan: any) => plan.plan === "artist_pro"));
+    assert.ok(artistCatalog.json.plans.some((plan: any) => plan.plan === "artist_premier"));
     assert.ok(artistCatalog.json.plans.every((plan: any) => !plan.plan.startsWith("brand_")));
 
     const retiredCatalog = await apiFetch("/api/membership/catalog?identityType=brand");

@@ -179,10 +179,12 @@ describe("KEEDOHUB — PHASE 24: CULTURE, DISCOVERY & GROWTH ENGINE", () => {
     it("exposes live Phase 24 public discovery bundle and homepage promo highlights", async () => {
       const feedRes = await apiFetch("/api/public/culture/feed");
       assert.equal(feedRes.status, 200);
-      assert.equal(feedRes.json.franchises.length, 7);
+      assert.equal(feedRes.json.franchises.length, 6);
+      assert.equal(feedRes.json.franchises.some((f: any) => f.id === "fix_this_brand"), false);
       assert.ok(feedRes.json.posts.length >= 6);
       assert.ok(feedRes.json.radar.length >= 5);
-      assert.ok(feedRes.json.challenges.length >= 2);
+      assert.ok(feedRes.json.challenges.length >= 1);
+      assert.equal(feedRes.json.challenges.some((c: any) => c.track === "brand" || c.franchiseId === "fix_this_brand"), false);
       assert.ok(feedRes.json.drops.length >= 4);
       assert.ok(Array.isArray(feedRes.json.recommended));
 

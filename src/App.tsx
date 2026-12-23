@@ -185,9 +185,10 @@ import {
 import { hasAdminAccess } from "./utils/adminAccess";
 import { getStoredToken } from "./services/api";
 
-import { AdminDashboard } from "./components/admin/AdminDashboard";
-
 // Code-split heavy workspace/admin views with retry resilience so the initial bundle stays small.
+const AdminDashboard = lazyWithRetry(() =>
+  import("./components/admin/AdminDashboard").then((m) => ({ default: m.AdminDashboard }))
+);
 const WorkspaceShell = lazyWithRetry(() =>
   import("./components/workspace/WorkspaceShell").then((m) => ({ default: m.WorkspaceShell }))
 );

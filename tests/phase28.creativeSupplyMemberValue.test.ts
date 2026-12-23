@@ -79,7 +79,9 @@ describe("Artist membership continuity", () => {
   it("keeps Artist membership available without advertising retired plans", async () => {
     const catalog = await apiFetch("/api/membership/catalog?identityType=artist");
     assert.equal(catalog.status, 200);
-    assert.ok(catalog.json.plans.some((plan: any) => plan.plan === "artist_free"));
+    assert.equal(catalog.json.plans.some((plan: any) => plan.plan === "artist_free"), false);
+    assert.ok(catalog.json.plans.some((plan: any) => plan.plan === "artist_pro"));
+    assert.ok(catalog.json.plans.some((plan: any) => plan.plan === "artist_premier"));
     assert.ok(catalog.json.plans.every((plan: any) => !plan.plan.startsWith("brand_")));
 
     const membership = await apiFetch(`/api/workspaces/${artistWorkspaceId}/membership`, artistToken);

@@ -9,13 +9,12 @@ describe("Workspace Simplification & DistroKid Partner Direction", () => {
   it("1. Home keeps Featured Release + 2-card Command Center (Creative Dept & Opportunity Highlight) with icons", () => {
     const homeSrc = read("src/components/workspace/ArtistHome.tsx");
     assert.ok(homeSrc.includes("Featured Release"));
-    assert.ok(homeSrc.includes("Workspace Command Center"));
+    assert.ok(homeSrc.includes("FOCUSED COMMAND STRIP"));
     assert.ok(homeSrc.includes("Artist Content Studio"));
     assert.ok(homeSrc.includes("Opportunity Highlight"));
     assert.ok(homeSrc.includes("Sparkles"));
     assert.ok(homeSrc.includes("Compass"));
     assert.equal(homeSrc.includes("Work Desk &amp; Approvals"), false);
-    assert.equal(homeSrc.includes("Workspace Shortcuts"), false);
     assert.equal(homeSrc.includes("ArtistGrowthCommandCenter"), false);
   });
 

@@ -226,13 +226,13 @@ describe("PHASE 2 — EXPANDED ROLLOUT PACKS, NON-BLOCKING UNLOCK, DSP LINKS & S
       `/api/workspaces/${wsId}/releases/${releaseId}/campaign-kit/spotify_canvas_vertical_loop/export?format=png`,
       { token: artist.token }
     );
-    assert.equal(zeroExport.status, 409);
+    assert.equal(zeroExport.status, 402);
 
     const zeroPromoExport = await apiFetch(
       `/api/workspaces/${wsId}/releases/${releaseId}/promo-pack/promo_05_out_now/export`,
       { token: artist.token }
     );
-    assert.equal(zeroPromoExport.status, 409);
+    assert.equal(zeroPromoExport.status, 402);
 
     // Approve 1 rollout deliverable + 1 promo poster as Admin
     const approveOneDeliv = await apiFetch(
@@ -282,7 +282,7 @@ describe("PHASE 2 — EXPANDED ROLLOUT PACKS, NON-BLOCKING UNLOCK, DSP LINKS & S
     assert.equal(partialPromoDeliv.json.promoPacks.length, 1);
     assert.equal(partialPromoDeliv.json.promoPacks[0].posts.length, 1);
 
-    // Approved exports succeed 200; unapproved remain 409
+    // Approved exports succeed 200 (unlocked via legacy_delivered); unapproved remain 409
     const unlockedDelivPng = await apiFetch(
       `/api/workspaces/${wsId}/releases/${releaseId}/campaign-kit/spotify_canvas_vertical_loop/export?format=png`,
       { token: artist.token }

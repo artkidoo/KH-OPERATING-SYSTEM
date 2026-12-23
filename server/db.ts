@@ -740,7 +740,7 @@ export interface ReleaseRecord {
   assetKitStatus?: Record<string, string>;
   campaignPackage?: any;
   campaignActivation?: {
-    status: 'active' | 'admin_granted' | 'demo_sandbox' | 'refunded';
+    status: 'active' | 'admin_granted' | 'demo_sandbox' | 'refunded' | 'revoked';
     packageKey: 'single' | 'two_track' | 'ep' | 'album';
     amountPaid?: number;
     currency?: 'USD' | 'NGN';
@@ -748,7 +748,13 @@ export interface ReleaseRecord {
     reference?: string;
     transactionId?: string;
     activatedAt: string;
+    grantedByUserId?: string;
+    grantedByEmail?: string;
+    grantReason?: string;
     revokedAt?: string;
+    revokedByUserId?: string;
+    revokedByEmail?: string;
+    revokeReason?: string;
   };
   postponedReason?: string;
   previousReleaseDate?: string;

@@ -431,6 +431,7 @@ describe("Phase 11 — Staging Cutover & Live Infrastructure Verification", () =
         DATABASE_URL: "postgres://user:pass@127.0.0.1:5432/keedohub_staging",
         SESSION_SECRET: "stage_session_secret_0123456789abcdef0123456789",
         KEEDOHUB_AUDIO_SIGNING_SECRET: "stage_audio_secret_0123456789abcdef0123456789",
+        CAMPAIGN_MEDIA_SIGNING_SECRET: "stage_campaign_media_secret_0123456789abcdef0123",
         APP_BASE_URL: "https://staging.keedohub.example.com",
         PAYSTACK_SECRET_KEY: "sk_test_1234567890abcdef1234567890abcdef",
         FLW_SECRET_KEY: "FLWSECK_TEST-1234567890abcdef-X",

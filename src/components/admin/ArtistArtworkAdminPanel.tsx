@@ -91,7 +91,7 @@ type AdminWorkspaceSummary = {
   name: string;
   artistName: string;
   genre: string;
-  effectiveTier?: "free" | "pro";
+  effectiveTier?: "free" | "pro" | "premier";
   evergreenAccess?: {
     engineApproved: boolean;
     approvedProductIds: string[];
@@ -1204,7 +1204,12 @@ export const ArtistArtworkAdminPanel: React.FC<{
                     approvedProductIds: [],
                     revokedProductIds: [],
                   };
-                  const tier = ws.effectiveTier === "pro" ? "pro" : "free";
+                  const tier =
+                    ws.effectiveTier === "premier"
+                      ? "premier"
+                      : ws.effectiveTier === "pro"
+                      ? "pro"
+                      : "free";
                   return (
                     <div
                       key={ws.id}

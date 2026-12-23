@@ -67,6 +67,8 @@ export interface ProductionConfigValidationReport {
     persistenceEngine: "postgres" | "json";
     databaseConfigured: boolean;
     durableSigningSecretConfigured: boolean;
+    campaignMediaSigningSecretConfigured: boolean;
+    objectStorageConfigured: boolean;
     appBaseUrlValid: boolean;
     demoModeEnabled: boolean;
     geminiConfigured: boolean;
@@ -100,8 +102,10 @@ export function validateProductionConfig(env: NodeJS.ProcessEnv = process.env): 
 
   const audioSecret = (env.KEEDOHUB_AUDIO_SIGNING_SECRET || "").trim();
   const sessionSecret = (env.SESSION_SECRET || "").trim();
+  const campaignMediaSecret = (env.CAMPAIGN_MEDIA_SIGNING_SECRET || "").trim();
   const effectiveSigningSecret = audioSecret || sessionSecret;
   const durableSigningSecretConfigured = isStrongSecret(effectiveSigningSecret, 32);
+  const campaignMediaSigningSecretConfigured = isStrongSecret(campaignMediaSecret, 32);
 
   if (isProd && !durableSigningSecretConfigured) {
     errors.push(
@@ -117,6 +121,12 @@ export function validateProductionConfig(env: NodeJS.ProcessEnv = process.env): 
     if (isProd && !audioSecret && durableSigningSecretConfigured) {
       warnings.push("KEEDOHUB_AUDIO_SIGNING_SECRET is unset; falling back to SESSION_SECRET for signed audio tokens.");
     }
+  }
+
+  if (isProd && !campaignMediaSigningSecretConfigured) {
+    errors.push(
+      "CAMPAIGN_MEDIA_SIGNING_SECRET is required in production (>= 32 non-default characters); ephemeral or fallback signing keys are disabled in production."
+    );
   }
 
   const devBypassEnabled =
@@ -161,15 +171,38 @@ export function validateProductionConfig(env: NodeJS.ProcessEnv = process.env): 
     errors.push("ADMIN_BOOTSTRAP_PASSWORD is too weak for production (requires >= 12 non-default characters).");
   }
 
+  const paystackPublic = (env.PAYSTACK_PUBLIC_KEY || "").trim();
   const paystackSecret = (env.PAYSTACK_SECRET_KEY || "").trim();
+  if (isProd && paystackPublic && !paystackSecret) {
+    errors.push("PAYSTACK_PUBLIC_KEY is configured without PAYSTACK_SECRET_KEY; server-side Paystack verification would fail.");
+  }
+
   const flwSecret = (env.FLW_SECRET_KEY || "").trim();
   const flwHash = (env.FLW_SECRET_HASH || "").trim();
   if (isProd && flwSecret && !flwHash) {
     errors.push("FLW_SECRET_KEY is configured without FLW_SECRET_HASH; Flutterwave webhook verification would fail.");
   }
 
+  const storageDriver = (env.KEEDOHUB_OBJECT_STORAGE_DRIVER || "").trim().toLowerCase();
+  const s3Endpoint = (env.OBJECT_STORAGE_ENDPOINT || "").trim();
+  const s3Bucket = (env.OBJECT_STORAGE_BUCKET || "").trim();
+  const s3Key = (env.OBJECT_STORAGE_ACCESS_KEY_ID || "").trim();
+  const s3Secret = (env.OBJECT_STORAGE_SECRET_ACCESS_KEY || "").trim();
+  const objectStorageConfigured =
+    storageDriver === "s3_compatible" && Boolean(s3Endpoint && s3Bucket && s3Key && s3Secret);
+  if (isProd && storageDriver === "s3_compatible" && !objectStorageConfigured) {
+    errors.push(
+      "KEEDOHUB_OBJECT_STORAGE_DRIVER=s3_compatible requires OBJECT_STORAGE_ENDPOINT, OBJECT_STORAGE_BUCKET, OBJECT_STORAGE_ACCESS_KEY_ID, and OBJECT_STORAGE_SECRET_ACCESS_KEY."
+    );
+  } else if (isProd && storageDriver !== "s3_compatible") {
+    warnings.push(
+      "KEEDOHUB_OBJECT_STORAGE_DRIVER is not set to s3_compatible; local disk media storage is unsuitable for ephemeral or multi-instance production deployments."
+    );
+  }
+
   const geminiConfigured = Boolean((env.GEMINI_API_KEY || "").trim());
   const emailConfigured = Boolean((env.RESEND_API_KEY || "").trim() || (env.SENDGRID_API_KEY || "").trim());
+  const emailFrom = (env.EMAIL_FROM || "").trim();
   const privateAudioDirConfigured = Boolean((env.KEEDOHUB_PRIVATE_AUDIO_DIR || "").trim());
 
   if (isProd && !geminiConfigured) {
@@ -177,6 +210,8 @@ export function validateProductionConfig(env: NodeJS.ProcessEnv = process.env): 
   }
   if (isProd && !emailConfigured) {
     warnings.push("RESEND_API_KEY and SENDGRID_API_KEY are unset; outbound transactional emails are disabled.");
+  } else if (isProd && emailConfigured && !emailFrom) {
+    warnings.push("EMAIL_FROM is unset; configure a verified sender address for transactional email delivery.");
   }
   if (isProd && !paystackSecret && !flwSecret) {
     warnings.push("No payment gateway secret keys (PAYSTACK_SECRET_KEY / FLW_SECRET_KEY) configured; self-serve billing checkout will return 503.");
@@ -206,6 +241,8 @@ export function validateProductionConfig(env: NodeJS.ProcessEnv = process.env): 
       persistenceEngine,
       databaseConfigured: Boolean(databaseUrl),
       durableSigningSecretConfigured,
+      campaignMediaSigningSecretConfigured,
+      objectStorageConfigured,
       appBaseUrlValid,
       demoModeEnabled: demoEnabled,
       geminiConfigured,
