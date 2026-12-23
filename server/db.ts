@@ -44,8 +44,14 @@ import {
 } from "./domain/membershipBilling";
 import type { BillingCurrency, PaymentProviderId } from "./billing/paymentProviders";
 import { EvergreenAccessConfig, normalizeEvergreenAccess } from "./domain/artistProductCatalog";
-import { deletePrivateAudioFile } from "./audio/audioStorage";
-import { deleteStoredCoverFile } from "./audio/imageInspector";
+import {
+  deletePrivateAudioFile,
+  setAudioDeleteQueueHook,
+  toPrivateAudioObjectKey,
+} from "./audio/audioStorage";
+import { deleteStoredCoverFile, setCoverDeleteQueueHook } from "./audio/imageInspector";
+import { setCampaignMediaDeleteQueueHook } from "./audio/campaignObjectStorage";
+import { deleteObject, isObjectStorageConfigured } from "./audio/objectStorageClient";
 import { getGeminiTextModel } from "./ai/geminiClient";
 import type {
   BrandRoomAsset,
@@ -3090,7 +3096,46 @@ export interface DatabaseSchema {
   marketing_kits: MarketingKitRecord[];
   marketing_content_items: MarketingContentItemRecord[];
   artist_content_studio_items: ArtistContentStudioSavedItem[];
+  pending_audio_uploads: PendingAudioUploadRecord[];
+  storage_delete_queue: StorageDeleteQueueRecord[];
   platform_settings: PlatformSettingsRecord;
+}
+
+export interface PendingAudioUploadRecord {
+  id: string;
+  workspaceId: string;
+  releaseId: string;
+  userId: string;
+  fileName: string;
+  ext: ".mp3" | ".wav" | ".flac" | ".m4a" | ".aac";
+  canonicalMime: string;
+  formatLabel: string;
+  storageKey: string;
+  objectKey: string;
+  declaredSizeBytes: number;
+  maxAllowedBytes: number;
+  trackId?: string;
+  trackNumber?: number;
+  trackTitle?: string;
+  uploadTarget?: "master" | "track";
+  status: "pending" | "completed" | "rejected" | "expired";
+  assetId?: string;
+  rejectionReason?: string;
+  createdAt: string;
+  expiresAt: string;
+  completedAt?: string;
+}
+
+export interface StorageDeleteQueueRecord {
+  id: string;
+  kind: "private_audio" | "cover" | "campaign_media";
+  storageKey: string;
+  objectKey: string;
+  status: "pending" | "failed";
+  attempts: number;
+  lastError?: string;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface DistributionSubmissionRecord {
@@ -3246,6 +3291,17 @@ export class Database {
       console.warn(`[DB] Active store: ${store.label}.`);
     }
 
+    const queueHook = (entry: {
+      kind: "private_audio" | "cover" | "campaign_media";
+      storageKey: string;
+      error?: string;
+    }) => {
+      this.enqueueStorageDelete(entry);
+    };
+    setAudioDeleteQueueHook(queueHook);
+    setCoverDeleteQueueHook(queueHook);
+    setCampaignMediaDeleteQueueHook(queueHook);
+
     try {
       this.seedBootstrapAdmin();
     } catch (err: any) {
@@ -3260,6 +3316,9 @@ export class Database {
       this.save();
     }
     this.pruneExpiredSessions();
+    if (store.kind === "postgres" && store.flush) {
+      await store.flush();
+    }
   }
 
   public reloadFromActiveStore(): void {
@@ -3325,6 +3384,181 @@ export class Database {
     if (store.flush) {
       await store.flush();
     }
+  }
+
+  public hasPendingWrites(): boolean {
+    const store = getDatabaseStore();
+    return Boolean(store.hasPendingWrites?.());
+  }
+
+  public async syncFromStoreIfStale(): Promise<boolean> {
+    const store = getDatabaseStore();
+    if (!store.syncIfChanged) return false;
+    const changed = await store.syncIfChanged();
+    if (changed) {
+      this.data = store.load();
+    }
+    return changed;
+  }
+
+  // --- Durable Direct-to-R2 Pending Audio Uploads ---
+  public createPendingAudioUpload(rec: PendingAudioUploadRecord): PendingAudioUploadRecord {
+    if (!Array.isArray(this.data.pending_audio_uploads)) {
+      this.data.pending_audio_uploads = [];
+    }
+    this.data.pending_audio_uploads.unshift(rec);
+    this.save();
+    return rec;
+  }
+
+  public getPendingAudioUpload(
+    uploadId: string,
+    workspaceId: string
+  ): PendingAudioUploadRecord | undefined {
+    return (this.data.pending_audio_uploads || []).find(
+      (u) => u.id === uploadId && u.workspaceId === workspaceId
+    );
+  }
+
+  public updatePendingAudioUpload(
+    uploadId: string,
+    workspaceId: string,
+    patch: Partial<PendingAudioUploadRecord>
+  ): PendingAudioUploadRecord | undefined {
+    const list = this.data.pending_audio_uploads || [];
+    const target = list.find((u) => u.id === uploadId && u.workspaceId === workspaceId);
+    if (!target) return undefined;
+    Object.assign(target, patch);
+    this.save();
+    return target;
+  }
+
+  public getActivePendingAudioBytes(workspaceId: string): number {
+    const nowMs = Date.now();
+    return (this.data.pending_audio_uploads || [])
+      .filter(
+        (u) =>
+          u.workspaceId === workspaceId &&
+          u.status === "pending" &&
+          new Date(u.expiresAt).getTime() > nowMs
+      )
+      .reduce((sum, u) => sum + (Number(u.declaredSizeBytes) || 0), 0);
+  }
+
+  // --- Recoverable Remote Object Storage Deletion Queue ---
+  public enqueueStorageDelete(entry: {
+    kind: "private_audio" | "cover" | "campaign_media";
+    storageKey: string;
+    error?: string;
+  }): StorageDeleteQueueRecord | null {
+    const key = String(entry.storageKey || "").trim();
+    if (!key) return null;
+    if (!Array.isArray(this.data.storage_delete_queue)) {
+      this.data.storage_delete_queue = [];
+    }
+    const existing = this.data.storage_delete_queue.find(
+      (q) => q.kind === entry.kind && q.storageKey === key
+    );
+    const now = new Date().toISOString();
+    if (existing) {
+      if (entry.error) existing.lastError = entry.error;
+      existing.status = "pending";
+      existing.updatedAt = now;
+      this.save();
+      return existing;
+    }
+
+    let objectKey = key;
+    if (entry.kind === "private_audio") {
+      try {
+        objectKey = toPrivateAudioObjectKey(key);
+      } catch {
+        return null;
+      }
+    }
+
+    const rec: StorageDeleteQueueRecord = {
+      id: `sdel_${crypto.randomUUID().slice(0, 12)}`,
+      kind: entry.kind,
+      storageKey: key,
+      objectKey,
+      status: "pending",
+      attempts: 0,
+      ...(entry.error ? { lastError: entry.error } : {}),
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.data.storage_delete_queue.unshift(rec);
+    this.save();
+    return rec;
+  }
+
+  public getStorageDeleteQueue(): StorageDeleteQueueRecord[] {
+    return [...(this.data.storage_delete_queue || [])];
+  }
+
+  /**
+   * Awaits remote R2 deletions recorded during synchronous DB mutations so
+   * serverless handlers complete deletes before responding and retain any
+   * failures inside storage_delete_queue for recovery.
+   */
+  public async flushStorageDeletions(maxItems = 25): Promise<{
+    attempted: number;
+    deleted: number;
+    failed: number;
+    pending: number;
+  }> {
+    const queue = this.data.storage_delete_queue || [];
+    if (queue.length === 0 || !isObjectStorageConfigured()) {
+      return { attempted: 0, deleted: 0, failed: 0, pending: queue.length };
+    }
+
+    const batch = queue.slice(0, Math.max(1, maxItems));
+    const resolvedIds = new Set<string>();
+    let attempted = 0;
+    let deleted = 0;
+    let failed = 0;
+
+    for (const item of batch) {
+      attempted++;
+      const now = new Date().toISOString();
+      try {
+        const res = await deleteObject({ key: item.objectKey });
+        if (res.ok) {
+          if (item.kind === "campaign_media") {
+            await deleteObject({ key: `.meta/${item.storageKey}.json` }).catch(() => undefined);
+          }
+          resolvedIds.add(item.id);
+          deleted++;
+        } else {
+          item.attempts += 1;
+          item.status = "failed";
+          item.lastError = `R2 DELETE returned HTTP ${res.status}`;
+          item.updatedAt = now;
+          failed++;
+        }
+      } catch (err: any) {
+        item.attempts += 1;
+        item.status = "failed";
+        item.lastError = err?.message || "Object storage DELETE failed";
+        item.updatedAt = now;
+        failed++;
+      }
+    }
+
+    if (resolvedIds.size > 0) {
+      this.data.storage_delete_queue = (this.data.storage_delete_queue || []).filter(
+        (q) => !resolvedIds.has(q.id)
+      );
+    }
+    this.save();
+
+    return {
+      attempted,
+      deleted,
+      failed,
+      pending: (this.data.storage_delete_queue || []).length,
+    };
   }
 
   private persist(dataToSave?: DatabaseSchema) {

@@ -3,6 +3,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { inspectCoverImageBuffer, type SupportedCoverImageExtension } from "./imageInspector";
+import { resolveWritableStorageDir } from "../config/runtime";
 
 function runMagickConvert(args: string[], inputBuffer: Buffer, timeoutMs = 30_000): Promise<Buffer> {
   return new Promise((resolve, reject) => {
@@ -95,9 +96,7 @@ export interface RenderedMasterExport {
 }
 
 export function getPrivateArtworkStorageDir(): string {
-  const custom = process.env.KEEDOHUB_ARTWORK_STUDIO_DIR?.trim();
-  if (custom) return path.resolve(custom);
-  return path.resolve(process.cwd(), "storage", "artist_artwork_private");
+  return resolveWritableStorageDir("KEEDOHUB_ARTWORK_STUDIO_DIR", ["storage", "artist_artwork_private"]);
 }
 
 export function ensurePrivateArtworkStorageDir(): string {

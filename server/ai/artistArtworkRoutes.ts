@@ -14,7 +14,7 @@ import {
   type ArtworkAspectRatio,
   type IllustratedVisualDirection,
 } from "./illustratedArtworkEngine";
-import { inspectCoverImageBuffer, storeCoverImageBuffer } from "../audio/imageInspector";
+import { inspectCoverImageBuffer, storeCoverImageDurable } from "../audio/imageInspector";
 import {
   deletePrivateArtworkFile,
   readPrivateArtworkBuffer,
@@ -2010,7 +2010,7 @@ export function registerArtistArtworkRoutes(
       const artworkPurpose = project.brief?.artworkPurpose || "cover_artwork";
 
       if (applyToRelease && targetReleaseId) {
-        const storedCover = storeCoverImageBuffer({
+        const storedCover = await storeCoverImageDurable({
           workspaceId,
           releaseId: targetReleaseId,
           ext: rendered.ext,

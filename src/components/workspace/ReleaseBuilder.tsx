@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   emptyReleaseDraft,
   demoReleaseDraft,
@@ -7,6 +7,10 @@ import {
 import { useWorkspace } from "../../context/WorkspaceContext";
 import { useAuth } from "../../context/AuthContext";
 import { api } from "../../services/api";
+import {
+  AudioUploadStage,
+  validateAudioFileForUpload,
+} from "../../utils/audioUploadClient";
 import {
   Sparkles,
   ChevronRight,
@@ -33,8 +37,6 @@ const STEPS = [
   { id: "visual", title: "Visual & Audio", icon: Palette, desc: "Cover art, audio & direction" },
 ];
 
-const ALLOWED_AUDIO_EXTS = [".mp3", ".wav", ".flac", ".m4a", ".aac"];
-
 export function ReleaseBuilder({
   onDone,
   onNotify,
@@ -55,6 +57,9 @@ export function ReleaseBuilder({
   const [audioPreviews, setAudioPreviews] = useState<Array<{ name: string; size: number; url: string }>>([]);
   const [step5Error, setStep5Error] = useState<string | null>(null);
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
+  const [uploadStage, setUploadStage] = useState<AudioUploadStage | null>(null);
+  const finishLockRef = useRef(false);
+  const pendingProjectIdRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (!coverFile) {
@@ -99,6 +104,7 @@ export function ReleaseBuilder({
   };
 
   const handleFinish = async () => {
+    if (finishLockRef.current) return;
     setStep5Error(null);
     if (!draft.releaseTitle.trim() || !draft.artistName.trim()) {
       const msg = "Artist Name and Release Title are required.";
@@ -125,17 +131,10 @@ export function ReleaseBuilder({
       return;
     }
     for (const f of audioFiles) {
-      const lower = f.name.toLowerCase();
-      if (!ALLOWED_AUDIO_EXTS.some((ext) => lower.endsWith(ext))) {
-        const msg = `Unsupported audio format "${f.name}". Use MP3, WAV, FLAC, M4A, or AAC.`;
-        setStep5Error(msg);
-        onNotify(msg, "error");
-        return;
-      }
-      if (f.size === 0 || f.size > 50 * 1024 * 1024) {
-        const msg = `"${f.name}" must be non-empty and under 50 MB.`;
-        setStep5Error(msg);
-        onNotify(msg, "error");
+      const err = validateAudioFileForUpload(f);
+      if (err) {
+        setStep5Error(err);
+        onNotify(err, "error");
         return;
       }
     }
@@ -144,41 +143,45 @@ export function ReleaseBuilder({
       return;
     }
 
+    finishLockRef.current = true;
     setBusy(true);
-    setUploadProgress(5);
+    setUploadStage("validating");
+    setUploadProgress(2);
     try {
-      const project = await createProject({
-        title: draft.releaseTitle.trim(),
-        description: `${draft.releaseType.toUpperCase()} by ${draft.artistName} · ${draft.story.slice(0, 140)}`,
-        category: "Release",
-        status: "in-progress",
-        priority: "high",
-        sections: [
-          "Release Information",
-          "Artwork",
-          "Photos",
-          "Social Assets",
-          "Motion",
-          "Press",
-          "EPK",
-          "Copy",
-          "Downloads",
-        ],
-      } as never);
-
-      const projectId = (project as { id: string }).id;
-      setUploadProgress(15);
+      let projectId = pendingProjectIdRef.current;
+      if (!projectId) {
+        const project = await createProject({
+          title: draft.releaseTitle.trim(),
+          description: `${draft.releaseType.toUpperCase()} by ${draft.artistName} · ${draft.story.slice(0, 140)}`,
+          category: "Release",
+          status: "in-progress",
+          priority: "high",
+          sections: [
+            "Release Information",
+            "Artwork",
+            "Photos",
+            "Social Assets",
+            "Motion",
+            "Press",
+            "EPK",
+            "Copy",
+            "Downloads",
+          ],
+        } as never);
+        projectId = (project as { id: string }).id;
+        pendingProjectIdRef.current = projectId;
+      }
+      setUploadProgress(8);
 
       const coverDataUrl = await readFileAsDataUrl(coverFile);
-      const masterAudioTracks = await Promise.all(
-        audioFiles.map(async (f, index) => ({
-          fileName: f.name,
-          mimeType: f.type || "audio/mpeg",
-          dataUrl: await readFileAsDataUrl(f),
-          trackTitle: f.name.replace(/\.[^/.]+$/, "").replace(/[-_]+/g, " ").trim() || `Track ${index + 1}`,
-          trackNumber: index + 1,
-        }))
-      );
+      const masterAudioTracks = audioFiles.map((f, index) => ({
+        fileName: f.name,
+        mimeType: f.type || "audio/mpeg",
+        file: f,
+        fileSizeBytes: f.size,
+        trackTitle: f.name.replace(/\.[^/.]+$/, "").replace(/[-_]+/g, " ").trim() || `Track ${index + 1}`,
+        trackNumber: index + 1,
+      }));
 
       const creativeNotesParts = [
         draft.artistNotes?.trim(),
@@ -213,10 +216,12 @@ export function ReleaseBuilder({
           masterAudioTracks,
         },
         {
-          onProgress: (pct) => setUploadProgress(Math.max(20, pct)),
+          onStageChange: (stage) => setUploadStage(stage),
+          onProgress: (pct) => setUploadProgress(Math.max(8, pct)),
         }
       );
 
+      pendingProjectIdRef.current = null;
       await refreshWorkspace();
       onNotify(`Release "${draft.releaseTitle}" created with cover artwork and master audio.`, "success");
       onDone(projectId);
@@ -225,7 +230,9 @@ export function ReleaseBuilder({
       setStep5Error(msg);
       onNotify(msg, "error");
     } finally {
+      finishLockRef.current = false;
       setBusy(false);
+      setUploadStage(null);
       setUploadProgress(null);
     }
   };
@@ -921,7 +928,15 @@ export function ReleaseBuilder({
             {uploadProgress !== null && (
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between text-[11px] font-mono text-zinc-300">
-                  <span>Uploading artwork &amp; master audio...</span>
+                  <span>
+                    {uploadStage === "presigning"
+                      ? "Preparing direct storage upload..."
+                      : uploadStage === "completing"
+                      ? "Verifying audio file & saving release..."
+                      : uploadStage === "uploading"
+                      ? "Uploading audio to secure storage..."
+                      : "Uploading artwork & master audio..."}
+                  </span>
                   <span className="tabular-nums">{uploadProgress}%</span>
                 </div>
                 <div className="h-1.5 w-full rounded-full bg-zinc-800 overflow-hidden">

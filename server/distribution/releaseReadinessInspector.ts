@@ -1,4 +1,9 @@
-import { inspectAudioBuffer, inspectStoredPrivateAudioFile, type AudioFileInspectionResult } from "../audio/audioInspector";
+import {
+  inspectAudioBuffer,
+  inspectStoredPrivateAudioFile,
+  inspectStoredPrivateAudioFileDurable,
+  type AudioFileInspectionResult,
+} from "../audio/audioInspector";
 import { inspectStoredCoverFile, type ColorProfileClassification, type CoverImageInspectionResult } from "../audio/imageInspector";
 import { db, type AssetRecord, type ReleaseRecord, type ReleaseTrackRecord } from "../db";
 import {
@@ -296,6 +301,7 @@ export function inspectReleaseDistributionReadiness(params: {
   assets: AssetRecord[];
   profileId?: string;
   includeCollaboratorDetails?: boolean;
+  preInspectedAudioByStorageKey?: Record<string, AudioFileInspectionResult>;
 }): ReleaseDistributionReadinessReport {
   const { release, assets } = params;
   const includeCollab = params.includeCollaboratorDetails !== false;
@@ -663,7 +669,9 @@ export function inspectReleaseDistributionReadiness(params: {
 
     let inspected: AudioFileInspectionResult;
     if (storageKey) {
-      inspected = inspectStoredPrivateAudioFile(storageKey, src.sha256 || asset?.sha256);
+      inspected =
+        params.preInspectedAudioByStorageKey?.[storageKey] ||
+        inspectStoredPrivateAudioFile(storageKey, src.sha256 || asset?.sha256);
     } else if (src.assetId && asset) {
       inspected = {
         readable: false,
@@ -1678,4 +1686,50 @@ export function inspectReleaseDistributionReadiness(params: {
       "ISRC and UPC codes are never auto-generated or invented; confirm distributor assignment or enter pre-registered identifiers.",
     ],
   };
+}
+
+/**
+ * Async distribution readiness inspector that resolves private master audio from
+ * Cloudflare R2 / S3-compatible object storage (or local POSIX disk in dev/test)
+ * without requiring a permanent local filesystem copy.
+ */
+export async function inspectReleaseDistributionReadinessDurable(params: {
+  release: ReleaseRecord;
+  assets: AssetRecord[];
+  profileId?: string;
+  includeCollaboratorDetails?: boolean;
+}): Promise<ReleaseDistributionReadinessReport> {
+  const { release, assets } = params;
+  const candidateAssetIds = new Set<string>();
+  if (Array.isArray(release.tracks)) {
+    for (const t of release.tracks) {
+      if (t?.assetId) candidateAssetIds.add(t.assetId);
+    }
+  }
+  if (release.masterAudioAssetId) candidateAssetIds.add(release.masterAudioAssetId);
+  if (release.audioAssetId) candidateAssetIds.add(release.audioAssetId);
+
+  const preInspectedAudioByStorageKey: Record<string, AudioFileInspectionResult> = {};
+  for (const assetId of candidateAssetIds) {
+    const internalAsset = db.getInternalAssetById(assetId, release.workspaceId);
+    const asset =
+      internalAsset ||
+      assets.find((a) => a.id === assetId && a.workspaceId === release.workspaceId);
+    const storageKey = internalAsset?.storageKey || (asset as any)?.storageKey;
+    if (!storageKey || preInspectedAudioByStorageKey[storageKey]) continue;
+
+    const matchingTrack = Array.isArray(release.tracks)
+      ? release.tracks.find((t) => t.assetId === assetId)
+      : undefined;
+    const expectedSha = matchingTrack?.sha256 || asset?.sha256 || release.masterAudioSha256;
+    preInspectedAudioByStorageKey[storageKey] = await inspectStoredPrivateAudioFileDurable(
+      storageKey,
+      expectedSha
+    );
+  }
+
+  return inspectReleaseDistributionReadiness({
+    ...params,
+    preInspectedAudioByStorageKey,
+  });
 }

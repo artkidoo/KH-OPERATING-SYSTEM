@@ -2,6 +2,32 @@ import crypto from "crypto";
 import fs from "fs";
 import path from "path";
 import type { Request, Response } from "express";
+import { isServerlessRuntime, resolveWritableStorageDir } from "../config/runtime";
+import {
+  createPresignedObjectUrl,
+  deleteObject,
+  getObjectBuffer,
+  getObjectStream,
+  getObjectStorageSummary,
+  headObject,
+  isObjectStorageConfigured,
+  putObject,
+} from "./objectStorageClient";
+
+const PRIVATE_AUDIO_OBJECT_PREFIX = "private-audio/";
+const SERVERLESS_PROXY_MAX_BYTES = 4 * 1024 * 1024; // 4 MB safety margin under Vercel's 4.5 MB cap
+
+export type StorageDeleteQueueHook = (entry: {
+  kind: "private_audio" | "cover" | "campaign_media";
+  storageKey: string;
+  error?: string;
+}) => void;
+
+let audioDeleteQueueHook: StorageDeleteQueueHook | null = null;
+
+export function setAudioDeleteQueueHook(hook: StorageDeleteQueueHook | null): void {
+  audioDeleteQueueHook = hook;
+}
 
 export type SupportedAudioExtension = ".mp3" | ".wav" | ".flac" | ".m4a" | ".aac";
 
@@ -93,11 +119,7 @@ function getAudioSigningSecret(): string {
 }
 
 export function getPrivateAudioDir(): string {
-  const customDir = process.env.KEEDOHUB_PRIVATE_AUDIO_DIR?.trim();
-  if (customDir) {
-    return path.resolve(customDir);
-  }
-  return path.resolve(process.cwd(), "storage", "private_audio");
+  return resolveWritableStorageDir("KEEDOHUB_PRIVATE_AUDIO_DIR", ["storage", "private_audio"]);
 }
 
 export function ensurePrivateAudioDir(): string {
@@ -113,10 +135,28 @@ export function getAudioStorageReadiness(): {
   storageDir: string;
   writable: boolean;
   configuredSecret: boolean;
+  driver: "posix" | "s3_compatible";
+  provider: "cloudflare_r2" | "s3_compatible" | "local_posix";
   details?: string;
 } {
   const storageDir = getPrivateAudioDir();
   const configuredSecret = hasDurableAudioSigningSecret();
+  const objSummary = getObjectStorageSummary();
+
+  if (objSummary.configured) {
+    return {
+      ok: true,
+      storageDir,
+      writable: true,
+      configuredSecret,
+      driver: "s3_compatible",
+      provider: objSummary.provider,
+      details: configuredSecret
+        ? `Private audio backed by durable ${objSummary.provider} object storage with durable signing secret`
+        : `Private audio backed by durable ${objSummary.provider} object storage (ephemeral signing secret)`,
+    };
+  }
+
   try {
     ensurePrivateAudioDir();
     fs.accessSync(storageDir, fs.constants.R_OK | fs.constants.W_OK);
@@ -125,6 +165,8 @@ export function getAudioStorageReadiness(): {
       storageDir,
       writable: true,
       configuredSecret,
+      driver: "posix",
+      provider: "local_posix",
       details: configuredSecret
         ? "Private audio storage writable with durable signing secret"
         : "Private audio storage writable (ephemeral signing secret)",
@@ -135,6 +177,8 @@ export function getAudioStorageReadiness(): {
       storageDir,
       writable: false,
       configuredSecret,
+      driver: "posix",
+      provider: "local_posix",
       details: err?.message || "Private audio storage directory is not writable",
     };
   }
@@ -339,18 +383,181 @@ export function storePrivateAudioBuffer(params: {
   };
 }
 
-export function deletePrivateAudioFile(storageKey?: string | null): boolean {
-  const fullPath = resolveConfinedAudioPath(storageKey);
-  if (!fullPath) return false;
-  try {
-    if (fs.existsSync(fullPath)) {
-      fs.unlinkSync(fullPath);
-      return true;
-    }
-  } catch (err) {
-    console.warn("[AudioStorage] Failed to delete private audio file:", (err as Error)?.message);
+export function toPrivateAudioObjectKey(storageKey: string): string {
+  const cleaned = String(storageKey || "").trim();
+  if (
+    !cleaned ||
+    cleaned.includes("\0") ||
+    cleaned.includes("\\") ||
+    path.isAbsolute(cleaned) ||
+    cleaned.split("/").some((seg) => !seg || seg === "." || seg === "..")
+  ) {
+    throw new Error(`Invalid private audio storage key: "${storageKey}"`);
   }
-  return false;
+  return `${PRIVATE_AUDIO_OBJECT_PREFIX}${cleaned}`;
+}
+
+export function buildPrivateAudioStorageKey(
+  workspaceId: string,
+  releaseId: string,
+  ext: SupportedAudioExtension
+): string {
+  const wsSeg = safePathSegment(workspaceId);
+  const relSeg = safePathSegment(releaseId);
+  return `${wsSeg}/${relSeg}_${crypto.randomUUID()}${ext}`;
+}
+
+/**
+ * Stores private release master audio durably in Cloudflare R2 / S3-compatible
+ * object storage when configured, or on local POSIX disk in development/test.
+ * Private master audio is NEVER given a public object URL.
+ */
+export async function storePrivateAudioDurable(params: {
+  workspaceId: string;
+  releaseId: string;
+  ext: SupportedAudioExtension;
+  buffer: Buffer;
+  contentType?: string;
+}): Promise<{ storageKey: string; sha256: string; sizeBytes: number; driver: "posix" | "s3_compatible" }> {
+  if (!isObjectStorageConfigured()) {
+    const local = storePrivateAudioBuffer(params);
+    return { ...local, driver: "posix" };
+  }
+
+  const storageKey = buildPrivateAudioStorageKey(params.workspaceId, params.releaseId, params.ext);
+  const objectKey = toPrivateAudioObjectKey(storageKey);
+  const contentType = params.contentType || AUDIO_FORMAT_SPECS[params.ext]?.canonicalMime || "application/octet-stream";
+
+  await putObject({
+    key: objectKey,
+    buffer: params.buffer,
+    contentType,
+    cacheControl: "private, no-store",
+  });
+
+  const sha256 = crypto.createHash("sha256").update(params.buffer).digest("hex");
+  return {
+    storageKey,
+    sha256,
+    sizeBytes: params.buffer.length,
+    driver: "s3_compatible",
+  };
+}
+
+export async function privateAudioExists(storageKey?: string | null): Promise<boolean> {
+  if (!storageKey || typeof storageKey !== "string") return false;
+  if (isObjectStorageConfigured()) {
+    try {
+      const objectKey = toPrivateAudioObjectKey(storageKey);
+      const head = await headObject({ key: objectKey });
+      if (head.ok && head.exists) return true;
+    } catch {
+      // Fall through to local disk check for pre-migration assets
+    }
+  }
+  const fullPath = resolveConfinedAudioPath(storageKey);
+  return Boolean(fullPath && fs.existsSync(fullPath));
+}
+
+export async function readPrivateAudioBuffer(storageKey?: string | null): Promise<Buffer | null> {
+  if (!storageKey || typeof storageKey !== "string") return null;
+  if (isObjectStorageConfigured()) {
+    try {
+      const objectKey = toPrivateAudioObjectKey(storageKey);
+      const res = await getObjectBuffer({ key: objectKey });
+      if (res.ok && res.buffer.length > 0) {
+        return res.buffer;
+      }
+    } catch {
+      // Fall through to local copy if present
+    }
+  }
+  const fullPath = resolveConfinedAudioPath(storageKey);
+  if (fullPath && fs.existsSync(fullPath)) {
+    return fs.readFileSync(fullPath);
+  }
+  return null;
+}
+
+export async function deletePrivateAudioResult(storageKey?: string | null): Promise<{
+  deletedLocal: boolean;
+  remoteAttempted: boolean;
+  remoteOk: boolean;
+  error?: string;
+}> {
+  if (!storageKey || typeof storageKey !== "string") {
+    return { deletedLocal: false, remoteAttempted: false, remoteOk: true };
+  }
+  let deletedLocal = false;
+  let remoteAttempted = false;
+  let remoteOk = true;
+  let error: string | undefined;
+
+  if (isObjectStorageConfigured()) {
+    remoteAttempted = true;
+    try {
+      const objectKey = toPrivateAudioObjectKey(storageKey);
+      const res = await deleteObject({ key: objectKey });
+      remoteOk = res.ok;
+      if (!res.ok) {
+        error = `R2 DELETE returned HTTP ${res.status}`;
+      }
+    } catch (err) {
+      remoteOk = false;
+      error = (err as Error)?.message || "Object storage delete failed";
+      console.warn("[AudioStorage] Failed to delete private audio from object storage:", error);
+    }
+    if (!remoteOk) {
+      audioDeleteQueueHook?.({ kind: "private_audio", storageKey, error });
+    }
+  }
+
+  const fullPath = resolveConfinedAudioPath(storageKey);
+  if (fullPath) {
+    try {
+      if (fs.existsSync(fullPath)) {
+        fs.unlinkSync(fullPath);
+        deletedLocal = true;
+      }
+    } catch (err) {
+      console.warn("[AudioStorage] Failed to delete private audio file:", (err as Error)?.message);
+    }
+  }
+
+  return { deletedLocal, remoteAttempted, remoteOk, ...(error ? { error } : {}) };
+}
+
+export async function deletePrivateAudioDurable(storageKey?: string | null): Promise<boolean> {
+  const result = await deletePrivateAudioResult(storageKey);
+  return result.remoteAttempted ? result.remoteOk : result.deletedLocal;
+}
+
+export function deletePrivateAudioFile(storageKey?: string | null): boolean {
+  let deletedLocal = false;
+  const fullPath = resolveConfinedAudioPath(storageKey);
+  if (fullPath) {
+    try {
+      if (fs.existsSync(fullPath)) {
+        fs.unlinkSync(fullPath);
+        deletedLocal = true;
+      }
+    } catch (err) {
+      console.warn("[AudioStorage] Failed to delete private audio file:", (err as Error)?.message);
+    }
+  }
+  if (storageKey && isObjectStorageConfigured()) {
+    // Record in the recoverable deletion queue so callers can await flushStorageDeletions()
+    // before responding instead of relying on fire-and-forget promises in serverless runtimes.
+    if (audioDeleteQueueHook) {
+      audioDeleteQueueHook({ kind: "private_audio", storageKey });
+      return deletedLocal;
+    }
+    void deleteObject({ key: toPrivateAudioObjectKey(storageKey) }).catch((err) => {
+      console.warn("[AudioStorage] Async remote private audio delete failed:", (err as Error)?.message);
+    });
+    return false;
+  }
+  return deletedLocal;
 }
 
 interface SignedAudioPayload {
@@ -514,4 +721,128 @@ export function streamAudioFileWithRange(
     if (!res.headersSent) res.status(500).json({ error: "Failed to stream audio range" });
   });
   stream.pipe(res);
+}
+
+/**
+ * Streams private release master audio with full HTTP Range (206 / 416) support
+ * directly from Cloudflare R2 / S3-compatible storage when configured (avoiding
+ * buffering large WAV/FLAC masters in memory or relying on ephemeral disk), with
+ * seamless fallback to local POSIX disk in dev/test or for pre-migration assets.
+ */
+function isSmallExplicitRange(rangeHeader: string | undefined, maxBytes: number): boolean {
+  if (!rangeHeader) return false;
+  const match = /^bytes=(\d+)-(\d+)$/i.exec(rangeHeader.trim());
+  if (!match) return false;
+  const start = Number(match[1]);
+  const end = Number(match[2]);
+  return Number.isFinite(start) && Number.isFinite(end) && end >= start && end - start + 1 <= maxBytes;
+}
+
+export async function streamPrivateAudioWithRange(
+  req: Request,
+  res: Response,
+  params: {
+    storageKey: string;
+    mimeType: string;
+    fileName: string;
+    knownSizeBytes?: number;
+    preferPresignedRedirect?: boolean;
+    redirectExpiresInSeconds?: number;
+  }
+): Promise<void> {
+  if (isObjectStorageConfigured()) {
+    let objectKey: string;
+    try {
+      objectKey = toPrivateAudioObjectKey(params.storageKey);
+    } catch {
+      res.status(404).json({ error: "Audio file path not accessible" });
+      return;
+    }
+
+    const rangeHeader = typeof req.headers.range === "string" ? req.headers.range.trim() : undefined;
+    const safeDispositionName = sanitizeAudioFileName(params.fileName).replace(/"/g, "");
+    const shouldTryRedirect =
+      Boolean(params.preferPresignedRedirect) ||
+      (isServerlessRuntime() &&
+        !isSmallExplicitRange(rangeHeader, SERVERLESS_PROXY_MAX_BYTES) &&
+        (!params.knownSizeBytes || params.knownSizeBytes > SERVERLESS_PROXY_MAX_BYTES));
+
+    if (shouldTryRedirect) {
+      try {
+        const head = await headObject({ key: objectKey });
+        if (head.ok && head.exists) {
+          const isLargeForProxy =
+            Boolean(params.preferPresignedRedirect) ||
+            (head.sizeBytes ?? 0) > SERVERLESS_PROXY_MAX_BYTES;
+          if (isLargeForProxy) {
+            const signed = createPresignedObjectUrl({
+              method: "GET",
+              key: objectKey,
+              expiresInSeconds: Math.max(30, Math.min(120, params.redirectExpiresInSeconds ?? 60)),
+              responseContentType: params.mimeType || head.contentType || "application/octet-stream",
+              responseContentDisposition: `inline; filename="${safeDispositionName}"`,
+            });
+            res.setHeader("Cache-Control", "private, no-store");
+            res.setHeader("Referrer-Policy", "no-referrer");
+            res.setHeader("X-Content-Type-Options", "nosniff");
+            res.redirect(302, signed.url);
+            return;
+          }
+        } else if (head.ok && !head.exists) {
+          const fallbackPath = resolveConfinedAudioPath(params.storageKey);
+          if (!fallbackPath || !fs.existsSync(fallbackPath)) {
+            res.status(404).json({ error: "Audio file not found" });
+            return;
+          }
+        }
+      } catch (err) {
+        console.warn("[AudioStorage] Presigned redirect check failed; falling back to proxy:", (err as Error)?.message);
+      }
+    }
+
+    try {
+      const obj = await getObjectStream({ key: objectKey, range: rangeHeader });
+      if (obj.status === 416) {
+        res.status(416);
+        if (obj.contentRange) res.setHeader("Content-Range", obj.contentRange);
+        res.end();
+        return;
+      }
+      if (obj.ok && obj.stream) {
+        res.setHeader("Accept-Ranges", "bytes");
+        res.setHeader("Content-Type", params.mimeType || obj.contentType || "application/octet-stream");
+        res.setHeader("Cache-Control", "private, no-store");
+        res.setHeader("X-Content-Type-Options", "nosniff");
+        res.setHeader("Content-Disposition", `inline; filename="${safeDispositionName}"`);
+        if (obj.contentRange) res.setHeader("Content-Range", obj.contentRange);
+        if (obj.contentLength) res.setHeader("Content-Length", obj.contentLength);
+        res.status(obj.status === 206 ? 206 : 200);
+        obj.stream.on("error", () => {
+          if (!res.headersSent) res.status(500).json({ error: "Failed to stream private audio" });
+          else res.destroy();
+        });
+        obj.stream.pipe(res);
+        return;
+      }
+      if (obj.status !== 404) {
+        res.status(502).json({ error: "Failed to retrieve private audio from object storage" });
+        return;
+      }
+    } catch (err) {
+      console.error("[AudioStorage] R2/S3 stream error:", (err as Error)?.message);
+      // Only fall back to local disk if a local copy actually exists.
+      const fallbackPath = resolveConfinedAudioPath(params.storageKey);
+      if (!fallbackPath || !fs.existsSync(fallbackPath)) {
+        res.status(502).json({ error: "Failed to retrieve private audio from object storage" });
+        return;
+      }
+    }
+  }
+
+  const fullPath = resolveConfinedAudioPath(params.storageKey);
+  if (!fullPath) {
+    res.status(404).json({ error: "Audio file path not accessible" });
+    return;
+  }
+  streamAudioFileWithRange(req, res, fullPath, params.mimeType, params.fileName);
 }

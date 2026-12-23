@@ -1,8 +1,34 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import type { Request, Response } from "express";
 import { ensureCoverStorageDir } from "./imageInspector.js";
 import { isStrongSecret } from "../config/productionConfig.js";
+import { isServerlessRuntime } from "../config/runtime.js";
+import {
+  createPresignedObjectUrl,
+  deleteObject,
+  getObjectBuffer,
+  getObjectStream,
+  headObject,
+  isObjectStorageConfigured,
+  putObject,
+  sha256Hex,
+} from "./objectStorageClient.js";
+
+const SERVERLESS_PROXY_MAX_BYTES = 4 * 1024 * 1024;
+
+type CampaignDeleteQueueHook = (entry: {
+  kind: "campaign_media";
+  storageKey: string;
+  error?: string;
+}) => void;
+
+let campaignDeleteQueueHook: CampaignDeleteQueueHook | null = null;
+
+export function setCampaignMediaDeleteQueueHook(hook: CampaignDeleteQueueHook | null): void {
+  campaignDeleteQueueHook = hook;
+}
 
 export type CampaignMediaRetention = "draft" | "delivered";
 export type CampaignMediaDriver = "posix" | "s3_compatible";
@@ -249,102 +275,36 @@ export function storeCampaignMediaSync(params: {
   };
 }
 
-interface S3Config {
-  endpoint: string;
-  bucket: string;
-  accessKeyId: string;
-  secretAccessKey: string;
-  region: string;
+function getRemoteMetaKey(safeName: string): string {
+  return `${META_DIR_NAME}/${safeName}.json`;
 }
 
-function getS3Config(): S3Config | null {
-  const driver = (process.env.KEEDOHUB_OBJECT_STORAGE_DRIVER || "").trim().toLowerCase();
-  if (driver !== "s3_compatible") return null;
+export async function readCampaignMediaMetadataDurable(
+  fileNameOrUrl: string
+): Promise<CampaignMediaMetadata | null> {
+  const safeName = extractSafeFileName(fileNameOrUrl);
+  if (!safeName) return null;
+  const local = readMetaSync(safeName);
+  if (local) return local;
+  if (!isObjectStorageConfigured()) return null;
 
-  const endpoint = (process.env.OBJECT_STORAGE_ENDPOINT || "").trim().replace(/\/+$/, "");
-  const bucket = (process.env.OBJECT_STORAGE_BUCKET || "").trim();
-  const accessKeyId = (process.env.OBJECT_STORAGE_ACCESS_KEY_ID || "").trim();
-  const secretAccessKey = (process.env.OBJECT_STORAGE_SECRET_ACCESS_KEY || "").trim();
-  const region = (process.env.OBJECT_STORAGE_REGION || "us-east-1").trim();
-
-  if (!endpoint || !bucket || !accessKeyId || !secretAccessKey) {
+  try {
+    const res = await getObjectBuffer({ key: getRemoteMetaKey(safeName) });
+    if (!res.ok || res.buffer.length === 0) return null;
+    const parsed = JSON.parse(res.buffer.toString("utf8")) as CampaignMediaMetadata;
+    if (parsed && parsed.fileName === safeName) {
+      // Cache metadata locally for warm lambda reuse (best effort).
+      try {
+        writeMetaSync(parsed);
+      } catch {
+        /* ignore read-only cache failures */
+      }
+      return parsed;
+    }
+  } catch {
     return null;
   }
-  return { endpoint, bucket, accessKeyId, secretAccessKey, region };
-}
-
-function hmacSha256(key: Buffer | string, data: string): Buffer {
-  return crypto.createHmac("sha256", key).update(data, "utf8").digest();
-}
-
-function sha256Hex(data: Buffer | string): string {
-  return crypto.createHash("sha256").update(data).digest("hex");
-}
-
-function buildSigV4Headers(params: {
-  method: "PUT" | "GET" | "HEAD" | "DELETE";
-  url: URL;
-  payload: Buffer;
-  contentType?: string;
-  config: S3Config;
-}): Record<string, string> {
-  const now = new Date();
-  const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g, "");
-  const dateStamp = amzDate.slice(0, 8);
-  const payloadHash = sha256Hex(params.payload);
-
-  const canonicalHeadersList: Array<[string, string]> = [
-    ["host", params.url.host],
-    ["x-amz-content-sha256", payloadHash],
-    ["x-amz-date", amzDate],
-  ];
-  if (params.contentType) {
-    canonicalHeadersList.push(["content-type", params.contentType]);
-  }
-  canonicalHeadersList.sort((a, b) => a[0].localeCompare(b[0]));
-
-  const canonicalHeaders = canonicalHeadersList.map(([k, v]) => `${k}:${v}\n`).join("");
-  const signedHeaders = canonicalHeadersList.map(([k]) => k).join(";");
-
-  const canonicalRequest = [
-    params.method,
-    params.url.pathname,
-    params.url.searchParams.toString(),
-    canonicalHeaders,
-    signedHeaders,
-    payloadHash,
-  ].join("\n");
-
-  const credentialScope = `${dateStamp}/${params.config.region}/s3/aws4_request`;
-  const stringToSign = [
-    "AWS4-HMAC-SHA256",
-    amzDate,
-    credentialScope,
-    sha256Hex(canonicalRequest),
-  ].join("\n");
-
-  const kDate = hmacSha256(`AWS4${params.config.secretAccessKey}`, dateStamp);
-  const kRegion = hmacSha256(kDate, params.config.region);
-  const kService = hmacSha256(kRegion, "s3");
-  const kSigning = hmacSha256(kService, "aws4_request");
-  const signature = crypto
-    .createHmac("sha256", kSigning)
-    .update(stringToSign, "utf8")
-    .digest("hex");
-
-  const headers: Record<string, string> = {
-    Authorization: `AWS4-HMAC-SHA256 Credential=${params.config.accessKeyId}/${credentialScope}, SignedHeaders=${signedHeaders}, Signature=${signature}`,
-    "x-amz-content-sha256": payloadHash,
-    "x-amz-date": amzDate,
-  };
-  if (params.contentType) {
-    headers["Content-Type"] = params.contentType;
-  }
-  return headers;
-}
-
-function buildObjectUrl(config: S3Config, safeName: string): URL {
-  return new URL(`${config.endpoint}/${encodeURIComponent(config.bucket)}/${encodeURIComponent(safeName)}`);
+  return null;
 }
 
 export async function storeCampaignMediaDurable(params: {
@@ -356,32 +316,86 @@ export async function storeCampaignMediaDurable(params: {
   releaseId?: string;
   retention?: CampaignMediaRetention;
 }): Promise<StoredCampaignMediaResult> {
-  const local = storeCampaignMediaSync(params);
-  const s3 = getS3Config();
-  if (!s3) {
-    return local;
+  const safeName = extractSafeFileName(params.fileName);
+  if (!safeName) {
+    throw new Error(`Invalid campaign media filename: "${params.fileName}"`);
+  }
+  if (!isObjectStorageConfigured()) {
+    return storeCampaignMediaSync(params);
   }
 
-  const url = buildObjectUrl(s3, local.fileName);
-  const headers = buildSigV4Headers({
-    method: "PUT",
-    url,
-    payload: params.buffer,
-    contentType: local.contentType,
-    config: s3,
-  });
+  const sha256 = sha256Hex(params.buffer);
+  const contentType = params.contentType || inferContentType(safeName);
+  const now = new Date().toISOString();
+  const localPath = resolveLocalCampaignMediaPath(safeName) || "";
+  let existing: CampaignMediaMetadata | null = null;
+  try {
+    existing = readMetaSync(safeName);
+  } catch {
+    existing = null;
+  }
 
-  const resp = await fetch(url, {
-    method: "PUT",
-    headers,
-    body: new Uint8Array(params.buffer),
+  const meta: CampaignMediaMetadata = {
+    fileName: safeName,
+    contentType,
+    category: params.category ?? existing?.category,
+    workspaceId: params.workspaceId ?? existing?.workspaceId,
+    releaseId: params.releaseId ?? existing?.releaseId,
+    retention: params.retention ?? existing?.retention ?? "draft",
+    sizeBytes: params.buffer.length,
+    sha256,
+    createdAt: existing?.createdAt || now,
+    updatedAt: now,
+  };
+
+  // Upload media object and metadata JSON to durable R2/S3 storage.
+  // If metadata upload fails, immediately clean up the orphaned media object (or queue retry).
+  await putObject({
+    key: safeName,
+    buffer: params.buffer,
+    contentType,
+    cacheControl: "private, max-age=300",
   });
-  if (!resp.ok) {
-    throw new Error(`S3-compatible object PUT failed with HTTP ${resp.status} for ${local.fileName}`);
+  try {
+    await putObject({
+      key: getRemoteMetaKey(safeName),
+      buffer: Buffer.from(JSON.stringify(meta), "utf8"),
+      contentType: "application/json",
+      cacheControl: "private, no-store",
+    });
+  } catch (metaErr) {
+    const cleanupErr = await deleteObject({ key: safeName }).catch((e) => ({
+      ok: false,
+      status: 0,
+      message: (e as Error)?.message,
+    }));
+    if (!cleanupErr.ok) {
+      campaignDeleteQueueHook?.({
+        kind: "campaign_media",
+        storageKey: safeName,
+        error: `Orphan cleanup after metadata PUT failure failed (status ${cleanupErr.status})`,
+      });
+    }
+    throw metaErr;
+  }
+
+  // Best-effort local scratch cache (skipped cleanly if disk unavailable).
+  try {
+    if (localPath) {
+      writeFileAtomicSync(localPath, params.buffer);
+      writeMetaSync(meta);
+    }
+  } catch {
+    /* ephemeral scratch cache optional when R2/S3 is primary */
   }
 
   return {
-    ...local,
+    fileName: safeName,
+    localPath,
+    publicUrl: `${PUBLIC_COVER_PREFIX}${safeName}`,
+    sizeBytes: params.buffer.length,
+    sha256,
+    contentType,
     driver: "s3_compatible",
     replicatedRemote: true,
   };
@@ -395,36 +409,24 @@ export async function hydrateCampaignMediaIfMissing(fileNameOrUrl: string): Prom
   if (!localPath) return null;
   if (fs.existsSync(localPath)) return localPath;
 
-  const s3 = getS3Config();
-  if (!s3) return null;
+  if (!isObjectStorageConfigured()) return null;
 
   try {
-    const url = buildObjectUrl(s3, safeName);
-    const headers = buildSigV4Headers({
-      method: "GET",
-      url,
-      payload: Buffer.alloc(0),
-      config: s3,
-    });
-    const resp = await fetch(url, { method: "GET", headers });
-    if (!resp.ok) return null;
+    const res = await getObjectBuffer({ key: safeName });
+    if (!res.ok || res.buffer.length === 0) return null;
 
-    const arrayBuf = await resp.arrayBuffer();
-    const buffer = Buffer.from(arrayBuf);
-    if (buffer.length === 0) return null;
-
-    writeFileAtomicSync(localPath, buffer);
+    writeFileAtomicSync(localPath, res.buffer);
     const now = new Date().toISOString();
-    const existing = readMetaSync(safeName);
+    const existing = await readCampaignMediaMetadataDurable(safeName);
     writeMetaSync({
       fileName: safeName,
-      contentType: resp.headers.get("content-type") || existing?.contentType || inferContentType(safeName),
+      contentType: res.contentType || existing?.contentType || inferContentType(safeName),
       category: existing?.category,
       workspaceId: existing?.workspaceId,
       releaseId: existing?.releaseId,
       retention: existing?.retention ?? "delivered",
-      sizeBytes: buffer.length,
-      sha256: sha256Hex(buffer),
+      sizeBytes: res.buffer.length,
+      sha256: sha256Hex(res.buffer),
       createdAt: existing?.createdAt || now,
       updatedAt: now,
     });
@@ -435,6 +437,158 @@ export async function hydrateCampaignMediaIfMissing(fileNameOrUrl: string): Prom
   }
 }
 
+export async function streamCampaignMediaFromStorage(
+  req: Request,
+  res: Response,
+  fileNameOrUrl: string,
+  options: {
+    contentType?: string;
+    cacheControl?: string;
+    disposition?: string;
+    preferPresignedRedirect?: boolean;
+    redirectExpiresInSeconds?: number;
+  } = {}
+): Promise<boolean> {
+  const safeName = extractSafeFileName(fileNameOrUrl);
+  if (!safeName) return false;
+
+  const mime = options.contentType || inferContentType(safeName);
+  const cacheControl = options.cacheControl || "private, max-age=300";
+
+  // Serve directly from R2/S3 with Range support (or short-lived presigned redirect
+  // for large MP4/media files in serverless runtimes) so Vercel's 4.5 MB limit is respected.
+  if (isObjectStorageConfigured()) {
+    const rangeHeader = typeof req.headers.range === "string" ? req.headers.range.trim() : undefined;
+    const isSmallExplicitRange = (() => {
+      if (!rangeHeader) return false;
+      const m = /^bytes=(\d+)-(\d+)$/i.exec(rangeHeader);
+      if (!m) return false;
+      const s = Number(m[1]);
+      const e = Number(m[2]);
+      return Number.isFinite(s) && Number.isFinite(e) && e >= s && e - s + 1 <= SERVERLESS_PROXY_MAX_BYTES;
+    })();
+
+    if (options.preferPresignedRedirect || (isServerlessRuntime() && !isSmallExplicitRange)) {
+      try {
+        const head = await headObject({ key: safeName });
+        if (head.ok && head.exists) {
+          if (options.preferPresignedRedirect || (head.sizeBytes ?? 0) > SERVERLESS_PROXY_MAX_BYTES) {
+            const signed = createPresignedObjectUrl({
+              method: "GET",
+              key: safeName,
+              expiresInSeconds: Math.max(30, Math.min(120, options.redirectExpiresInSeconds ?? 60)),
+              responseContentType: mime,
+              ...(options.disposition ? { responseContentDisposition: options.disposition } : {}),
+            });
+            res.setHeader("Cache-Control", "private, no-store");
+            res.setHeader("Referrer-Policy", "no-referrer");
+            res.setHeader("X-Content-Type-Options", "nosniff");
+            res.redirect(302, signed.url);
+            return true;
+          }
+        }
+      } catch (err) {
+        console.warn("[CampaignStorage] Presigned redirect check failed; falling back to proxy:", (err as Error)?.message);
+      }
+    }
+
+    try {
+      const obj = await getObjectStream({ key: safeName, range: rangeHeader });
+      if (obj.status === 416) {
+        res.status(416);
+        if (obj.contentRange) res.setHeader("Content-Range", obj.contentRange);
+        res.end();
+        return true;
+      }
+      if (obj.ok && obj.stream) {
+        res.setHeader("Content-Type", mime);
+        res.setHeader("X-Content-Type-Options", "nosniff");
+        res.setHeader("Cache-Control", cacheControl);
+        res.setHeader("Accept-Ranges", "bytes");
+        if (options.disposition) res.setHeader("Content-Disposition", options.disposition);
+        if (obj.contentRange) res.setHeader("Content-Range", obj.contentRange);
+        if (obj.contentLength) res.setHeader("Content-Length", obj.contentLength);
+        res.status(obj.status === 206 ? 206 : 200);
+        obj.stream.on("error", () => {
+          if (!res.headersSent) res.status(500).end();
+          else res.destroy();
+        });
+        obj.stream.pipe(res);
+        return true;
+      }
+    } catch (err) {
+      console.warn("[CampaignStorage] Remote stream fallback:", (err as Error)?.message);
+    }
+  }
+
+  const localPath = resolveLocalCampaignMediaPath(safeName);
+  if (!localPath || !fs.existsSync(localPath)) {
+    return false;
+  }
+
+  res.setHeader("Content-Type", mime);
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Cache-Control", cacheControl);
+  res.setHeader("Accept-Ranges", "bytes");
+  if (options.disposition) res.setHeader("Content-Disposition", options.disposition);
+
+  const rangeHeader = req.headers.range;
+  if (rangeHeader && safeName.toLowerCase().endsWith(".mp4")) {
+    const stat = fs.statSync(localPath);
+    const total = stat.size;
+    const match = /^bytes=(\d+)-(\d*)$/.exec(String(rangeHeader).trim());
+    if (!match) {
+      res.setHeader("Content-Range", `bytes */${total}`);
+      res.status(416).end();
+      return true;
+    }
+    const start = Math.min(total - 1, Math.max(0, Number(match[1])));
+    const end = match[2] ? Math.min(total - 1, Math.max(start, Number(match[2]))) : total - 1;
+    const chunkSize = end - start + 1;
+    res.status(206);
+    res.setHeader("Content-Range", `bytes ${start}-${end}/${total}`);
+    res.setHeader("Content-Length", String(chunkSize));
+    fs.createReadStream(localPath, { start, end }).pipe(res);
+    return true;
+  }
+
+  res.sendFile(localPath);
+  return true;
+}
+
+export async function deleteCampaignMediaDurable(fileNameOrUrl: string): Promise<boolean> {
+  const safeName = extractSafeFileName(fileNameOrUrl);
+  if (!safeName) return false;
+  let deleted = false;
+  if (isObjectStorageConfigured()) {
+    try {
+      const mediaDel = await deleteObject({ key: safeName });
+      await deleteObject({ key: getRemoteMetaKey(safeName) }).catch(() => undefined);
+      deleted = mediaDel.ok || deleted;
+    } catch (err) {
+      console.warn("[CampaignStorage] Failed to delete campaign object from R2/S3:", (err as Error)?.message);
+    }
+  }
+  const localPath = resolveLocalCampaignMediaPath(safeName);
+  if (localPath && fs.existsSync(localPath)) {
+    try {
+      fs.unlinkSync(localPath);
+      deleted = true;
+    } catch {
+      /* ignore */
+    }
+  }
+  const metaPath = getMetaPath(safeName);
+  if (metaPath && fs.existsSync(metaPath)) {
+    try {
+      fs.unlinkSync(metaPath);
+    } catch {
+      /* ignore */
+    }
+  }
+  return deleted;
+}
+
 export function promoteCampaignMediaRetention(
   fileNameOrUrl: string,
   retention: CampaignMediaRetention
@@ -442,12 +596,18 @@ export function promoteCampaignMediaRetention(
   const safeName = extractSafeFileName(fileNameOrUrl);
   if (!safeName) return false;
   const localPath = resolveLocalCampaignMediaPath(safeName);
-  if (!localPath || !fs.existsSync(localPath)) return false;
+  if (!localPath || !fs.existsSync(localPath)) {
+    if (isObjectStorageConfigured()) {
+      void promoteCampaignMediaRetentionDurable(safeName, retention).catch(() => undefined);
+      return true;
+    }
+    return false;
+  }
 
   const existing = readMetaSync(safeName);
   const now = new Date().toISOString();
   const stat = fs.statSync(localPath);
-  writeMetaSync({
+  const updated: CampaignMediaMetadata = {
     fileName: safeName,
     contentType: existing?.contentType || inferContentType(safeName),
     category: existing?.category,
@@ -458,7 +618,52 @@ export function promoteCampaignMediaRetention(
     sha256: existing?.sha256 ?? sha256Hex(fs.readFileSync(localPath)),
     createdAt: existing?.createdAt || now,
     updatedAt: now,
-  });
+  };
+  writeMetaSync(updated);
+  if (isObjectStorageConfigured()) {
+    void putObject({
+      key: getRemoteMetaKey(safeName),
+      buffer: Buffer.from(JSON.stringify(updated), "utf8"),
+      contentType: "application/json",
+      cacheControl: "private, no-store",
+    }).catch(() => undefined);
+  }
+  return true;
+}
+
+export async function promoteCampaignMediaRetentionDurable(
+  fileNameOrUrl: string,
+  retention: CampaignMediaRetention
+): Promise<boolean> {
+  const safeName = extractSafeFileName(fileNameOrUrl);
+  if (!safeName) return false;
+  const existing = await readCampaignMediaMetadataDurable(safeName);
+  const now = new Date().toISOString();
+  const updated: CampaignMediaMetadata = {
+    fileName: safeName,
+    contentType: existing?.contentType || inferContentType(safeName),
+    category: existing?.category,
+    workspaceId: existing?.workspaceId,
+    releaseId: existing?.releaseId,
+    retention,
+    sizeBytes: existing?.sizeBytes ?? 0,
+    sha256: existing?.sha256 ?? "",
+    createdAt: existing?.createdAt || now,
+    updatedAt: now,
+  };
+  try {
+    writeMetaSync(updated);
+  } catch {
+    /* optional local cache */
+  }
+  if (isObjectStorageConfigured()) {
+    await putObject({
+      key: getRemoteMetaKey(safeName),
+      buffer: Buffer.from(JSON.stringify(updated), "utf8"),
+      contentType: "application/json",
+      cacheControl: "private, no-store",
+    });
+  }
   return true;
 }
 

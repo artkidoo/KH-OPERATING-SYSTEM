@@ -197,3 +197,43 @@ None of the external providers can be verified in offline/credential-free sandbo
 4. **Live Environment Verification Pending:** PostgreSQL live execution, payment/email/Gemini API live calls, real reverse proxy TLS termination, and headless Chromium E2E against staging must be executed inside the target staging infrastructure where those binaries and credentials exist.
 5. **Media Rendering Pipelines & Honest Labeling:** High-resolution PNGs and 1080×1080 promotional packs use ImageMagick (`convert`) with deterministic Node PNG fallbacks. Real MP4 video rendering uses FFmpeg (`libx264` + `aac` with blurred background and cover card motion) conditioned on verified rights and master audio availability; unrendered items remain honestly badged and exported as `storyboard_only`.
 6. **Server Crash Recovery:** `db.recoverInterruptedExecutionRuns()` runs automatically on startup and active store reloads, marking any interrupted `running` or `queued` execution runs and `assembling` campaign packages as cleanly `failed` with safe retry messages so the UI never hangs indefinitely.
+
+---
+
+## 8. Cloudflare R2 Private Bucket & Direct Browser Upload CORS
+
+Large release master audio files (> 4 MB binary or > 3.25 MB combined release-creation JSON) bypass Vercel's 4.5 MB request-body cap by uploading directly from the artist's browser to Cloudflare R2 using short-lived AWS SigV4 presigned `PUT` URLs issued by `POST /api/workspaces/:workspaceId/releases/:releaseId/audio/presign`, followed by server-side verification and database attachment via `POST /audio/complete`.
+
+### Bucket Privacy Requirements
+- **Keep the R2 bucket strictly private:** Never enable `r2.dev` public bucket access, custom public read domains, or anonymous `s3:GetObject` bucket policies.
+- Playback and downloads are mediated exclusively through authenticated KeedoHub endpoints that issue short-lived signed `GET` redirects (`GET /api/audio/:assetId/stream?...`).
+- Only `OBJECT_STORAGE_ENDPOINT`, `OBJECT_STORAGE_BUCKET`, `OBJECT_STORAGE_ACCESS_KEY_ID`, `OBJECT_STORAGE_SECRET_ACCESS_KEY`, and `OBJECT_STORAGE_REGION=auto` live in server environment variables; **never** expose R2 credentials in `VITE_*` or client code.
+
+### Required R2 Bucket CORS Policy
+Configure the following CORS policy in **Cloudflare Dashboard → R2 → `<bucket>` → Settings → CORS Policy** so browser preflight (`OPTIONS`) and direct binary `PUT` uploads succeed cleanly from your production and preview origins:
+
+```json
+[
+  {
+    "AllowedOrigins": [
+      "https://app.keedohub.com",
+      "https://*.vercel.app"
+    ],
+    "AllowedMethods": [
+      "PUT",
+      "GET",
+      "HEAD"
+    ],
+    "AllowedHeaders": [
+      "Content-Type"
+    ],
+    "ExposeHeaders": [
+      "ETag"
+    ],
+    "MaxAgeSeconds": 3600
+  }
+]
+```
+
+> Replace `"https://app.keedohub.com"` with your exact `APP_BASE_URL` (and restrict `"https://*.vercel.app"` to your exact Vercel staging/preview domain if preferred). Do not use `AllowedOrigins: ["*"]` in production.
+

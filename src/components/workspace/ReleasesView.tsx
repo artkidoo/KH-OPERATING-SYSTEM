@@ -47,6 +47,29 @@ import {
   normalizeDistributionStatus,
 } from "../../utils/releaseOperations";
 import { AttentionBeacon } from "./AttentionBeacon";
+import {
+  AudioUploadStage,
+  validateAudioFileForUpload,
+} from "../../utils/audioUploadClient";
+
+function formatAudioUploadStageLabel(stage: AudioUploadStage | null): string {
+  switch (stage) {
+    case "validating":
+      return "Validating audio file...";
+    case "presigning":
+      return "Preparing direct storage upload...";
+    case "uploading":
+      return "Uploading audio to secure storage...";
+    case "completing":
+      return "Verifying audio file & saving release...";
+    case "completed":
+      return "Audio verified and saved";
+    case "failed":
+      return "Upload failed";
+    default:
+      return "Uploading audio...";
+  }
+}
 
 type ReleaseStatusFilter = "all" | "draft" | "upcoming" | "active" | "released" | "archived";
 
@@ -362,10 +385,16 @@ export function ReleasesView({
   // Multi-track Audio & Private Playback states
   const [audioUploading, setAudioUploading] = useState(false);
   const [audioUploadProgress, setAudioUploadProgress] = useState(0);
+  const [audioUploadStage, setAudioUploadStage] = useState<AudioUploadStage | null>(null);
   const [audioError, setAudioError] = useState<string | null>(null);
+  const [failedTrackUpload, setFailedTrackUpload] = useState<{
+    files: File[];
+    targetTrackId?: string;
+  } | null>(null);
   const [playingTrackId, setPlayingTrackId] = useState<string | null>(null);
   const [audioStreamLoadingId, setAudioStreamLoadingId] = useState<string | null>(null);
   const audioFileInputRef = useRef<HTMLInputElement | null>(null);
+  const audioUploadLockRef = useRef(false);
   const releaseAudioRef = useRef<HTMLAudioElement | null>(null);
   const audioPlayRequestSeqRef = useRef(0);
 
@@ -437,6 +466,8 @@ export function ReleasesView({
   const [newAutoSeedStarterWorkflow, setNewAutoSeedStarterWorkflow] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
+  const [createReleaseStage, setCreateReleaseStage] = useState<AudioUploadStage | null>(null);
+  const createReleaseLockRef = useRef(false);
 
   const loadAvailableDroppedCovers = useCallback(
     async (releaseId?: string) => {
@@ -649,15 +680,8 @@ export function ReleasesView({
     return [];
   }, [selectedRelease]);
 
-  const ALLOWED_AUDIO_EXTS = [".mp3", ".wav", ".flac", ".m4a", ".aac"];
   const validateClientAudioFile = (file: File): string | null => {
-    const lower = file.name.toLowerCase();
-    if (!ALLOWED_AUDIO_EXTS.some((ext) => lower.endsWith(ext))) {
-      return "Unsupported format. Please upload .mp3, .wav, .flac, .m4a, or .aac audio.";
-    }
-    if (file.size === 0) return "Selected audio file is empty.";
-    if (file.size > 50 * 1024 * 1024) return "Audio file exceeds the 50 MB single-file upload limit.";
-    return null;
+    return validateAudioFileForUpload(file);
   };
 
   const formatAudioBytes = (bytes?: number) => {
@@ -669,6 +693,7 @@ export function ReleasesView({
   // --- Track Handlers ---
   const handleTrackFilesUpload = async (files: FileList | File[], targetTrackId?: string) => {
     if (!activeWorkspace?.id || !selectedRelease?.id) return;
+    if (audioUploadLockRef.current) return;
     const list = Array.from(files);
     if (list.length === 0) return;
     for (const file of list) {
@@ -679,23 +704,26 @@ export function ReleasesView({
         return;
       }
     }
+    audioUploadLockRef.current = true;
     setAudioError(null);
+    setFailedTrackUpload(null);
     setAudioUploading(true);
-    setAudioUploadProgress(5);
+    setAudioUploadStage("validating");
+    setAudioUploadProgress(2);
     try {
       for (let i = 0; i < list.length; i++) {
         const file = list[i];
         await api.releases.uploadTrack(activeWorkspace.id, selectedRelease.id, file, {
           ...(targetTrackId ? { trackId: targetTrackId } : {}),
           trackTitle: file.name.replace(/\.[^/.]+$/, ""),
+          onStageChange: (stage) => setAudioUploadStage(stage),
           onProgress: (pct) => {
             setAudioUploadProgress(Math.round(((i + pct / 100) / list.length) * 100));
           },
         });
       }
       stopCardAudioPlayback();
-      await refreshWorkspace();
-      await loadReleaseWorkspaceData();
+      await Promise.all([refreshWorkspace(), loadReleaseWorkspaceData()]);
       onNotify(
         targetTrackId
           ? "Track audio replaced cleanly."
@@ -705,9 +733,12 @@ export function ReleasesView({
     } catch (err: any) {
       const msg = err?.message || "Failed to upload audio track";
       setAudioError(msg);
+      setFailedTrackUpload({ files: list, targetTrackId });
       onNotify(msg, "error");
     } finally {
+      audioUploadLockRef.current = false;
       setAudioUploading(false);
+      setAudioUploadStage(null);
       if (audioFileInputRef.current) audioFileInputRef.current.value = "";
     }
   };
@@ -924,6 +955,7 @@ export function ReleasesView({
   // --- New Release Handler (Atomic: REQUIRES both Cover Artwork and Master Audio) ---
   const handleCreateRelease = async (e?: React.FormEvent) => {
     e?.preventDefault();
+    if (createReleaseLockRef.current) return;
     setNewReleaseValidationError(null);
     const fieldErrs: { title?: string; coverArtwork?: string; masterAudio?: string } = {};
 
@@ -968,9 +1000,11 @@ export function ReleasesView({
       return;
     }
 
+    createReleaseLockRef.current = true;
     setNewReleaseFieldErrors({});
     setIsSubmitting(true);
-    setUploadProgress(5);
+    setCreateReleaseStage("validating");
+    setUploadProgress(2);
     try {
       const targetDate =
         newReleaseDate || new Date(Date.now() + 30 * 86400000).toISOString().split("T")[0];
@@ -988,16 +1022,14 @@ export function ReleasesView({
               assetId: selectedDroppedCoverId!,
             };
 
-      setUploadProgress(15);
-      const masterAudioTracks = await Promise.all(
-        newAudioFiles.map(async (f, index) => ({
-          fileName: f.name,
-          mimeType: f.type || "audio/mpeg",
-          dataUrl: await readFileAsDataUrl(f),
-          trackTitle: f.name.replace(/\.[^/.]+$/, "").replace(/[-_]+/g, " ").trim() || `Track ${index + 1}`,
-          trackNumber: index + 1,
-        }))
-      );
+      const masterAudioTracks = newAudioFiles.map((f, index) => ({
+        fileName: f.name,
+        mimeType: f.type || "audio/mpeg",
+        file: f,
+        fileSizeBytes: f.size,
+        trackTitle: f.name.replace(/\.[^/.]+$/, "").replace(/[-_]+/g, " ").trim() || `Track ${index + 1}`,
+        trackNumber: index + 1,
+      }));
 
       const res = await api.releases.createWithAssets(
         activeWorkspace.id,
@@ -1020,8 +1052,9 @@ export function ReleasesView({
           masterAudioTracks,
         },
         {
+          onStageChange: (stage) => setCreateReleaseStage(stage),
           onProgress: (pct) => {
-            setUploadProgress(Math.max(20, pct));
+            setUploadProgress(Math.max(4, pct));
           },
         }
       );
@@ -1063,7 +1096,9 @@ export function ReleasesView({
       setNewReleaseValidationError(msg);
       onNotify(msg, "error");
     } finally {
+      createReleaseLockRef.current = false;
       setIsSubmitting(false);
+      setCreateReleaseStage(null);
       setUploadProgress(null);
     }
   };
@@ -2123,6 +2158,42 @@ export function ReleasesView({
                   </div>
                 )}
               {coverError && <p className="text-xs text-rose-400">{coverError}</p>}
+              {audioUploading && (
+                <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] px-3.5 py-2.5 space-y-1.5">
+                  <div className="flex items-center justify-between text-[11px] font-mono text-[var(--bento-muted)]">
+                    <span>{formatAudioUploadStageLabel(audioUploadStage)}</span>
+                    <span className="tabular-nums">{audioUploadProgress}%</span>
+                  </div>
+                  <div className="h-1.5 w-full rounded-full bg-[var(--bento-elevated)] overflow-hidden">
+                    <div
+                      className="h-full bg-[#FF1E1E] transition-all duration-150"
+                      style={{ width: `${audioUploadProgress}%` }}
+                    />
+                  </div>
+                </div>
+              )}
+              {audioError && (
+                <div
+                  role="alert"
+                  className="rounded-xl border border-rose-500/45 bg-rose-500/10 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-rose-200"
+                >
+                  <span>{audioError}</span>
+                  {failedTrackUpload && !audioUploading && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void handleTrackFilesUpload(
+                          failedTrackUpload.files,
+                          failedTrackUpload.targetTrackId
+                        )
+                      }
+                      className="rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/40 px-2.5 py-1 text-[11px] font-bold text-rose-100 cursor-pointer"
+                    >
+                      Retry Upload
+                    </button>
+                  )}
+                </div>
+              )}
 
             {/* Inline Edit / Reschedule / Postpone / Archive Drawers */}
             {showEditForm && (
@@ -2857,7 +2928,7 @@ export function ReleasesView({
             {uploadProgress !== null && (
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between text-[10px] font-mono text-[var(--bento-muted)]">
-                  <span>Uploading cover artwork &amp; master audio...</span>
+                  <span>{formatAudioUploadStageLabel(createReleaseStage)}</span>
                   <span className="tabular-nums">{uploadProgress}%</span>
                 </div>
                 <div className="h-1.5 w-full rounded-full bg-[var(--bento-elevated)] overflow-hidden">

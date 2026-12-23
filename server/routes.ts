@@ -19,6 +19,7 @@ import { resolveStoredCoverPath } from "./audio/imageInspector";
 import {
   hydrateCampaignMediaIfMissing,
   mintCampaignMediaToken,
+  streamCampaignMediaFromStorage,
 } from "./audio/campaignObjectStorage";
 import {
   emitWorkspaceNotificationChange,
@@ -151,17 +152,30 @@ import {
 } from "./domain/membershipBilling";
 import {
   AudioSigningConfigurationError,
+  buildPrivateAudioStorageKey,
   mintAudioAccessToken,
   parseAudioUploadMeta,
+  privateAudioExists,
   resolveConfinedAudioPath,
   storePrivateAudioBuffer,
+  storePrivateAudioDurable,
   streamAudioFileWithRange,
+  streamPrivateAudioWithRange,
+  toPrivateAudioObjectKey,
   validateAudioMagicBytes,
   verifyAudioAccessToken,
 } from "./audio/audioStorage";
 import {
+  createPresignedObjectUrl,
+  deleteObject,
+  getObjectBuffer,
+  headObject,
+  isObjectStorageConfigured,
+} from "./audio/objectStorageClient";
+import {
   inspectCoverImageBuffer,
   storeCoverImageBuffer,
+  storeCoverImageDurable,
 } from "./audio/imageInspector";
 import { generateGeminiCoverArtwork } from "./ai/geminiClient";
 import { buildAdminArtConsoleState, buildArtDirectionPromptDraft } from "./ai/artDirectionConsole";
@@ -1224,7 +1238,7 @@ apiRouter.post("/auth/demo", authRateLimit, async (req: Request, res: Response) 
         const sampleMp3Path = path.resolve(process.cwd(), "server/assets/demo-sample-master.mp3");
         if (fs.existsSync(sampleMp3Path)) {
           const sampleBuf = fs.readFileSync(sampleMp3Path);
-          const storedSample = storePrivateAudioBuffer({
+          const storedSample = await storePrivateAudioDurable({
             workspaceId: demoWorkspace.id,
             releaseId: demoRelease.id,
             ext: ".mp3",
@@ -2418,13 +2432,19 @@ apiRouter.put("/workspaces/:workspaceId/assets/:assetId", requireAuth, requireWo
   return res.json({ asset: updated });
 });
 
-apiRouter.delete("/workspaces/:workspaceId/assets/:assetId", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
+apiRouter.delete("/workspaces/:workspaceId/assets/:assetId", requireAuth, requireWorkspaceAccess, async (req: AuthenticatedRequest, res: Response) => {
   if (!canDeleteWorkspaceContent(req.user!, req.params.workspaceId)) {
     return res.status(403).json({ error: "Forbidden: Insufficient permissions to delete assets" });
   }
   const success = db.deleteAsset(req.params.assetId, req.params.workspaceId);
   if (!success) return res.status(404).json({ error: "Asset not found" });
-  res.json({ message: "Asset deleted successfully" });
+  const cleanup = await db.flushStorageDeletions();
+  res.json({
+    message: "Asset deleted successfully",
+    ...(cleanup.failed > 0 || cleanup.pending > 0
+      ? { storageCleanupPending: true, storageCleanupFailed: cleanup.failed }
+      : {}),
+  });
 });
 
 // --- Releases Routes (Strictly Artist Workspaces) ---
@@ -2861,12 +2881,15 @@ apiRouter.post(
     const maxMb = db.getPlatformSettings()?.maxUploadSizeMb || 50;
     const maxBytes = maxMb * 1024 * 1024;
     const preparedTracks: Array<{
-      buffer: Buffer;
+      mode: "inline" | "direct";
+      buffer?: Buffer;
+      fileSizeBytes: number;
       metaCheck: Extract<ReturnType<typeof parseAudioUploadMeta>, { ok: true }>;
       trackTitle: string;
       trackNumber: number;
     }> = [];
     let totalNewAudioBytes = 0;
+    let hasDirectUploadTracks = false;
 
     if (rawTracks.length === 0) {
       fieldErrors.masterAudio = "At least one Master Audio file (WAV, MP3, FLAC, M4A, or AAC) is required.";
@@ -2874,54 +2897,94 @@ apiRouter.post(
       for (let idx = 0; idx < rawTracks.length; idx++) {
         const item = rawTracks[idx] || {};
         const fileName = String(item.fileName || "").trim();
-        const declaredMime = String(item.mimeType || "");
-        const rawPayload = String(item.dataBase64 || item.dataUrl || "");
-        const b64 = rawPayload.includes(";base64,") ? rawPayload.split(";base64,")[1] || "" : rawPayload;
-        if (!fileName || !b64) {
-          fieldErrors.masterAudio = `Audio file #${idx + 1} is missing file data or filename.`;
-          break;
-        }
-        const buffer = Buffer.from(b64.replace(/\s+/g, ""), "base64");
-        if (!buffer || buffer.length === 0) {
-          fieldErrors.masterAudio = `Audio file '${fileName}' is empty or unreadable.`;
-          break;
-        }
-        if (buffer.length > maxBytes) {
-          fieldErrors.masterAudio = `'${fileName}' exceeds workspace upload limit of ${maxMb} MB.`;
-          break;
-        }
-        const metaCheck = parseAudioUploadMeta(fileName, declaredMime);
+        const declaredMime = String(item.mimeType || item.contentType || "");
+        const isDirect = Boolean(item.directUpload);
+        const metaCheck = parseAudioUploadMeta(fileName, declaredMime || undefined);
         if (metaCheck.ok === false) {
           fieldErrors.masterAudio = metaCheck.error;
           break;
         }
-        const magicCheck = validateAudioMagicBytes(buffer, metaCheck.ext);
-        if (magicCheck.ok === false) {
-          fieldErrors.masterAudio = magicCheck.error;
-          break;
-        }
-        totalNewAudioBytes += buffer.length;
-        const derivedTrackTitle = String(
-          item.trackTitle ||
-            metaCheck.safeName.replace(/\.[a-z0-9]{2,5}$/i, "").replace(/[-_]+/g, " ").trim() ||
-            `Track ${idx + 1}`
+        const derivedTrackTitle = sanitizePlainText(
+          String(
+            item.trackTitle ||
+              metaCheck.safeName.replace(/\.[a-z0-9]{2,5}$/i, "").replace(/[-_]+/g, " ").trim() ||
+              `Track ${idx + 1}`
+          )
         )
           .trim()
           .slice(0, 140);
-        preparedTracks.push({
-          buffer,
-          metaCheck,
-          trackTitle: derivedTrackTitle,
-          trackNumber: Number(item.trackNumber) > 0 ? Math.floor(Number(item.trackNumber)) : idx + 1,
-        });
+        const trackNumber =
+          Number.isFinite(Number(item.trackNumber)) && Number(item.trackNumber) > 0
+            ? Math.min(200, Math.floor(Number(item.trackNumber)))
+            : idx + 1;
+
+        if (isDirect) {
+          if (!isObjectStorageConfigured()) {
+            return res.status(503).json({
+              error: "Direct-to-R2 presigned uploads require Cloudflare R2 / S3-compatible object storage configuration.",
+              code: "OBJECT_STORAGE_NOT_CONFIGURED",
+            });
+          }
+          const declaredSizeBytes = Number(item.fileSizeBytes ?? item.sizeBytes);
+          if (!Number.isInteger(declaredSizeBytes) || declaredSizeBytes <= 0) {
+            fieldErrors.masterAudio = `Audio file '${fileName}' must have a positive fileSizeBytes.`;
+            break;
+          }
+          if (declaredSizeBytes > maxBytes) {
+            return res.status(413).json({
+              error: `'${fileName}' exceeds workspace upload limit of ${maxMb} MB.`,
+              code: "UPLOAD_SIZE_LIMIT_EXCEEDED",
+            });
+          }
+          hasDirectUploadTracks = true;
+          totalNewAudioBytes += declaredSizeBytes;
+          preparedTracks.push({
+            mode: "direct",
+            fileSizeBytes: declaredSizeBytes,
+            metaCheck,
+            trackTitle: derivedTrackTitle,
+            trackNumber,
+          });
+        } else {
+          const rawPayload = String(item.dataBase64 || item.dataUrl || "");
+          const b64 = rawPayload.includes(";base64,") ? rawPayload.split(";base64,")[1] || "" : rawPayload;
+          if (!fileName || !b64) {
+            fieldErrors.masterAudio = `Audio file #${idx + 1} is missing file data or filename.`;
+            break;
+          }
+          const buffer = Buffer.from(b64.replace(/\s+/g, ""), "base64");
+          if (!buffer || buffer.length === 0) {
+            fieldErrors.masterAudio = `Audio file '${fileName}' is empty or unreadable.`;
+            break;
+          }
+          if (buffer.length > maxBytes) {
+            fieldErrors.masterAudio = `'${fileName}' exceeds workspace upload limit of ${maxMb} MB.`;
+            break;
+          }
+          const magicCheck = validateAudioMagicBytes(buffer, metaCheck.ext);
+          if (magicCheck.ok === false) {
+            fieldErrors.masterAudio = magicCheck.error;
+            break;
+          }
+          totalNewAudioBytes += buffer.length;
+          preparedTracks.push({
+            mode: "inline",
+            buffer,
+            fileSizeBytes: buffer.length,
+            metaCheck,
+            trackTitle: derivedTrackTitle,
+            trackNumber,
+          });
+        }
       }
     }
 
     const entitlements = db.getWorkspaceEntitlements(workspaceId, true);
     if (entitlements && totalNewAudioBytes > 0) {
       const usage = db.getWorkspaceUsageMetrics(workspaceId);
+      const pendingBytes = db.getActivePendingAudioBytes(workspaceId);
       const coverBytes = preparedCover?.mode === "upload" ? preparedCover.buffer.length : 0;
-      if (usage.storageBytesUsed + totalNewAudioBytes + coverBytes > entitlements.limits.storageBytes) {
+      if (usage.storageBytesUsed + pendingBytes + totalNewAudioBytes + coverBytes > entitlements.limits.storageBytes) {
         return res.status(403).json({
           error: `Workspace storage limit (${entitlements.limits.storageMB} MB) would be exceeded on ${entitlements.effectivePlanCode}.`,
           code: "STORAGE_QUOTA_EXCEEDED",
@@ -2954,7 +3017,7 @@ apiRouter.post(
         subgenres: resolvedSecondaryGenres,
         releaseType: body.releaseType || "Single",
         releaseDate: body.releaseDate || new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().split("T")[0],
-        status: "in_production",
+        status: hasDirectUploadTracks ? "draft" : "in_production",
         phases: Array.isArray(body.phases) ? body.phases : [],
         checklist: Array.isArray(body.checklist) ? body.checklist : [],
         projectId: typeof body.projectId === "string" ? body.projectId : undefined,
@@ -2970,11 +3033,22 @@ apiRouter.post(
         preSaveUrl: preSaveCheck.value,
         upc: typeof body.upc === "string" ? body.upc.trim() : undefined,
         isrc: typeof body.isrc === "string" ? body.isrc.trim() : undefined,
+        ...(hasDirectUploadTracks
+          ? {
+              metadata: {
+                pendingDirectReleaseMeta: {
+                  targetStatus: "in_production",
+                  autoSeedStarterWorkflow: body.autoSeedStarterWorkflow !== false,
+                  expectedTrackCount: preparedTracks.length,
+                },
+              },
+            }
+          : {}),
       });
 
       let attachedCoverAsset: any = undefined;
       if (preparedCover.mode === "upload") {
-        const storedCover = storeCoverImageBuffer({
+        const storedCover = await storeCoverImageDurable({
           workspaceId,
           releaseId: createdRelease.id,
           ext: preparedCover.inspected.ext!,
@@ -3019,7 +3093,7 @@ apiRouter.post(
         let overrides: any = undefined;
         if (preparedCover.decodedDataUrlBuffer) {
           const { buffer, inspected } = preparedCover.decodedDataUrlBuffer;
-          const storedCover = storeCoverImageBuffer({
+          const storedCover = await storeCoverImageDurable({
             workspaceId,
             releaseId: createdRelease.id,
             ext: inspected.ext!,
@@ -3047,9 +3121,11 @@ apiRouter.post(
       }
 
       let latestRelease = createdRelease;
+      let attachedInlineCount = 0;
       for (let i = 0; i < preparedTracks.length; i++) {
         const tr = preparedTracks[i];
-        const storedAudio = storePrivateAudioBuffer({
+        if (tr.mode === "direct" || !tr.buffer) continue;
+        const storedAudio = await storePrivateAudioDurable({
           workspaceId,
           releaseId: createdRelease.id,
           ext: tr.metaCheck.ext,
@@ -3077,8 +3153,9 @@ apiRouter.post(
             },
           }
         );
+        attachedInlineCount += 1;
         latestRelease = trackRes.release;
-        if (i === 0) {
+        if (attachedInlineCount === 1 && !hasDirectUploadTracks) {
           const masterRes = db.attachReleaseMasterAudio(workspaceId, createdRelease.id, {
             name: tr.metaCheck.safeName,
             category: "audio",
@@ -3100,7 +3177,7 @@ apiRouter.post(
         }
       }
 
-      if (body.autoSeedStarterWorkflow !== false) {
+      if (!hasDirectUploadTracks && body.autoSeedStarterWorkflow !== false) {
         try {
           syncReleaseStarterWorkflow(db, workspaceId, createdRelease.id, {
             includeMilestones: true,
@@ -3119,7 +3196,9 @@ apiRouter.post(
         "CREATE_RELEASE",
         "release",
         latestRelease.id,
-        `Created release '${latestRelease.title}' with cover artwork and ${preparedTracks.length} master track(s)`
+        hasDirectUploadTracks
+          ? `Initialized release '${latestRelease.title}' with cover artwork awaiting ${preparedTracks.length} direct-to-storage audio upload(s)`
+          : `Created release '${latestRelease.title}' with cover artwork and ${preparedTracks.length} master track(s)`
       );
 
       await db.flushPersistence();
@@ -3127,6 +3206,7 @@ apiRouter.post(
         release: latestRelease,
         asset: attachedCoverAsset,
         tracks: latestRelease.tracks || [],
+        awaitingDirectAudio: hasDirectUploadTracks,
       });
     } catch (err: any) {
       return res.status(500).json({ error: err?.message || "Failed to create release with assets" });
@@ -3512,7 +3592,7 @@ function handleUpdateRelease(req: AuthenticatedRequest, res: Response) {
   }
 }
 
-apiRouter.delete("/workspaces/:workspaceId/releases/:releaseId", requireAuth, requireWorkspaceAccess, requireWorkspaceIdentity("artist"), (req: AuthenticatedRequest, res: Response) => {
+apiRouter.delete("/workspaces/:workspaceId/releases/:releaseId", requireAuth, requireWorkspaceAccess, requireWorkspaceIdentity("artist"), async (req: AuthenticatedRequest, res: Response) => {
   if (!canDeleteWorkspaceContent(req.user!, req.params.workspaceId)) {
     return res.status(403).json({ error: "Forbidden: Insufficient permissions to delete releases" });
   }
@@ -3565,6 +3645,7 @@ apiRouter.delete("/workspaces/:workspaceId/releases/:releaseId", requireAuth, re
   }
   const success = db.deleteRelease(releaseId, workspaceId);
   if (!success) return res.status(404).json({ error: "Release not found" });
+  const cleanup = await db.flushStorageDeletions();
   db.logActivity(
     workspaceId,
     req.user!.id,
@@ -3574,7 +3655,13 @@ apiRouter.delete("/workspaces/:workspaceId/releases/:releaseId", requireAuth, re
     releaseId,
     "Deleted clean draft release"
   );
-  res.json({ action: "deleted", message: "Release deleted successfully" });
+  res.json({
+    action: "deleted",
+    message: "Release deleted successfully",
+    ...(cleanup.failed > 0 || cleanup.pending > 0
+      ? { storageCleanupPending: true, storageCleanupFailed: cleanup.failed }
+      : {}),
+  });
 });
 
 apiRouter.post("/workspaces/:workspaceId/releases/:releaseId/archive", requireAuth, requireWorkspaceAccess, requireWorkspaceIdentity("artist"), (req: AuthenticatedRequest, res: Response) => {
@@ -3672,7 +3759,7 @@ apiRouter.post(
   requireAuth,
   requireWorkspaceAccess,
   requireWorkspaceIdentity("artist"),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const { workspaceId, releaseId } = req.params;
     if (!canEditWorkspaceContent(req.user!, workspaceId)) {
       return res.status(403).json({ error: "Forbidden: Insufficient permissions to upload release master audio" });
@@ -3739,12 +3826,22 @@ apiRouter.post(
       }
     }
 
-    const stored = storePrivateAudioBuffer({
-      workspaceId,
-      releaseId,
-      ext: metaCheck.ext,
-      buffer: req.body,
-    });
+    let stored: Awaited<ReturnType<typeof storePrivateAudioDurable>>;
+    try {
+      stored = await storePrivateAudioDurable({
+        workspaceId,
+        releaseId,
+        ext: metaCheck.ext,
+        buffer: req.body,
+        contentType: metaCheck.canonicalMime,
+      });
+    } catch (err: any) {
+      console.error("[AudioUpload] Durable storage write failed:", err?.message || err);
+      return res.status(502).json({
+        error: "Failed to persist master audio to durable object storage.",
+        code: "AUDIO_STORAGE_WRITE_FAILED",
+      });
+    }
 
     const result = db.attachReleaseMasterAudio(workspaceId, releaseId, {
       name: metaCheck.safeName,
@@ -3793,10 +3890,12 @@ apiRouter.post(
       channels: ["in_app"],
     });
 
+    const cleanup = await db.flushStorageDeletions();
     res.status(201).json({
       asset: result.asset,
       release: result.release,
       supersededAssetId: result.supersededAssetId,
+      ...(cleanup.failed > 0 || cleanup.pending > 0 ? { storageCleanupPending: true } : {}),
     });
   }
 );
@@ -3807,7 +3906,7 @@ apiRouter.post(
   requireAuth,
   requireWorkspaceAccess,
   requireWorkspaceIdentity("artist"),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const isDemoUser = Boolean(req.user?.email?.toLowerCase().endsWith("@keedohub.demo"));
     if (!isDemoModeEnabled() || !isDemoUser) {
       return res.status(403).json({
@@ -3827,12 +3926,22 @@ apiRouter.post(
       return res.status(404).json({ error: "Demo sample MP3 asset is not available." });
     }
     const sampleBuf = fs.readFileSync(sampleMp3Path);
-    const stored = storePrivateAudioBuffer({
-      workspaceId,
-      releaseId,
-      ext: ".mp3",
-      buffer: sampleBuf,
-    });
+    let stored: Awaited<ReturnType<typeof storePrivateAudioDurable>>;
+    try {
+      stored = await storePrivateAudioDurable({
+        workspaceId,
+        releaseId,
+        ext: ".mp3",
+        buffer: sampleBuf,
+        contentType: "audio/mpeg",
+      });
+    } catch (err: any) {
+      console.error("[AudioUpload] Demo sample storage write failed:", err?.message || err);
+      return res.status(502).json({
+        error: "Failed to persist demo sample audio.",
+        code: "AUDIO_STORAGE_WRITE_FAILED",
+      });
+    }
     const fileLabel = `${(release.title || "demo_track").replace(/[^a-zA-Z0-9_-]+/g, "_").slice(0, 40)}_Demo_Master.mp3`;
     const result = db.attachReleaseMasterAudio(workspaceId, releaseId, {
       name: fileLabel,
@@ -3852,10 +3961,468 @@ apiRouter.post(
         isDemoSample: true,
       },
     });
+    const cleanup = await db.flushStorageDeletions();
     res.status(201).json({
       asset: result.asset,
       release: result.release,
       track: result.track,
+      ...(cleanup.failed > 0 || cleanup.pending > 0 ? { storageCleanupPending: true } : {}),
+    });
+  }
+);
+
+// Direct-to-R2 presigned upload intent (bypasses Vercel's 4.5 MB request body cap for large WAV/FLAC masters).
+apiRouter.post(
+  "/workspaces/:workspaceId/releases/:releaseId/audio/presign",
+  requireAuth,
+  requireWorkspaceAccess,
+  requireWorkspaceIdentity("artist"),
+  async (req: AuthenticatedRequest, res: Response) => {
+    const { workspaceId, releaseId } = req.params;
+    if (!canEditWorkspaceContent(req.user!, workspaceId)) {
+      return res.status(403).json({ error: "Forbidden: Insufficient permissions to upload release master audio" });
+    }
+    if (!isObjectStorageConfigured()) {
+      return res.status(503).json({
+        error: "Direct-to-R2 presigned uploads require Cloudflare R2 / S3-compatible object storage configuration.",
+        code: "OBJECT_STORAGE_NOT_CONFIGURED",
+      });
+    }
+
+    const release = db.getReleases(workspaceId).find((r) => r.id === releaseId);
+    if (!release) {
+      return res.status(404).json({ error: "Release not found in this workspace" });
+    }
+    if (release.status === "cancelled") {
+      return res.status(409).json({
+        error: "Cannot upload master audio to a cancelled release.",
+        code: "CANCELLED_RELEASE_AUDIO_BLOCKED",
+      });
+    }
+
+    const fileName = String(req.body?.fileName || "").trim();
+    const contentType = String(req.body?.contentType || "").trim();
+    const declaredSizeBytes = Number(req.body?.fileSizeBytes ?? req.body?.sizeBytes);
+    const requestedTrackId =
+      typeof req.body?.trackId === "string" && req.body.trackId.trim()
+        ? req.body.trackId.trim().slice(0, 120)
+        : undefined;
+    const requestedTrackTitle =
+      typeof req.body?.trackTitle === "string" && req.body.trackTitle.trim()
+        ? sanitizePlainText(req.body.trackTitle).trim().slice(0, 140)
+        : undefined;
+    const rawTrackNum = Number(req.body?.trackNumber);
+    const requestedTrackNumber =
+      Number.isFinite(rawTrackNum) && rawTrackNum > 0
+        ? Math.min(200, Math.floor(rawTrackNum))
+        : undefined;
+    const uploadTarget: "master" | "track" =
+      req.body?.mode === "track" ||
+      Boolean(requestedTrackId || requestedTrackTitle || requestedTrackNumber)
+        ? "track"
+        : "master";
+
+    if (!fileName) {
+      return res.status(400).json({ error: "fileName is required" });
+    }
+    if (!Number.isInteger(declaredSizeBytes) || declaredSizeBytes <= 0) {
+      return res.status(400).json({ error: "fileSizeBytes must be a positive integer" });
+    }
+
+    let replacingTrackAssetId: string | undefined;
+    if (requestedTrackId) {
+      const existingTrack = (release.tracks || []).find((t) => t.id === requestedTrackId);
+      if (!existingTrack) {
+        return res.status(404).json({ error: "Target track not found on this release", code: "TRACK_NOT_FOUND" });
+      }
+      replacingTrackAssetId = existingTrack.assetId;
+    }
+
+    const maxMb = db.getPlatformSettings()?.maxUploadSizeMb || 50;
+    const maxBytes = maxMb * 1024 * 1024;
+    if (declaredSizeBytes > maxBytes) {
+      return res.status(413).json({
+        error: `Master audio exceeds maximum workspace upload limit of ${maxMb} MB`,
+        code: "UPLOAD_SIZE_LIMIT_EXCEEDED",
+      });
+    }
+
+    const metaCheck = parseAudioUploadMeta(fileName, contentType || undefined);
+    if (metaCheck.ok === false) {
+      return res.status(400).json({ error: metaCheck.error });
+    }
+
+    const entitlements = db.getWorkspaceEntitlements(workspaceId, true);
+    if (entitlements) {
+      const usage = db.getWorkspaceUsageMetrics(workspaceId);
+      const pendingBytes = db.getActivePendingAudioBytes(workspaceId);
+      let reclaimTargetId: string | undefined;
+      if (requestedTrackId) {
+        reclaimTargetId = replacingTrackAssetId;
+      } else if (uploadTarget === "master" || ((release.tracks || []).length === 0 && (requestedTrackNumber ?? 1) === 1)) {
+        reclaimTargetId = release.masterAudioAssetId || release.audioAssetId;
+      }
+      const existingAsset = reclaimTargetId ? db.getInternalAssetById(reclaimTargetId, workspaceId) : undefined;
+      const existingReclaimable =
+        existingAsset && !existingAsset.archived ? Number(existingAsset.size || 0) : 0;
+      const projectedStorage =
+        Math.max(0, usage.storageBytesUsed - existingReclaimable) + pendingBytes + declaredSizeBytes;
+      if (projectedStorage > entitlements.limits.storageBytes) {
+        return res.status(403).json({
+          error: `Workspace storage limit (${entitlements.limits.storageMB} MB) reached on ${entitlements.effectivePlanCode}. Upgrade to Pro to unlock expanded master audio storage.`,
+          code: "STORAGE_QUOTA_EXCEEDED",
+          limitMB: entitlements.limits.storageMB,
+        });
+      }
+    }
+
+    const storageKey = buildPrivateAudioStorageKey(workspaceId, releaseId, metaCheck.ext);
+    const objectKey = toPrivateAudioObjectKey(storageKey);
+    const presigned = createPresignedObjectUrl({
+      method: "PUT",
+      key: objectKey,
+      expiresInSeconds: 300,
+      contentType: metaCheck.canonicalMime,
+    });
+
+    const uploadId = `upla_${crypto.randomUUID().slice(0, 12)}`;
+    const now = new Date().toISOString();
+    db.createPendingAudioUpload({
+      id: uploadId,
+      workspaceId,
+      releaseId,
+      userId: req.user!.id,
+      fileName: metaCheck.safeName,
+      ext: metaCheck.ext,
+      canonicalMime: metaCheck.canonicalMime,
+      formatLabel: metaCheck.formatLabel,
+      storageKey,
+      objectKey,
+      declaredSizeBytes,
+      maxAllowedBytes: maxBytes,
+      ...(requestedTrackId ? { trackId: requestedTrackId } : {}),
+      ...(requestedTrackNumber ? { trackNumber: requestedTrackNumber } : {}),
+      ...(requestedTrackTitle ? { trackTitle: requestedTrackTitle } : {}),
+      uploadTarget,
+      status: "pending",
+      createdAt: now,
+      expiresAt: presigned.expiresAt,
+    });
+
+    try {
+      await db.flushPersistence();
+    } catch {
+      return res.status(503).json({
+        error: "Persistence write failed; please retry upload initiation.",
+        code: "PERSISTENCE_WRITE_FAILED",
+      });
+    }
+
+    return res.status(201).json({
+      uploadId,
+      uploadUrl: presigned.url,
+      method: "PUT",
+      headers: presigned.signedHeaders,
+      expiresAt: presigned.expiresAt,
+      maxBytes,
+      canonicalMime: metaCheck.canonicalMime,
+    });
+  }
+);
+
+// Completes a direct-to-R2 presigned master audio upload after verifying existence, actual size, quota, and audio magic bytes.
+apiRouter.post(
+  "/workspaces/:workspaceId/releases/:releaseId/audio/complete",
+  requireAuth,
+  requireWorkspaceAccess,
+  requireWorkspaceIdentity("artist"),
+  async (req: AuthenticatedRequest, res: Response) => {
+    const { workspaceId, releaseId } = req.params;
+    if (!canEditWorkspaceContent(req.user!, workspaceId)) {
+      return res.status(403).json({ error: "Forbidden: Insufficient permissions to finalize release master audio" });
+    }
+    if (!isObjectStorageConfigured()) {
+      return res.status(503).json({
+        error: "Object storage is not configured on this server.",
+        code: "OBJECT_STORAGE_NOT_CONFIGURED",
+      });
+    }
+
+    const uploadId = String(req.body?.uploadId || "").trim();
+    if (!uploadId) {
+      return res.status(400).json({ error: "uploadId is required" });
+    }
+
+    const pending = db.getPendingAudioUpload(uploadId, workspaceId);
+    if (!pending || pending.releaseId !== releaseId) {
+      return res.status(404).json({ error: "Pending audio upload not found for this release" });
+    }
+    if (pending.userId !== req.user!.id && !isFullSystemAdmin(req.user!.systemRole)) {
+      return res.status(403).json({ error: "Forbidden: Upload intent belongs to another user" });
+    }
+    if (pending.status === "completed") {
+      return res.status(409).json({
+        error: "This upload has already been finalized.",
+        code: "UPLOAD_ALREADY_COMPLETED",
+        assetId: pending.assetId,
+      });
+    }
+    if (pending.status !== "pending") {
+      return res.status(410).json({
+        error: `Upload intent is no longer active (${pending.status}).`,
+        code: "UPLOAD_NOT_PENDING",
+      });
+    }
+
+    const cleanupRejectedObject = async (status: "rejected" | "expired", reason: string) => {
+      const del = await deleteObject({ key: pending.objectKey }).catch((err) => ({
+        ok: false,
+        status: 0,
+        error: (err as Error)?.message,
+      }));
+      if (!del.ok && del.status !== 404) {
+        db.enqueueStorageDelete({
+          kind: "private_audio",
+          storageKey: pending.storageKey,
+          error: `Rejected upload cleanup failed (HTTP ${del.status})`,
+        });
+      }
+      db.updatePendingAudioUpload(uploadId, workspaceId, {
+        status,
+        rejectionReason: reason,
+      });
+      await db.flushPersistence().catch(() => undefined);
+    };
+
+    if (Date.now() > new Date(pending.expiresAt).getTime()) {
+      await cleanupRejectedObject("expired", "Presigned upload expired before completion.");
+      return res.status(410).json({
+        error: "Upload intent has expired. Please initiate a new upload.",
+        code: "UPLOAD_EXPIRED",
+      });
+    }
+
+    const release = db.getReleases(workspaceId).find((r) => r.id === releaseId);
+    if (!release) {
+      await cleanupRejectedObject("rejected", "Release no longer exists.");
+      return res.status(404).json({ error: "Release not found in this workspace" });
+    }
+    if (release.status === "cancelled") {
+      await cleanupRejectedObject("rejected", "Release was cancelled before upload completion.");
+      return res.status(409).json({
+        error: "Cannot attach master audio to a cancelled release.",
+        code: "CANCELLED_RELEASE_AUDIO_BLOCKED",
+      });
+    }
+
+    let replacingTrackAssetId: string | undefined;
+    if (pending.trackId) {
+      const targetTrack = (release.tracks || []).find((t) => t.id === pending.trackId);
+      if (!targetTrack) {
+        await cleanupRejectedObject("rejected", "Target track was removed before upload completion.");
+        return res.status(404).json({
+          error: "Target track was removed from this release before upload completion.",
+          code: "TRACK_NOT_FOUND",
+        });
+      }
+      replacingTrackAssetId = targetTrack.assetId;
+    }
+
+    // Verify object existence and actual uploaded byte size directly from R2 (never trust client size).
+    let head: Awaited<ReturnType<typeof headObject>>;
+    try {
+      head = await headObject({ key: pending.objectKey });
+    } catch (err: any) {
+      return res.status(502).json({
+        error: "Failed to verify uploaded audio object in storage.",
+        code: "AUDIO_STORAGE_VERIFY_FAILED",
+      });
+    }
+    if (!head.ok) {
+      return res.status(502).json({
+        error: "Object storage verification failed.",
+        code: "AUDIO_STORAGE_VERIFY_FAILED",
+      });
+    }
+    if (!head.exists) {
+      return res.status(400).json({
+        error: "Uploaded audio object was not found in storage. Complete the direct upload before finalizing.",
+        code: "UPLOAD_OBJECT_MISSING",
+      });
+    }
+
+    const actualSizeBytes = Number(head.sizeBytes || 0);
+    if (!Number.isFinite(actualSizeBytes) || actualSizeBytes <= 0) {
+      await cleanupRejectedObject("rejected", "Uploaded audio object is empty.");
+      return res.status(400).json({ error: "Uploaded audio file is empty.", code: "INVALID_AUDIO_FILE" });
+    }
+    if (actualSizeBytes > pending.maxAllowedBytes) {
+      await cleanupRejectedObject("rejected", `Actual file size (${actualSizeBytes} bytes) exceeded upload limit.`);
+      return res.status(413).json({
+        error: "Uploaded master audio exceeds maximum allowed size and has been removed.",
+        code: "UPLOAD_SIZE_LIMIT_EXCEEDED",
+      });
+    }
+
+    const entitlements = db.getWorkspaceEntitlements(workspaceId, true);
+    if (entitlements) {
+      const usage = db.getWorkspaceUsageMetrics(workspaceId);
+      const isMasterReplace =
+        !pending.trackId &&
+        (pending.uploadTarget !== "track" || ((release.tracks || []).length === 0 && (pending.trackNumber ?? 1) === 1));
+      const reclaimTargetId = pending.trackId
+        ? replacingTrackAssetId
+        : isMasterReplace
+        ? release.masterAudioAssetId || release.audioAssetId
+        : undefined;
+      const existingTarget = reclaimTargetId ? db.getInternalAssetById(reclaimTargetId, workspaceId) : undefined;
+      const existingReclaimable =
+        existingTarget && !existingTarget.archived ? Number(existingTarget.size || 0) : 0;
+      const projectedStorage = Math.max(0, usage.storageBytesUsed - existingReclaimable) + actualSizeBytes;
+      if (projectedStorage > entitlements.limits.storageBytes) {
+        await cleanupRejectedObject("rejected", "Actual uploaded size exceeded workspace storage quota.");
+        return res.status(403).json({
+          error: `Workspace storage limit (${entitlements.limits.storageMB} MB) exceeded by actual uploaded file size.`,
+          code: "STORAGE_QUOTA_EXCEEDED",
+        });
+      }
+    }
+
+    // Fetch header bytes from R2 to validate real audio magic bytes (reject disguised non-audio payloads).
+    const headerRes = await getObjectBuffer({ key: pending.objectKey, range: "bytes=0-255" });
+    if (!headerRes.ok || headerRes.buffer.length < 16) {
+      await cleanupRejectedObject("rejected", "Unable to verify uploaded audio file header bytes.");
+      return res.status(400).json({
+        error: "Uploaded audio file is empty or unreadable.",
+        code: "INVALID_AUDIO_HEADER",
+      });
+    }
+
+    const magicCheck = validateAudioMagicBytes(headerRes.buffer, pending.ext);
+    if (magicCheck.ok === false) {
+      await cleanupRejectedObject("rejected", magicCheck.error);
+      return res.status(400).json({
+        error: magicCheck.error,
+        code: "INVALID_AUDIO_SIGNATURE",
+      });
+    }
+
+    // Compute real SHA-256 directly when <= 32 MB; for larger direct R2 masters avoid loading the
+    // full file into serverless RAM and honestly omit sha256 rather than inventing a hash.
+    let sha256: string | undefined;
+    if (actualSizeBytes <= 32 * 1024 * 1024) {
+      const fullRes = await getObjectBuffer({ key: pending.objectKey });
+      if (fullRes.ok && fullRes.buffer.length > 0) {
+        sha256 = crypto.createHash("sha256").update(fullRes.buffer).digest("hex");
+      }
+    }
+
+    const assetPayload = {
+      name: pending.fileName,
+      category: "audio" as const,
+      url: "",
+      size: actualSizeBytes,
+      mimeType: pending.canonicalMime,
+      fileExtension: pending.ext,
+      ...(sha256 ? { sha256 } : {}),
+      storageKey: pending.storageKey,
+      formatLabel: pending.formatLabel,
+      tags: ["master-audio", pending.formatLabel, release.title],
+      metadata: {
+        releaseId,
+        releaseTitle: release.title,
+        uploadedByUserId: req.user!.id,
+        uploadMethod: "r2_presigned_direct",
+        uploadId,
+        ...(head.etag ? { storageEtag: head.etag } : {}),
+        sha256Status: sha256 ? "server_computed" : "deferred_large_direct_upload",
+      },
+    };
+
+    const isTrackAttach =
+      pending.uploadTarget === "track" ||
+      Boolean(pending.trackId || pending.trackTitle || pending.trackNumber);
+
+    const result = isTrackAttach
+      ? db.attachReleaseTrackAudio(
+          workspaceId,
+          releaseId,
+          {
+            trackId: pending.trackId,
+            trackNumber: pending.trackNumber,
+            title:
+              pending.trackTitle ||
+              pending.fileName.replace(/\.[a-z0-9]{2,5}$/i, "").replace(/[-_]+/g, " ").trim() ||
+              `Track ${(release.tracks?.length || 0) + 1}`,
+          },
+          assetPayload
+        )
+      : db.attachReleaseMasterAudio(workspaceId, releaseId, assetPayload);
+
+    let finalizedRelease = result.release;
+    const pendingCreateMeta = (finalizedRelease as any)?.metadata?.pendingDirectReleaseMeta;
+    const expectedTrackCount = Number(pendingCreateMeta?.expectedTrackCount || 0);
+    const shouldFinalizeDirectRelease =
+      Boolean(pendingCreateMeta) &&
+      (Boolean(req.body?.finalizeReleaseCreation) ||
+        (expectedTrackCount > 0 && (finalizedRelease.tracks?.length || 0) >= expectedTrackCount));
+
+    if (shouldFinalizeDirectRelease) {
+      const nextMetadata = { ...((finalizedRelease as any).metadata || {}) };
+      delete nextMetadata.pendingDirectReleaseMeta;
+      finalizedRelease = db.updateRelease(releaseId, workspaceId, {
+        status: pendingCreateMeta?.targetStatus || "in_production",
+        metadata: nextMetadata,
+      } as any);
+      if (pendingCreateMeta?.autoSeedStarterWorkflow !== false) {
+        try {
+          syncReleaseStarterWorkflow(db, workspaceId, releaseId, {
+            includeMilestones: true,
+            includeContent: true,
+          });
+          finalizedRelease = db.getReleases(workspaceId).find((r) => r.id === releaseId) || finalizedRelease;
+        } catch {
+          // Non-blocking
+        }
+      }
+    }
+
+    db.updatePendingAudioUpload(uploadId, workspaceId, {
+      status: "completed",
+      assetId: result.asset.id,
+      completedAt: new Date().toISOString(),
+    });
+
+    db.logActivity(
+      workspaceId,
+      req.user!.id,
+      req.user!.email,
+      isTrackAttach ? "UPLOAD_RELEASE_TRACK" : "UPLOAD_MASTER_AUDIO",
+      "release",
+      releaseId,
+      isTrackAttach
+        ? `Uploaded ${pending.formatLabel} track '${result.track?.title || pending.fileName}' directly to durable storage for '${finalizedRelease.title}'`
+        : `Uploaded ${pending.formatLabel} master audio '${pending.fileName}' directly to durable storage for '${finalizedRelease.title}'`
+    );
+
+    const cleanup = await db.flushStorageDeletions();
+    try {
+      await db.flushPersistence();
+    } catch {
+      return res.status(503).json({
+        error: "Persistence write failed while finalizing audio upload; please retry.",
+        code: "PERSISTENCE_WRITE_FAILED",
+      });
+    }
+
+    return res.status(201).json({
+      asset: result.asset,
+      release: finalizedRelease,
+      ...(result.track ? { track: result.track } : {}),
+      supersededAssetId: result.supersededAssetId,
+      verifiedSizeBytes: actualSizeBytes,
+      sha256Computed: Boolean(sha256),
+      ...(cleanup.failed > 0 || cleanup.pending > 0 ? { storageCleanupPending: true } : {}),
     });
   }
 );
@@ -3865,7 +4432,7 @@ apiRouter.delete(
   requireAuth,
   requireWorkspaceAccess,
   requireWorkspaceIdentity("artist"),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const { workspaceId, releaseId } = req.params;
     if (!canEditWorkspaceContent(req.user!, workspaceId)) {
       return res.status(403).json({ error: "Forbidden: Insufficient permissions to remove release master audio" });
@@ -3875,6 +4442,7 @@ apiRouter.delete(
       return res.status(404).json({ error: "Release not found in this workspace" });
     }
     const result = db.unlinkReleaseMasterAudio(workspaceId, releaseId);
+    const cleanup = await db.flushStorageDeletions();
     db.logActivity(
       workspaceId,
       req.user!.id,
@@ -3884,7 +4452,13 @@ apiRouter.delete(
       releaseId,
       `Removed master audio from '${release.title}'${result.archived ? " (archived for existing production brief)" : ""}`
     );
-    res.json({ success: true, ...result });
+    res.json({
+      success: true,
+      ...result,
+      ...(cleanup.failed > 0 || cleanup.pending > 0
+        ? { storageCleanupPending: true, storageCleanupFailed: cleanup.failed }
+        : {}),
+    });
   }
 );
 
@@ -3894,7 +4468,7 @@ apiRouter.post(
   requireAuth,
   requireWorkspaceAccess,
   requireWorkspaceIdentity("artist"),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const { workspaceId, releaseId } = req.params;
     if (!canEditWorkspaceContent(req.user!, workspaceId)) {
       return res.status(403).json({ error: "Forbidden: Insufficient permissions to upload release tracks" });
@@ -3955,12 +4529,22 @@ apiRouter.post(
       }
     }
 
-    const stored = storePrivateAudioBuffer({
-      workspaceId,
-      releaseId,
-      ext: metaCheck.ext,
-      buffer: req.body,
-    });
+    let stored: Awaited<ReturnType<typeof storePrivateAudioDurable>>;
+    try {
+      stored = await storePrivateAudioDurable({
+        workspaceId,
+        releaseId,
+        ext: metaCheck.ext,
+        buffer: req.body,
+        contentType: metaCheck.canonicalMime,
+      });
+    } catch (err: any) {
+      console.error("[AudioUpload] Track storage write failed:", err?.message || err);
+      return res.status(502).json({
+        error: "Failed to persist track audio to durable object storage.",
+        code: "AUDIO_STORAGE_WRITE_FAILED",
+      });
+    }
 
     const derivedTitle =
       trackTitle ||
@@ -4088,13 +4672,14 @@ apiRouter.delete(
   requireAuth,
   requireWorkspaceAccess,
   requireWorkspaceIdentity("artist"),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const { workspaceId, releaseId, trackId } = req.params;
     if (!canEditWorkspaceContent(req.user!, workspaceId)) {
       return res.status(403).json({ error: "Forbidden: Insufficient permissions to remove release tracks" });
     }
     try {
       const result = db.removeReleaseTrack(workspaceId, releaseId, trackId);
+      const cleanup = await db.flushStorageDeletions();
       db.logActivity(
         workspaceId,
         req.user!.id,
@@ -4104,7 +4689,13 @@ apiRouter.delete(
         releaseId,
         `Removed track ${trackId} from release`
       );
-      res.json({ success: true, ...result });
+      res.json({
+        success: true,
+        ...result,
+        ...(cleanup.failed > 0 || cleanup.pending > 0
+          ? { storageCleanupPending: true, storageCleanupFailed: cleanup.failed }
+          : {}),
+      });
     } catch (err: any) {
       res.status(404).json({ error: err?.message || "Track not found" });
     }
@@ -4116,7 +4707,7 @@ apiRouter.post(
   requireAuth,
   requireWorkspaceAccess,
   requireWorkspaceIdentity("artist"),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const { workspaceId, releaseId } = req.params;
     if (!canEditWorkspaceContent(req.user!, workspaceId)) {
       return res.status(403).json({ error: "Forbidden: Insufficient permissions to upload cover artwork" });
@@ -4168,12 +4759,22 @@ apiRouter.post(
       });
     }
 
-    const stored = storeCoverImageBuffer({
-      workspaceId,
-      releaseId,
-      ext: inspected.ext,
-      buffer,
-    });
+    let stored: Awaited<ReturnType<typeof storeCoverImageDurable>>;
+    try {
+      stored = await storeCoverImageDurable({
+        workspaceId,
+        releaseId,
+        ext: inspected.ext,
+        buffer,
+        contentType: inspected.mimeType,
+      });
+    } catch (err: any) {
+      console.error("[CoverUpload] Durable storage write failed:", err?.message || err);
+      return res.status(502).json({
+        error: "Failed to persist cover artwork to durable object storage.",
+        code: "COVER_STORAGE_WRITE_FAILED",
+      });
+    }
 
     const result = db.attachUploadedReleaseCover(
       workspaceId,
@@ -4220,6 +4821,7 @@ apiRouter.post(
       `Uploaded release cover artwork (${inspected.width}x${inspected.height}px ${inspected.format}) for '${release.title}'`
     );
 
+    const cleanup = await db.flushStorageDeletions();
     res.status(201).json({
       release: result.release,
       asset: result.asset,
@@ -4232,6 +4834,7 @@ apiRouter.post(
         sizeBytes: stored.sizeBytes,
         warnings: inspected.warnings,
       },
+      ...(cleanup.failed > 0 || cleanup.pending > 0 ? { storageCleanupPending: true } : {}),
     });
   }
 );
@@ -4278,11 +4881,12 @@ apiRouter.post(
         const buffer = Buffer.from(m[2].replace(/\s+/g, ""), "base64");
         const inspected = inspectCoverImageBuffer(buffer, { declaredMime: m[1] });
         if (inspected.ok && inspected.ext && inspected.mimeType && inspected.width && inspected.height) {
-          const stored = storeCoverImageBuffer({
+          const stored = await storeCoverImageDurable({
             workspaceId,
             releaseId,
             ext: inspected.ext,
             buffer,
+            contentType: inspected.mimeType,
           });
           storedOverrides = {
             storedUrl: stored.publicPath,
@@ -4643,14 +5247,14 @@ apiRouter.post(
   requireAuth,
   requireWorkspaceAccess,
   requireWorkspaceIdentity("artist"),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const { workspaceId, assetId } = req.params;
     const asset = db.getInternalAssetById(assetId, workspaceId);
     if (!asset || !asset.storageKey || asset.category !== "audio") {
       return res.status(404).json({ error: "Private master audio asset not found" });
     }
-    const resolvedPath = resolveConfinedAudioPath(asset.storageKey);
-    if (!resolvedPath) {
+    const exists = await privateAudioExists(asset.storageKey);
+    if (!exists) {
       return res.status(404).json({ error: "Private audio file unavailable" });
     }
     let minted: ReturnType<typeof mintAudioAccessToken>;
@@ -4680,7 +5284,7 @@ apiRouter.post(
   }
 );
 
-apiRouter.get("/audio/stream/:assetId", (req: Request, res: Response) => {
+apiRouter.get("/audio/stream/:assetId", async (req: Request, res: Response) => {
   const { assetId } = req.params;
   const token = typeof req.query.token === "string" ? req.query.token : "";
   let verified: ReturnType<typeof verifyAudioAccessToken>;
@@ -4721,11 +5325,14 @@ apiRouter.get("/audio/stream/:assetId", (req: Request, res: Response) => {
   if (!asset || !asset.storageKey || asset.category !== "audio") {
     return res.status(404).json({ error: "Audio asset not found" });
   }
-  const fullPath = resolveConfinedAudioPath(asset.storageKey);
-  if (!fullPath) {
-    return res.status(404).json({ error: "Audio file path not accessible" });
-  }
-  return streamAudioFileWithRange(req, res, fullPath, asset.mimeType, asset.name);
+  return streamPrivateAudioWithRange(req, res, {
+    storageKey: asset.storageKey,
+    mimeType: asset.mimeType,
+    fileName: asset.name,
+    knownSizeBytes: asset.size,
+    preferPresignedRedirect: req.query.redirect === "1",
+    redirectExpiresInSeconds: 60,
+  });
 });
 
 apiRouter.post("/workspaces/:workspaceId/releases/:releaseId/reschedule", requireAuth, requireWorkspaceAccess, requireWorkspaceIdentity("artist"), async (req: AuthenticatedRequest, res: Response) => {
@@ -5206,6 +5813,14 @@ apiRouter.get(
         });
       }
       const mp4FileName = String(deliverable.videoPreviewUrl).replace(/^\/uploads\/covers\//, "");
+      const streamed = await streamCampaignMediaFromStorage(req, res, mp4FileName, {
+        contentType: "video/mp4",
+        cacheControl: "private, no-store",
+        disposition: `attachment; filename="${safeFilePrefix}.mp4"`,
+        preferPresignedRedirect: req.query.redirect === "1",
+        redirectExpiresInSeconds: 60,
+      });
+      if (streamed) return;
       const hydratedPath = await hydrateCampaignMediaIfMissing(mp4FileName);
       const diskPath = hydratedPath || resolveStoredCoverPath(mp4FileName);
       if (!diskPath || !fs.existsSync(diskPath)) {
@@ -5582,6 +6197,14 @@ apiRouter.get(
         });
       }
       const mp4FileName = String(post.videoPreviewUrl).replace(/^\/uploads\/covers\//, "");
+      const streamed = await streamCampaignMediaFromStorage(req, res, mp4FileName, {
+        contentType: "video/mp4",
+        cacheControl: "private, no-store",
+        disposition: `attachment; filename="${safePrefix}_motion.mp4"`,
+        preferPresignedRedirect: req.query.redirect === "1",
+        redirectExpiresInSeconds: 60,
+      });
+      if (streamed) return;
       const hydratedPath = await hydrateCampaignMediaIfMissing(mp4FileName);
       const diskPath = hydratedPath || resolveStoredCoverPath(mp4FileName);
       if (!diskPath || !fs.existsSync(diskPath)) {
@@ -10749,6 +11372,14 @@ apiRouter.get(
         });
       }
       const mp4FileName = String(deliv.videoPreviewUrl).replace(/^\/uploads\/covers\//, "");
+      const streamed = await streamCampaignMediaFromStorage(req, res, mp4FileName, {
+        contentType: "video/mp4",
+        cacheControl: "private, no-store",
+        disposition: `attachment; filename="${safeFilePrefix}.mp4"`,
+        preferPresignedRedirect: req.query.redirect === "1",
+        redirectExpiresInSeconds: 60,
+      });
+      if (streamed) return;
       const hydratedPath = await hydrateCampaignMediaIfMissing(mp4FileName);
       const diskPath = hydratedPath || resolveStoredCoverPath(mp4FileName);
       if (!diskPath || !fs.existsSync(diskPath)) {
@@ -11105,11 +11736,12 @@ apiRouter.post(
       });
     }
 
-    const stored = storeCoverImageBuffer({
+    const stored = await storeCoverImageDurable({
       workspaceId: job.workspaceId,
       releaseId: job.releaseId || job.id,
       ext: inspected.ext,
       buffer: gen.buffer,
+      contentType: inspected.mimeType,
     });
 
     const targetDeliverable =

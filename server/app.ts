@@ -9,9 +9,11 @@ import { getAudioStorageReadiness } from "./audio/audioStorage";
 import { resolveStoredCoverPath } from "./audio/imageInspector";
 import {
   hydrateCampaignMediaIfMissing,
-  readCampaignMediaMetadata,
+  readCampaignMediaMetadataDurable,
+  streamCampaignMediaFromStorage,
   verifyCampaignMediaToken,
 } from "./audio/campaignObjectStorage";
+import { getObjectStorageSummary } from "./audio/objectStorageClient";
 import { evaluateReleaseCampaignAccess } from "./domain/membershipBilling";
 import { isFullSystemAdmin } from "./security/guards";
 import { notificationService } from "./notifications/notificationService";
@@ -100,7 +102,11 @@ const LARGE_MEDIA_ROUTES: RegExp[] = [
   /^\/api\/admin\/production\/requests\/[^/]+\/deliver\/?$/,
 ];
 
-export function createApiApp() {
+export interface CreateApiAppOptions {
+  preApiMiddleware?: express.RequestHandler;
+}
+
+export function createApiApp(options: CreateApiAppOptions = {}) {
   const app = express();
 
   app.disable("x-powered-by");
@@ -264,6 +270,11 @@ export function createApiApp() {
   app.use(express.json({ limit: "2mb", verify: captureRawBody }));
   app.use(express.urlencoded({ extended: true, limit: "2mb" }));
 
+  if (options.preApiMiddleware) {
+    app.use("/api", options.preApiMiddleware);
+    app.use("/uploads/covers", options.preApiMiddleware);
+  }
+
   // Mount Keedohub Persistent Creative OS REST API
   app.use("/api", apiRouter);
 
@@ -276,7 +287,7 @@ export function createApiApp() {
 
     // Identify whether this file belongs to a release's protected campaign kit / promo pack
     let protectedOwner: { workspaceId: string; release: any } | null = null;
-    const meta = readCampaignMediaMetadata(fileName);
+    const meta = await readCampaignMediaMetadataDurable(fileName);
     const metaCategory = String(meta?.category || "").toLowerCase();
     const isMetaCampaignMedia =
       metaCategory.includes("campaign") ||
@@ -360,13 +371,6 @@ export function createApiApp() {
       }
     }
 
-    let resolved = resolveStoredCoverPath(fileName);
-    if (!resolved || !fs.existsSync(resolved)) {
-      resolved = await hydrateCampaignMediaIfMissing(fileName);
-    }
-    if (!resolved || !fs.existsSync(resolved)) {
-      return res.status(404).end();
-    }
     const lower = fileName.toLowerCase();
     const mime = lower.endsWith(".mp4")
       ? "video/mp4"
@@ -375,12 +379,26 @@ export function createApiApp() {
       : lower.endsWith(".webp")
       ? "image/webp"
       : "image/jpeg";
+    const cacheControl = protectedOwner ? "private, max-age=300" : "private, max-age=86400, immutable";
+
+    const streamed = await streamCampaignMediaFromStorage(req, res, fileName, {
+      contentType: mime,
+      cacheControl,
+    });
+    if (streamed) {
+      return;
+    }
+
+    let resolved = resolveStoredCoverPath(fileName);
+    if (!resolved || !fs.existsSync(resolved)) {
+      resolved = await hydrateCampaignMediaIfMissing(fileName);
+    }
+    if (!resolved || !fs.existsSync(resolved)) {
+      return res.status(404).end();
+    }
     res.setHeader("Content-Type", mime);
     res.setHeader("X-Content-Type-Options", "nosniff");
-    res.setHeader(
-      "Cache-Control",
-      protectedOwner ? "private, max-age=300" : "private, max-age=86400, immutable"
-    );
+    res.setHeader("Cache-Control", cacheControl);
     res.setHeader("Accept-Ranges", "bytes");
 
     const rangeHeader = req.headers.range;
@@ -479,7 +497,10 @@ export function createApiApp() {
             ok: audio.ok,
             writable: audio.writable,
             durableSigningSecret: audio.configuredSecret,
+            driver: audio.driver,
+            provider: audio.provider,
           },
+          objectStorage: getObjectStorageSummary(),
           emailDelivery: {
             readiness: emailHealth.providerReadiness,
             activeProvider: emailHealth.activeProvider,

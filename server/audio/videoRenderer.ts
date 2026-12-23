@@ -3,7 +3,7 @@ import path from "path";
 import { execFile, spawnSync } from "child_process";
 import { promisify } from "util";
 import { ensureCoverStorageDir } from "./imageInspector.js";
-import { storeCampaignMediaSync } from "./campaignObjectStorage.js";
+import { storeCampaignMediaDurable, storeCampaignMediaSync } from "./campaignObjectStorage.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -666,7 +666,7 @@ export async function renderVideoDeliverableMp4Async(
         /* ignore */
       }
       if (buf.length > 1024) {
-        const stored = storeCampaignMediaSync({
+        const stored = await storeCampaignMediaDurable({
           fileName: outFileName,
           buffer: buf,
           contentType: "video/mp4",

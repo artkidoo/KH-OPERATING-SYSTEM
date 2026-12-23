@@ -1,8 +1,9 @@
 import crypto from "crypto";
 import fs from "fs";
 import path from "path";
-
 import zlib from "zlib";
+import { resolveWritableStorageDir } from "../config/runtime";
+import { deleteObject, isObjectStorageConfigured, putObject } from "./objectStorageClient";
 
 export type SupportedCoverImageExtension = ".png" | ".jpg" | ".webp";
 
@@ -35,9 +36,7 @@ export interface CoverImageInspectionResult {
 const DEFAULT_MAX_COVER_BYTES = 25 * 1024 * 1024; // 25 MB
 
 export function getCoverStorageDir(): string {
-  const custom = process.env.KEEDOHUB_COVER_DIR?.trim();
-  if (custom) return path.resolve(custom);
-  return path.resolve(process.cwd(), "storage", "release_covers");
+  return resolveWritableStorageDir("KEEDOHUB_COVER_DIR", ["storage", "release_covers"]);
 }
 
 export function ensureCoverStorageDir(): string {
@@ -722,6 +721,50 @@ export function storeCoverImageBuffer(params: {
   };
 }
 
+export async function storeCoverImageDurable(params: {
+  workspaceId: string;
+  releaseId: string;
+  ext: SupportedCoverImageExtension;
+  buffer: Buffer;
+  contentType?: string;
+}): Promise<{
+  fileName: string;
+  publicPath: string;
+  storageKey: string;
+  sha256: string;
+  sizeBytes: number;
+  driver: "posix" | "s3_compatible";
+}> {
+  if (!isObjectStorageConfigured()) {
+    const local = storeCoverImageBuffer(params);
+    return { ...local, driver: "posix" };
+  }
+
+  const safeWs = String(params.workspaceId || "ws").replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 40);
+  const safeRel = String(params.releaseId || "rel").replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 40);
+  const rand = crypto.randomBytes(12).toString("hex");
+  const fileName = `${safeWs}_${safeRel}_${rand}${params.ext}`;
+  const contentType =
+    params.contentType ||
+    (params.ext === ".png" ? "image/png" : params.ext === ".webp" ? "image/webp" : "image/jpeg");
+
+  await putObject({
+    key: fileName,
+    buffer: params.buffer,
+    contentType,
+    cacheControl: "private, max-age=86400, immutable",
+  });
+
+  return {
+    fileName,
+    publicPath: `/uploads/covers/${fileName}`,
+    storageKey: fileName,
+    sha256: crypto.createHash("sha256").update(params.buffer).digest("hex"),
+    sizeBytes: params.buffer.length,
+    driver: "s3_compatible",
+  };
+}
+
 export function resolveStoredCoverPath(fileName: string): string | null {
   if (!fileName || typeof fileName !== "string") return null;
   if (!/^[a-zA-Z0-9_-]+\.(png|jpg|webp|mp4)$/i.test(fileName)) return null;
@@ -731,17 +774,86 @@ export function resolveStoredCoverPath(fileName: string): string | null {
   return resolved;
 }
 
+type CoverDeleteQueueHook = (entry: {
+  kind: "cover";
+  storageKey: string;
+  error?: string;
+}) => void;
+
+let coverDeleteQueueHook: CoverDeleteQueueHook | null = null;
+
+export function setCoverDeleteQueueHook(hook: CoverDeleteQueueHook | null): void {
+  coverDeleteQueueHook = hook;
+}
+
+export async function deleteStoredCoverDurable(storageKey?: string | null): Promise<{
+  deletedLocal: boolean;
+  remoteAttempted: boolean;
+  remoteOk: boolean;
+  error?: string;
+}> {
+  if (!storageKey) return { deletedLocal: false, remoteAttempted: false, remoteOk: true };
+  let deletedLocal = false;
+  let remoteAttempted = false;
+  let remoteOk = true;
+  let error: string | undefined;
+
+  const fullPath = resolveStoredCoverPath(storageKey);
+  if (fullPath) {
+    try {
+      if (fs.existsSync(fullPath)) {
+        fs.unlinkSync(fullPath);
+        deletedLocal = true;
+      }
+    } catch {
+      /* ignore local unlink failure */
+    }
+  }
+
+  if (isObjectStorageConfigured() && /^[a-zA-Z0-9_-]+\.(png|jpg|webp|mp4)$/i.test(storageKey)) {
+    remoteAttempted = true;
+    try {
+      const res = await deleteObject({ key: storageKey });
+      remoteOk = res.ok;
+      if (!res.ok) {
+        error = `R2 DELETE returned HTTP ${res.status}`;
+      }
+    } catch (err) {
+      remoteOk = false;
+      error = (err as Error)?.message || "Object storage cover delete failed";
+      console.warn("[ImageInspector] Remote cover delete failed:", error);
+    }
+    if (!remoteOk) {
+      coverDeleteQueueHook?.({ kind: "cover", storageKey, error });
+    }
+  }
+
+  return { deletedLocal, remoteAttempted, remoteOk, ...(error ? { error } : {}) };
+}
+
 export function deleteStoredCoverFile(storageKey?: string | null): boolean {
   if (!storageKey) return false;
+  let deletedLocal = false;
   const fullPath = resolveStoredCoverPath(storageKey);
-  if (!fullPath) return false;
-  try {
-    if (fs.existsSync(fullPath)) {
-      fs.unlinkSync(fullPath);
-      return true;
+  if (fullPath) {
+    try {
+      if (fs.existsSync(fullPath)) {
+        fs.unlinkSync(fullPath);
+        deletedLocal = true;
+      }
+    } catch {
+      /* ignore local unlink failure */
     }
-  } catch {
+  }
+  if (isObjectStorageConfigured() && /^[a-zA-Z0-9_-]+\.(png|jpg|webp|mp4)$/i.test(storageKey)) {
+    if (coverDeleteQueueHook) {
+      coverDeleteQueueHook({ kind: "cover", storageKey });
+      return deletedLocal;
+    }
+    void deleteObject({ key: storageKey }).catch((err) => {
+      console.warn("[ImageInspector] Async remote cover delete failed:", (err as Error)?.message);
+    });
     return false;
   }
-  return false;
+  return deletedLocal;
 }

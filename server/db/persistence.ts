@@ -13,8 +13,9 @@
 import fs from "fs";
 import os from "os";
 import path from "path";
-import { Pool } from "pg";
+import { Pool, type PoolConfig } from "pg";
 import type { DatabaseSchema } from "../db";
+import { isServerlessRuntime, resolveWritableStorageDir } from "../config/runtime";
 
 export type DbEngine = "postgres" | "json";
 
@@ -119,6 +120,8 @@ const ARRAY_COLLECTIONS = [
   "marketing_kits",
   "marketing_content_items",
   "artist_content_studio_items",
+  "pending_audio_uploads",
+  "storage_delete_queue",
 ] as const;
 
 export type ArrayCollectionKey = (typeof ARRAY_COLLECTIONS)[number];
@@ -228,6 +231,8 @@ export function createEmptyDatabase(): DatabaseSchema {
     marketing_kits: [],
     marketing_content_items: [],
     artist_content_studio_items: [],
+    pending_audio_uploads: [],
+    storage_delete_queue: [],
     platform_settings: {
       id: "global",
       maintenanceMode: false,
@@ -373,6 +378,8 @@ export interface DatabaseStore {
   load(): DatabaseSchema;
   save(data: DatabaseSchema): void;
   flush?(): Promise<void>;
+  hasPendingWrites?(): boolean;
+  syncIfChanged?(): Promise<boolean>;
   shutdown(): Promise<void>;
   healthCheck?(): Promise<{ ok: boolean; engine: DbEngine; latencyMs: number; details?: string }>;
 }
@@ -382,7 +389,7 @@ const getJsonDbPath = (): string => {
   if (custom) {
     return path.resolve(custom);
   }
-  return path.join(process.cwd(), "data", "keedohub_db.json");
+  return path.join(resolveWritableStorageDir("KEEDOHUB_JSON_DB_DIR", ["data"]), "keedohub_db.json");
 };
 
 // -----------------------------------------------------------------------------
@@ -527,6 +534,158 @@ export class JsonStore implements DatabaseStore {
 // -----------------------------------------------------------------------------
 // PostgreSQL store — production source of truth.
 // -----------------------------------------------------------------------------
+const PG_ADVISORY_LOCK_SCHEMA = 78421001;
+const PG_ADVISORY_LOCK_COMMIT = 78421002;
+const UNNEST_BATCH_SIZE = 2000;
+
+export function buildPgPoolConfig(
+  databaseUrl: string,
+  env: NodeJS.ProcessEnv = process.env
+): PoolConfig {
+  const serverless = isServerlessRuntime(env);
+  const maxEnv = Number(env.PG_POOL_MAX);
+  const connTimeoutEnv = Number(env.PG_CONNECTION_TIMEOUT_MS);
+  const stmtTimeoutEnv = Number(env.PG_STATEMENT_TIMEOUT_MS);
+
+  const max =
+    Number.isInteger(maxEnv) && maxEnv >= 1 && maxEnv <= 50
+      ? maxEnv
+      : serverless
+      ? 3
+      : 10;
+
+  const connectionTimeoutMillis =
+    Number.isInteger(connTimeoutEnv) && connTimeoutEnv >= 1000 && connTimeoutEnv <= 60_000
+      ? connTimeoutEnv
+      : 10_000; // Accommodate Neon scale-to-zero cold start resume
+
+  const statementTimeout =
+    Number.isInteger(stmtTimeoutEnv) && stmtTimeoutEnv >= 1000 && stmtTimeoutEnv <= 120_000
+      ? stmtTimeoutEnv
+      : serverless
+      ? 30_000
+      : undefined;
+
+  let ssl: PoolConfig["ssl"] = undefined;
+  try {
+    const parsed = new URL(databaseUrl);
+    const sslMode = (parsed.searchParams.get("sslmode") || "").toLowerCase();
+    const isNeonHost = parsed.hostname.toLowerCase().endsWith(".neon.tech");
+    if (sslMode !== "disable" && (isNeonHost || sslMode === "require" || sslMode === "verify-full")) {
+      ssl = { rejectUnauthorized: true };
+    }
+  } catch {
+    // Non-standard connection string — let pg parse it directly
+  }
+
+  return {
+    connectionString: databaseUrl,
+    max,
+    idleTimeoutMillis: serverless ? 10_000 : 30_000,
+    connectionTimeoutMillis,
+    allowExitOnIdle: serverless,
+    ...(statementTimeout ? { statement_timeout: statementTimeout } : {}),
+    ...(ssl ? { ssl } : {}),
+  };
+}
+
+function getRowPrimaryKey(collection: ArrayCollectionKey, row: any): string {
+  // Sessions are keyed by their opaque token (SessionRecord has no dedicated `id` column).
+  const rawId = collection === "sessions" ? row?.token : row?.id;
+  if (!rawId) {
+    throw new Error(`Row in "${collection}" is missing a stable id and cannot be persisted.`);
+  }
+  return String(rawId);
+}
+
+function normalizeRowForComparison(collection: ArrayCollectionKey, row: any): any {
+  if (!row || typeof row !== "object") return row;
+  if (collection === "users") {
+    return {
+      ...row,
+      systemRole: row.systemRole || "user",
+      status: row.status || "active",
+    };
+  }
+  if (collection === "workspaces") {
+    return {
+      ...row,
+      status: row.status || "active",
+    };
+  }
+  return row;
+}
+
+function stableStringify(value: any): string {
+  if (value === null || typeof value !== "object") {
+    return JSON.stringify(value);
+  }
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => (item === undefined ? "null" : stableStringify(item))).join(",")}]`;
+  }
+  const keys = Object.keys(value)
+    .filter((k) => value[k] !== undefined)
+    .sort();
+  return `{${keys.map((k) => `${JSON.stringify(k)}:${stableStringify(value[k])}`).join(",")}}`;
+}
+
+function indexRowsById(
+  collection: ArrayCollectionKey,
+  rows: any[]
+): { map: Map<string, { row: any; json: string; signature: string; workspaceId: string | null }>; orderedIds: string[] } {
+  const map = new Map<string, { row: any; json: string; signature: string; workspaceId: string | null }>();
+  const orderedIds: string[] = [];
+  for (const rawRow of rows) {
+    if (!rawRow || typeof rawRow !== "object") continue;
+    const row = normalizeRowForComparison(collection, rawRow);
+    const rowId = getRowPrimaryKey(collection, row);
+    if (map.has(rowId)) {
+      console.warn(`[DB] Deduplicated duplicate id '${rowId}' in '${collection}' during PostgreSQL batch commit.`);
+      continue;
+    }
+    orderedIds.push(rowId);
+    map.set(rowId, {
+      row,
+      json: JSON.stringify(row),
+      signature: stableStringify(row),
+      workspaceId: row.workspaceId ? String(row.workspaceId) : null,
+    });
+  }
+  return { map, orderedIds };
+}
+
+function mergePlatformSettings(
+  baseJson: string | undefined,
+  localObj: Record<string, any>,
+  remoteObj: Record<string, any> | undefined
+): Record<string, any> {
+  if (!remoteObj || typeof remoteObj !== "object") return localObj;
+  let baseObj: Record<string, any> = {};
+  if (baseJson) {
+    try {
+      baseObj = JSON.parse(baseJson);
+    } catch {
+      baseObj = {};
+    }
+  }
+  // Start from remote so fields updated by another instance are preserved,
+  // then apply only top-level keys modified or added locally.
+  const merged: Record<string, any> = { ...remoteObj };
+  const allLocalKeys = new Set([...Object.keys(localObj || {}), ...Object.keys(baseObj || {})]);
+  for (const k of allLocalKeys) {
+    const localVal = JSON.stringify(localObj?.[k]);
+    const baseVal = JSON.stringify(baseObj?.[k]);
+    if (localVal !== baseVal) {
+      if (localObj?.[k] === undefined) {
+        delete merged[k];
+      } else {
+        merged[k] = localObj[k];
+      }
+    }
+  }
+  return merged;
+}
+
 export class PostgresStore implements DatabaseStore {
   readonly kind = "postgres" as const;
   readonly label = "PostgreSQL (production)";
@@ -537,14 +696,18 @@ export class PostgresStore implements DatabaseStore {
   private flushPromise: Promise<void> | null = null;
   private lastWriteError: Error | null = null;
   private lastCommittedCollectionJson = new Map<string, string>();
+  private lastCommittedRowJson = new Map<ArrayCollectionKey, Map<string, string>>();
+  private lastSeenVersions = new Map<string, number>();
+  private needsRemoteCheckOnNextCommit = false;
+  private syncInFlight: Promise<boolean> | null = null;
 
-  constructor(databaseUrl: string, poolOverride?: Pool) {
+  constructor(databaseUrl: string, poolOverride?: Pool, env: NodeJS.ProcessEnv = process.env) {
     if (!databaseUrl && !poolOverride) {
       throw new Error(
         "DATABASE_URL is required when DB_ENGINE=postgres. Refusing to run with unpersisted data."
       );
     }
-    this.pool = poolOverride || new Pool({ connectionString: databaseUrl, max: 5, connectionTimeoutMillis: 3000 });
+    this.pool = poolOverride || new Pool(buildPgPoolConfig(databaseUrl, env));
     this.data = createEmptyDatabase();
   }
 
@@ -562,6 +725,17 @@ export class PostgresStore implements DatabaseStore {
     const client = await this.pool.connect();
     try {
       await client.query("BEGIN");
+      // Transaction-scoped advisory lock prevents concurrent cold-start DDL races
+      // and is compatible with Neon PgBouncer transaction pooling.
+      await client.query("SELECT pg_advisory_xact_lock($1)", [PG_ADVISORY_LOCK_SCHEMA]);
+
+      await client.query(
+        `CREATE TABLE IF NOT EXISTS "kh_sync_state" (
+          collection TEXT PRIMARY KEY,
+          version BIGINT NOT NULL DEFAULT 1,
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )`
+      );
 
       for (const key of [...ARRAY_COLLECTIONS, "platform_settings"]) {
         const tbl = this.table(key);
@@ -580,7 +754,7 @@ export class PostgresStore implements DatabaseStore {
       }
 
       // RLS helpers. The server connects as the table owner and therefore
-      // bypasses RLS for full-snapshot maintenance; the policies below
+      // bypasses RLS for persistence maintenance; the policies below
       // additionally enforce workspace-membership isolation for any
       // non-owner role (e.g. service accounts or read replicas).
       await client.query(`
@@ -627,36 +801,145 @@ export class PostgresStore implements DatabaseStore {
     const data: DatabaseSchema = createEmptyDatabase();
     const client = await this.pool.connect();
     const committed = new Map<string, string>();
+    const committedRows = new Map<ArrayCollectionKey, Map<string, string>>();
+    const versions = new Map<string, number>();
     try {
+      const verRes = await client
+        .query(`SELECT collection, version FROM "kh_sync_state"`)
+        .catch(() => ({ rows: [] as any[] }));
+      for (const row of verRes.rows || []) {
+        if (row?.collection) {
+          versions.set(String(row.collection), Number(row.version) || 0);
+        }
+      }
+
       for (const key of ARRAY_COLLECTIONS) {
         const res = await client.query(
           `SELECT id, workspace_id, payload FROM "${this.table(key)}"`
         );
-        const rows = res.rows.map((r) => r.payload);
+        const rows = (res.rows || []).map((r) => normalizeRowForComparison(key, r.payload));
         (data as any)[key] = rows;
-        if (rows.length > 0) {
-          committed.set(key, JSON.stringify(rows));
+        const rowMap = new Map<string, string>();
+        for (const r of rows) {
+          if (!r || typeof r !== "object") continue;
+          try {
+            rowMap.set(getRowPrimaryKey(key, r), stableStringify(r));
+          } catch {
+            // Skip malformed row without stable PK
+          }
         }
+        committedRows.set(key, rowMap);
+        committed.set(key, JSON.stringify(rows));
       }
+
       const ps = await client.query(
         `SELECT id, workspace_id, payload FROM "${this.table("platform_settings")}" ORDER BY created_at DESC LIMIT 1`
       );
-      if (ps.rows.length > 0) {
+      if (ps.rows && ps.rows.length > 0 && ps.rows[0]?.payload) {
         data.platform_settings = ps.rows[0].payload;
         committed.set("platform_settings", JSON.stringify(ps.rows[0].payload));
+      } else {
+        committed.set("platform_settings", JSON.stringify(data.platform_settings));
       }
+
       this.lastCommittedCollectionJson = committed;
+      this.lastCommittedRowJson = committedRows;
+      this.lastSeenVersions = versions;
+      this.needsRemoteCheckOnNextCommit = false;
       return data;
     } finally {
       client.release();
     }
   }
 
+  /**
+   * Checks kh_sync_state versions in a single lightweight query and refreshes
+   * only collections updated by another concurrent serverless invocation.
+   */
+  async syncIfChanged(): Promise<boolean> {
+    if (this.syncInFlight) return this.syncInFlight;
+    this.syncInFlight = this.doSyncIfChanged().finally(() => {
+      this.syncInFlight = null;
+    });
+    return this.syncInFlight;
+  }
+
+  private async doSyncIfChanged(): Promise<boolean> {
+    // Wait briefly if our own write is mid-flight so we don't observe stale local versions.
+    if (this.flushPromise) {
+      await this.flushPromise.catch(() => undefined);
+    }
+
+    const verRes = await this.pool.query(`SELECT collection, version FROM "kh_sync_state"`);
+    const staleKeys: string[] = [];
+    const remoteVersions = new Map<string, number>();
+
+    for (const row of verRes.rows || []) {
+      const col = String(row?.collection || "");
+      const ver = Number(row?.version) || 0;
+      if (!col) continue;
+      remoteVersions.set(col, ver);
+      const localVer = this.lastSeenVersions.get(col) ?? 0;
+      if (ver > localVer) {
+        staleKeys.push(col);
+      }
+    }
+
+    if (staleKeys.length === 0) {
+      return false;
+    }
+
+    const client = await this.pool.connect();
+    try {
+      for (const col of staleKeys) {
+        if (col === "platform_settings") {
+          const ps = await client.query(
+            `SELECT id, workspace_id, payload FROM "${this.table("platform_settings")}" ORDER BY created_at DESC LIMIT 1`
+          );
+          if (ps.rows && ps.rows.length > 0 && ps.rows[0]?.payload) {
+            this.data.platform_settings = ps.rows[0].payload;
+            this.lastCommittedCollectionJson.set("platform_settings", JSON.stringify(ps.rows[0].payload));
+          }
+          this.lastSeenVersions.set(col, remoteVersions.get(col)!);
+          continue;
+        }
+
+        if (!(ARRAY_COLLECTIONS as readonly string[]).includes(col)) continue;
+        const key = col as ArrayCollectionKey;
+        const res = await client.query(
+          `SELECT id, workspace_id, payload FROM "${this.table(key)}"`
+        );
+        const rows = (res.rows || []).map((r) => normalizeRowForComparison(key, r.payload));
+        (this.data as any)[key] = rows;
+        const rowMap = new Map<string, string>();
+        for (const r of rows) {
+          if (!r || typeof r !== "object") continue;
+          try {
+            rowMap.set(getRowPrimaryKey(key, r), stableStringify(r));
+          } catch {
+            // Skip malformed row without stable PK
+          }
+        }
+        this.lastCommittedRowJson.set(key, rowMap);
+        this.lastCommittedCollectionJson.set(key, JSON.stringify(rows));
+        this.lastSeenVersions.set(key, remoteVersions.get(col)!);
+      }
+      return true;
+    } finally {
+      client.release();
+    }
+  }
+
+  hasPendingWrites(): boolean {
+    return Boolean(this.pendingSnapshot || this.flushPromise || this.writeInFlight);
+  }
+
   load(): DatabaseSchema {
     return this.data;
   }
+
   save(data: DatabaseSchema): void {
-    // Coalesce full-snapshot writes: only the latest state needs to be durable.
+    // Coalesce rapid in-process mutations into a single atomic row-diff commit.
     this.pendingSnapshot = JSON.stringify(sanitizeDatabase(data));
     this.lastWriteError = null;
     if (!this.flushPromise) {
@@ -704,82 +987,234 @@ export class PostgresStore implements DatabaseStore {
   private async commitSnapshot(snapshot: string): Promise<void> {
     const data = JSON.parse(snapshot) as DatabaseSchema;
     const client = await this.pool.connect();
-    const UNNEST_BATCH_SIZE = 2000;
-    const nextCommitted = new Map<string, string>();
     const dirtyArrayKeys: ArrayCollectionKey[] = [];
+    const localCollectionJson = new Map<string, string>();
+
     for (const key of ARRAY_COLLECTIONS) {
       const rows: any[] = (data as any)[key] || [];
       const collectionJson = JSON.stringify(rows);
-      nextCommitted.set(key, collectionJson);
-      if (this.lastCommittedCollectionJson.get(key) !== collectionJson) {
+      localCollectionJson.set(key, collectionJson);
+      const prevJson = this.lastCommittedCollectionJson.get(key);
+      if (prevJson !== collectionJson) {
+        // Avoid writing empty initial collections when nothing existed before.
+        if (prevJson === undefined && rows.length === 0) continue;
         dirtyArrayKeys.push(key);
       }
     }
-    const settingsPayload = data.platform_settings || createEmptyDatabase().platform_settings;
-    const settingsJson = JSON.stringify(settingsPayload);
-    nextCommitted.set("platform_settings", settingsJson);
-    const settingsDirty = this.lastCommittedCollectionJson.get("platform_settings") !== settingsJson;
 
-    // If an explicit save was issued with no detected collection delta, persist non-empty collections to honor explicit transactional flush semantics.
-    const keysToWrite =
-      dirtyArrayKeys.length > 0 || settingsDirty
-        ? dirtyArrayKeys
-        : ARRAY_COLLECTIONS.filter((k) => Array.isArray((data as any)[k]) && (data as any)[k].length > 0);
+    const settingsPayload = data.platform_settings || createEmptyDatabase().platform_settings;
+    const localSettingsJson = JSON.stringify(settingsPayload);
+    const prevSettingsJson = this.lastCommittedCollectionJson.get("platform_settings");
+    const settingsDirty = prevSettingsJson !== undefined
+      ? prevSettingsJson !== localSettingsJson
+      : false;
+
+    const keysToWrite = dirtyArrayKeys;
+    const allDirtyVersionKeys: string[] = [
+      ...keysToWrite,
+      ...(settingsDirty ? ["platform_settings"] : []),
+    ];
+
+    if (allDirtyVersionKeys.length === 0) {
+      client.release();
+      return;
+    }
+
+    const nextCommittedCollectionJson = new Map(this.lastCommittedCollectionJson);
+    const nextCommittedRowJson = new Map(this.lastCommittedRowJson);
+    const nextVersions = new Map(this.lastSeenVersions);
+    const mergedUpdatesForLiveData = new Map<string, any>();
 
     try {
       await client.query("BEGIN");
-      for (const key of keysToWrite) {
-        const rows: any[] = (data as any)[key] || [];
-        const tbl = this.table(key);
-        await client.query(`DELETE FROM "${tbl}"`);
-        if (rows.length > 0) {
-          const seenIds = new Set<string>();
-          const ids: string[] = [];
-          const workspaceIds: (string | null)[] = [];
-          const payloads: string[] = [];
-          for (const row of rows) {
-            if (!row || typeof row !== "object") continue;
-            // Sessions are keyed by their opaque token (SessionRecord has no
-            // dedicated `id` column), so fall back to the token to satisfy the
-            // table's NOT NULL primary key.
-            const rawId = key === "sessions" ? row.token : row.id;
-            if (!rawId) {
-              throw new Error(
-                `Row in "${key}" is missing a stable id and cannot be persisted.`
-              );
-            }
-            const rowId = String(rawId);
-            if (seenIds.has(rowId)) {
-              console.warn(`[DB] Deduplicated duplicate id '${rowId}' in '${key}' during PostgreSQL batch commit.`);
-              continue;
-            }
-            seenIds.add(rowId);
-            ids.push(rowId);
-            workspaceIds.push(row.workspaceId ? String(row.workspaceId) : null);
-            payloads.push(JSON.stringify(row));
-          }
-          for (let start = 0; start < ids.length; start += UNNEST_BATCH_SIZE) {
-            const end = start + UNNEST_BATCH_SIZE;
-            await client.query(
-              `INSERT INTO "${tbl}" (id, workspace_id, payload)
-               SELECT t.id, t.workspace_id, t.payload::jsonb
-               FROM UNNEST($1::text[], $2::text[], $3::text[]) AS t(id, workspace_id, payload)`,
-              [ids.slice(start, end), workspaceIds.slice(start, end), payloads.slice(start, end)]
-            );
-          }
+      // Transaction-scoped lock serializes concurrent serverless commits without
+      // breaking Neon PgBouncer transaction pooling.
+      await client.query("SELECT pg_advisory_xact_lock($1)", [PG_ADVISORY_LOCK_COMMIT]);
+
+      const remoteVerRes = await client.query(
+        `SELECT collection, version FROM "kh_sync_state" WHERE collection = ANY($1::text[])`,
+        [allDirtyVersionKeys]
+      );
+      const remoteVersions = new Map<string, number>();
+      for (const row of remoteVerRes.rows || []) {
+        if (row?.collection) {
+          remoteVersions.set(String(row.collection), Number(row.version) || 0);
         }
       }
-      if (settingsDirty) {
-        await client.query(`DELETE FROM "${this.table("platform_settings")}"`);
-        await client.query(
-          `INSERT INTO "${this.table("platform_settings")}" (id, workspace_id, payload) VALUES ('global', NULL, $1)`,
-          [settingsJson]
-        );
+
+      for (const key of keysToWrite) {
+        const tbl = this.table(key);
+        const baseMap = this.lastCommittedRowJson.get(key) || new Map<string, string>();
+        const localRows: any[] = (data as any)[key] || [];
+        const { map: localMap, orderedIds: localIds } = indexRowsById(key, localRows);
+
+        const localVer = this.lastSeenVersions.get(key) ?? 0;
+        const remoteVer = remoteVersions.get(key) ?? 0;
+        const hasRemoteConflict =
+          this.needsRemoteCheckOnNextCommit || remoteVer > localVer;
+
+        // Effective state we are merging against (remote DB rows if another instance wrote concurrently).
+        let remoteMap: Map<string, { row: any; json: string; signature: string; workspaceId: string | null }> | null = null;
+        if (hasRemoteConflict) {
+          const remoteRes = await client.query(
+            `SELECT id, workspace_id, payload FROM "${tbl}"`
+          );
+          const remoteRows = (remoteRes.rows || []).map((r) => r.payload);
+          remoteMap = indexRowsById(key, remoteRows).map;
+        }
+
+        const effectiveBase = remoteMap || null;
+        const finalRows: any[] = [];
+        const finalRowJson = new Map<string, string>();
+        const upsertIds: string[] = [];
+        const upsertWorkspaceIds: (string | null)[] = [];
+        const upsertPayloads: string[] = [];
+        const deleteIds: string[] = [];
+
+        // 1. Preserve remote rows that this instance neither modified nor deleted.
+        if (effectiveBase) {
+          for (const [id, remoteEntry] of effectiveBase.entries()) {
+            const existedInLocalBase = baseMap.has(id);
+            const existsInLocal = localMap.has(id);
+            if (!existedInLocalBase && !existsInLocal) {
+              // Newly inserted by another concurrent invocation — keep it!
+              finalRows.push(remoteEntry.row);
+              finalRowJson.set(id, remoteEntry.signature);
+            } else if (existedInLocalBase && existsInLocal) {
+              const localEntry = localMap.get(id)!;
+              const baseSig = baseMap.get(id);
+              if (localEntry.signature === baseSig) {
+                // Untouched locally, possibly updated remotely — keep remote version!
+                finalRows.push(remoteEntry.row);
+                finalRowJson.set(id, remoteEntry.signature);
+              }
+            }
+          }
+        }
+
+        // 2. Apply local additions and modifications.
+        for (const id of localIds) {
+          if (finalRowJson.has(id)) continue;
+          const localEntry = localMap.get(id)!;
+
+          // If another instance deleted this row remotely and this instance did not modify it,
+          // honor the remote deletion instead of resurrecting the stale row.
+          if (
+            effectiveBase &&
+            baseMap.has(id) &&
+            !effectiveBase.has(id) &&
+            localEntry.signature === baseMap.get(id)
+          ) {
+            continue;
+          }
+
+          finalRows.push(localEntry.row);
+          finalRowJson.set(id, localEntry.signature);
+
+          const prevSig = effectiveBase ? effectiveBase.get(id)?.signature : baseMap.get(id);
+          if (prevSig !== localEntry.signature) {
+            upsertIds.push(id);
+            upsertWorkspaceIds.push(localEntry.workspaceId);
+            upsertPayloads.push(localEntry.json);
+          }
+        }
+
+        // 3. Delete ONLY rows that existed in our committed baseline and were explicitly removed locally.
+        for (const id of baseMap.keys()) {
+          if (!localMap.has(id) && !finalRowJson.has(id)) {
+            if (!effectiveBase || effectiveBase.has(id)) {
+              deleteIds.push(id);
+            }
+          }
+        }
+
+        if (deleteIds.length > 0) {
+          await client.query(`DELETE FROM "${tbl}" WHERE id = ANY($1::text[])`, [deleteIds]);
+        }
+
+        for (let start = 0; start < upsertIds.length; start += UNNEST_BATCH_SIZE) {
+          const end = start + UNNEST_BATCH_SIZE;
+          await client.query(
+            `INSERT INTO "${tbl}" (id, workspace_id, payload, updated_at)
+             SELECT t.id, t.workspace_id, t.payload::jsonb, NOW()
+             FROM UNNEST($1::text[], $2::text[], $3::text[]) AS t(id, workspace_id, payload)
+             ON CONFLICT (id) DO UPDATE SET
+               workspace_id = EXCLUDED.workspace_id,
+               payload = EXCLUDED.payload,
+               updated_at = NOW()`,
+            [
+              upsertIds.slice(start, end),
+              upsertWorkspaceIds.slice(start, end),
+              upsertPayloads.slice(start, end),
+            ]
+          );
+        }
+
+        nextCommittedRowJson.set(key, finalRowJson);
+        nextCommittedCollectionJson.set(key, JSON.stringify(finalRows));
+        if (hasRemoteConflict) {
+          mergedUpdatesForLiveData.set(key, finalRows);
+        }
       }
+
+      if (settingsDirty) {
+        const localVer = this.lastSeenVersions.get("platform_settings") ?? 0;
+        const remoteVer = remoteVersions.get("platform_settings") ?? 0;
+        const hasRemoteSettingsConflict =
+          this.needsRemoteCheckOnNextCommit || remoteVer > localVer;
+
+        let finalSettings = settingsPayload;
+        if (hasRemoteSettingsConflict) {
+          const remotePsRes = await client.query(
+            `SELECT payload FROM "${this.table("platform_settings")}" WHERE id = 'global' LIMIT 1`
+          );
+          const remoteSettings = remotePsRes.rows?.[0]?.payload;
+          finalSettings = mergePlatformSettings(prevSettingsJson, settingsPayload, remoteSettings) as any;
+          mergedUpdatesForLiveData.set("platform_settings", finalSettings);
+        }
+        const finalSettingsJson = JSON.stringify(finalSettings);
+        await client.query(
+          `INSERT INTO "${this.table("platform_settings")}" (id, workspace_id, payload, updated_at)
+           VALUES ('global', NULL, $1::jsonb, NOW())
+           ON CONFLICT (id) DO UPDATE SET
+             payload = EXCLUDED.payload,
+             updated_at = NOW()`,
+          [finalSettingsJson]
+        );
+        nextCommittedCollectionJson.set("platform_settings", finalSettingsJson);
+      }
+
+      const bumpRes = await client.query(
+        `INSERT INTO "kh_sync_state" (collection, version, updated_at)
+         SELECT t.c, 1, NOW()
+         FROM UNNEST($1::text[]) AS t(c)
+         ON CONFLICT (collection) DO UPDATE SET
+           version = "kh_sync_state".version + 1,
+           updated_at = NOW()
+         RETURNING collection, version`,
+        [allDirtyVersionKeys]
+      );
+      for (const row of bumpRes.rows || []) {
+        if (row?.collection) {
+          nextVersions.set(String(row.collection), Number(row.version) || 0);
+        }
+      }
+
       await client.query("COMMIT");
-      this.lastCommittedCollectionJson = nextCommitted;
+      this.lastCommittedCollectionJson = nextCommittedCollectionJson;
+      this.lastCommittedRowJson = nextCommittedRowJson;
+      this.lastSeenVersions = nextVersions;
+      this.needsRemoteCheckOnNextCommit = false;
+
+      // Apply merged remote rows back to in-memory live state when there's no newer pending snapshot.
+      if (!this.pendingSnapshot && mergedUpdatesForLiveData.size > 0) {
+        for (const [col, mergedVal] of mergedUpdatesForLiveData.entries()) {
+          (this.data as any)[col] = mergedVal;
+        }
+      }
     } catch (err) {
-      this.lastCommittedCollectionJson.clear();
+      // Force remote version check on the next commit retry without losing our baseline delete tracking.
+      this.needsRemoteCheckOnNextCommit = true;
       await client.query("ROLLBACK").catch(() => undefined);
       throw err;
     } finally {

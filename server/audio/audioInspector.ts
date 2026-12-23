@@ -1,6 +1,10 @@
 import crypto from "crypto";
 import fs from "fs";
-import { resolveConfinedAudioPath } from "./audioStorage";
+import { resolveConfinedAudioPath, toPrivateAudioObjectKey } from "./audioStorage";
+import { getObjectBuffer, headObject, isObjectStorageConfigured } from "./objectStorageClient";
+
+const MAX_REMOTE_FULL_INSPECT_BYTES = 64 * 1024 * 1024;
+const REMOTE_HEADER_RANGE_BYTES = 65_536;
 
 export type DetectedAudioFormat = "WAV" | "FLAC" | "MP3" | "M4A" | "AAC" | "UNKNOWN";
 
@@ -335,4 +339,116 @@ export function inspectStoredPrivateAudioFile(
       errors: [err?.message || "Unable to read stored master audio file."],
     };
   }
+}
+
+/**
+ * Inspects a private master audio file from Cloudflare R2 / S3-compatible storage
+ * (or local POSIX disk in dev/test) without requiring a permanent local file copy.
+ * - Up to 64 MB: downloads and runs full inspection + SHA-256 verification.
+ * - Over 64 MB: performs HEAD + 64 KB Range header read to validate format, sample rate,
+ *   bit depth, and channels while honestly skipping full-file checksum verification.
+ */
+export async function inspectStoredPrivateAudioFileDurable(
+  storageKey?: string | null,
+  expectedSha256?: string
+): Promise<AudioFileInspectionResult> {
+  if (!storageKey || typeof storageKey !== "string") {
+    return {
+      readable: false,
+      fileExists: false,
+      sizeBytes: 0,
+      actualFormat: "UNKNOWN",
+      lossless: false,
+      warnings: [],
+      errors: ["Master audio file is missing from private workspace storage."],
+    };
+  }
+
+  if (isObjectStorageConfigured()) {
+    let objectKey: string;
+    try {
+      objectKey = toPrivateAudioObjectKey(storageKey);
+    } catch {
+      return {
+        readable: false,
+        fileExists: false,
+        sizeBytes: 0,
+        actualFormat: "UNKNOWN",
+        lossless: false,
+        warnings: [],
+        errors: ["Master audio storage reference is invalid."],
+      };
+    }
+
+    try {
+      const head = await headObject({ key: objectKey });
+      if (head.ok && head.exists) {
+        const sizeBytes = head.sizeBytes ?? 0;
+        if (sizeBytes > MAX_REMOTE_FULL_INSPECT_BYTES) {
+          const headerRes = await getObjectBuffer({
+            key: objectKey,
+            range: `bytes=0-${REMOTE_HEADER_RANGE_BYTES - 1}`,
+          });
+          if (!headerRes.ok || headerRes.buffer.length === 0) {
+            return {
+              readable: false,
+              fileExists: true,
+              sizeBytes,
+              actualFormat: "UNKNOWN",
+              lossless: false,
+              warnings: [],
+              errors: ["Unable to read master audio header range from object storage."],
+            };
+          }
+          const inspected = inspectAudioBuffer(headerRes.buffer);
+          inspected.sizeBytes = sizeBytes;
+          inspected.sha256Matches = undefined;
+          inspected.warnings = [
+            ...inspected.warnings,
+            ...(expectedSha256
+              ? ["Full-file SHA-256 verification skipped for remote master exceeding 64 MB; header format metadata was verified."]
+              : []),
+          ];
+          return inspected;
+        }
+
+        const fullRes = await getObjectBuffer({ key: objectKey });
+        if (!fullRes.ok || fullRes.buffer.length === 0) {
+          return {
+            readable: false,
+            fileExists: true,
+            sizeBytes,
+            actualFormat: "UNKNOWN",
+            lossless: false,
+            warnings: [],
+            errors: [`Unable to download master audio from object storage (HTTP ${fullRes.status}).`],
+          };
+        }
+        return inspectAudioBuffer(fullRes.buffer, expectedSha256);
+      }
+      if (!head.ok && head.status !== 404) {
+        return {
+          readable: false,
+          fileExists: false,
+          sizeBytes: 0,
+          actualFormat: "UNKNOWN",
+          lossless: false,
+          warnings: [],
+          errors: [`Object storage HEAD check failed (HTTP ${head.status}).`],
+        };
+      }
+    } catch (err: any) {
+      return {
+        readable: false,
+        fileExists: false,
+        sizeBytes: 0,
+        actualFormat: "UNKNOWN",
+        lossless: false,
+        warnings: [],
+        errors: [err?.message || "Unable to inspect master audio from object storage."],
+      };
+    }
+  }
+
+  return inspectStoredPrivateAudioFile(storageKey, expectedSha256);
 }

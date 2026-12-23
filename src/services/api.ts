@@ -226,6 +226,48 @@ import type {
   BusinessDocumentTemplate,
   DocumentLifecycle,
 } from "../data/businessDocuments";
+import {
+  AudioCompleteResponse,
+  AudioPresignRequest,
+  AudioPresignResponse,
+  AudioUploadStage,
+  createUploadError,
+  runDirectR2AudioUpload,
+  shouldUseDirectR2AudioUpload,
+  shouldUseDirectR2ForCreateRelease,
+  validateAudioFileForUpload,
+} from "../utils/audioUploadClient";
+
+function invalidateReleaseClientCache(workspaceId: string) {
+  const encodedWs = encodeURIComponent(workspaceId);
+  invalidateClientCache(
+    (key) =>
+      key.includes(`/workspaces/${workspaceId}/`) ||
+      key.includes(`/workspaces/${encodedWs}/`)
+  );
+}
+
+async function readFileAsDataUrlClient(file: Blob, label: string): Promise<string> {
+  if (typeof FileReader !== "undefined") {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (typeof reader.result === "string") resolve(reader.result);
+        else reject(new Error(`Unable to read "${label}"`));
+      };
+      reader.onerror = () => reject(new Error(`Unable to read "${label}"`));
+      reader.readAsDataURL(file);
+    });
+  }
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  const base64 = typeof btoa === "function" ? btoa(binary) : "";
+  const mime = file.type || "application/octet-stream";
+  return `data:${mime};base64,${base64}`;
+}
 
 export interface DocumentDiscographyItemDto {
   id: string;
@@ -626,13 +668,21 @@ export async function apiRequest<T>(endpoint: string, options: RequestInit = {})
         }
       }
       let errorMsg = `HTTP Error ${response.status}`;
+      let errorCode: string | undefined;
+      let fieldErrors: Record<string, string> | undefined;
       try {
         const errJson = await response.json();
-        if (errJson.error) errorMsg = errJson.error;
+        if (errJson?.error) errorMsg = errJson.error;
+        if (errJson?.code) errorCode = errJson.code;
+        if (errJson?.fieldErrors) fieldErrors = errJson.fieldErrors;
       } catch {
         // fallback
       }
-      throw new Error(errorMsg);
+      const err: any = new Error(errorMsg);
+      err.status = response.status;
+      if (errorCode) err.code = errorCode;
+      if (fieldErrors) err.fieldErrors = fieldErrors;
+      throw err;
     }
 
     // Parse response
@@ -1201,7 +1251,7 @@ export const api = {
       });
     },
 
-    createWithAssets: (
+    createWithAssets: async (
       workspaceId: string,
       payload: {
         title: string;
@@ -1230,54 +1280,189 @@ export const api = {
         masterAudioTracks: Array<{
           fileName: string;
           mimeType: string;
-          dataUrl: string;
+          dataUrl?: string;
+          file?: File;
+          fileSizeBytes?: number;
           trackTitle?: string;
           trackNumber?: number;
+          directUpload?: boolean;
         }>;
       },
-      options?: { onProgress?: (percent: number) => void }
+      options?: {
+        onProgress?: (percent: number) => void;
+        onStageChange?: (stage: AudioUploadStage) => void;
+        binaryThresholdBytes?: number;
+        jsonThresholdBytes?: number;
+      }
     ): Promise<{ release: Release; asset: Asset; tracks: any[] }> => {
-      return new Promise((resolve, reject) => {
-        const xhr = new XMLHttpRequest();
-        const url = `/api/workspaces/${encodeURIComponent(workspaceId)}/releases/create-with-assets`;
-        xhr.open("POST", url, true);
-        const token = getStoredToken();
-        if (token) {
-          xhr.setRequestHeader("Authorization", `Bearer ${token}`);
+      const sendCreateWithAssetsPayload = (
+        bodyPayload: any,
+        onXhrProgress?: (percent: number) => void
+      ): Promise<{ release: Release; asset: Asset; tracks: any[] }> => {
+        return new Promise((resolve, reject) => {
+          const xhr = new XMLHttpRequest();
+          const url = `/api/workspaces/${encodeURIComponent(workspaceId)}/releases/create-with-assets`;
+          xhr.open("POST", url, true);
+          const token = getStoredToken();
+          if (token) {
+            xhr.setRequestHeader("Authorization", `Bearer ${token}`);
+          }
+          xhr.setRequestHeader("Content-Type", "application/json");
+
+          xhr.upload.onprogress = (evt) => {
+            if (evt.lengthComputable && onXhrProgress) {
+              onXhrProgress(Math.min(95, Math.round((evt.loaded / evt.total) * 100)));
+            }
+          };
+
+          xhr.onload = () => {
+            let parsed: any = null;
+            try {
+              parsed = xhr.responseText ? JSON.parse(xhr.responseText) : null;
+            } catch {
+              parsed = null;
+            }
+            if (xhr.status === 401) {
+              setStoredToken(null);
+              window.dispatchEvent(new CustomEvent(AUTH_EXPIRED_EVENT));
+            }
+            if (xhr.status >= 200 && xhr.status < 300) {
+              resolve(parsed);
+            } else {
+              const err: any = new Error(parsed?.error || `Failed to create release (HTTP ${xhr.status})`);
+              err.status = xhr.status;
+              err.code = parsed?.code;
+              err.fieldErrors = parsed?.fieldErrors;
+              reject(err);
+            }
+          };
+
+          xhr.onerror = () => reject(new Error("Network error while uploading release audio and artwork"));
+          xhr.send(JSON.stringify(bodyPayload));
+        });
+      };
+
+      const tracks = payload.masterAudioTracks || [];
+      for (const track of tracks) {
+        if (track.file) {
+          const validationErr = validateAudioFileForUpload(track.file);
+          if (validationErr) {
+            options?.onStageChange?.("failed");
+            throw createUploadError(validationErr, { code: "INVALID_AUDIO_FILE", status: 400, retryable: false });
+          }
         }
-        xhr.setRequestHeader("Content-Type", "application/json");
+      }
 
-        xhr.upload.onprogress = (evt) => {
-          if (evt.lengthComputable && options?.onProgress) {
-            options.onProgress(Math.min(95, Math.round((evt.loaded / evt.total) * 100)));
-          }
-        };
+      const filesForThreshold = tracks.map((t) => t.file).filter((f): f is File => Boolean(f));
+      const allTracksHaveFileObjects = tracks.length > 0 && filesForThreshold.length === tracks.length;
+      const estimatedCoverBytes =
+        payload.coverArtwork.mode === "upload"
+          ? Math.ceil((payload.coverArtwork.dataUrl?.length || 0) * 0.75)
+          : 0;
+      const shouldUseDirectR2 =
+        allTracksHaveFileObjects &&
+        shouldUseDirectR2ForCreateRelease({
+          audioFiles: filesForThreshold,
+          coverSizeBytes: estimatedCoverBytes,
+          binaryThresholdBytes: options?.binaryThresholdBytes,
+          jsonThresholdBytes: options?.jsonThresholdBytes,
+        });
 
-        xhr.onload = () => {
-          let parsed: any = null;
-          try {
-            parsed = xhr.responseText ? JSON.parse(xhr.responseText) : null;
-          } catch {
-            parsed = null;
-          }
-          if (xhr.status === 401) {
-            setStoredToken(null);
-            window.dispatchEvent(new CustomEvent(AUTH_EXPIRED_EVENT));
-          }
-          if (xhr.status >= 200 && xhr.status < 300) {
-            options?.onProgress?.(100);
-            resolve(parsed);
-          } else {
-            const err: any = new Error(parsed?.error || `Failed to create release (HTTP ${xhr.status})`);
-            err.code = parsed?.code;
-            err.fieldErrors = parsed?.fieldErrors;
-            reject(err);
-          }
-        };
+      const sendInlineFallback = async () => {
+        options?.onStageChange?.("uploading");
+        const inlineTracks = await Promise.all(
+          tracks.map(async (t, idx) => ({
+            fileName: t.fileName,
+            mimeType: t.mimeType,
+            dataUrl: t.dataUrl || (t.file ? await readFileAsDataUrlClient(t.file, t.fileName || `Track ${idx + 1}`) : ""),
+            trackTitle: t.trackTitle,
+            trackNumber: t.trackNumber ?? idx + 1,
+          }))
+        );
+        const inlineRes = await sendCreateWithAssetsPayload(
+          { ...payload, masterAudioTracks: inlineTracks },
+          (pct) => options?.onProgress?.(pct)
+        );
+        invalidateReleaseClientCache(workspaceId);
+        options?.onStageChange?.("completed");
+        options?.onProgress?.(100);
+        return inlineRes;
+      };
 
-        xhr.onerror = () => reject(new Error("Network error while uploading release audio and artwork"));
-        xhr.send(JSON.stringify(payload));
-      });
+      if (!shouldUseDirectR2) {
+        return sendInlineFallback();
+      }
+
+      options?.onStageChange?.("presigning");
+      options?.onProgress?.(5);
+
+      const directCreatePayload = {
+        ...payload,
+        masterAudioTracks: tracks.map((t, idx) => ({
+          fileName: t.fileName,
+          mimeType: t.mimeType || t.file?.type || "audio/mpeg",
+          fileSizeBytes: t.file!.size,
+          trackTitle: t.trackTitle,
+          trackNumber: t.trackNumber ?? idx + 1,
+          directUpload: true,
+        })),
+      };
+
+      let created: { release: Release; asset: Asset; tracks: any[] };
+      try {
+        created = await sendCreateWithAssetsPayload(directCreatePayload, (pct) => {
+          options?.onProgress?.(Math.min(12, Math.max(5, Math.round(5 + (pct / 100) * 7))));
+        });
+      } catch (err: any) {
+        if (err?.code === "OBJECT_STORAGE_NOT_CONFIGURED") {
+          return sendInlineFallback();
+        }
+        options?.onStageChange?.("failed");
+        throw err;
+      }
+
+      let latestRelease = created.release;
+      try {
+        for (let i = 0; i < tracks.length; i++) {
+          const track = tracks[i];
+          const completed = await runDirectR2AudioUpload({
+            workspaceId,
+            releaseId: created.release.id,
+            file: track.file!,
+            trackTitle: track.trackTitle,
+            trackNumber: track.trackNumber ?? i + 1,
+            mode: "track",
+            finalizeReleaseCreation: i === tracks.length - 1,
+            onStageChange: options?.onStageChange,
+            onProgress: (trackPct) => {
+              const overall = Math.min(99, Math.round(14 + ((i + trackPct / 100) / tracks.length) * 85));
+              options?.onProgress?.(overall);
+            },
+            presign: (wsId, relId, reqBody) => api.releases.presignAudio(wsId, relId, reqBody),
+            complete: (wsId, relId, reqBody) => api.releases.completeAudio(wsId, relId, reqBody),
+          });
+          latestRelease = completed.release;
+        }
+      } catch (uploadErr: any) {
+        await api.releases
+          .delete(workspaceId, created.release.id, "Rolled back after audio upload failure")
+          .catch(() => undefined);
+        invalidateReleaseClientCache(workspaceId);
+        if (uploadErr?.code === "OBJECT_STORAGE_NOT_CONFIGURED") {
+          return sendInlineFallback();
+        }
+        options?.onStageChange?.("failed");
+        throw uploadErr;
+      }
+
+      invalidateReleaseClientCache(workspaceId);
+      options?.onStageChange?.("completed");
+      options?.onProgress?.(100);
+      return {
+        release: latestRelease,
+        asset: created.asset,
+        tracks: latestRelease.tracks || [],
+      };
     },
 
     update: async (workspaceId: string, releaseId: string, updates: Partial<Release> & { requireCoreAssets?: boolean }) => {
@@ -1465,7 +1650,37 @@ export const api = {
         }
       ),
 
-    uploadTrack: (
+    presignAudio: async (
+      workspaceId: string,
+      releaseId: string,
+      payload: AudioPresignRequest
+    ): Promise<AudioPresignResponse> => {
+      return request<AudioPresignResponse>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/releases/${encodeURIComponent(releaseId)}/audio/presign`,
+        {
+          method: "POST",
+          body: JSON.stringify(payload),
+        }
+      );
+    },
+
+    completeAudio: async (
+      workspaceId: string,
+      releaseId: string,
+      payload: { uploadId: string; finalizeReleaseCreation?: boolean }
+    ): Promise<AudioCompleteResponse> => {
+      const res = await request<AudioCompleteResponse>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/releases/${encodeURIComponent(releaseId)}/audio/complete`,
+        {
+          method: "POST",
+          body: JSON.stringify(payload),
+        }
+      );
+      invalidateReleaseClientCache(workspaceId);
+      return res;
+    },
+
+    uploadTrack: async (
       workspaceId: string,
       releaseId: string,
       file: File,
@@ -1474,50 +1689,101 @@ export const api = {
         trackTitle?: string;
         trackNumber?: number;
         onProgress?: (percent: number) => void;
+        onStageChange?: (stage: AudioUploadStage) => void;
+        directUploadThresholdBytes?: number;
       }
     ): Promise<{ asset: Asset; track: any; release: Release }> => {
-      return new Promise((resolve, reject) => {
-        const xhr = new XMLHttpRequest();
-        const url = `/api/workspaces/${encodeURIComponent(workspaceId)}/releases/${encodeURIComponent(releaseId)}/tracks`;
-        xhr.open("POST", url, true);
-        const token = getStoredToken();
-        if (token) {
-          xhr.setRequestHeader("Authorization", `Bearer ${token}`);
+      const validationErr = validateAudioFileForUpload(file);
+      if (validationErr) {
+        options?.onStageChange?.("failed");
+        throw createUploadError(validationErr, { code: "INVALID_AUDIO_FILE", status: 400, retryable: false });
+      }
+
+      const sendLegacyTrackUpload = () =>
+        new Promise<{ asset: Asset; track: any; release: Release }>((resolve, reject) => {
+          options?.onStageChange?.("uploading");
+          const xhr = new XMLHttpRequest();
+          const url = `/api/workspaces/${encodeURIComponent(workspaceId)}/releases/${encodeURIComponent(releaseId)}/tracks`;
+          xhr.open("POST", url, true);
+          const token = getStoredToken();
+          if (token) {
+            xhr.setRequestHeader("Authorization", `Bearer ${token}`);
+          }
+          xhr.setRequestHeader("x-file-name", encodeURIComponent(file.name));
+          if (options?.trackTitle) xhr.setRequestHeader("x-track-title", encodeURIComponent(options.trackTitle));
+          if (options?.trackId) xhr.setRequestHeader("x-track-id", encodeURIComponent(options.trackId));
+          if (options?.trackNumber) xhr.setRequestHeader("x-track-number", String(options.trackNumber));
+          xhr.setRequestHeader("Content-Type", file.type || "application/octet-stream");
+
+          xhr.upload.onprogress = (evt) => {
+            if (evt.lengthComputable && options?.onProgress) {
+              options.onProgress(Math.min(99, Math.round((evt.loaded / evt.total) * 100)));
+            }
+          };
+
+          xhr.onload = () => {
+            let parsed: any = null;
+            try {
+              parsed = xhr.responseText ? JSON.parse(xhr.responseText) : null;
+            } catch {
+              parsed = null;
+            }
+            if (xhr.status === 401) {
+              setStoredToken(null);
+              window.dispatchEvent(new CustomEvent(AUTH_EXPIRED_EVENT));
+            }
+            if (xhr.status >= 200 && xhr.status < 300) {
+              invalidateReleaseClientCache(workspaceId);
+              options?.onStageChange?.("completed");
+              options?.onProgress?.(100);
+              resolve(parsed);
+            } else {
+              options?.onStageChange?.("failed");
+              reject(
+                createUploadError(parsed?.error || `Track upload failed (HTTP ${xhr.status})`, {
+                  code: parsed?.code,
+                  status: xhr.status,
+                })
+              );
+            }
+          };
+
+          xhr.onerror = () => {
+            options?.onStageChange?.("failed");
+            reject(new Error("Network error while uploading track"));
+          };
+          xhr.send(file);
+        });
+
+      if (shouldUseDirectR2AudioUpload(file.size, options?.directUploadThresholdBytes)) {
+        try {
+          const completed = await runDirectR2AudioUpload({
+            workspaceId,
+            releaseId,
+            file,
+            trackId: options?.trackId,
+            trackTitle: options?.trackTitle,
+            trackNumber: options?.trackNumber,
+            mode: "track",
+            onProgress: options?.onProgress,
+            onStageChange: options?.onStageChange,
+            presign: (wsId, relId, reqBody) => api.releases.presignAudio(wsId, relId, reqBody),
+            complete: (wsId, relId, reqBody) => api.releases.completeAudio(wsId, relId, reqBody),
+          });
+          return {
+            asset: completed.asset,
+            track: completed.track || completed.release?.tracks?.[0],
+            release: completed.release,
+          };
+        } catch (err: any) {
+          if (err?.code === "OBJECT_STORAGE_NOT_CONFIGURED") {
+            return sendLegacyTrackUpload();
+          }
+          throw err;
         }
-        xhr.setRequestHeader("x-file-name", encodeURIComponent(file.name));
-        if (options?.trackTitle) xhr.setRequestHeader("x-track-title", encodeURIComponent(options.trackTitle));
-        if (options?.trackId) xhr.setRequestHeader("x-track-id", encodeURIComponent(options.trackId));
-        if (options?.trackNumber) xhr.setRequestHeader("x-track-number", String(options.trackNumber));
-        xhr.setRequestHeader("Content-Type", file.type || "application/octet-stream");
+      }
 
-        xhr.upload.onprogress = (evt) => {
-          if (evt.lengthComputable && options?.onProgress) {
-            options.onProgress(Math.min(99, Math.round((evt.loaded / evt.total) * 100)));
-          }
-        };
-
-        xhr.onload = () => {
-          let parsed: any = null;
-          try {
-            parsed = xhr.responseText ? JSON.parse(xhr.responseText) : null;
-          } catch {
-            parsed = null;
-          }
-          if (xhr.status === 401) {
-            setStoredToken(null);
-            window.dispatchEvent(new CustomEvent(AUTH_EXPIRED_EVENT));
-          }
-          if (xhr.status >= 200 && xhr.status < 300) {
-            options?.onProgress?.(100);
-            resolve(parsed);
-          } else {
-            reject(new Error(parsed?.error || `Track upload failed (HTTP ${xhr.status})`));
-          }
-        };
-
-        xhr.onerror = () => reject(new Error("Network error while uploading track"));
-        xhr.send(file);
-      });
+      return sendLegacyTrackUpload();
     },
 
     updateTrack: async (
@@ -1839,55 +2105,110 @@ export const api = {
       );
     },
 
-    uploadMasterAudio: (
+    uploadMasterAudio: async (
       workspaceId: string,
       releaseId: string,
       file: File,
-      onProgress?: (percent: number) => void
+      onProgressOrOptions?:
+        | ((percent: number) => void)
+        | {
+            onProgress?: (percent: number) => void;
+            onStageChange?: (stage: AudioUploadStage) => void;
+            directUploadThresholdBytes?: number;
+          }
     ): Promise<{ asset: Asset; release: Release; supersededAssetId?: string }> => {
-      return new Promise((resolve, reject) => {
-        const xhr = new XMLHttpRequest();
-        const url = `/api/workspaces/${encodeURIComponent(workspaceId)}/releases/${encodeURIComponent(releaseId)}/audio`;
-        xhr.open("POST", url, true);
-        const token = getStoredToken();
-        if (token) {
-          xhr.setRequestHeader("Authorization", `Bearer ${token}`);
+      const opts =
+        typeof onProgressOrOptions === "function"
+          ? { onProgress: onProgressOrOptions }
+          : onProgressOrOptions || {};
+
+      const validationErr = validateAudioFileForUpload(file);
+      if (validationErr) {
+        opts.onStageChange?.("failed");
+        throw createUploadError(validationErr, { code: "INVALID_AUDIO_FILE", status: 400, retryable: false });
+      }
+
+      const sendLegacyMasterUpload = () =>
+        new Promise<{ asset: Asset; release: Release; supersededAssetId?: string }>((resolve, reject) => {
+          opts.onStageChange?.("uploading");
+          const xhr = new XMLHttpRequest();
+          const url = `/api/workspaces/${encodeURIComponent(workspaceId)}/releases/${encodeURIComponent(releaseId)}/audio`;
+          xhr.open("POST", url, true);
+          const token = getStoredToken();
+          if (token) {
+            xhr.setRequestHeader("Authorization", `Bearer ${token}`);
+          }
+          xhr.setRequestHeader("x-file-name", encodeURIComponent(file.name));
+          xhr.setRequestHeader("Content-Type", file.type || "application/octet-stream");
+
+          xhr.upload.onprogress = (evt) => {
+            if (evt.lengthComputable && opts.onProgress) {
+              const pct = Math.min(99, Math.round((evt.loaded / evt.total) * 100));
+              opts.onProgress(pct);
+            }
+          };
+
+          xhr.onload = () => {
+            let parsed: any = null;
+            try {
+              parsed = xhr.responseText ? JSON.parse(xhr.responseText) : null;
+            } catch {
+              parsed = null;
+            }
+            if (xhr.status === 401) {
+              setStoredToken(null);
+              window.dispatchEvent(new CustomEvent(AUTH_EXPIRED_EVENT));
+            }
+            if (xhr.status >= 200 && xhr.status < 300) {
+              invalidateReleaseClientCache(workspaceId);
+              opts.onStageChange?.("completed");
+              opts.onProgress?.(100);
+              resolve(parsed);
+            } else {
+              opts.onStageChange?.("failed");
+              reject(
+                createUploadError(parsed?.error || `Audio upload failed (HTTP ${xhr.status})`, {
+                  code: parsed?.code,
+                  status: xhr.status,
+                })
+              );
+            }
+          };
+
+          xhr.onerror = () => {
+            opts.onStageChange?.("failed");
+            reject(new Error("Network error while uploading master audio"));
+          };
+
+          xhr.send(file);
+        });
+
+      if (shouldUseDirectR2AudioUpload(file.size, opts.directUploadThresholdBytes)) {
+        try {
+          const completed = await runDirectR2AudioUpload({
+            workspaceId,
+            releaseId,
+            file,
+            mode: "master",
+            onProgress: opts.onProgress,
+            onStageChange: opts.onStageChange,
+            presign: (wsId, relId, reqBody) => api.releases.presignAudio(wsId, relId, reqBody),
+            complete: (wsId, relId, reqBody) => api.releases.completeAudio(wsId, relId, reqBody),
+          });
+          return {
+            asset: completed.asset,
+            release: completed.release,
+            supersededAssetId: completed.supersededAssetId,
+          };
+        } catch (err: any) {
+          if (err?.code === "OBJECT_STORAGE_NOT_CONFIGURED") {
+            return sendLegacyMasterUpload();
+          }
+          throw err;
         }
-        xhr.setRequestHeader("x-file-name", encodeURIComponent(file.name));
-        xhr.setRequestHeader("Content-Type", file.type || "application/octet-stream");
+      }
 
-        xhr.upload.onprogress = (evt) => {
-          if (evt.lengthComputable && onProgress) {
-            const pct = Math.min(99, Math.round((evt.loaded / evt.total) * 100));
-            onProgress(pct);
-          }
-        };
-
-        xhr.onload = () => {
-          let parsed: any = null;
-          try {
-            parsed = xhr.responseText ? JSON.parse(xhr.responseText) : null;
-          } catch {
-            parsed = null;
-          }
-          if (xhr.status === 401) {
-            setStoredToken(null);
-            window.dispatchEvent(new CustomEvent(AUTH_EXPIRED_EVENT));
-          }
-          if (xhr.status >= 200 && xhr.status < 300) {
-            onProgress?.(100);
-            resolve(parsed);
-          } else {
-            reject(new Error(parsed?.error || `Audio upload failed (HTTP ${xhr.status})`));
-          }
-        };
-
-        xhr.onerror = () => {
-          reject(new Error("Network error while uploading master audio"));
-        };
-
-        xhr.send(file);
-      });
+      return sendLegacyMasterUpload();
     },
 
     removeMasterAudio: async (workspaceId: string, releaseId: string) => {

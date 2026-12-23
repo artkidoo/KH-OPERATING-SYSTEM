@@ -183,18 +183,22 @@ export function validateProductionConfig(env: NodeJS.ProcessEnv = process.env): 
     errors.push("FLW_SECRET_KEY is configured without FLW_SECRET_HASH; Flutterwave webhook verification would fail.");
   }
 
-  const storageDriver = (env.KEEDOHUB_OBJECT_STORAGE_DRIVER || "").trim().toLowerCase();
+  const storageDriverRaw = (env.KEEDOHUB_OBJECT_STORAGE_DRIVER || "").trim().toLowerCase();
+  const isRemoteStorageDriver =
+    storageDriverRaw === "s3_compatible" ||
+    storageDriverRaw === "r2" ||
+    storageDriverRaw === "cloudflare_r2";
   const s3Endpoint = (env.OBJECT_STORAGE_ENDPOINT || "").trim();
   const s3Bucket = (env.OBJECT_STORAGE_BUCKET || "").trim();
   const s3Key = (env.OBJECT_STORAGE_ACCESS_KEY_ID || "").trim();
   const s3Secret = (env.OBJECT_STORAGE_SECRET_ACCESS_KEY || "").trim();
   const objectStorageConfigured =
-    storageDriver === "s3_compatible" && Boolean(s3Endpoint && s3Bucket && s3Key && s3Secret);
-  if (isProd && storageDriver === "s3_compatible" && !objectStorageConfigured) {
+    isRemoteStorageDriver && Boolean(s3Endpoint && s3Bucket && s3Key && s3Secret);
+  if (isProd && isRemoteStorageDriver && !objectStorageConfigured) {
     errors.push(
-      "KEEDOHUB_OBJECT_STORAGE_DRIVER=s3_compatible requires OBJECT_STORAGE_ENDPOINT, OBJECT_STORAGE_BUCKET, OBJECT_STORAGE_ACCESS_KEY_ID, and OBJECT_STORAGE_SECRET_ACCESS_KEY."
+      "KEEDOHUB_OBJECT_STORAGE_DRIVER=s3_compatible (or r2) requires OBJECT_STORAGE_ENDPOINT, OBJECT_STORAGE_BUCKET, OBJECT_STORAGE_ACCESS_KEY_ID, and OBJECT_STORAGE_SECRET_ACCESS_KEY."
     );
-  } else if (isProd && storageDriver !== "s3_compatible") {
+  } else if (isProd && !isRemoteStorageDriver) {
     warnings.push(
       "KEEDOHUB_OBJECT_STORAGE_DRIVER is not set to s3_compatible; local disk media storage is unsuitable for ephemeral or multi-instance production deployments."
     );
@@ -216,8 +220,8 @@ export function validateProductionConfig(env: NodeJS.ProcessEnv = process.env): 
   if (isProd && !paystackSecret && !flwSecret) {
     warnings.push("No payment gateway secret keys (PAYSTACK_SECRET_KEY / FLW_SECRET_KEY) configured; self-serve billing checkout will return 503.");
   }
-  if (isProd && !privateAudioDirConfigured) {
-    warnings.push("KEEDOHUB_PRIVATE_AUDIO_DIR is unset; defaulting to ./storage/private_audio (mount persistent disk in production).");
+  if (isProd && !privateAudioDirConfigured && !objectStorageConfigured) {
+    warnings.push("KEEDOHUB_PRIVATE_AUDIO_DIR is unset; defaulting to ./storage/private_audio (mount persistent disk or configure Cloudflare R2 / S3 object storage in production).");
   }
 
   const hasMusicCreds = Boolean(
