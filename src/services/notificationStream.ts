@@ -59,7 +59,12 @@ export function subscribeToNotificationStream({
     const lines = rawBlock.split(/\r?\n/);
     for (const line of lines) {
       if (!line || line.startsWith(":")) continue;
-      if (line.startsWith("event:")) {
+      if (line.startsWith("retry:")) {
+        const parsedRetry = Number(line.slice(6).trim());
+        if (Number.isFinite(parsedRetry) && parsedRetry >= MIN_RETRY_MS) {
+          retryDelay = Math.min(15000, Math.round(parsedRetry));
+        }
+      } else if (line.startsWith("event:")) {
         eventName = line.slice(6).trim();
       } else if (line.startsWith("data:")) {
         hasData = true;

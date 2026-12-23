@@ -8,7 +8,11 @@ dotenv.config();
 
 const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
+const SERVERLESS_FLUSH_TIMEOUT_MS = 20_000;
+const COLD_START_FRESHNESS_MS = 500;
+
 let cachedAppPromise: Promise<Express> | null = null;
+let lastColdStartCompletedAt = 0;
 
 function validateStartupConfig(): void {
   const isProduction = (process.env.NODE_ENV || "").toLowerCase().trim() === "production";
@@ -50,9 +54,16 @@ function createServerlessPersistenceMiddleware() {
   return async (req: Request, res: Response, next: NextFunction) => {
     const isHealthEndpoint = isPathMatch(req, "/api/health");
     const isReadyEndpoint = isPathMatch(req, "/api/ready");
+    const isMutating = MUTATING_METHODS.has(req.method.toUpperCase());
 
     // Keep /api/health a pure, lightweight liveness check without Postgres sync queries.
-    if (!isHealthEndpoint) {
+    // Skip redundant sync query for non-mutating requests immediately following a cold-start load.
+    const justColdStarted =
+      !isMutating &&
+      lastColdStartCompletedAt > 0 &&
+      Date.now() - lastColdStartCompletedAt < COLD_START_FRESHNESS_MS;
+
+    if (!isHealthEndpoint && !justColdStarted) {
       try {
         await db.syncFromStoreIfStale();
       } catch (err: any) {
@@ -68,7 +79,7 @@ function createServerlessPersistenceMiddleware() {
       }
     }
 
-    if (MUTATING_METHODS.has(req.method.toUpperCase())) {
+    if (isMutating) {
       const originalEnd = res.end.bind(res);
       let flushDone = false;
 
@@ -86,11 +97,37 @@ function createServerlessPersistenceMiddleware() {
           return finishResponse();
         }
 
+        let settled = false;
+        const flushTimer = setTimeout(() => {
+          if (settled) return;
+          settled = true;
+          console.error("[Keedohub Serverless] Persistence flush timed out");
+          if (!res.headersSent) {
+            res.statusCode = 503;
+            res.setHeader("Content-Type", "application/json; charset=utf-8");
+            return originalEnd(
+              JSON.stringify({
+                error: "Database write timed out; please retry safely.",
+                code: "PERSISTENCE_WRITE_TIMEOUT",
+                requestId: (req as Request & { requestId?: string }).requestId,
+              })
+            );
+          }
+          return finishResponse();
+        }, SERVERLESS_FLUSH_TIMEOUT_MS);
+        flushTimer.unref?.();
+
         db.flushPersistence()
           .then(() => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(flushTimer);
             finishResponse();
           })
           .catch((err: any) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(flushTimer);
             console.error("[Keedohub Serverless] Persistence flush failed:", err?.message || err);
             if (!res.headersSent) {
               res.statusCode = 503;
@@ -121,15 +158,36 @@ function createServerlessPersistenceMiddleware() {
  */
 export async function getServerlessApp(): Promise<Express> {
   if (!cachedAppPromise) {
+    const initStartedAt = Date.now();
     cachedAppPromise = (async () => {
       validateStartupConfig();
       await db.initialize();
-      return createApiApp({
+      lastColdStartCompletedAt = Date.now();
+      const app = createApiApp({
         preApiMiddleware: createServerlessPersistenceMiddleware(),
       });
+      console.log(
+        JSON.stringify({
+          level: "info",
+          type: "serverless_init",
+          ok: true,
+          durationMs: Date.now() - initStartedAt,
+        })
+      );
+      return app;
     })().catch((err) => {
+      console.error(
+        JSON.stringify({
+          level: "error",
+          type: "serverless_init",
+          ok: false,
+          durationMs: Date.now() - initStartedAt,
+          errorName: err?.name || "InitError",
+        })
+      );
       // Clear cached rejection so transient DB cold-start errors can recover on retry.
       cachedAppPromise = null;
+      lastColdStartCompletedAt = 0;
       throw err;
     });
   }
@@ -141,6 +199,7 @@ export async function getServerlessApp(): Promise<Express> {
  */
 export function resetServerlessAppCache(): void {
   cachedAppPromise = null;
+  lastColdStartCompletedAt = 0;
 }
 
 /**

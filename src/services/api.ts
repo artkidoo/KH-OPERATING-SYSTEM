@@ -1295,6 +1295,11 @@ export const api = {
         jsonThresholdBytes?: number;
       }
     ): Promise<{ release: Release; asset: Asset; tracks: any[] }> => {
+      const idempotencyKey = `relreq_${
+        typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+          ? crypto.randomUUID().replace(/-/g, "")
+          : `${Date.now()}_${Math.random().toString(36).slice(2, 12)}`
+      }`;
       const sendCreateWithAssetsPayload = (
         bodyPayload: any,
         onXhrProgress?: (percent: number) => void
@@ -1308,6 +1313,7 @@ export const api = {
             xhr.setRequestHeader("Authorization", `Bearer ${token}`);
           }
           xhr.setRequestHeader("Content-Type", "application/json");
+          xhr.setRequestHeader("Idempotency-Key", idempotencyKey);
 
           xhr.upload.onprogress = (evt) => {
             if (evt.lengthComputable && onXhrProgress) {

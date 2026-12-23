@@ -109,6 +109,20 @@ function buildFallbackDeliverables(serviceId: string, serviceName?: string, jobI
  * - Preserves all legitimate existing user/workspace records (never deletes production rows).
  * - Idempotent: running twice produces `changed: false` and identical state.
  */
+function stableJsonStringify(value: unknown): string {
+  if (value === null || typeof value !== "object") {
+    return JSON.stringify(value);
+  }
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => (item === undefined ? "null" : stableJsonStringify(item))).join(",")}]`;
+  }
+  const obj = value as Record<string, unknown>;
+  const keys = Object.keys(obj)
+    .filter((k) => obj[k] !== undefined)
+    .sort();
+  return `{${keys.map((k) => `${JSON.stringify(k)}:${stableJsonStringify(obj[k])}`).join(",")}}`;
+}
+
 export function runDomainMigrations(data: DatabaseSchema): MigrationReport {
   const appliedSteps: string[] = [];
   const stats = {
@@ -1245,8 +1259,8 @@ export function runDomainMigrations(data: DatabaseSchema): MigrationReport {
     v15Touched = true;
   } else {
     const normalizedHomepage = normalizeHomepageExperienceState(existingHomepage);
-    const beforeStr = JSON.stringify(existingHomepage);
-    const afterStr = JSON.stringify(normalizedHomepage);
+    const beforeStr = stableJsonStringify(existingHomepage);
+    const afterStr = stableJsonStringify(normalizedHomepage);
     if (beforeStr !== afterStr) {
       (data.platform_settings as any).homepageExperience = normalizedHomepage;
       v15Touched = true;

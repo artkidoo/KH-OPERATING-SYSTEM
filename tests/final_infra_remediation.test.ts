@@ -78,12 +78,19 @@ function createMockPgPool() {
       q === "BEGIN" ||
       q === "COMMIT" ||
       q === "ROLLBACK" ||
+      q.startsWith("SET LOCAL ") ||
       q.startsWith("SELECT pg_advisory_xact_lock") ||
       q.startsWith("CREATE ") ||
       q.startsWith("ALTER TABLE") ||
       q.startsWith("DROP POLICY")
     ) {
       return { rows: [], rowCount: 0 };
+    }
+
+    if (q.startsWith('SELECT version FROM "kh_sync_state" WHERE collection = $1')) {
+      const col = String(params[0] ?? "");
+      const ver = syncState.get(col);
+      return ver !== undefined ? { rows: [{ version: String(ver) }], rowCount: 1 } : { rows: [], rowCount: 0 };
     }
 
     if (q.startsWith('SELECT collection, version FROM "kh_sync_state"')) {
@@ -95,6 +102,12 @@ function createMockPgPool() {
     }
 
     if (q.startsWith('INSERT INTO "kh_sync_state"')) {
+      if (!Array.isArray(params[0])) {
+        const col = String(params[0] ?? "");
+        const ver = Math.max(syncState.get(col) ?? 0, Number(params[1]) || 1);
+        syncState.set(col, ver);
+        return { rows: [{ collection: col, version: String(ver) }], rowCount: 1 };
+      }
       const cols: string[] = params[0] || [];
       const rows = cols.map((col) => {
         const next = (syncState.get(col) ?? 0) + 1;

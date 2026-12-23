@@ -79,7 +79,7 @@ function createInMemoryPgBackend() {
       const sql = text.trim();
       queryLog.push(sql.split("\n")[0]);
 
-      if (sql === "BEGIN" || sql === "COMMIT" || sql === "ROLLBACK") {
+      if (sql === "BEGIN" || sql === "COMMIT" || sql === "ROLLBACK" || sql.startsWith("SET LOCAL ")) {
         return { rows: [] };
       }
       if (sql.startsWith("SELECT pg_advisory_xact_lock")) {
@@ -90,6 +90,13 @@ function createInMemoryPgBackend() {
       }
       if (sql.startsWith("CREATE TABLE") || sql.startsWith("CREATE INDEX") || sql.startsWith("CREATE OR REPLACE FUNCTION") || sql.startsWith("ALTER TABLE") || sql.startsWith("DROP POLICY") || sql.startsWith("CREATE POLICY")) {
         return { rows: [] };
+      }
+
+      // kh_sync_state SELECT single sentinel
+      if (/^SELECT version FROM "kh_sync_state" WHERE collection = \$1/i.test(sql)) {
+        const col = String(values?.[0] ?? "");
+        const ver = syncState.get(col);
+        return { rows: ver !== undefined ? [{ version: ver }] : [] };
       }
 
       // kh_sync_state SELECT all
@@ -110,8 +117,14 @@ function createInMemoryPgBackend() {
         return { rows };
       }
 
-      // kh_sync_state bump
+      // kh_sync_state bump or single-row sentinel upsert
       if (/INSERT INTO "kh_sync_state"/i.test(sql)) {
+        if (!Array.isArray(values?.[0])) {
+          const col = String(values?.[0] ?? "");
+          const ver = Math.max(syncState.get(col) || 0, Number(values?.[1]) || 1);
+          syncState.set(col, ver);
+          return { rows: [{ collection: col, version: ver }] };
+        }
         const cols: string[] = values?.[0] || [];
         const rows = cols.map((c) => {
           const next = (syncState.get(c) || 0) + 1;

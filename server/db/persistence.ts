@@ -537,6 +537,8 @@ export class JsonStore implements DatabaseStore {
 const PG_ADVISORY_LOCK_SCHEMA = 78421001;
 const PG_ADVISORY_LOCK_COMMIT = 78421002;
 const UNNEST_BATCH_SIZE = 2000;
+export const KH_SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION_KEY = "__kh_schema_version__";
 
 export function buildPgPoolConfig(
   databaseUrl: string,
@@ -546,6 +548,7 @@ export function buildPgPoolConfig(
   const maxEnv = Number(env.PG_POOL_MAX);
   const connTimeoutEnv = Number(env.PG_CONNECTION_TIMEOUT_MS);
   const stmtTimeoutEnv = Number(env.PG_STATEMENT_TIMEOUT_MS);
+  const queryTimeoutEnv = Number(env.PG_QUERY_TIMEOUT_MS);
 
   const max =
     Number.isInteger(maxEnv) && maxEnv >= 1 && maxEnv <= 50
@@ -562,6 +565,13 @@ export function buildPgPoolConfig(
   const statementTimeout =
     Number.isInteger(stmtTimeoutEnv) && stmtTimeoutEnv >= 1000 && stmtTimeoutEnv <= 120_000
       ? stmtTimeoutEnv
+      : serverless
+      ? 30_000
+      : undefined;
+
+  const queryTimeout =
+    Number.isInteger(queryTimeoutEnv) && queryTimeoutEnv >= 1000 && queryTimeoutEnv <= 120_000
+      ? queryTimeoutEnv
       : serverless
       ? 30_000
       : undefined;
@@ -585,6 +595,7 @@ export function buildPgPoolConfig(
     connectionTimeoutMillis,
     allowExitOnIdle: serverless,
     ...(statementTimeout ? { statement_timeout: statementTimeout } : {}),
+    ...(queryTimeout ? { query_timeout: queryTimeout } : {}),
     ...(ssl ? { ssl } : {}),
   };
 }
@@ -700,6 +711,15 @@ export class PostgresStore implements DatabaseStore {
   private lastSeenVersions = new Map<string, number>();
   private needsRemoteCheckOnNextCommit = false;
   private syncInFlight: Promise<boolean> | null = null;
+  private initPromise: Promise<void> | null = null;
+  private initialized = false;
+  private loadConcurrency: number;
+  private lastInitMetrics: {
+    ensureSchemaMs: number;
+    loadAllMs: number;
+    schemaSkipped: boolean;
+    totalMs: number;
+  } | null = null;
 
   constructor(databaseUrl: string, poolOverride?: Pool, env: NodeJS.ProcessEnv = process.env) {
     if (!databaseUrl && !poolOverride) {
@@ -707,8 +727,19 @@ export class PostgresStore implements DatabaseStore {
         "DATABASE_URL is required when DB_ENGINE=postgres. Refusing to run with unpersisted data."
       );
     }
-    this.pool = poolOverride || new Pool(buildPgPoolConfig(databaseUrl, env));
+    const poolConfig = buildPgPoolConfig(databaseUrl, env);
+    this.loadConcurrency = Math.max(1, Math.min(Number(poolConfig.max) || 3, isServerlessRuntime(env) ? 3 : 4));
+    this.pool = poolOverride || new Pool(poolConfig);
+    if (typeof (this.pool as any)?.on === "function") {
+      this.pool.on("error", (err) => {
+        console.warn("[DB] PostgreSQL idle client error:", err?.name || "PoolError");
+      });
+    }
     this.data = createEmptyDatabase();
+  }
+
+  public getLastInitMetrics() {
+    return this.lastInitMetrics;
   }
 
   private table(collection: string): string {
@@ -716,18 +747,80 @@ export class PostgresStore implements DatabaseStore {
   }
 
   async initialize(): Promise<void> {
-    await this.ensureSchema();
-    const loaded = await this.loadAll();
-    this.data = sanitizeDatabase(loaded);
+    if (this.initialized) return;
+    if (!this.initPromise) {
+      const startedAt = Date.now();
+      this.initPromise = (async () => {
+        const schemaStart = Date.now();
+        const schemaSkipped = await this.ensureSchema();
+        const ensureSchemaMs = Date.now() - schemaStart;
+
+        const loadStart = Date.now();
+        const loaded = await this.loadAll();
+        const loadAllMs = Date.now() - loadStart;
+
+        this.data = sanitizeDatabase(loaded);
+        this.initialized = true;
+        this.lastInitMetrics = {
+          ensureSchemaMs,
+          loadAllMs,
+          schemaSkipped,
+          totalMs: Date.now() - startedAt,
+        };
+      })().catch((err) => {
+        // Clear cached rejection so transient Neon/pool errors can recover on retry.
+        this.initPromise = null;
+        this.initialized = false;
+        throw err;
+      });
+    }
+    return this.initPromise;
   }
 
-  private async ensureSchema(): Promise<void> {
+  private async readSchemaVersion(client: { query: (sql: string, params?: any[]) => Promise<any> }): Promise<number> {
+    try {
+      const res = await client.query(
+        `SELECT version FROM "kh_sync_state" WHERE collection = $1 LIMIT 1`,
+        [SCHEMA_VERSION_KEY]
+      );
+      const raw = res?.rows?.[0]?.version;
+      const parsed = Number(raw);
+      return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+    } catch (err: any) {
+      // 42P01 = undefined_table (fresh database before initial bootstrap)
+      if (err?.code === "42P01") return 0;
+      const msg = String(err?.message || "");
+      if (/does not exist/i.test(msg)) return 0;
+      throw err;
+    }
+  }
+
+  private async ensureSchema(): Promise<boolean> {
+    // Fast path: check schema sentinel without acquiring any advisory lock or running DDL.
+    const fastClient = await this.pool.connect();
+    try {
+      const currentVersion = await this.readSchemaVersion(fastClient);
+      if (currentVersion >= KH_SCHEMA_VERSION) {
+        return true;
+      }
+    } finally {
+      fastClient.release();
+    }
+
     const client = await this.pool.connect();
     try {
       await client.query("BEGIN");
+      await client.query("SET LOCAL lock_timeout = '10s'");
       // Transaction-scoped advisory lock prevents concurrent cold-start DDL races
       // and is compatible with Neon PgBouncer transaction pooling.
       await client.query("SELECT pg_advisory_xact_lock($1)", [PG_ADVISORY_LOCK_SCHEMA]);
+
+      // Double-check after acquiring the lock so queued concurrent instances skip redundant DDL.
+      const lockedVersion = await this.readSchemaVersion(client);
+      if (lockedVersion >= KH_SCHEMA_VERSION) {
+        await client.query("COMMIT");
+        return true;
+      }
 
       await client.query(
         `CREATE TABLE IF NOT EXISTS "kh_sync_state" (
@@ -788,7 +881,17 @@ export class PostgresStore implements DatabaseStore {
         );
       }
 
+      await client.query(
+        `INSERT INTO "kh_sync_state" (collection, version, updated_at)
+         VALUES ($1, $2, NOW())
+         ON CONFLICT (collection) DO UPDATE SET
+           version = GREATEST("kh_sync_state".version, EXCLUDED.version),
+           updated_at = NOW()`,
+        [SCHEMA_VERSION_KEY, KH_SCHEMA_VERSION]
+      );
+
       await client.query("COMMIT");
+      return false;
     } catch (err) {
       await client.query("ROLLBACK").catch(() => undefined);
       throw err;
@@ -799,26 +902,29 @@ export class PostgresStore implements DatabaseStore {
 
   private async loadAll(): Promise<DatabaseSchema> {
     const data: DatabaseSchema = createEmptyDatabase();
-    const client = await this.pool.connect();
     const committed = new Map<string, string>();
     const committedRows = new Map<ArrayCollectionKey, Map<string, string>>();
     const versions = new Map<string, number>();
-    try {
-      const verRes = await client
-        .query(`SELECT collection, version FROM "kh_sync_state"`)
-        .catch(() => ({ rows: [] as any[] }));
+
+    const queryFn =
+      typeof (this.pool as any)?.query === "function"
+        ? (sql: string) => this.pool.query(sql)
+        : null;
+
+    if (queryFn) {
+      const verRes = await queryFn(`SELECT collection, version FROM "kh_sync_state"`).catch(
+        () => ({ rows: [] as any[] })
+      );
       for (const row of verRes.rows || []) {
-        if (row?.collection) {
-          versions.set(String(row.collection), Number(row.version) || 0);
+        const col = String(row?.collection || "");
+        if (col && col !== SCHEMA_VERSION_KEY) {
+          versions.set(col, Number(row.version) || 0);
         }
       }
 
-      for (const key of ARRAY_COLLECTIONS) {
-        const res = await client.query(
-          `SELECT id, workspace_id, payload FROM "${this.table(key)}"`
-        );
-        const rows = (res.rows || []).map((r) => normalizeRowForComparison(key, r.payload));
-        (data as any)[key] = rows;
+      const loadCollection = async (key: ArrayCollectionKey) => {
+        const res = await queryFn(`SELECT id, workspace_id, payload FROM "${this.table(key)}"`);
+        const rows = (res.rows || []).map((r: any) => normalizeRowForComparison(key, r.payload));
         const rowMap = new Map<string, string>();
         for (const r of rows) {
           if (!r || typeof r !== "object") continue;
@@ -828,11 +934,21 @@ export class PostgresStore implements DatabaseStore {
             // Skip malformed row without stable PK
           }
         }
-        committedRows.set(key, rowMap);
-        committed.set(key, JSON.stringify(rows));
+        return { key, rows, rowMap };
+      };
+
+      const step = Math.max(1, this.loadConcurrency);
+      for (let i = 0; i < ARRAY_COLLECTIONS.length; i += step) {
+        const batch = ARRAY_COLLECTIONS.slice(i, i + step);
+        const results = await Promise.all(batch.map((key) => loadCollection(key)));
+        for (const { key, rows, rowMap } of results) {
+          (data as any)[key] = rows;
+          committedRows.set(key, rowMap);
+          committed.set(key, JSON.stringify(rows));
+        }
       }
 
-      const ps = await client.query(
+      const ps = await queryFn(
         `SELECT id, workspace_id, payload FROM "${this.table("platform_settings")}" ORDER BY created_at DESC LIMIT 1`
       );
       if (ps.rows && ps.rows.length > 0 && ps.rows[0]?.payload) {
@@ -841,15 +957,57 @@ export class PostgresStore implements DatabaseStore {
       } else {
         committed.set("platform_settings", JSON.stringify(data.platform_settings));
       }
+    } else {
+      const client = await this.pool.connect();
+      try {
+        const verRes = await client
+          .query(`SELECT collection, version FROM "kh_sync_state"`)
+          .catch(() => ({ rows: [] as any[] }));
+        for (const row of verRes.rows || []) {
+          const col = String(row?.collection || "");
+          if (col && col !== SCHEMA_VERSION_KEY) {
+            versions.set(col, Number(row.version) || 0);
+          }
+        }
 
-      this.lastCommittedCollectionJson = committed;
-      this.lastCommittedRowJson = committedRows;
-      this.lastSeenVersions = versions;
-      this.needsRemoteCheckOnNextCommit = false;
-      return data;
-    } finally {
-      client.release();
+        for (const key of ARRAY_COLLECTIONS) {
+          const res = await client.query(
+            `SELECT id, workspace_id, payload FROM "${this.table(key)}"`
+          );
+          const rows = (res.rows || []).map((r) => normalizeRowForComparison(key, r.payload));
+          (data as any)[key] = rows;
+          const rowMap = new Map<string, string>();
+          for (const r of rows) {
+            if (!r || typeof r !== "object") continue;
+            try {
+              rowMap.set(getRowPrimaryKey(key, r), stableStringify(r));
+            } catch {
+              // Skip malformed row without stable PK
+            }
+          }
+          committedRows.set(key, rowMap);
+          committed.set(key, JSON.stringify(rows));
+        }
+
+        const ps = await client.query(
+          `SELECT id, workspace_id, payload FROM "${this.table("platform_settings")}" ORDER BY created_at DESC LIMIT 1`
+        );
+        if (ps.rows && ps.rows.length > 0 && ps.rows[0]?.payload) {
+          data.platform_settings = ps.rows[0].payload;
+          committed.set("platform_settings", JSON.stringify(ps.rows[0].payload));
+        } else {
+          committed.set("platform_settings", JSON.stringify(data.platform_settings));
+        }
+      } finally {
+        client.release();
+      }
     }
+
+    this.lastCommittedCollectionJson = committed;
+    this.lastCommittedRowJson = committedRows;
+    this.lastSeenVersions = versions;
+    this.needsRemoteCheckOnNextCommit = false;
+    return data;
   }
 
   /**
@@ -877,7 +1035,7 @@ export class PostgresStore implements DatabaseStore {
     for (const row of verRes.rows || []) {
       const col = String(row?.collection || "");
       const ver = Number(row?.version) || 0;
-      if (!col) continue;
+      if (!col || col === SCHEMA_VERSION_KEY) continue;
       remoteVersions.set(col, ver);
       const localVer = this.lastSeenVersions.get(col) ?? 0;
       if (ver > localVer) {
@@ -1027,6 +1185,7 @@ export class PostgresStore implements DatabaseStore {
 
     try {
       await client.query("BEGIN");
+      await client.query("SET LOCAL lock_timeout = '10s'");
       // Transaction-scoped lock serializes concurrent serverless commits without
       // breaking Neon PgBouncer transaction pooling.
       await client.query("SELECT pg_advisory_xact_lock($1)", [PG_ADVISORY_LOCK_COMMIT]);

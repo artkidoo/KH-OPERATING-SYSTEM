@@ -3249,6 +3249,8 @@ function getSessionTtlMs(): number {
 
 export class Database {
   private data: DatabaseSchema;
+  private initPromise: Promise<void> | null = null;
+  private initializedStore: ReturnType<typeof getDatabaseStore> | null = null;
 
   constructor() {
     this.data = createEmptyDatabase();
@@ -3272,53 +3274,93 @@ export class Database {
 
   /**
    * Async bootstrap required for the PostgreSQL engine and startup configuration.
-   * The server calls this before it begins accepting requests.
-   * Production or explicit DB_ENGINE=postgres MUST fail fast if unreachable.
+   * Deduplicates concurrent callers per active store instance and clears rejected
+   * promises so transient DB cold-start errors recover cleanly on retry.
    */
   public async initialize(): Promise<void> {
     resolvePersistenceConfig();
     const store = getDatabaseStore();
-    if (store.kind === "postgres") {
-      console.log(`[DB] Initializing PostgreSQL store (${store.label})…`);
-      await store.initialize();
-      this.data = store.load();
+    if (this.initializedStore === store && this.initPromise) {
+      return this.initPromise;
+    }
+
+    const totalStart = Date.now();
+    this.initializedStore = store;
+    const currentPromise = (async () => {
+      if (store.kind === "postgres") {
+        console.log(`[DB] Initializing PostgreSQL store (${store.label})…`);
+        await store.initialize();
+        this.data = store.load();
+        console.log(
+          `[DB] PostgreSQL store ready — ${this.data.users.length} user(s), ${this.data.workspaces.length} workspace(s).`
+        );
+      } else {
+        store.initializeSync?.();
+        this.data = store.load();
+        console.warn(`[DB] Active store: ${store.label}.`);
+      }
+
+      const queueHook = (entry: {
+        kind: "private_audio" | "cover" | "campaign_media";
+        storageKey: string;
+        error?: string;
+      }) => {
+        this.enqueueStorageDelete(entry);
+      };
+      setAudioDeleteQueueHook(queueHook);
+      setCoverDeleteQueueHook(queueHook);
+      setCampaignMediaDeleteQueueHook(queueHook);
+
+      try {
+        this.seedBootstrapAdmin();
+      } catch (err: any) {
+        console.warn("[DB] Admin bootstrap skipped:", err?.message || "invalid configuration");
+      }
+
+      const migrationStart = Date.now();
+      const migrationReport = runDomainMigrations(this.data);
+      const migrationsMs = Date.now() - migrationStart;
+      if (migrationReport.changed) {
+        console.log(
+          `[DB Migration v${migrationReport.version}] Applied steps: ${migrationReport.appliedSteps.join(", ") || "normalization"}`
+        );
+        this.save();
+      }
+      this.pruneExpiredSessions();
+      let flushMs = 0;
+      if (store.kind === "postgres" && store.flush && (store.hasPendingWrites?.() ?? false)) {
+        const flushStart = Date.now();
+        await store.flush();
+        flushMs = Date.now() - flushStart;
+      }
+
+      const metrics = (store as any).getLastInitMetrics?.();
       console.log(
-        `[DB] PostgreSQL store ready — ${this.data.users.length} user(s), ${this.data.workspaces.length} workspace(s).`
+        JSON.stringify({
+          level: "info",
+          type: "db_init",
+          engine: store.kind,
+          totalMs: Date.now() - totalStart,
+          ensureSchemaMs: metrics?.ensureSchemaMs ?? 0,
+          loadAllMs: metrics?.loadAllMs ?? 0,
+          schemaSkipped: Boolean(metrics?.schemaSkipped),
+          migrationsMs,
+          migrationStepsCount: migrationReport.appliedSteps.length,
+          flushMs,
+          users: this.data.users.length,
+          workspaces: this.data.workspaces.length,
+        })
       );
-    } else {
-      store.initializeSync?.();
-      this.data = store.load();
-      console.warn(`[DB] Active store: ${store.label}.`);
-    }
+    })().catch((err) => {
+      if (this.initPromise === currentPromise) {
+        this.initPromise = null;
+        this.initializedStore = null;
+      }
+      throw err;
+    });
 
-    const queueHook = (entry: {
-      kind: "private_audio" | "cover" | "campaign_media";
-      storageKey: string;
-      error?: string;
-    }) => {
-      this.enqueueStorageDelete(entry);
-    };
-    setAudioDeleteQueueHook(queueHook);
-    setCoverDeleteQueueHook(queueHook);
-    setCampaignMediaDeleteQueueHook(queueHook);
-
-    try {
-      this.seedBootstrapAdmin();
-    } catch (err: any) {
-      console.warn("[DB] Admin bootstrap skipped:", err?.message || "invalid configuration");
-    }
-
-    const migrationReport = runDomainMigrations(this.data);
-    if (migrationReport.changed) {
-      console.log(
-        `[DB Migration v${migrationReport.version}] Applied steps: ${migrationReport.appliedSteps.join(", ") || "normalization"}`
-      );
-      this.save();
-    }
-    this.pruneExpiredSessions();
-    if (store.kind === "postgres" && store.flush) {
-      await store.flush();
-    }
+    this.initPromise = currentPromise;
+    return currentPromise;
   }
 
   public reloadFromActiveStore(): void {

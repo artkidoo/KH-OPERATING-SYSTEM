@@ -14,6 +14,7 @@ import {
   validateSeoSiteUrl,
 } from "./seo/seoService";
 import { validateProductionConfig } from "./config/productionConfig";
+import { isServerlessRuntime } from "./config/runtime";
 import { getAudioStorageReadiness } from "./audio/audioStorage";
 import { resolveStoredCoverPath } from "./audio/imageInspector";
 import {
@@ -2457,9 +2458,66 @@ apiRouter.get("/workspaces/:workspaceId/releases", requireAuth, requireWorkspace
   res.json({ releases });
 });
 
+const SERVERLESS_SSE_MAX_DURATION_MS = 25_000;
+const IDEMPOTENCY_KEY_RE = /^[a-zA-Z0-9._:-]{8,128}$/;
+
+function extractIdempotencyKey(req: Request): string | undefined {
+  const headerVal = req.headers["idempotency-key"];
+  const rawHeader = Array.isArray(headerVal) ? headerVal[0] : headerVal;
+  const rawBody = typeof req.body?.clientRequestId === "string" ? req.body.clientRequestId : "";
+  const candidate = String(rawHeader || rawBody || "").trim();
+  if (!candidate || !IDEMPOTENCY_KEY_RE.test(candidate)) return undefined;
+  return candidate;
+}
+
+function findExistingReleaseByIdempotencyKey(workspaceId: string, idempotencyKey: string | undefined) {
+  if (!idempotencyKey) return undefined;
+  return db
+    .getReleases(workspaceId, { includeArchived: true })
+    .find((r: any) => r?.metadata?.idempotencyKey === idempotencyKey);
+}
+
+function logReleaseCreateTiming(params: {
+  route: "/releases" | "/releases/create-with-assets";
+  req: Request;
+  workspaceId: string;
+  status: number;
+  reusedIdempotent?: boolean;
+  timingsMs: Record<string, number>;
+}): void {
+  const level = params.status >= 500 ? "error" : params.status >= 400 ? "warn" : "info";
+  const payload = {
+    level,
+    type: "release_create_timing",
+    route: params.route,
+    requestId: (params.req as Request & { requestId?: string }).requestId,
+    workspaceId: params.workspaceId,
+    status: params.status,
+    reusedIdempotent: Boolean(params.reusedIdempotent),
+    timingsMs: params.timingsMs,
+  };
+  if (level === "error") console.error(JSON.stringify(payload));
+  else if (level === "warn") console.warn(JSON.stringify(payload));
+  else console.log(JSON.stringify(payload));
+}
+
 apiRouter.post("/workspaces/:workspaceId/releases", requireAuth, requireWorkspaceAccess, requireWorkspaceIdentity("artist"), (req: AuthenticatedRequest, res: Response) => {
+  const reqStart = Date.now();
   if (!canEditWorkspaceContent(req.user!, req.params.workspaceId)) {
     return res.status(403).json({ error: "Forbidden: Insufficient permissions to create releases" });
+  }
+  const idempotencyKey = extractIdempotencyKey(req);
+  const existingIdempotent = findExistingReleaseByIdempotencyKey(req.params.workspaceId, idempotencyKey);
+  if (existingIdempotent) {
+    logReleaseCreateTiming({
+      route: "/releases",
+      req,
+      workspaceId: req.params.workspaceId,
+      status: 200,
+      reusedIdempotent: true,
+      timingsMs: { total: Date.now() - reqStart },
+    });
+    return res.status(200).json({ release: existingIdempotent, idempotentReplay: true });
   }
   const { 
     title, artistName, genre, primaryGenre, secondaryGenres, subgenres, releaseType, releaseDate, status, 
@@ -2636,6 +2694,7 @@ apiRouter.post("/workspaces/:workspaceId/releases", requireAuth, requireWorkspac
   }
 
   try {
+    const dbCreateStart = Date.now();
     const release = db.createRelease(req.params.workspaceId, {
       title,
       artistName: resolvedArtistName,
@@ -2681,8 +2740,11 @@ apiRouter.post("/workspaces/:workspaceId/releases", requireAuth, requireWorkspac
       referenceImages: Array.isArray(referenceImages) ? referenceImages : [],
       creativeNotes,
       postponedReason,
-    });
+      ...(idempotencyKey ? { metadata: { idempotencyKey } } : {}),
+    } as any);
+    const dbCreateMs = Date.now() - dbCreateStart;
 
+    const activityStart = Date.now();
     db.logActivity(
       req.params.workspaceId,
       req.user!.id,
@@ -2692,6 +2754,7 @@ apiRouter.post("/workspaces/:workspaceId/releases", requireAuth, requireWorkspac
       release.id,
       `Created release '${release.title}' by ${release.artistName}`
     );
+    const activityLogMs = Date.now() - activityStart;
 
     void notificationService.emit({
       workspaceId: req.params.workspaceId,
@@ -2710,11 +2773,12 @@ apiRouter.post("/workspaces/:workspaceId/releases", requireAuth, requireWorkspac
       actionLabel: "View Release",
       idempotencyKey: `release.created:${release.id}`,
       channels: ["in_app"],
-    });
+    }).catch(() => undefined);
 
     let starterWorkflow:
       | ReturnType<typeof syncReleaseStarterWorkflow>
       | undefined;
+    const workflowStart = Date.now();
     if (req.body?.autoSeedStarterWorkflow) {
       try {
         starterWorkflow = syncReleaseStarterWorkflow(db, req.params.workspaceId, release.id, {
@@ -2725,21 +2789,39 @@ apiRouter.post("/workspaces/:workspaceId/releases", requireAuth, requireWorkspac
         // Starter seeding is additive; do not fail release creation if optional sync throws
       }
     }
+    const workflowSeedMs = Date.now() - workflowStart;
 
     try {
-      const cultureSync = syncPublishedReleaseCultureAnnouncement(db, release);
-      if (cultureSync.action !== "skipped") {
-        db.flushPersistence().catch(() => {});
-      }
+      syncPublishedReleaseCultureAnnouncement(db, release);
     } catch {
       // Editorial sync should never block release creation
     }
+
+    logReleaseCreateTiming({
+      route: "/releases",
+      req,
+      workspaceId: req.params.workspaceId,
+      status: 201,
+      timingsMs: {
+        total: Date.now() - reqStart,
+        dbCreate: dbCreateMs,
+        activityLog: activityLogMs,
+        workflowSeed: workflowSeedMs,
+      },
+    });
 
     res.status(201).json({
       release,
       ...(starterWorkflow ? { starterWorkflow } : {}),
     });
   } catch (err: any) {
+    logReleaseCreateTiming({
+      route: "/releases",
+      req,
+      workspaceId: req.params.workspaceId,
+      status: 400,
+      timingsMs: { total: Date.now() - reqStart },
+    });
     res.status(400).json({ error: err.message || "Failed to create release" });
   }
 });
@@ -2751,11 +2833,36 @@ apiRouter.post(
   requireWorkspaceAccess,
   requireWorkspaceIdentity("artist"),
   async (req: AuthenticatedRequest, res: Response) => {
+    const reqStart = Date.now();
     const { workspaceId } = req.params;
     if (!canEditWorkspaceContent(req.user!, workspaceId)) {
       return res.status(403).json({ error: "Forbidden: Insufficient permissions to create releases" });
     }
 
+    const idempotencyKey = extractIdempotencyKey(req);
+    const existingIdempotent = findExistingReleaseByIdempotencyKey(workspaceId, idempotencyKey);
+    if (existingIdempotent) {
+      const existingAsset = existingIdempotent.coverAssetId
+        ? db.getAssets(workspaceId).find((a) => a.id === existingIdempotent.coverAssetId)
+        : undefined;
+      logReleaseCreateTiming({
+        route: "/releases/create-with-assets",
+        req,
+        workspaceId,
+        status: 200,
+        reusedIdempotent: true,
+        timingsMs: { total: Date.now() - reqStart },
+      });
+      return res.status(200).json({
+        release: existingIdempotent,
+        asset: existingAsset,
+        tracks: existingIdempotent.tracks || [],
+        awaitingDirectAudio: Boolean((existingIdempotent as any)?.metadata?.pendingDirectReleaseMeta),
+        idempotentReplay: true,
+      });
+    }
+
+    const validationStart = Date.now();
     const body = req.body || {};
     const fieldErrors: Record<string, string> = {};
     const titleCheck = validateBoundedString(body.title, "Release Title", { required: true, maxLength: 160 });
@@ -3006,8 +3113,11 @@ apiRouter.post(
       });
     }
 
+    const validationMs = Date.now() - validationStart;
+
     // All validation passed — perform release + cover + track persistence cleanly
     try {
+      const dbCreateStart = Date.now();
       const createdRelease = db.createRelease(workspaceId, {
         title: titleCheck.value,
         artistName: resolvedArtistName,
@@ -3033,19 +3143,26 @@ apiRouter.post(
         preSaveUrl: preSaveCheck.value,
         upc: typeof body.upc === "string" ? body.upc.trim() : undefined,
         isrc: typeof body.isrc === "string" ? body.isrc.trim() : undefined,
-        ...(hasDirectUploadTracks
+        ...(hasDirectUploadTracks || idempotencyKey
           ? {
               metadata: {
-                pendingDirectReleaseMeta: {
-                  targetStatus: "in_production",
-                  autoSeedStarterWorkflow: body.autoSeedStarterWorkflow !== false,
-                  expectedTrackCount: preparedTracks.length,
-                },
+                ...(idempotencyKey ? { idempotencyKey } : {}),
+                ...(hasDirectUploadTracks
+                  ? {
+                      pendingDirectReleaseMeta: {
+                        targetStatus: "in_production",
+                        autoSeedStarterWorkflow: body.autoSeedStarterWorkflow !== false,
+                        expectedTrackCount: preparedTracks.length,
+                      },
+                    }
+                  : {}),
               },
             }
           : {}),
-      });
+      } as any);
+      const dbCreateMs = Date.now() - dbCreateStart;
 
+      const coverPersistStart = Date.now();
       let attachedCoverAsset: any = undefined;
       if (preparedCover.mode === "upload") {
         const storedCover = await storeCoverImageDurable({
@@ -3119,7 +3236,9 @@ apiRouter.post(
         const covRes = db.attachExistingCoverAssetToRelease(workspaceId, createdRelease.id, preparedCover.assetId, overrides);
         attachedCoverAsset = covRes.asset;
       }
+      const coverPersistMs = Date.now() - coverPersistStart;
 
+      const audioPersistStart = Date.now();
       let latestRelease = createdRelease;
       let attachedInlineCount = 0;
       for (let i = 0; i < preparedTracks.length; i++) {
@@ -3177,6 +3296,9 @@ apiRouter.post(
         }
       }
 
+      const audioPersistMs = Date.now() - audioPersistStart;
+
+      const workflowStart = Date.now();
       if (!hasDirectUploadTracks && body.autoSeedStarterWorkflow !== false) {
         try {
           syncReleaseStarterWorkflow(db, workspaceId, createdRelease.id, {
@@ -3188,7 +3310,9 @@ apiRouter.post(
           // Non-blocking
         }
       }
+      const workflowSeedMs = Date.now() - workflowStart;
 
+      const activityStart = Date.now();
       db.logActivity(
         workspaceId,
         req.user!.id,
@@ -3200,8 +3324,29 @@ apiRouter.post(
           ? `Initialized release '${latestRelease.title}' with cover artwork awaiting ${preparedTracks.length} direct-to-storage audio upload(s)`
           : `Created release '${latestRelease.title}' with cover artwork and ${preparedTracks.length} master track(s)`
       );
+      const activityLogMs = Date.now() - activityStart;
 
+      const flushStart = Date.now();
       await db.flushPersistence();
+      const flushMs = Date.now() - flushStart;
+
+      logReleaseCreateTiming({
+        route: "/releases/create-with-assets",
+        req,
+        workspaceId,
+        status: 201,
+        timingsMs: {
+          total: Date.now() - reqStart,
+          validation: validationMs,
+          dbCreate: dbCreateMs,
+          coverPersist: coverPersistMs,
+          audioPersist: audioPersistMs,
+          workflowSeed: workflowSeedMs,
+          activityLog: activityLogMs,
+          flush: flushMs,
+        },
+      });
+
       return res.status(201).json({
         release: latestRelease,
         asset: attachedCoverAsset,
@@ -3209,6 +3354,16 @@ apiRouter.post(
         awaitingDirectAudio: hasDirectUploadTracks,
       });
     } catch (err: any) {
+      logReleaseCreateTiming({
+        route: "/releases/create-with-assets",
+        req,
+        workspaceId,
+        status: 500,
+        timingsMs: {
+          total: Date.now() - reqStart,
+          validation: validationMs,
+        },
+      });
       return res.status(500).json({ error: err?.message || "Failed to create release with assets" });
     }
   }
@@ -14632,7 +14787,8 @@ apiRouter.get(
       }
     };
 
-    safeWrite("retry: 1000\n\n: connected\n\n");
+    const isServerless = isServerlessRuntime();
+    safeWrite(isServerless ? "retry: 5000\n\n: connected\n\n" : "retry: 1000\n\n: connected\n\n");
 
     const unsubscribe = subscribeWorkspaceNotifications(workspaceId, () => {
       safeWrite(`event: notifications\ndata: ${JSON.stringify({ ts: Date.now() })}\n\n`);
@@ -14643,10 +14799,19 @@ apiRouter.get(
     }, 15000);
     heartbeat.unref?.();
 
+    const recycleTimer = isServerless
+      ? setTimeout(() => {
+          safeWrite(`event: reconnect\ndata: ${JSON.stringify({ reason: "serverless_recycle" })}\n\n`);
+          cleanup();
+        }, SERVERLESS_SSE_MAX_DURATION_MS)
+      : null;
+    recycleTimer?.unref?.();
+
     const cleanup = () => {
       if (closed) return;
       closed = true;
       clearInterval(heartbeat);
+      if (recycleTimer) clearTimeout(recycleTimer);
       unsubscribe();
       if (!res.writableEnded && !res.destroyed) {
         try {
@@ -16621,7 +16786,8 @@ apiRouter.get(
       }
     };
 
-    safeWrite("retry: 1000\n\n: connected\n\n");
+    const isServerless = isServerlessRuntime();
+    safeWrite(isServerless ? "retry: 5000\n\n: connected\n\n" : "retry: 1000\n\n: connected\n\n");
 
     const unsubscribe = subscribeAdminNotifications(() => {
       safeWrite(`event: notifications\ndata: ${JSON.stringify({ ts: Date.now() })}\n\n`);
@@ -16632,10 +16798,19 @@ apiRouter.get(
     }, 15000);
     heartbeat.unref?.();
 
+    const recycleTimer = isServerless
+      ? setTimeout(() => {
+          safeWrite(`event: reconnect\ndata: ${JSON.stringify({ reason: "serverless_recycle" })}\n\n`);
+          cleanup();
+        }, SERVERLESS_SSE_MAX_DURATION_MS)
+      : null;
+    recycleTimer?.unref?.();
+
     const cleanup = () => {
       if (closed) return;
       closed = true;
       clearInterval(heartbeat);
+      if (recycleTimer) clearTimeout(recycleTimer);
       unsubscribe();
       if (!res.writableEnded && !res.destroyed) {
         try {
