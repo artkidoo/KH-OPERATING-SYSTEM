@@ -3,6 +3,7 @@ import path from "path";
 import crypto from "crypto";
 import dotenv from "dotenv";
 import { createEmptyDatabase, getDatabaseStore, resolvePersistenceConfig } from "./db/persistence";
+import { isStrongAdminPassword } from "./config/productionConfig";
 import { runDomainMigrations } from "./db/migrations";
 import { emitAdminNotificationChange, emitWorkspaceNotificationChange } from "./notifications/liveNotificationHub";
 import {
@@ -3784,27 +3785,41 @@ export class Database {
     const password = process.env.ADMIN_BOOTSTRAP_PASSWORD || "";
     if (!email || !password) return null;
     const isProd = (process.env.NODE_ENV || "").toLowerCase().trim() === "production";
-    if (isProd && (password.trim().length < 12 || ["password", "admin", "changeme", "12345678"].includes(password.trim().toLowerCase()))) {
+    if (isProd && !isStrongAdminPassword(password)) {
       throw new Error("ADMIN_BOOTSTRAP_PASSWORD does not meet production strength requirements (>= 12 non-default chars).");
     }
     const existing = this.data.users.find((u) => u.email === email);
     if (existing) {
-      let dirty = false;
-      if (existing.systemRole !== "super_admin") { existing.systemRole = "super_admin"; dirty = true; }
-      if (existing.status !== "active") { existing.status = "active"; dirty = true; }
-      if (!existing.emailVerified) {
-        existing.emailVerified = true;
-        existing.emailVerifiedAt = new Date().toISOString();
-        dirty = true;
+      if (existing.systemRole !== "super_admin") {
+        throw new Error(
+          `Refusing to silently elevate existing ordinary account '${email}' via ADMIN_BOOTSTRAP_EMAIL. Use a dedicated administrator email address.`
+        );
       }
-      if (dirty) this.save();
+      // Idempotent no-op: never overwrite password hash or silently reactivate a suspended admin.
       return existing;
+    }
+    // Automatically disabled once an active platform super_admin already exists.
+    if (this.hasSuperAdmin()) {
+      return null;
     }
     const created = this.createUser(email, password, process.env.ADMIN_BOOTSTRAP_NAME || "KeedoHub Operations");
     created.systemRole = "super_admin";
     created.status = "active";
     created.emailVerified = true;
     created.emailVerifiedAt = new Date().toISOString();
+    this.createAdminAuditLog({
+      adminUserId: created.id,
+      adminEmail: created.email,
+      adminName: created.fullName,
+      adminRole: "super_admin",
+      action: "OWNER_ADMIN_BOOTSTRAPPED",
+      targetType: "security",
+      targetId: created.id,
+      targetName: created.email,
+      details: { mechanism: "env_bootstrap" },
+      ipAddress: "127.0.0.1",
+      result: "success",
+    });
     this.save();
     return created;
   }
@@ -3844,7 +3859,12 @@ export class Database {
       "superadmin123",
       "keedohub1234",
     ]);
-    if (rawPassword.length < 12 || rawPassword.length > 256 || weakList.has(rawPassword.toLowerCase().trim())) {
+    if (
+      rawPassword.length < 12 ||
+      rawPassword.length > 256 ||
+      weakList.has(rawPassword.toLowerCase().trim()) ||
+      !isStrongAdminPassword(rawPassword)
+    ) {
       throw new Error("Owner password must be at least 12 non-default characters.");
     }
     if (this.getUserByEmail(normalizedEmail)) {
