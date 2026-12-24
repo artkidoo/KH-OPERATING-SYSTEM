@@ -32,7 +32,10 @@ import {
   generatePaymentReference,
   getPaymentProviderStatuses,
   initializeProviderCheckout,
+  isDesignatedPaystackTestAccount,
   PaymentProviderError,
+  resolvePaystackConfig,
+  shouldEnforcePaystackTestAccountRestriction,
   verifyFlutterwaveWebhookSignature,
   verifyPaystackWebhookSignature,
   verifyProviderTransaction,
@@ -64,6 +67,66 @@ function isSandboxPaymentAllowed(env: NodeJS.ProcessEnv = process.env): boolean 
   return env.NODE_ENV !== "production";
 }
 
+function hasClientEnvironmentOverride(body: unknown): boolean {
+  if (!body || typeof body !== "object") return false;
+  const b = body as Record<string, unknown>;
+  return (
+    b.mode !== undefined ||
+    b.paymentMode !== undefined ||
+    b.environment !== undefined ||
+    b.testMode !== undefined
+  );
+}
+
+function evaluateTestEntitlementEligibility(
+  tx: PaymentTransactionRecord,
+  providerDomain?: string,
+  env: NodeJS.ProcessEnv = process.env
+): {
+  isTest: boolean;
+  allowed: boolean;
+  disposition: "granted" | "test_isolated" | "withheld";
+  note?: string;
+} {
+  const isSandbox = Boolean(tx.metadata && (tx.metadata as Record<string, unknown>).sandbox === true);
+  const isPaystackTest =
+    tx.isTestTransaction === true || tx.paymentMode === "test" || providerDomain === "test";
+  const isTest = isPaystackTest || isSandbox;
+
+  if (!isTest) {
+    return { isTest: false, allowed: true, disposition: "granted" };
+  }
+
+  const paystackCfg = resolvePaystackConfig(env);
+  const isProd = (env.NODE_ENV || "").trim().toLowerCase() === "production";
+  const enforceRestriction = isProd || (!isSandbox && paystackCfg.explicitTestMode);
+
+  if (enforceRestriction) {
+    const ws = db.getWorkspaceById(tx.workspaceId);
+    const owner = ws ? db.getUserById(ws.ownerId) : db.getUserById(tx.userId);
+    const ownerDesignated =
+      !isDemoAccount(owner, tx.workspaceId) && isDesignatedPaystackTestAccount(owner, env);
+
+    if (!ownerDesignated) {
+      return {
+        isTest: true,
+        allowed: false,
+        disposition: "withheld",
+        note: "Test payment verified for audit, but live membership and release entitlements were withheld because the workspace belongs to a standard artist account rather than a designated test account.",
+      };
+    }
+  }
+
+  return {
+    isTest: true,
+    allowed: true,
+    disposition: "test_isolated",
+    note: enforceRestriction
+      ? "Test-mode entitlement isolated to designated test account (never active in live runtime)."
+      : "Test-mode entitlement active in non-production environment.",
+  };
+}
+
 function applyVerifiedPaymentSuccess(params: {
   tx: PaymentTransactionRecord;
   providerReference?: string;
@@ -71,13 +134,25 @@ function applyVerifiedPaymentSuccess(params: {
   customerId?: string;
   subscriptionCode?: string;
   webhookEventId?: string;
+  providerDomain?: string;
   actorUserId: string;
   actorEmail: string;
   actorRole: string;
   sourceLabel: string;
-}): { tx: PaymentTransactionRecord; subscription: SubscriptionRecord | null; releaseActivation?: any } {
+}): {
+  tx: PaymentTransactionRecord;
+  subscription: SubscriptionRecord | null;
+  releaseActivation?: any;
+  entitlementWithheld?: boolean;
+  withheldReason?: string;
+} {
   const nowIso = new Date().toISOString();
   const ws = db.getWorkspaceById(params.tx.workspaceId);
+  const eligibility = evaluateTestEntitlementEligibility(params.tx, params.providerDomain);
+
+  const resolvedPaymentMode =
+    params.tx.paymentMode ||
+    (eligibility.isTest ? "test" : params.tx.provider === "paystack" ? "live" : undefined);
 
   const alreadySucceeded = params.tx.status === "succeeded";
   const updatedTx =
@@ -86,8 +161,44 @@ function applyVerifiedPaymentSuccess(params: {
       providerReference: params.providerReference || params.tx.providerReference,
       verifiedAt: params.tx.verifiedAt || params.paidAt || nowIso,
       webhookEventId: params.webhookEventId || params.tx.webhookEventId,
+      paymentMode: resolvedPaymentMode,
+      isTestTransaction: eligibility.isTest ? true : params.tx.isTestTransaction,
+      entitlementDisposition: eligibility.disposition,
+      entitlementNote: eligibility.note,
       failureReason: undefined,
     }) || params.tx;
+
+  // Ordinary artists must never receive live entitlements from test-mode payments.
+  if (!eligibility.allowed) {
+    db.createBillingAuditLog({
+      workspaceId: params.tx.workspaceId,
+      subscriptionId: params.tx.subscriptionId,
+      actorUserId: params.actorUserId,
+      actorEmail: params.actorEmail,
+      actorRole: params.actorRole,
+      action: "TEST_PAYMENT_ENTITLEMENT_WITHHELD",
+      newPlan:
+        params.tx.purchaseType === "release_activation"
+          ? `release_activation:${params.tx.activationPackageKey || "single"}`
+          : params.tx.planCode,
+      newStatus: "withheld",
+      reason: eligibility.note || "Test payment entitlement withheld for standard artist workspace.",
+      metadata: {
+        transactionId: updatedTx.id,
+        reference: params.tx.reference,
+        releaseId: params.tx.releaseId,
+        paymentMode: "test",
+        sourceLabel: params.sourceLabel,
+      },
+    });
+    return {
+      tx: updatedTx,
+      subscription: db.getSubscriptionByWorkspace(params.tx.workspaceId) || null,
+      releaseActivation: undefined,
+      entitlementWithheld: true,
+      withheldReason: eligibility.note,
+    };
+  }
 
   // Handle separate Release Campaign Activation purchases without touching membership tier
   if (params.tx.purchaseType === "release_activation" && params.tx.releaseId) {
@@ -100,6 +211,8 @@ function applyVerifiedPaymentSuccess(params: {
       provider: params.tx.provider,
       reference: params.tx.reference,
       transactionId: updatedTx.id,
+      ...(resolvedPaymentMode ? { paymentMode: resolvedPaymentMode } : {}),
+      ...(eligibility.isTest ? { isTestEntitlement: true } : {}),
       activatedAt: params.paidAt || nowIso,
     };
     db.setReleaseCampaignActivation(params.tx.releaseId, params.tx.workspaceId, activation);
@@ -111,7 +224,7 @@ function applyVerifiedPaymentSuccess(params: {
       action: "RELEASE_CAMPAIGN_ACTIVATED",
       newPlan: `release_activation:${pkgKey}`,
       newStatus: "active",
-      reason: `Verified ${params.tx.provider} release activation (${params.tx.reference}) for release ${params.tx.releaseId} via ${params.sourceLabel}.`,
+      reason: `Verified ${params.tx.provider}${eligibility.isTest ? " [TEST]" : ""} release activation (${params.tx.reference}) for release ${params.tx.releaseId} via ${params.sourceLabel}.`,
       metadata: {
         transactionId: updatedTx.id,
         reference: params.tx.reference,
@@ -119,6 +232,8 @@ function applyVerifiedPaymentSuccess(params: {
         packageKey: pkgKey,
         amount: params.tx.amount,
         currency: params.tx.currency,
+        paymentMode: resolvedPaymentMode,
+        isTestTransaction: eligibility.isTest,
       },
     });
     if (ws) {
@@ -130,7 +245,7 @@ function applyVerifiedPaymentSuccess(params: {
           "RELEASE_CAMPAIGN_ACTIVATED",
           "release",
           params.tx.releaseId,
-          `Activated ${pkgKey} release campaign kit via ${params.tx.provider}`
+          `Activated ${pkgKey} release campaign kit via ${params.tx.provider}${eligibility.isTest ? " (Test Mode)" : ""}`
         );
       } catch {
         // Non-fatal
@@ -182,6 +297,8 @@ function applyVerifiedPaymentSuccess(params: {
     providerCustomerId: params.customerId || existingSub?.providerCustomerId,
     providerSubscriptionCode: params.subscriptionCode || existingSub?.providerSubscriptionCode,
     lastVerifiedTransactionId: updatedTx.id,
+    paymentMode: resolvedPaymentMode,
+    isTestEntitlement: eligibility.isTest,
     manualOverride: null,
   });
 
@@ -337,6 +454,8 @@ function applyRefundOrDisputeRevocation(params: {
   const updatedTx =
     db.updatePaymentTransaction(params.tx.id, {
       status: "refunded",
+      entitlementDisposition: "revoked",
+      entitlementNote: params.reason,
       failureReason: params.reason,
       webhookEventId: params.webhookEventId || params.tx.webhookEventId,
     }) || params.tx;
@@ -397,6 +516,7 @@ function applyRefundOrDisputeRevocation(params: {
 }
 
 function sanitizeTransactionForCustomer(tx: PaymentTransactionRecord) {
+  const isSandbox = Boolean(tx.metadata && (tx.metadata as Record<string, unknown>).sandbox === true);
   return {
     id: tx.id,
     reference: tx.reference,
@@ -410,11 +530,15 @@ function sanitizeTransactionForCustomer(tx: PaymentTransactionRecord) {
     amount: tx.amount,
     currency: tx.currency,
     status: tx.status,
+    paymentMode: tx.paymentMode,
+    isTestTransaction: Boolean(tx.isTestTransaction || tx.paymentMode === "test" || isSandbox),
+    entitlementDisposition: tx.entitlementDisposition,
+    entitlementNote: tx.entitlementNote,
     failureReason: tx.failureReason,
     verifiedAt: tx.verifiedAt,
     createdAt: tx.createdAt,
     updatedAt: tx.updatedAt,
-    isSandbox: Boolean(tx.metadata && (tx.metadata as Record<string, unknown>).sandbox === true),
+    isSandbox,
   };
 }
 
@@ -445,7 +569,7 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
       (p) => p.availability === "active" && p.purchasable
     );
     const releaseActivationPackages = buildReleaseActivationCatalog(ps.releaseActivationPricing);
-    const providers = getPaymentProviderStatuses();
+    const providers = getPaymentProviderStatuses(process.env, { forDesignatedTestUser: false });
     res.json({
       plans,
       releaseActivationPackages,
@@ -484,6 +608,9 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
         reason: entry.reason,
         createdAt: entry.createdAt,
       }));
+      const paystackCfg = resolvePaystackConfig();
+      const designatedTestAccount = !isDemoAccount(user, workspaceId) && isDesignatedPaystackTestAccount(user);
+      const restrictedToTestAccounts = shouldEnforcePaystackTestAccountRestriction(paystackCfg);
 
       res.json({
         workspace: {
@@ -498,8 +625,12 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
         releaseActivationPackages,
         transactions,
         auditHistory,
-        providers: getPaymentProviderStatuses(),
+        providers: getPaymentProviderStatuses(process.env, {
+          forDesignatedTestUser: designatedTestAccount,
+        }),
         sandboxPaymentsAvailable: isSandboxPaymentAllowed(),
+        paystackTestAccountAllowed: designatedTestAccount,
+        paystackRestrictedToTestAccounts: restrictedToTestAccounts,
         isDemo: isDemoAccount(user, workspaceId),
       });
     }
@@ -522,6 +653,12 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
       }
       if (!canManageWorkspace(user, workspaceId)) {
         return res.status(403).json({ error: "Forbidden: Only workspace owners or admins can manage billing" });
+      }
+      if (hasClientEnvironmentOverride(req.body)) {
+        return res.status(403).json({
+          error: "Payment mode and environment are controlled exclusively by server configuration.",
+          code: "CLIENT_ENVIRONMENT_SWITCH_FORBIDDEN",
+        });
       }
 
       const ws = db.getWorkspaceById(workspaceId);
@@ -567,6 +704,18 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
         return res.status(400).json({ error: "provider must be 'paystack' or 'flutterwave'" });
       }
 
+      const paystackCfg = provider === "paystack" ? resolvePaystackConfig() : null;
+      if (paystackCfg && shouldEnforcePaystackTestAccountRestriction(paystackCfg)) {
+        const wsOwner = db.getUserById(ws.ownerId);
+        if (!isDesignatedPaystackTestAccount(user) || !isDesignatedPaystackTestAccount(wsOwner)) {
+          return res.status(403).json({
+            error:
+              "Paystack Test Mode is restricted to designated administrator and allowlisted test accounts.",
+            code: "TEST_PAYMENT_ACCOUNT_REQUIRED",
+          });
+        }
+      }
+
       const serverAmount = getPlanPrice(targetPlan, billingInterval, normalizedCurrency);
       if (!Number.isFinite(serverAmount) || serverAmount <= 0) {
         return res.status(400).json({ error: "Configured plan pricing is unavailable for this currency." });
@@ -596,21 +745,29 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
               amount: serverAmount,
             });
 
+      const resolvedTxMode =
+        paystackCfg && paystackCfg.mode !== "unconfigured" ? paystackCfg.mode : undefined;
+
       const tx = db.createPaymentTransaction({
         reference,
         workspaceId,
         userId: user.id,
         subscriptionId: pendingSub.id,
+        purchaseType: "membership",
         planCode: cleanPlanCode as CanonicalPlanCode,
         billingInterval,
         provider,
         amount: serverAmount,
         currency: normalizedCurrency,
         status: "pending",
+        ...(resolvedTxMode ? { paymentMode: resolvedTxMode, isTestTransaction: resolvedTxMode === "test" } : {}),
+        entitlementDisposition: "pending",
         metadata: {
           workspaceId,
           planCode: cleanPlanCode,
           billingInterval,
+          purchaseType: "membership",
+          ...(resolvedTxMode ? { paymentMode: resolvedTxMode } : {}),
         },
       });
 
@@ -629,6 +786,7 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
             billingInterval,
             subscriptionId: pendingSub.id,
             customerName: user.fullName,
+            purchaseType: "membership",
           },
         });
 
@@ -637,21 +795,21 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
           subscriptionId: pendingSub.id,
           actorUserId: user.id,
           actorEmail: user.email,
-          actorRole: "customer",
+          actorRole: isFullSystemAdmin(user.systemRole) ? (user.systemRole || "admin") : "customer",
           action: "CHECKOUT_INITIATED",
           previousPlan: existingSub?.planCode || getDefaultCanonicalPlan(ws.identityType, "free"),
           newPlan: cleanPlanCode,
           previousStatus: existingSub?.status || "inactive",
           newStatus: pendingSub.status,
-          reason: `Initiated ${provider} checkout (${normalizedCurrency} ${serverAmount}) for ${cleanPlanCode}.`,
-          metadata: { reference, transactionId: tx.id },
+          reason: `Initiated ${provider}${initRes.isTestTransaction ? " [TEST MODE]" : ""} checkout (${normalizedCurrency} ${serverAmount}) for ${cleanPlanCode}.`,
+          metadata: { reference, transactionId: tx.id, paymentMode: initRes.paymentMode },
         });
 
         void notificationService.emit({
           workspaceId,
           eventType: "billing.checkout_initiated",
           title: "Membership Checkout Initiated",
-          message: `Checkout session created for ${cleanPlanCode.replace("_", " ").toUpperCase()} (${normalizedCurrency} ${serverAmount}) via ${provider.toUpperCase()}.`,
+          message: `Checkout session created for ${cleanPlanCode.replace("_", " ").toUpperCase()} (${normalizedCurrency} ${serverAmount}) via ${provider.toUpperCase()}${initRes.isTestTransaction ? " (Test Mode)" : ""}.`,
           category: "billing",
           severity: "low",
           type: "info",
@@ -669,6 +827,8 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
           provider: initRes.provider,
           authorizationUrl: initRes.authorizationUrl,
           accessCode: initRes.accessCode,
+          paymentMode: initRes.paymentMode,
+          isTestTransaction: Boolean(initRes.isTestTransaction),
           transaction: sanitizeTransactionForCustomer(tx),
         });
       } catch (err: any) {
@@ -686,7 +846,7 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
           subscriptionId: pendingSub.id,
           actorUserId: user.id,
           actorEmail: user.email,
-          actorRole: "customer",
+          actorRole: isFullSystemAdmin(user.systemRole) ? (user.systemRole || "admin") : "customer",
           action: "CHECKOUT_INIT_UNAVAILABLE",
           previousPlan: existingSub?.planCode,
           newPlan: cleanPlanCode,
@@ -701,7 +861,9 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
           code,
           provider,
           reference,
-          providers: getPaymentProviderStatuses(),
+          providers: getPaymentProviderStatuses(process.env, {
+            forDesignatedTestUser: isDesignatedPaystackTestAccount(user),
+          }),
         });
       }
     }
@@ -733,6 +895,21 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
       }
 
       if (tx.status === "succeeded") {
+        if (tx.entitlementDisposition === "withheld") {
+          const entitlements = db.getWorkspaceEntitlements(workspaceId, true);
+          return res.status(403).json({
+            verified: true,
+            entitlementGranted: false,
+            entitlementDisposition: "withheld",
+            code: "TEST_ENTITLEMENT_WITHHELD",
+            error:
+              tx.entitlementNote ||
+              "Test payment cannot grant live entitlements to a standard artist workspace.",
+            transaction: sanitizeTransactionForCustomer(tx),
+            subscription: db.getSubscriptionByWorkspace(workspaceId) || null,
+            entitlements,
+          });
+        }
         const entitlements = db.getWorkspaceEntitlements(workspaceId, true);
         const subscription = db.getSubscriptionByWorkspace(workspaceId) || null;
         return res.json({
@@ -745,11 +922,11 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
         });
       }
 
-      if (tx.status === "refunded") {
+      if (tx.status === "refunded" || tx.status === "disputed") {
         return res.status(409).json({
           verified: false,
-          outcome: "refunded",
-          error: "This transaction was refunded and cannot activate entitlements.",
+          outcome: tx.status,
+          error: "This transaction was refunded or disputed and cannot activate entitlements.",
           transaction: sanitizeTransactionForCustomer(tx),
         });
       }
@@ -765,6 +942,9 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
           expectedAmount: tx.amount,
           expectedCurrency: tx.currency,
           expectedWorkspaceId: workspaceId,
+          expectedMode: tx.paymentMode,
+          expectedPurchaseType: tx.purchaseType || "membership",
+          expectedReleaseId: tx.releaseId,
         });
 
         if (verified.outcome === "succeeded") {
@@ -774,13 +954,26 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
             paidAt: verified.paidAt,
             customerId: verified.customerId,
             subscriptionCode: verified.subscriptionCode,
+            providerDomain: verified.domain,
             actorUserId: user.id,
             actorEmail: user.email,
-            actorRole: "customer",
+            actorRole: isFullSystemAdmin(user.systemRole) ? (user.systemRole || "admin") : "customer",
             sourceLabel: "checkout_verify",
           });
           await db.flushPersistence();
           const entitlements = db.getWorkspaceEntitlements(workspaceId, true);
+          if (applied.entitlementWithheld) {
+            return res.status(403).json({
+              verified: true,
+              entitlementGranted: false,
+              entitlementDisposition: "withheld",
+              code: "TEST_ENTITLEMENT_WITHHELD",
+              error: applied.withheldReason,
+              transaction: sanitizeTransactionForCustomer(applied.tx),
+              subscription: applied.subscription,
+              entitlements,
+            });
+          }
           return res.json({
             verified: true,
             outcome: "succeeded",
@@ -862,6 +1055,12 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
       if (!canManageWorkspace(user, workspaceId)) {
         return res.status(403).json({ error: "Forbidden: Only workspace owners or admins can activate release campaigns." });
       }
+      if (hasClientEnvironmentOverride(req.body)) {
+        return res.status(403).json({
+          error: "Payment mode and environment are controlled exclusively by server configuration.",
+          code: "CLIENT_ENVIRONMENT_SWITCH_FORBIDDEN",
+        });
+      }
       const ws = db.getWorkspaceById(workspaceId);
       if (!ws || ws.identityType !== "artist") {
         return res.status(404).json({ error: "Artist workspace not found" });
@@ -897,6 +1096,18 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
         return res.status(400).json({ error: "provider must be 'paystack' or 'flutterwave'" });
       }
 
+      const paystackCfg = provider === "paystack" ? resolvePaystackConfig() : null;
+      if (paystackCfg && shouldEnforcePaystackTestAccountRestriction(paystackCfg)) {
+        const wsOwner = db.getUserById(ws.ownerId);
+        if (!isDesignatedPaystackTestAccount(user) || !isDesignatedPaystackTestAccount(wsOwner)) {
+          return res.status(403).json({
+            error:
+              "Paystack Test Mode is restricted to designated administrator and allowlisted test accounts.",
+            code: "TEST_PAYMENT_ACCOUNT_REQUIRED",
+          });
+        }
+      }
+
       const serverAmount = getReleaseActivationPrice(targetPkg, normalizedCurrency);
       const reference = generatePaymentReference("ref_rel");
       const callbackUrl = buildVerifiedCallbackUrl({
@@ -906,6 +1117,9 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
         provider,
         reference,
       });
+
+      const resolvedTxMode =
+        paystackCfg && paystackCfg.mode !== "unconfigured" ? paystackCfg.mode : undefined;
 
       const tx = db.createPaymentTransaction({
         reference,
@@ -920,12 +1134,15 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
         amount: serverAmount,
         currency: normalizedCurrency,
         status: "pending",
+        ...(resolvedTxMode ? { paymentMode: resolvedTxMode, isTestTransaction: resolvedTxMode === "test" } : {}),
+        entitlementDisposition: "pending",
         metadata: {
           workspaceId,
           releaseId,
           releaseTitle: release.title,
           packageKey: chosenKey,
           purchaseType: "release_activation",
+          ...(resolvedTxMode ? { paymentMode: resolvedTxMode } : {}),
         },
       });
 
@@ -943,6 +1160,8 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
             planCode: `release_activation:${chosenKey}`,
             billingInterval: "monthly",
             customerName: user.fullName,
+            purchaseType: "release_activation",
+            releaseId,
           },
         });
 
@@ -950,12 +1169,12 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
           workspaceId,
           actorUserId: user.id,
           actorEmail: user.email,
-          actorRole: "customer",
+          actorRole: isFullSystemAdmin(user.systemRole) ? (user.systemRole || "admin") : "customer",
           action: "RELEASE_ACTIVATION_CHECKOUT_INITIATED",
           newPlan: `release_activation:${chosenKey}`,
           newStatus: "pending",
-          reason: `Initiated ${provider} checkout (${normalizedCurrency} ${serverAmount}) for release '${release.title}' (${chosenKey}).`,
-          metadata: { reference, transactionId: tx.id, releaseId, packageKey: chosenKey },
+          reason: `Initiated ${provider}${initRes.isTestTransaction ? " [TEST MODE]" : ""} checkout (${normalizedCurrency} ${serverAmount}) for release '${release.title}' (${chosenKey}).`,
+          metadata: { reference, transactionId: tx.id, releaseId, packageKey: chosenKey, paymentMode: initRes.paymentMode },
         });
 
         await db.flushPersistence();
@@ -964,6 +1183,8 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
           provider: initRes.provider,
           authorizationUrl: initRes.authorizationUrl,
           accessCode: initRes.accessCode,
+          paymentMode: initRes.paymentMode,
+          isTestTransaction: Boolean(initRes.isTestTransaction),
           package: targetPkg,
           amount: serverAmount,
           currency: normalizedCurrency,
@@ -978,7 +1199,9 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
           code: isProviderErr ? err.code : "CHECKOUT_INIT_FAILED",
           provider,
           reference,
-          providers: getPaymentProviderStatuses(),
+          providers: getPaymentProviderStatuses(process.env, {
+            forDesignatedTestUser: isDesignatedPaystackTestAccount(user),
+          }),
         });
       }
     }
@@ -1007,6 +1230,16 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
         return res.status(404).json({ error: "Release activation transaction not found for this release." });
       }
       if (tx.status === "succeeded") {
+        if (tx.entitlementDisposition === "withheld") {
+          return res.status(403).json({
+            verified: true,
+            entitlementGranted: false,
+            entitlementDisposition: "withheld",
+            code: "TEST_ENTITLEMENT_WITHHELD",
+            error: tx.entitlementNote || "Test payment cannot grant live release entitlements to a standard artist.",
+            transaction: sanitizeTransactionForCustomer(tx),
+          });
+        }
         const rel = db.getReleases(workspaceId, { includeArchived: true }).find((r) => r.id === releaseId);
         return res.json({
           verified: true,
@@ -1014,6 +1247,14 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
           activation: rel?.campaignActivation || null,
           transaction: sanitizeTransactionForCustomer(tx),
           message: "Release campaign kit already activated.",
+        });
+      }
+      if (tx.status === "refunded" || tx.status === "disputed") {
+        return res.status(409).json({
+          verified: false,
+          outcome: tx.status,
+          error: "This transaction was refunded or disputed and cannot unlock campaign access.",
+          transaction: sanitizeTransactionForCustomer(tx),
         });
       }
       try {
@@ -1027,18 +1268,32 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
           expectedAmount: tx.amount,
           expectedCurrency: tx.currency,
           expectedWorkspaceId: workspaceId,
+          expectedMode: tx.paymentMode,
+          expectedReleaseId: releaseId,
+          expectedPurchaseType: "release_activation",
         });
         if (verified.outcome === "succeeded") {
           const applied = applyVerifiedPaymentSuccess({
             tx,
             providerReference: verified.providerReference,
             paidAt: verified.paidAt,
+            providerDomain: verified.domain,
             actorUserId: user.id,
             actorEmail: user.email,
-            actorRole: "customer",
+            actorRole: isFullSystemAdmin(user.systemRole) ? (user.systemRole || "admin") : "customer",
             sourceLabel: "release_activation_verify",
           });
           await db.flushPersistence();
+          if (applied.entitlementWithheld) {
+            return res.status(403).json({
+              verified: true,
+              entitlementGranted: false,
+              entitlementDisposition: "withheld",
+              code: "TEST_ENTITLEMENT_WITHHELD",
+              error: applied.withheldReason,
+              transaction: sanitizeTransactionForCustomer(applied.tx),
+            });
+          }
           return res.json({
             verified: true,
             outcome: "succeeded",
@@ -1054,7 +1309,7 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
             providerReference: verified.providerReference,
             actorUserId: user.id,
             actorEmail: user.email,
-            actorRole: "customer",
+            actorRole: isFullSystemAdmin(user.systemRole) ? (user.systemRole || "admin") : "customer",
           });
           await db.flushPersistence();
           return res.status(402).json({
@@ -1096,6 +1351,16 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
       }
       const user = getRequestUser(req)!;
       const { workspaceId } = req.params;
+      if (
+        process.env.NODE_ENV === "production" &&
+        !isDemoAccount(user, workspaceId) &&
+        !isDesignatedPaystackTestAccount(user)
+      ) {
+        return res.status(403).json({
+          error: "Sandbox test checkouts in production are restricted to designated test accounts or demo sessions.",
+          code: "TEST_PAYMENT_ACCOUNT_REQUIRED",
+        });
+      }
       if (!canManageWorkspace(user, workspaceId)) {
         return res.status(403).json({ error: "Forbidden: Only workspace owners or admins can manage billing" });
       }
@@ -1291,6 +1556,16 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
       }
       const user = getRequestUser(req)!;
       const { workspaceId, releaseId } = req.params;
+      if (
+        process.env.NODE_ENV === "production" &&
+        !isDemoAccount(user, workspaceId) &&
+        !isDesignatedPaystackTestAccount(user)
+      ) {
+        return res.status(403).json({
+          error: "Sandbox test checkouts in production are restricted to designated test accounts or demo sessions.",
+          code: "TEST_PAYMENT_ACCOUNT_REQUIRED",
+        });
+      }
       if (!canManageWorkspace(user, workspaceId)) {
         return res.status(403).json({ error: "Forbidden: Only workspace owners or admins can activate release campaigns." });
       }
@@ -1661,6 +1936,14 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
 
   // 7. Verified Paystack Webhook (HMAC SHA-512 over exact raw request bytes)
   apiRouter.post("/webhooks/paystack", webhookRateLimit, async (req: Request, res: Response) => {
+    const paystackCfg = resolvePaystackConfig();
+    if (paystackCfg.configError) {
+      return res.status(503).json({
+        error: paystackCfg.configError,
+        code: paystackCfg.configCode || "CONFIGURATION_INCONSISTENT",
+      });
+    }
+
     const rawBody = (req as Request & { rawBody?: Buffer }).rawBody;
     const sigHeader = req.headers["x-paystack-signature"] as string | undefined;
     const verification = verifyPaystackWebhookSignature(rawBody, sigHeader);
@@ -1668,21 +1951,13 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
     if (!verification.configured) {
       return res.status(503).json({ error: "Paystack webhook verification is not configured on this server." });
     }
-    if (!verification.valid) {
-      db.recordBillingWebhookEvent({
-        provider: "paystack",
-        eventId: `rejected_${Date.now()}_${crypto.randomBytes(3).toString("hex")}`,
-        eventType: String(req.body?.event || "unknown"),
-        reference: req.body?.data?.reference ? String(req.body.data.reference) : undefined,
-        signatureVerified: false,
-        processingStatus: "rejected",
-        rawSummary: "Invalid or missing x-paystack-signature header.",
-      });
-      return res.status(401).json({ error: "Invalid Paystack webhook signature" });
-    }
-
+    const activeMode = paystackCfg.mode === "test" ? "test" : "live";
     const eventType = String(req.body?.event || "unknown");
     const data = req.body?.data || {};
+    const payloadDomain =
+      typeof data?.domain === "string" && data.domain.trim()
+        ? data.domain.trim().toLowerCase()
+        : undefined;
     const reference = data?.reference
       ? String(data.reference)
       : data?.transaction_reference
@@ -1690,11 +1965,75 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
       : data?.transaction?.reference
       ? String(data.transaction.reference)
       : undefined;
+
+    if (!verification.valid) {
+      db.recordBillingWebhookEvent({
+        provider: "paystack",
+        eventId: `rejected_${Date.now()}_${crypto.randomBytes(3).toString("hex")}`,
+        eventType,
+        reference,
+        paymentMode: activeMode,
+        domain: payloadDomain,
+        signatureVerified: false,
+        processingStatus: "rejected",
+        rejectionReason: "INVALID_SIGNATURE",
+        rawSummary: "Invalid or missing x-paystack-signature header.",
+      });
+      return res.status(401).json({ error: "Invalid Paystack webhook signature" });
+    }
+
+    if (payloadDomain && payloadDomain !== activeMode) {
+      const mismatchReason = `Paystack webhook domain '${payloadDomain}' does not match active server mode '${activeMode}'.`;
+      db.recordBillingWebhookEvent({
+        provider: "paystack",
+        eventId: `rejected_mode_${Date.now()}_${crypto.randomBytes(3).toString("hex")}`,
+        eventType,
+        reference,
+        paymentMode: activeMode,
+        domain: payloadDomain,
+        signatureVerified: true,
+        processingStatus: "rejected",
+        rejectionReason: "WEBHOOK_MODE_MISMATCH",
+        rawSummary: mismatchReason,
+      });
+      await db.flushPersistence().catch(() => undefined);
+      return res.status(400).json({
+        error: mismatchReason,
+        code: "WEBHOOK_MODE_MISMATCH",
+      });
+    }
+
     const rawEventId = data?.id ? `${eventType}:${data.id}` : `${eventType}:${reference || Date.now()}`;
 
     const duplicate = db.getBillingWebhookEvent("paystack", rawEventId);
     if (duplicate) {
-      return res.json({ received: true, duplicate: true, eventId: duplicate.id });
+      return res.json({ received: true, duplicate: true, eventId: duplicate.id, paymentMode: activeMode });
+    }
+
+    const existingTxByRef = reference ? db.getPaymentTransactionByReference(reference) : undefined;
+    if (
+      existingTxByRef &&
+      existingTxByRef.paymentMode &&
+      existingTxByRef.paymentMode !== activeMode
+    ) {
+      const txMismatchReason = `Transaction '${reference}' belongs to '${existingTxByRef.paymentMode}' mode and cannot be mutated by '${activeMode}' webhook.`;
+      db.recordBillingWebhookEvent({
+        provider: "paystack",
+        eventId: rawEventId,
+        eventType,
+        reference,
+        paymentMode: activeMode,
+        domain: payloadDomain,
+        signatureVerified: true,
+        processingStatus: "rejected",
+        rejectionReason: "WEBHOOK_TX_MODE_MISMATCH",
+        rawSummary: txMismatchReason,
+      });
+      await db.flushPersistence().catch(() => undefined);
+      return res.status(409).json({
+        error: txMismatchReason,
+        code: "WEBHOOK_TX_MODE_MISMATCH",
+      });
     }
 
     const webhookEvent = db.recordBillingWebhookEvent({
@@ -1702,14 +2041,16 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
       eventId: rawEventId,
       eventType,
       reference,
+      paymentMode: activeMode,
+      domain: payloadDomain,
       signatureVerified: true,
       processingStatus: "processed",
-      rawSummary: `${eventType} (${reference || "no-ref"})`,
+      rawSummary: `[${activeMode.toUpperCase()}] ${eventType} (${reference || "no-ref"})`,
       processedAt: new Date().toISOString(),
     });
 
     if (reference) {
-      let tx = db.getPaymentTransactionByReference(reference);
+      let tx = existingTxByRef;
       const subCode =
         typeof data?.subscription_code === "string"
           ? data.subscription_code
@@ -1755,10 +2096,14 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
                 amount: expectedAmount,
                 currency,
                 status: "pending",
+                paymentMode: activeMode,
+                isTestTransaction: activeMode === "test",
+                entitlementDisposition: "pending",
                 metadata: {
                   renewal: true,
                   source: "paystack_webhook",
                   subscriptionCode: subCode,
+                  paymentMode: activeMode,
                 },
               });
             }
@@ -1768,30 +2113,47 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
 
       if (tx) {
         if (eventType === "charge.success") {
-          const paidMajor = Number(data?.amount || 0) / 100;
-          const paidCurrency = String(data?.currency || tx.currency).toUpperCase();
-          if (paidCurrency === tx.currency && paidMajor + 0.001 >= tx.amount) {
-            applyVerifiedPaymentSuccess({
-              tx,
-              providerReference: data?.id ? String(data.id) : undefined,
-              paidAt: data?.paid_at ? String(data.paid_at) : undefined,
-              customerId: custCode,
-              subscriptionCode: subCode,
-              webhookEventId: webhookEvent.id,
+          if (tx.status === "refunded" || tx.status === "disputed") {
+            db.createBillingAuditLog({
+              workspaceId: tx.workspaceId,
+              subscriptionId: tx.subscriptionId,
               actorUserId: "system_webhook",
               actorEmail: "paystack-webhook@keedohub.system",
               actorRole: "system",
-              sourceLabel: "paystack_webhook",
+              action: "WEBHOOK_REFUNDED_TX_REPLAY_IGNORED",
+              reason: `Ignored charge.success replay for already ${tx.status} transaction ${tx.reference}.`,
+              metadata: { reference: tx.reference, webhookEventId: webhookEvent.id },
             });
           } else {
-            applyFailedOrGracePayment({
-              tx,
-              reason: `Paystack webhook amount/currency mismatch (${paidMajor} ${paidCurrency} vs ${tx.amount} ${tx.currency}).`,
-              webhookEventId: webhookEvent.id,
-              actorUserId: "system_webhook",
-              actorEmail: "paystack-webhook@keedohub.system",
-              actorRole: "system",
-            });
+            const paidMajor = Number(data?.amount || 0) / 100;
+            const paidCurrency = String(data?.currency || tx.currency).toUpperCase();
+            const wsMatches = !metaWorkspaceId || metaWorkspaceId === tx.workspaceId;
+            if (wsMatches && paidCurrency === tx.currency && paidMajor + 0.001 >= tx.amount) {
+              applyVerifiedPaymentSuccess({
+                tx,
+                providerReference: data?.id ? String(data.id) : undefined,
+                paidAt: data?.paid_at ? String(data.paid_at) : undefined,
+                customerId: custCode,
+                subscriptionCode: subCode,
+                webhookEventId: webhookEvent.id,
+                providerDomain: payloadDomain || activeMode,
+                actorUserId: "system_webhook",
+                actorEmail: "paystack-webhook@keedohub.system",
+                actorRole: "system",
+                sourceLabel: "paystack_webhook",
+              });
+            } else {
+              applyFailedOrGracePayment({
+                tx,
+                reason: !wsMatches
+                  ? `Paystack webhook workspace binding mismatch (${metaWorkspaceId} vs ${tx.workspaceId}).`
+                  : `Paystack webhook amount/currency mismatch (${paidMajor} ${paidCurrency} vs ${tx.amount} ${tx.currency}).`,
+                webhookEventId: webhookEvent.id,
+                actorUserId: "system_webhook",
+                actorEmail: "paystack-webhook@keedohub.system",
+                actorRole: "system",
+              });
+            }
           }
         } else if (eventType === "charge.failed" || eventType === "invoice.payment_failed") {
           applyFailedOrGracePayment({
@@ -1802,7 +2164,11 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
             actorEmail: "paystack-webhook@keedohub.system",
             actorRole: "system",
           });
-        } else if (eventType === "refund.processed" || eventType === "charge.dispute.create") {
+        } else if (
+          eventType === "refund.processed" ||
+          eventType === "charge.dispute.create" ||
+          eventType === "charge.reversed"
+        ) {
           applyRefundOrDisputeRevocation({
             tx,
             reason: `Paystack ${eventType} processed.`,
@@ -1861,7 +2227,7 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
       return res.status(503).json({ error: "Persistence write failed; retry webhook delivery.", code: "PERSISTENCE_WRITE_FAILED" });
     }
 
-    return res.json({ received: true, eventId: webhookEvent.id });
+    return res.json({ received: true, eventId: webhookEvent.id, paymentMode: activeMode });
   });
 
   // 8. Verified Flutterwave Webhook (verif-hash timing-safe equality)
@@ -2060,6 +2426,7 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
     (_req: Request, res: Response) => {
       const ps = db.getPlatformSettings();
       const catalog = buildMergedPlanCatalog(ps.planConfigs);
+      const paystackCfg = resolvePaystackConfig();
       const providers = getPaymentProviderStatuses();
       const subs = db.getSubscriptions().map((sub) => {
         const ws = db.getWorkspaceById(sub.workspaceId);
@@ -2090,6 +2457,18 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
 
       res.json({
         providers,
+        paystackConfigSummary: {
+          mode: paystackCfg.mode,
+          isTestMode: paystackCfg.isTestMode,
+          explicitTestMode: paystackCfg.explicitTestMode,
+          runtimeConfigured: paystackCfg.runtimeConfigured,
+          webhookConfigured: paystackCfg.webhookConfigured,
+          designatedTestOnly: shouldEnforcePaystackTestAccountRestriction(paystackCfg),
+          allowedTestEmails: paystackCfg.allowedTestEmails,
+          configError: paystackCfg.configError,
+          configCode: paystackCfg.configCode,
+          webhookUrlPath: "/api/webhooks/paystack",
+        },
         catalog,
         releaseActivationPackages: buildReleaseActivationCatalog(ps.releaseActivationPricing),
         subscriptions: subs,
@@ -2168,6 +2547,12 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
       if (!tx) {
         return res.status(404).json({ error: "Transaction not found" });
       }
+      if (tx.status === "refunded" || tx.status === "disputed") {
+        return res.status(409).json({
+          error: "Refunded or disputed transactions cannot be re-activated via reconciliation.",
+          transaction: tx,
+        });
+      }
       try {
         const verified = await verifyProviderTransaction({
           provider: tx.provider,
@@ -2176,6 +2561,9 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
           expectedAmount: tx.amount,
           expectedCurrency: tx.currency,
           expectedWorkspaceId: tx.workspaceId,
+          expectedMode: tx.paymentMode,
+          expectedPurchaseType: tx.purchaseType || "membership",
+          expectedReleaseId: tx.releaseId,
         });
 
         if (verified.outcome === "succeeded") {
@@ -2185,6 +2573,7 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
             paidAt: verified.paidAt,
             customerId: verified.customerId,
             subscriptionCode: verified.subscriptionCode,
+            providerDomain: verified.domain,
             actorUserId: user.id,
             actorEmail: user.email,
             actorRole: user.systemRole || "admin",
@@ -2194,8 +2583,13 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
           return res.json({
             reconciled: true,
             outcome: "succeeded",
+            entitlementWithheld: Boolean(applied.entitlementWithheld),
             transaction: applied.tx,
             subscription: applied.subscription,
+            releaseActivation: applied.releaseActivation,
+            message: applied.entitlementWithheld
+              ? applied.withheldReason
+              : "Transaction reconciled and verified with provider.",
           });
         }
 

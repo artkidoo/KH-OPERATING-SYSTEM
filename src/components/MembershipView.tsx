@@ -1307,7 +1307,7 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
                         <td className="py-2.5 pr-3 font-mono text-[11px] text-[var(--bento-text)]">
                           <span className="inline-flex items-center gap-1.5">
                             <span>{tx.reference}</span>
-                            {tx.isSandbox && (
+                            {(tx.isSandbox || tx.isTestTransaction || tx.paymentMode === "test") && (
                               <span className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/30 text-[9px] font-bold text-amber-500">
                                 TEST
                               </span>
@@ -1444,13 +1444,32 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
               </div>
             </div>
 
+            {selectedProviderMeta && selectedProviderMeta.configured && selectedProviderMeta.mode === "test" && (
+              <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-200 flex items-start gap-2">
+                <FlaskConical className="w-4 h-4 shrink-0 mt-0.5 text-amber-500" />
+                <div className="space-y-1 flex-1">
+                  <p className="font-bold">{selectedProviderMeta.label} Test Mode Active</p>
+                  <p className="text-[11px]">
+                    Uses {selectedProviderMeta.label} test checkout and test cards (no real funds charged).
+                    {data?.paystackRestrictedToTestAccounts
+                      ? " Restricted to designated admin and allowlisted test accounts."
+                      : ""}
+                  </p>
+                </div>
+              </div>
+            )}
+
             {selectedProviderMeta && !selectedProviderMeta.configured && (
               <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-200 flex items-start gap-2">
                 <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5 text-amber-500" />
                 <div className="space-y-1.5 flex-1">
-                  <p className="font-bold">{selectedProviderMeta.label} Server Key Not Configured</p>
+                  <p className="font-bold">
+                    {selectedProviderMeta.configError
+                      ? `${selectedProviderMeta.label} Configuration Blocked`
+                      : `${selectedProviderMeta.label} Server Key Not Configured`}
+                  </p>
                   <p className="text-[11px]">{selectedProviderMeta.summary}</p>
-                  {sandboxAvailable && (
+                  {sandboxAvailable && !data?.paystackRestrictedToTestAccounts && (
                     <p className="text-[11px] font-semibold text-amber-700 dark:text-amber-300">
                       You can preview the complete checkout and verification flow right now using Sandbox Test Mode (no real charge).
                     </p>

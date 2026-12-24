@@ -128,6 +128,8 @@ export interface CanonicalSubscriptionRecord {
   providerCustomerId?: string;
   providerSubscriptionCode?: string;
   lastVerifiedTransactionId?: string;
+  paymentMode?: "live" | "test";
+  isTestEntitlement?: boolean;
   manualOverride?: SubscriptionOverrideRecord | null;
   createdAt: string;
   updatedAt: string;
@@ -147,6 +149,8 @@ export interface EvaluatedEntitlementState {
   cancelAtPeriodEnd: boolean;
   currentPeriodEnd?: string;
   gracePeriodEndsAt?: string;
+  paymentMode?: "live" | "test";
+  isTestEntitlement?: boolean;
   capabilities: EntitlementCapability[];
   limits: {
     storageMB: number;
@@ -697,6 +701,15 @@ export function addBillingInterval(fromIso: string, interval: BillingInterval): 
   return new Date(start.getTime() + days * 24 * 60 * 60 * 1000).toISOString();
 }
 
+export function isTestEntitlementRuntimeAllowed(env: NodeJS.ProcessEnv = process.env): boolean {
+  const paystackMode = (env.PAYSTACK_MODE || "").trim().toLowerCase();
+  if (paystackMode === "live") return false;
+  const testFlag = (env.PAYSTACK_TEST_MODE || "").trim().toLowerCase() === "true";
+  if (paystackMode === "test" || testFlag) return true;
+  const isProd = (env.NODE_ENV || "").trim().toLowerCase() === "production";
+  return !isProd;
+}
+
 export function evaluateSubscriptionEntitlementState(params: {
   workspaceId: string;
   identityType: IdentityType;
@@ -704,9 +717,11 @@ export function evaluateSubscriptionEntitlementState(params: {
   subscription?: CanonicalSubscriptionRecord | null;
   platformPlanConfigs?: ProductionPlanConfigRecord[];
   now?: Date;
+  env?: NodeJS.ProcessEnv;
 }): EvaluatedEntitlementState {
   const now = params.now || new Date();
   const nowMs = now.getTime();
+  const runtimeEnv = params.env || process.env;
   const identity: IdentityType = params.identityType === "brand" ? "brand" : "artist";
   const freePlan = getDefaultCanonicalPlan(identity, "free");
   const proPlan = getDefaultCanonicalPlan(identity, "pro");
@@ -741,6 +756,7 @@ export function evaluateSubscriptionEntitlementState(params: {
       override &&
       (override.tier === "pro" || override.tier === "premier") &&
       (!override.expiresAt || new Date(override.expiresAt).getTime() > nowMs);
+    const isTestSub = Boolean(sub.isTestEntitlement === true || sub.paymentMode === "test");
 
     if (sub.status === "suspended") {
       effectiveTier = "free";
@@ -758,6 +774,11 @@ export function evaluateSubscriptionEntitlementState(params: {
       renewalSummary = override!.expiresAt
         ? `Manual override active until ${override!.expiresAt.slice(0, 10)}.`
         : "Manual override active (no expiration set).";
+    } else if (isTestSub && !isTestEntitlementRuntimeAllowed(runtimeEnv)) {
+      effectiveTier = "free";
+      entitlementReason =
+        "Test-mode subscription entitlement is isolated and inactive in live mode.";
+      renewalSummary = "Isolated test-mode record (inactive in live mode).";
     } else if (sub.status === "active") {
       const periodEndMs = sub.currentPeriodEnd ? new Date(sub.currentPeriodEnd).getTime() : Infinity;
       if (periodEndMs > nowMs) {
@@ -863,6 +884,8 @@ export function evaluateSubscriptionEntitlementState(params: {
     cancelAtPeriodEnd: Boolean(sub?.cancelAtPeriodEnd),
     currentPeriodEnd: sub?.currentPeriodEnd,
     gracePeriodEndsAt: sub?.gracePeriodEndsAt,
+    ...(sub?.paymentMode ? { paymentMode: sub.paymentMode } : {}),
+    ...(sub?.isTestEntitlement || sub?.paymentMode === "test" ? { isTestEntitlement: true } : {}),
     capabilities: planSpec.capabilities,
     limits: {
       storageMB: planSpec.storageMB,
@@ -1007,6 +1030,7 @@ export interface ReleaseCampaignAccessResult {
     | "legacy_delivered"
     | "refunded"
     | "revoked"
+    | "test_entitlement_isolated"
     | "pending_payment"
     | "activation_required";
   statusLabel: string;
@@ -1019,7 +1043,8 @@ export interface ReleaseCampaignAccessResult {
  * - Refunded (`refunded`) and revoked (`revoked`) activations always lock the kit immediately.
  * - Demo sandbox releases (`ws_demo_*` or `demo_sandbox`) unlock ONLY in non-production
  *   or when ALLOW_DEMO_MODE=true is explicitly enabled.
- * - Paid one-time release activations (`active`) and audited Admin grants (`admin_granted`) unlock the kit.
+ * - Paid one-time release activations (`active`) and audited Admin grants (`admin_granted`) unlock the kit,
+ *   while test-mode activations (`isTestEntitlement` / `paymentMode === "test"`) remain isolated from live mode.
  * - In production, `legacy_delivered` MUST NOT bypass activation payment. Founder approval
  *   or delivered status alone never substitutes for a verified payment or audited Admin grant.
  * - In non-production dev/test environments, legacy delivered/approved packages remain accessible
@@ -1028,7 +1053,11 @@ export interface ReleaseCampaignAccessResult {
 export function evaluateReleaseCampaignAccess(params: {
   workspaceId: string;
   release: {
-    campaignActivation?: { status?: string } | null;
+    campaignActivation?: {
+      status?: string;
+      paymentMode?: string;
+      isTestEntitlement?: boolean;
+    } | null;
     campaignPackage?: {
       status?: string;
       deliverables?: Array<{ approvalStatus?: string }>;
@@ -1040,7 +1069,8 @@ export function evaluateReleaseCampaignAccess(params: {
   const { workspaceId, release, env = process.env } = params;
   const isProd = (env.NODE_ENV || "").toLowerCase().trim() === "production";
   const demoAllowed = !isProd || (env.ALLOW_DEMO_MODE || "").toLowerCase().trim() === "true";
-  const activationStatus = release?.campaignActivation?.status;
+  const activation = release?.campaignActivation;
+  const activationStatus = activation?.status;
 
   if (activationStatus === "refunded") {
     return {
@@ -1078,10 +1108,20 @@ export function evaluateReleaseCampaignAccess(params: {
     };
   }
   if (activationStatus === "active") {
+    const isTestActivation = Boolean(
+      activation?.isTestEntitlement === true || activation?.paymentMode === "test"
+    );
+    if (isTestActivation && !isTestEntitlementRuntimeAllowed(env)) {
+      return {
+        unlocked: false,
+        reason: "test_entitlement_isolated",
+        statusLabel: "Test Activation (Isolated in Live Mode)",
+      };
+    }
     return {
       unlocked: true,
       reason: "active_activation",
-      statusLabel: "Campaign Activated",
+      statusLabel: isTestActivation ? "Campaign Activated (Test Mode)" : "Campaign Activated",
     };
   }
   if (activationStatus === "pending_payment") {

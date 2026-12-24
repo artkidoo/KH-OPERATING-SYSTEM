@@ -754,6 +754,8 @@ export interface ReleaseRecord {
     provider?: 'paystack' | 'flutterwave' | 'manual' | 'demo';
     reference?: string;
     transactionId?: string;
+    paymentMode?: 'live' | 'test';
+    isTestEntitlement?: boolean;
     activatedAt: string;
     grantedByUserId?: string;
     grantedByEmail?: string;
@@ -2509,6 +2511,10 @@ export interface PaymentTransactionRecord {
   amount: number;
   currency: BillingCurrency;
   status: "pending" | "succeeded" | "failed" | "abandoned" | "refunded" | "disputed";
+  paymentMode?: "live" | "test";
+  isTestTransaction?: boolean;
+  entitlementDisposition?: "pending" | "granted" | "test_isolated" | "withheld" | "revoked";
+  entitlementNote?: string;
   failureReason?: string;
   verifiedAt?: string;
   webhookEventId?: string;
@@ -2523,8 +2529,11 @@ export interface BillingWebhookEventRecord {
   eventId: string;
   eventType: string;
   reference?: string;
+  paymentMode?: "live" | "test";
+  domain?: string;
   signatureVerified: boolean;
   processingStatus: "processed" | "ignored_duplicate" | "rejected" | "failed";
+  rejectionReason?: string;
   rawSummary: string;
   receivedAt: string;
   processedAt?: string;

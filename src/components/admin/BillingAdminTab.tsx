@@ -49,6 +49,7 @@ export const BillingAdminTab: React.FC<BillingAdminTabProps> = ({
   const [subView, setSubView] = useState<BillingSubView>("subscriptions");
   const [searchQuery, setSearchQuery] = useState(initialSearch || "");
   const [statusFilter, setStatusFilter] = useState("all");
+  const [txModeFilter, setTxModeFilter] = useState<"all" | "live" | "test">("all");
   const [notice, setNotice] = useState<{ type: "success" | "error"; message: string } | null>(
     null
   );
@@ -115,15 +116,19 @@ export const BillingAdminTab: React.FC<BillingAdminTabProps> = ({
   const filteredTransactions = useMemo(() => {
     const list = data?.transactions || [];
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return list;
-    return list.filter(
-      (t) =>
+    return list.filter((t) => {
+      const isTest = Boolean(t.isTestTransaction || t.paymentMode === "test" || t.isSandbox);
+      if (txModeFilter === "test" && !isTest) return false;
+      if (txModeFilter === "live" && isTest) return false;
+      if (!q) return true;
+      return (
         t.reference.toLowerCase().includes(q) ||
-        t.workspaceName.toLowerCase().includes(q) ||
-        t.userEmail.toLowerCase().includes(q) ||
+        (t.workspaceName || "").toLowerCase().includes(q) ||
+        (t.userEmail || "").toLowerCase().includes(q) ||
         t.provider.toLowerCase().includes(q)
-    );
-  }, [data?.transactions, searchQuery]);
+      );
+    });
+  }, [data?.transactions, searchQuery, txModeFilter]);
 
   const metrics = useMemo(() => {
     const subs = data?.subscriptions || [];
@@ -333,6 +338,37 @@ export const BillingAdminTab: React.FC<BillingAdminTabProps> = ({
       </div>
 
       {/* Payment Provider Runtime Readiness */}
+      {data?.paystackConfigSummary && (data.paystackConfigSummary.isTestMode || data.paystackConfigSummary.configError) && (
+        <div
+          className={`p-3.5 rounded-2xl border text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${
+            data.paystackConfigSummary.configError
+              ? "border-rose-500/40 bg-rose-500/10 text-rose-300"
+              : "border-amber-500/40 bg-amber-500/10 text-amber-200"
+          }`}
+        >
+          <div className="space-y-1">
+            <div className="font-bold flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 shrink-0" />
+              <span>
+                {data.paystackConfigSummary.configError
+                  ? `Paystack Configuration Blocked (${data.paystackConfigSummary.configCode || "ERROR"})`
+                  : "Paystack Test Mode Active (Isolated from Live Artist Entitlements)"}
+              </span>
+            </div>
+            <p className="text-[11px] opacity-90">
+              {data.paystackConfigSummary.configError
+                ? data.paystackConfigSummary.configError
+                : data.paystackConfigSummary.designatedTestOnly
+                ? `Only super_admin/admin and allowlisted emails (${data.paystackConfigSummary.allowedTestEmails.join(", ") || "none configured"}) can initiate Paystack Test Mode checkouts. Standard artist accounts are blocked from test entitlements.`
+                : "Paystack Test Mode active in non-production runtime."}
+            </p>
+          </div>
+          <div className="text-[11px] font-mono shrink-0 px-2.5 py-1 rounded-lg bg-black/20 border border-white/10">
+            Webhook: {data.paystackConfigSummary.webhookUrlPath}
+          </div>
+        </div>
+      )}
+
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {(data?.providers || []).map((prov) => (
           <div
@@ -346,12 +382,20 @@ export const BillingAdminTab: React.FC<BillingAdminTabProps> = ({
               </div>
               <span
                 className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold border ${
-                  prov.configured
+                  prov.configError
+                    ? "bg-rose-500/15 text-rose-400 border-rose-500/30"
+                    : prov.configured && prov.mode === "test"
+                    ? "bg-amber-500/15 text-amber-300 border-amber-500/30"
+                    : prov.configured
                     ? "bg-emerald-500/15 text-emerald-400 border-emerald-500/30"
                     : "bg-amber-500/15 text-amber-400 border-amber-500/30"
                 }`}
               >
-                {prov.configured ? `${prov.mode.toUpperCase()} READY` : "UNCONFIGURED"}
+                {prov.configError
+                  ? "CONFIG ERROR"
+                  : prov.configured
+                  ? `${prov.mode.toUpperCase()} READY`
+                  : "UNCONFIGURED"}
               </span>
             </div>
             <p className="text-xs text-theme-muted">{prov.summary}</p>
@@ -362,6 +406,11 @@ export const BillingAdminTab: React.FC<BillingAdminTabProps> = ({
               <span className="px-2 py-0.5 rounded bg-theme-elevated text-theme-muted">
                 Webhooks: {prov.webhookConfigured ? "Verified" : "Missing Secret"}
               </span>
+              {prov.designatedTestOnly && (
+                <span className="px-2 py-0.5 rounded bg-amber-500/15 text-amber-300">
+                  Admin/Test Accounts Only
+                </span>
+              )}
               {prov.missingEnvVars.length > 0 && (
                 <span className="px-2 py-0.5 rounded bg-rose-500/15 text-rose-400">
                   Missing: {prov.missingEnvVars.join(", ")}
@@ -445,6 +494,17 @@ export const BillingAdminTab: React.FC<BillingAdminTabProps> = ({
                 <option value="suspended">Suspended</option>
                 <option value="refunded">Refunded</option>
                 <option value="inactive">Inactive</option>
+              </select>
+            )}
+            {subView === "transactions" && (
+              <select
+                value={txModeFilter}
+                onChange={(e) => setTxModeFilter(e.target.value as "all" | "live" | "test")}
+                className="px-2.5 py-1.5 rounded-xl border border-theme-main bg-theme-card text-xs text-theme-main"
+              >
+                <option value="all">All Modes (Live &amp; Test)</option>
+                <option value="live">Live Only</option>
+                <option value="test">Test Mode Only</option>
               </select>
             )}
           </div>
@@ -558,9 +618,9 @@ export const BillingAdminTab: React.FC<BillingAdminTabProps> = ({
               <thead>
                 <tr className="border-b border-theme-main bg-theme-elevated/40 text-theme-muted font-semibold">
                   <th className="py-3 px-4">Reference &amp; Provider</th>
-                  <th className="py-3 px-4">Workspace &amp; Plan</th>
+                  <th className="py-3 px-4">Workspace &amp; Purchase</th>
                   <th className="py-3 px-4">Amount</th>
-                  <th className="py-3 px-4">Status</th>
+                  <th className="py-3 px-4">Status &amp; Entitlement</th>
                   <th className="py-3 px-4 text-right">Reconcile</th>
                 </tr>
               </thead>
@@ -572,47 +632,80 @@ export const BillingAdminTab: React.FC<BillingAdminTabProps> = ({
                     </td>
                   </tr>
                 ) : (
-                  filteredTransactions.map((tx) => (
-                    <tr key={tx.id} className="hover:bg-theme-elevated/30">
-                      <td className="py-3 px-4">
-                        <div className="font-mono font-bold text-theme-main">{tx.reference}</div>
-                        <div className="text-[11px] text-theme-muted uppercase">
-                          {tx.provider} • {new Date(tx.createdAt).toLocaleString()}
-                        </div>
-                      </td>
-                      <td className="py-3 px-4">
-                        <div className="font-semibold text-theme-main">{tx.workspaceName}</div>
-                        <div className="text-[11px] text-theme-muted font-mono">
-                          {tx.planCode} ({tx.billingInterval})
-                        </div>
-                      </td>
-                      <td className="py-3 px-4 font-mono font-bold text-theme-main">
-                        {tx.currency} {tx.amount.toLocaleString()}
-                      </td>
-                      <td className="py-3 px-4">
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold border border-theme-main bg-theme-elevated uppercase">
-                          {tx.status}
-                        </span>
-                        {tx.failureReason && (
-                          <div className="text-[10px] text-rose-400 mt-0.5 max-w-[220px] truncate">
-                            {tx.failureReason}
+                  filteredTransactions.map((tx) => {
+                    const isTestTx = Boolean(tx.isTestTransaction || tx.paymentMode === "test" || tx.isSandbox);
+                    return (
+                      <tr key={tx.id} className="hover:bg-theme-elevated/30">
+                        <td className="py-3 px-4">
+                          <div className="flex items-center gap-1.5">
+                            <span className="font-mono font-bold text-theme-main">{tx.reference}</span>
+                            <span
+                              className={`px-1.5 py-0.5 rounded text-[9px] font-mono font-bold border uppercase ${
+                                isTestTx
+                                  ? "bg-amber-500/15 text-amber-300 border-amber-500/30"
+                                  : "bg-emerald-500/15 text-emerald-400 border-emerald-500/30"
+                              }`}
+                            >
+                              {isTestTx ? "TEST" : "LIVE"}
+                            </span>
                           </div>
-                        )}
-                      </td>
-                      <td className="py-3 px-4 text-right">
-                        {canMutate && (
-                          <button
-                            type="button"
-                            onClick={() => handleReconcileTx(tx.id)}
-                            disabled={reconcilingTxId === tx.id}
-                            className="px-2.5 py-1 rounded-lg border border-theme-main hover:border-theme-accent text-xs font-semibold text-theme-main disabled:opacity-50 cursor-pointer"
-                          >
-                            {reconcilingTxId === tx.id ? "Checking…" : "Reconcile"}
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  ))
+                          <div className="text-[11px] text-theme-muted uppercase">
+                            {tx.provider} • {new Date(tx.createdAt).toLocaleString()}
+                          </div>
+                        </td>
+                        <td className="py-3 px-4">
+                          <div className="font-semibold text-theme-main">{tx.workspaceName}</div>
+                          <div className="text-[11px] text-theme-muted font-mono">
+                            {tx.purchaseType === "release_activation"
+                              ? `Release Kit (${tx.activationPackageKey || "single"})`
+                              : `${tx.planCode} (${tx.billingInterval})`}
+                          </div>
+                        </td>
+                        <td className="py-3 px-4 font-mono font-bold text-theme-main">
+                          {tx.currency} {tx.amount.toLocaleString()}
+                        </td>
+                        <td className="py-3 px-4">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold border border-theme-main bg-theme-elevated uppercase">
+                              {tx.status}
+                            </span>
+                            {tx.entitlementDisposition && (
+                              <span
+                                className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold border uppercase ${
+                                  tx.entitlementDisposition === "granted"
+                                    ? "bg-emerald-500/15 text-emerald-400 border-emerald-500/30"
+                                    : tx.entitlementDisposition === "test_isolated"
+                                    ? "bg-amber-500/15 text-amber-300 border-amber-500/30"
+                                    : tx.entitlementDisposition === "withheld" || tx.entitlementDisposition === "revoked"
+                                    ? "bg-rose-500/15 text-rose-400 border-rose-500/30"
+                                    : "bg-theme-elevated text-theme-muted border-theme-main"
+                                }`}
+                              >
+                                {tx.entitlementDisposition.replace("_", " ")}
+                              </span>
+                            )}
+                          </div>
+                          {(tx.failureReason || tx.entitlementNote) && (
+                            <div className="text-[10px] text-theme-muted mt-0.5 max-w-[260px] truncate" title={tx.failureReason || tx.entitlementNote}>
+                              {tx.failureReason || tx.entitlementNote}
+                            </div>
+                          )}
+                        </td>
+                        <td className="py-3 px-4 text-right">
+                          {canMutate && (
+                            <button
+                              type="button"
+                              onClick={() => handleReconcileTx(tx.id)}
+                              disabled={reconcilingTxId === tx.id}
+                              className="px-2.5 py-1 rounded-lg border border-theme-main hover:border-theme-accent text-xs font-semibold text-theme-main disabled:opacity-50 cursor-pointer"
+                            >
+                              {reconcilingTxId === tx.id ? "Checking…" : "Reconcile"}
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })
                 )}
               </tbody>
             </table>
@@ -639,7 +732,7 @@ export const BillingAdminTab: React.FC<BillingAdminTabProps> = ({
               <thead>
                 <tr className="border-b border-theme-main bg-theme-elevated/40 text-theme-muted font-semibold">
                   <th className="py-2.5 px-4">Provider &amp; Event</th>
-                  <th className="py-2.5 px-4">Reference</th>
+                  <th className="py-2.5 px-4">Reference &amp; Mode</th>
                   <th className="py-2.5 px-4">Signature</th>
                   <th className="py-2.5 px-4">Status</th>
                   <th className="py-2.5 px-4">Received</th>
@@ -660,9 +753,20 @@ export const BillingAdminTab: React.FC<BillingAdminTabProps> = ({
                           {ev.provider} · {ev.eventType}
                         </div>
                         <div className="text-[11px] text-theme-muted">{ev.rawSummary}</div>
+                        {ev.rejectionReason && (
+                          <div className="text-[10px] font-mono text-rose-400">
+                            Reason: {ev.rejectionReason}
+                          </div>
+                        )}
                       </td>
                       <td className="py-2.5 px-4 font-mono text-[11px] text-theme-main">
-                        {ev.reference || "—"}
+                        <div>{ev.reference || "—"}</div>
+                        {(ev.paymentMode || ev.domain) && (
+                          <span className="inline-block mt-0.5 px-1.5 py-0.5 rounded bg-theme-elevated text-[9px] uppercase text-theme-muted">
+                            mode: {ev.paymentMode || ev.domain}
+                            {ev.domain && ev.paymentMode && ev.domain !== ev.paymentMode ? ` (payload: ${ev.domain})` : ""}
+                          </span>
+                        )}
                       </td>
                       <td className="py-2.5 px-4">
                         <span

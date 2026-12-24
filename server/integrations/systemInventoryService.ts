@@ -573,37 +573,53 @@ export async function getSystemInventory(): Promise<SystemInventoryReport> {
       category: "Payments",
       provider: "Paystack API",
       purpose:
-        "Handles NGN/USD workspace membership upgrades, server verification, and HMAC-SHA512 webhook reconciliation.",
-      configSource: "PAYSTACK_SECRET_KEY (checkout API & HMAC-SHA512 webhook signature verification)",
+        "Handles NGN/USD workspace membership upgrades, release campaign activation, server verification, and HMAC-SHA512 webhook reconciliation.",
+      configSource:
+        "PAYSTACK_SECRET_KEY / PAYSTACK_TEST_SECRET_KEY / PAYSTACK_MODE / PAYSTACK_TEST_MODE (checkout API & HMAC-SHA512 webhook signature verification)",
       backendModule: "server/billing/paymentProviders.ts & server/billing/billingRoutes.ts",
       apiRoutes: [
-        "/api/billing/checkout",
-        "/api/billing/verify",
-        "/api/billing/webhooks/paystack",
+        "/api/workspaces/:workspaceId/billing/checkout",
+        "/api/workspaces/:workspaceId/billing/verify",
+        "/api/webhooks/paystack",
       ],
       frontendSurface: "Membership & Billing + Admin Subscriptions",
       persistence: "subscriptions, payment_transactions, billing_webhook_events",
-      status: paystack?.configured ? "Configured" : "Missing Key",
-      operationalState: paystack?.configured ? "Configured, Unverified" : "Missing Configuration",
+      status: paystack?.configError
+        ? "Error"
+        : paystack?.configured
+          ? "Configured"
+          : "Missing Key",
+      operationalState: paystack?.configError
+        ? "Failed Health Check"
+        : paystack?.configured
+          ? "Configured, Unverified"
+          : "Missing Configuration",
       healthCheckMethod: "env_presence",
       capabilities: [
         "Server-verified NGN/USD checkout initialization",
         "HMAC-SHA512 x-paystack-signature verification",
+        "Isolated Paystack Test Mode gated to designated admin/test accounts",
       ],
-      remediationGuidance: paystack?.configured
-        ? "Key present; execute a Paystack test-mode checkout & webhook ping in staging to verify live network handshake."
-        : "Set PAYSTACK_SECRET_KEY in environment secrets to enable Paystack checkout and webhooks.",
+      remediationGuidance: paystack?.configError
+        ? paystack.configError
+        : paystack?.configured
+          ? paystack.mode === "test"
+            ? "Paystack Test Mode active; designated admin/test accounts can verify checkout and /api/webhooks/paystack before live cutover."
+            : "Live key present; monitor /api/webhooks/paystack and transaction verification status."
+          : "Set PAYSTACK_SECRET_KEY (live) or PAYSTACK_TEST_MODE=true + PAYSTACK_TEST_SECRET_KEY (test) in environment secrets.",
       canTestSafe: true,
       environmentMode: paystack?.mode || "disabled",
       credentialPresence: paystack?.configured ? "Configured" : "Not Set",
       dependencies: ["core_membership_billing", "billing_reconciliation"],
-      operationalLimitations: paystack?.configured
-        ? "Key presence verified locally; live API handshake only occurs during real checkout/verification calls."
-        : "Checkout initialization returns HTTP 503 until PAYSTACK_SECRET_KEY is configured.",
+      operationalLimitations: paystack?.configError
+        ? paystack.configError
+        : paystack?.configured
+          ? paystack.mode === "test"
+            ? "Test mode active: ordinary production artists cannot initiate test checkouts or receive live entitlements from test transactions."
+            : "Key presence verified locally; live API handshake only occurs during real checkout/verification calls."
+          : "Checkout initialization returns HTTP 503 until Paystack server credentials are configured.",
       lastVerifiedAt: checkedAt,
-      honestNote: paystack?.configured
-        ? `PAYSTACK_SECRET_KEY configured (${paystack.mode} prefix).`
-        : "PAYSTACK_SECRET_KEY not set; live Paystack checkout is disabled until configured.",
+      honestNote: paystack?.summary || "PAYSTACK_SECRET_KEY not set; Paystack checkout is disabled until configured.",
     },
     {
       id: "billing_flutterwave",

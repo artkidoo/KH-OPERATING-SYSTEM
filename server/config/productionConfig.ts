@@ -1,4 +1,5 @@
 import { resolvePersistenceConfig } from "../db/persistence";
+import { resolvePaystackConfig } from "../billing/paymentProviders";
 
 const WEAK_SECRET_PATTERNS = new Set([
   "secret",
@@ -171,10 +172,19 @@ export function validateProductionConfig(env: NodeJS.ProcessEnv = process.env): 
     errors.push("ADMIN_BOOTSTRAP_PASSWORD is too weak for production (requires >= 12 non-default characters).");
   }
 
-  const paystackPublic = (env.PAYSTACK_PUBLIC_KEY || "").trim();
-  const paystackSecret = (env.PAYSTACK_SECRET_KEY || "").trim();
-  if (isProd && paystackPublic && !paystackSecret) {
-    errors.push("PAYSTACK_PUBLIC_KEY is configured without PAYSTACK_SECRET_KEY; server-side Paystack verification would fail.");
+  const paystackCfg = resolvePaystackConfig(env);
+  if (paystackCfg.configError) {
+    if (paystackCfg.hasLegacyTestKeyInProdWithoutFlag) {
+      warnings.push(paystackCfg.configError);
+    } else if (isProd || paystackCfg.explicitLiveMode || paystackCfg.explicitTestMode) {
+      errors.push(paystackCfg.configError);
+    } else {
+      warnings.push(paystackCfg.configError);
+    }
+  } else if (isProd && paystackCfg.isTestMode && paystackCfg.runtimeConfigured) {
+    warnings.push(
+      "Paystack Test Mode is explicitly enabled in production; checkout is restricted to designated administrator and allowlisted test accounts only."
+    );
   }
 
   const flwSecret = (env.FLW_SECRET_KEY || "").trim();
@@ -217,7 +227,7 @@ export function validateProductionConfig(env: NodeJS.ProcessEnv = process.env): 
   } else if (isProd && emailConfigured && !emailFrom) {
     warnings.push("EMAIL_FROM is unset; configure a verified sender address for transactional email delivery.");
   }
-  if (isProd && !paystackSecret && !flwSecret) {
+  if (isProd && !paystackCfg.runtimeConfigured && !paystackCfg.hasLegacyTestKeyInProdWithoutFlag && !flwSecret) {
     warnings.push("No payment gateway secret keys (PAYSTACK_SECRET_KEY / FLW_SECRET_KEY) configured; self-serve billing checkout will return 503.");
   }
   if (isProd && !privateAudioDirConfigured && !objectStorageConfigured) {
@@ -251,7 +261,7 @@ export function validateProductionConfig(env: NodeJS.ProcessEnv = process.env): 
       demoModeEnabled: demoEnabled,
       geminiConfigured,
       emailConfigured,
-      paystackConfigured: Boolean(paystackSecret),
+      paystackConfigured: Boolean(paystackCfg.runtimeConfigured || paystackCfg.hasLegacyTestKeyInProdWithoutFlag),
       flutterwaveConfigured: Boolean(flwSecret && flwHash),
       adminBootstrapConfigured,
       privateAudioDirConfigured,

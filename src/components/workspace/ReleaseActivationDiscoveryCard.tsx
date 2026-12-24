@@ -120,12 +120,18 @@ export function ReleaseActivationDiscoveryCard({
     setPendingAuthUrl(null);
     if (providers.length === 0) {
       try {
-        const cat = await api.billing.getCatalog("artist");
-        setProviders(cat.providers || []);
-        setSandboxAvailable(Boolean(cat.sandboxPaymentsAvailable));
+        const wsMem = await api.billing.getWorkspaceMembership(workspaceId);
+        setProviders(wsMem.providers || []);
+        setSandboxAvailable(Boolean(wsMem.sandboxPaymentsAvailable));
       } catch {
-        setProviders([]);
-        setSandboxAvailable(false);
+        try {
+          const cat = await api.billing.getCatalog("artist");
+          setProviders(cat.providers || []);
+          setSandboxAvailable(Boolean(cat.sandboxPaymentsAvailable));
+        } catch {
+          setProviders([]);
+          setSandboxAvailable(false);
+        }
       }
     }
   };
@@ -506,6 +512,18 @@ export function ReleaseActivationDiscoveryCard({
                 ))}
               </div>
             </div>
+
+            {selectedProviderMeta && selectedProviderMeta.configured && selectedProviderMeta.mode === "test" && (
+              <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-200 flex items-start gap-2">
+                <FlaskConical className="w-4 h-4 shrink-0 mt-0.5 text-amber-400" />
+                <div className="space-y-1">
+                  <p className="font-bold">{selectedProviderMeta.label} Test Mode Active</p>
+                  <p className="text-[11px] opacity-90">
+                    Uses {selectedProviderMeta.label} test checkout and test cards (no real charge).
+                  </p>
+                </div>
+              </div>
+            )}
 
             {selectedProviderMeta && !selectedProviderMeta.configured && (
               <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-200 flex items-start gap-2">

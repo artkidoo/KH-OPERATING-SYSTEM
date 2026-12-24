@@ -1,18 +1,42 @@
 import crypto from "crypto";
+import { isFullSystemAdmin } from "../security/guards";
 
 export type PaymentProviderId = "paystack" | "flutterwave";
 export type BillingCurrency = "NGN" | "USD";
+export type PaymentEnvironmentMode = "live" | "test";
 
 export interface PaymentProviderStatus {
   provider: PaymentProviderId;
   label: string;
   configured: boolean;
   webhookConfigured: boolean;
-  mode: "live" | "test" | "unconfigured";
+  mode: PaymentEnvironmentMode | "unconfigured";
   missingEnvVars: string[];
   supportedCurrencies: BillingCurrency[];
   supportsDirectCheckout: boolean;
   summary: string;
+  configError?: string;
+  configCode?: string;
+  testModeExplicit?: boolean;
+  publicKey?: string;
+  designatedTestOnly?: boolean;
+}
+
+export interface ResolvedPaystackConfig {
+  mode: PaymentEnvironmentMode | "unconfigured";
+  isTestMode: boolean;
+  explicitTestMode: boolean;
+  explicitLiveMode: boolean;
+  runtimeConfigured: boolean;
+  webhookConfigured: boolean;
+  secretKey: string;
+  publicKey: string;
+  webhookSecret: string;
+  missingEnvVars: string[];
+  configError?: string;
+  configCode?: string;
+  hasLegacyTestKeyInProdWithoutFlag: boolean;
+  allowedTestEmails: string[];
 }
 
 export interface InitializeCheckoutParams {
@@ -29,6 +53,8 @@ export interface InitializeCheckoutParams {
     billingInterval: "monthly" | "annual";
     subscriptionId?: string;
     customerName?: string;
+    purchaseType?: "membership" | "release_activation";
+    releaseId?: string;
   };
 }
 
@@ -38,6 +64,8 @@ export interface InitializeCheckoutResult {
   authorizationUrl: string;
   accessCode?: string;
   providerTransactionId?: string;
+  paymentMode?: PaymentEnvironmentMode;
+  isTestTransaction?: boolean;
 }
 
 export interface VerifyProviderTransactionParams {
@@ -47,6 +75,9 @@ export interface VerifyProviderTransactionParams {
   expectedAmount: number;
   expectedCurrency: BillingCurrency;
   expectedWorkspaceId?: string;
+  expectedMode?: PaymentEnvironmentMode;
+  expectedReleaseId?: string;
+  expectedPurchaseType?: "membership" | "release_activation";
 }
 
 export interface VerifyProviderTransactionResult {
@@ -61,6 +92,9 @@ export interface VerifyProviderTransactionResult {
   customerId?: string;
   subscriptionCode?: string;
   rawStatus?: string;
+  domain?: string;
+  paymentMode?: PaymentEnvironmentMode;
+  isTestTransaction?: boolean;
   metadata?: Record<string, unknown>;
 }
 
@@ -113,16 +147,616 @@ export class PaymentProviderError extends Error {
   }
 }
 
-export function getPaymentProviderStatuses(env: NodeJS.ProcessEnv = process.env): PaymentProviderStatus[] {
-  const paystackSecret = (env.PAYSTACK_SECRET_KEY || "").trim();
-  const paystackMissing: string[] = [];
-  if (!paystackSecret) paystackMissing.push("PAYSTACK_SECRET_KEY");
+export function parsePaystackTestAllowlist(raw?: string): string[] {
+  if (!raw || typeof raw !== "string") return [];
+  const unique = new Set<string>();
+  for (const token of raw.split(",")) {
+    const clean = token.trim().toLowerCase();
+    if (clean && clean.includes("@")) {
+      unique.add(clean);
+    }
+  }
+  return Array.from(unique);
+}
 
-  const paystackMode: PaymentProviderStatus["mode"] = !paystackSecret
-    ? "unconfigured"
-    : paystackSecret.startsWith("sk_live_")
-    ? "live"
-    : "test";
+export function isDesignatedPaystackTestAccount(
+  user: { systemRole?: string; email?: string } | undefined | null,
+  env: NodeJS.ProcessEnv = process.env
+): boolean {
+  if (!user) return false;
+  const email = (user.email || "").trim().toLowerCase();
+  if (email.endsWith("@keedohub.demo")) return false;
+  if (isFullSystemAdmin(user.systemRole)) return true;
+  if (!email) return false;
+  const allowlist = parsePaystackTestAllowlist(env.PAYSTACK_TEST_ALLOWED_EMAILS);
+  return allowlist.includes(email);
+}
+
+export function resolvePaystackConfig(env: NodeJS.ProcessEnv = process.env): ResolvedPaystackConfig {
+  const runtimeMode = (env.NODE_ENV || "").trim().toLowerCase();
+  const isProd = runtimeMode === "production";
+
+  const rawMode = (env.PAYSTACK_MODE || "").trim().toLowerCase();
+  const rawTestFlag = (env.PAYSTACK_TEST_MODE || "").trim().toLowerCase();
+
+  const liveSecret = (env.PAYSTACK_SECRET_KEY || "").trim();
+  const livePublic = (env.PAYSTACK_PUBLIC_KEY || "").trim();
+  const liveWebhookSecret = (env.PAYSTACK_WEBHOOK_SECRET || "").trim();
+
+  const testSecret = (env.PAYSTACK_TEST_SECRET_KEY || "").trim();
+  const testPublic = (env.PAYSTACK_TEST_PUBLIC_KEY || "").trim();
+  const testWebhookSecret = (env.PAYSTACK_TEST_WEBHOOK_SECRET || "").trim();
+  const allowedTestEmails = parsePaystackTestAllowlist(env.PAYSTACK_TEST_ALLOWED_EMAILS);
+
+  // Validate explicit flag values
+  if (rawMode && rawMode !== "live" && rawMode !== "test") {
+    return {
+      mode: "unconfigured",
+      isTestMode: false,
+      explicitTestMode: false,
+      explicitLiveMode: false,
+      runtimeConfigured: false,
+      webhookConfigured: false,
+      secretKey: "",
+      publicKey: "",
+      webhookSecret: "",
+      missingEnvVars: ["PAYSTACK_MODE"],
+      configError: `Invalid PAYSTACK_MODE='${rawMode}'. Allowed values are 'live' or 'test'.`,
+      configCode: "CONFIGURATION_INCONSISTENT",
+      hasLegacyTestKeyInProdWithoutFlag: false,
+      allowedTestEmails,
+    };
+  }
+  if (rawTestFlag && rawTestFlag !== "true" && rawTestFlag !== "false") {
+    return {
+      mode: "unconfigured",
+      isTestMode: false,
+      explicitTestMode: false,
+      explicitLiveMode: false,
+      runtimeConfigured: false,
+      webhookConfigured: false,
+      secretKey: "",
+      publicKey: "",
+      webhookSecret: "",
+      missingEnvVars: ["PAYSTACK_TEST_MODE"],
+      configError: `Invalid PAYSTACK_TEST_MODE='${rawTestFlag}'. Allowed values are 'true' or 'false'.`,
+      configCode: "CONFIGURATION_INCONSISTENT",
+      hasLegacyTestKeyInProdWithoutFlag: false,
+      allowedTestEmails,
+    };
+  }
+  if (rawMode === "live" && rawTestFlag === "true") {
+    return {
+      mode: "unconfigured",
+      isTestMode: false,
+      explicitTestMode: false,
+      explicitLiveMode: true,
+      runtimeConfigured: false,
+      webhookConfigured: false,
+      secretKey: "",
+      publicKey: "",
+      webhookSecret: "",
+      missingEnvVars: ["PAYSTACK_MODE", "PAYSTACK_TEST_MODE"],
+      configError: "Conflicting Paystack configuration: PAYSTACK_MODE=live cannot be combined with PAYSTACK_TEST_MODE=true.",
+      configCode: "CONFIGURATION_INCONSISTENT",
+      hasLegacyTestKeyInProdWithoutFlag: false,
+      allowedTestEmails,
+    };
+  }
+
+  const explicitLiveMode = rawMode === "live";
+  const explicitTestMode = rawMode === "test" || rawTestFlag === "true";
+
+  // 1. Explicit Test Mode
+  if (explicitTestMode) {
+    // Reject live secret/public keys when explicitly running Test Mode
+    if (testSecret && testSecret.startsWith("sk_live_")) {
+      return {
+        mode: "test",
+        isTestMode: true,
+        explicitTestMode: true,
+        explicitLiveMode: false,
+        runtimeConfigured: false,
+        webhookConfigured: false,
+        secretKey: "",
+        publicKey: "",
+        webhookSecret: "",
+        missingEnvVars: ["PAYSTACK_TEST_SECRET_KEY"],
+        configError: "PAYSTACK_TEST_SECRET_KEY must be a Paystack test secret key (sk_test_*), never a live key.",
+        configCode: "TEST_MODE_LIVE_KEY_FORBIDDEN",
+        hasLegacyTestKeyInProdWithoutFlag: false,
+        allowedTestEmails,
+      };
+    }
+    if (testSecret && !testSecret.startsWith("sk_test_")) {
+      return {
+        mode: "test",
+        isTestMode: true,
+        explicitTestMode: true,
+        explicitLiveMode: false,
+        runtimeConfigured: false,
+        webhookConfigured: false,
+        secretKey: "",
+        publicKey: "",
+        webhookSecret: "",
+        missingEnvVars: ["PAYSTACK_TEST_SECRET_KEY"],
+        configError: "PAYSTACK_TEST_SECRET_KEY must start with 'sk_test_'.",
+        configCode: "CONFIGURATION_INCONSISTENT",
+        hasLegacyTestKeyInProdWithoutFlag: false,
+        allowedTestEmails,
+      };
+    }
+
+    let resolvedTestSecret = testSecret;
+    if (!resolvedTestSecret && liveSecret) {
+      if (liveSecret.startsWith("sk_live_")) {
+        return {
+          mode: "test",
+          isTestMode: true,
+          explicitTestMode: true,
+          explicitLiveMode: false,
+          runtimeConfigured: false,
+          webhookConfigured: false,
+          secretKey: "",
+          publicKey: "",
+          webhookSecret: "",
+          missingEnvVars: ["PAYSTACK_TEST_SECRET_KEY"],
+          configError:
+            "Paystack Test Mode cannot use a live secret key (sk_live_*). Set PAYSTACK_TEST_SECRET_KEY (sk_test_*).",
+          configCode: "TEST_MODE_LIVE_KEY_FORBIDDEN",
+          hasLegacyTestKeyInProdWithoutFlag: false,
+          allowedTestEmails,
+        };
+      }
+      if (liveSecret.startsWith("sk_test_")) {
+        resolvedTestSecret = liveSecret;
+      } else {
+        return {
+          mode: "test",
+          isTestMode: true,
+          explicitTestMode: true,
+          explicitLiveMode: false,
+          runtimeConfigured: false,
+          webhookConfigured: false,
+          secretKey: "",
+          publicKey: "",
+          webhookSecret: "",
+          missingEnvVars: ["PAYSTACK_TEST_SECRET_KEY"],
+          configError: "Paystack Test Mode requires an sk_test_* key in PAYSTACK_TEST_SECRET_KEY.",
+          configCode: "CONFIGURATION_INCONSISTENT",
+          hasLegacyTestKeyInProdWithoutFlag: false,
+          allowedTestEmails,
+        };
+      }
+    }
+
+    if (testPublic && testPublic.startsWith("pk_live_")) {
+      return {
+        mode: "test",
+        isTestMode: true,
+        explicitTestMode: true,
+        explicitLiveMode: false,
+        runtimeConfigured: false,
+        webhookConfigured: false,
+        secretKey: "",
+        publicKey: "",
+        webhookSecret: "",
+        missingEnvVars: ["PAYSTACK_TEST_PUBLIC_KEY"],
+        configError: "PAYSTACK_TEST_PUBLIC_KEY must be a Paystack test public key (pk_test_*), never pk_live_*.",
+        configCode: "TEST_MODE_LIVE_KEY_FORBIDDEN",
+        hasLegacyTestKeyInProdWithoutFlag: false,
+        allowedTestEmails,
+      };
+    }
+    if (testPublic && !testPublic.startsWith("pk_test_")) {
+      return {
+        mode: "test",
+        isTestMode: true,
+        explicitTestMode: true,
+        explicitLiveMode: false,
+        runtimeConfigured: false,
+        webhookConfigured: false,
+        secretKey: "",
+        publicKey: "",
+        webhookSecret: "",
+        missingEnvVars: ["PAYSTACK_TEST_PUBLIC_KEY"],
+        configError: "PAYSTACK_TEST_PUBLIC_KEY must start with 'pk_test_'.",
+        configCode: "CONFIGURATION_INCONSISTENT",
+        hasLegacyTestKeyInProdWithoutFlag: false,
+        allowedTestEmails,
+      };
+    }
+    if (!testPublic && livePublic.startsWith("pk_live_") && !testSecret) {
+      return {
+        mode: "test",
+        isTestMode: true,
+        explicitTestMode: true,
+        explicitLiveMode: false,
+        runtimeConfigured: false,
+        webhookConfigured: false,
+        secretKey: "",
+        publicKey: "",
+        webhookSecret: "",
+        missingEnvVars: ["PAYSTACK_TEST_PUBLIC_KEY"],
+        configError: "Paystack Test Mode cannot pair with a live public key (pk_live_*).",
+        configCode: "CONFIGURATION_INCONSISTENT",
+        hasLegacyTestKeyInProdWithoutFlag: false,
+        allowedTestEmails,
+      };
+    }
+
+    const resolvedTestPublic = testPublic || (livePublic.startsWith("pk_test_") ? livePublic : "");
+    if (resolvedTestPublic && !resolvedTestSecret) {
+      return {
+        mode: "test",
+        isTestMode: true,
+        explicitTestMode: true,
+        explicitLiveMode: false,
+        runtimeConfigured: false,
+        webhookConfigured: false,
+        secretKey: "",
+        publicKey: resolvedTestPublic,
+        webhookSecret: "",
+        missingEnvVars: ["PAYSTACK_TEST_SECRET_KEY"],
+        configError: "Paystack test public key is set without PAYSTACK_TEST_SECRET_KEY.",
+        configCode: "CONFIGURATION_INCONSISTENT",
+        hasLegacyTestKeyInProdWithoutFlag: false,
+        allowedTestEmails,
+      };
+    }
+
+    if (!resolvedTestSecret) {
+      return {
+        mode: "test",
+        isTestMode: true,
+        explicitTestMode: true,
+        explicitLiveMode: false,
+        runtimeConfigured: false,
+        webhookConfigured: false,
+        secretKey: "",
+        publicKey: "",
+        webhookSecret: "",
+        missingEnvVars: ["PAYSTACK_TEST_SECRET_KEY"],
+        configError: "Paystack Test Mode is enabled, but PAYSTACK_TEST_SECRET_KEY (sk_test_*) is missing.",
+        configCode: "PROVIDER_NOT_CONFIGURED",
+        hasLegacyTestKeyInProdWithoutFlag: false,
+        allowedTestEmails,
+      };
+    }
+
+    const resolvedWebhookSecret = testWebhookSecret || resolvedTestSecret;
+    return {
+      mode: "test",
+      isTestMode: true,
+      explicitTestMode: true,
+      explicitLiveMode: false,
+      runtimeConfigured: true,
+      webhookConfigured: Boolean(resolvedWebhookSecret),
+      secretKey: resolvedTestSecret,
+      publicKey: resolvedTestPublic,
+      webhookSecret: resolvedWebhookSecret,
+      missingEnvVars: [],
+      hasLegacyTestKeyInProdWithoutFlag: false,
+      allowedTestEmails,
+    };
+  }
+
+  // 2. Explicit Live Mode
+  if (explicitLiveMode) {
+    if (liveSecret.startsWith("sk_test_")) {
+      return {
+        mode: "live",
+        isTestMode: false,
+        explicitTestMode: false,
+        explicitLiveMode: true,
+        runtimeConfigured: false,
+        webhookConfigured: false,
+        secretKey: "",
+        publicKey: "",
+        webhookSecret: "",
+        missingEnvVars: ["PAYSTACK_SECRET_KEY"],
+        configError: "Live Paystack mode refuses test secret credentials (sk_test_*). Configure sk_live_* in PAYSTACK_SECRET_KEY.",
+        configCode: "LIVE_MODE_TEST_KEY_FORBIDDEN",
+        hasLegacyTestKeyInProdWithoutFlag: false,
+        allowedTestEmails,
+      };
+    }
+    if (liveSecret && !liveSecret.startsWith("sk_live_")) {
+      return {
+        mode: "live",
+        isTestMode: false,
+        explicitTestMode: false,
+        explicitLiveMode: true,
+        runtimeConfigured: false,
+        webhookConfigured: false,
+        secretKey: "",
+        publicKey: "",
+        webhookSecret: "",
+        missingEnvVars: ["PAYSTACK_SECRET_KEY"],
+        configError: "PAYSTACK_MODE=live requires PAYSTACK_SECRET_KEY to start with 'sk_live_'.",
+        configCode: "CONFIGURATION_INCONSISTENT",
+        hasLegacyTestKeyInProdWithoutFlag: false,
+        allowedTestEmails,
+      };
+    }
+    if (livePublic && livePublic.startsWith("pk_test_")) {
+      return {
+        mode: "live",
+        isTestMode: false,
+        explicitTestMode: false,
+        explicitLiveMode: true,
+        runtimeConfigured: false,
+        webhookConfigured: false,
+        secretKey: "",
+        publicKey: "",
+        webhookSecret: "",
+        missingEnvVars: ["PAYSTACK_PUBLIC_KEY"],
+        configError: "Live Paystack mode cannot use a test public key (pk_test_*).",
+        configCode: "LIVE_MODE_TEST_KEY_FORBIDDEN",
+        hasLegacyTestKeyInProdWithoutFlag: false,
+        allowedTestEmails,
+      };
+    }
+    if (livePublic && !liveSecret) {
+      return {
+        mode: "live",
+        isTestMode: false,
+        explicitTestMode: false,
+        explicitLiveMode: true,
+        runtimeConfigured: false,
+        webhookConfigured: false,
+        secretKey: "",
+        publicKey: livePublic,
+        webhookSecret: "",
+        missingEnvVars: ["PAYSTACK_SECRET_KEY"],
+        configError: "PAYSTACK_PUBLIC_KEY is set without PAYSTACK_SECRET_KEY.",
+        configCode: "CONFIGURATION_INCONSISTENT",
+        hasLegacyTestKeyInProdWithoutFlag: false,
+        allowedTestEmails,
+      };
+    }
+    if (!liveSecret) {
+      return {
+        mode: "unconfigured",
+        isTestMode: false,
+        explicitTestMode: false,
+        explicitLiveMode: true,
+        runtimeConfigured: false,
+        webhookConfigured: false,
+        secretKey: "",
+        publicKey: "",
+        webhookSecret: "",
+        missingEnvVars: ["PAYSTACK_SECRET_KEY"],
+        hasLegacyTestKeyInProdWithoutFlag: false,
+        allowedTestEmails,
+      };
+    }
+
+    const resolvedLiveWebhook = liveWebhookSecret || liveSecret;
+    return {
+      mode: "live",
+      isTestMode: false,
+      explicitTestMode: false,
+      explicitLiveMode: true,
+      runtimeConfigured: true,
+      webhookConfigured: Boolean(resolvedLiveWebhook),
+      secretKey: liveSecret,
+      publicKey: livePublic,
+      webhookSecret: resolvedLiveWebhook,
+      missingEnvVars: [],
+      hasLegacyTestKeyInProdWithoutFlag: false,
+      allowedTestEmails,
+    };
+  }
+
+  // 3. No explicit PAYSTACK_MODE / PAYSTACK_TEST_MODE flag set
+  if (livePublic && !liveSecret) {
+    return {
+      mode: "unconfigured",
+      isTestMode: false,
+      explicitTestMode: false,
+      explicitLiveMode: false,
+      runtimeConfigured: false,
+      webhookConfigured: false,
+      secretKey: "",
+      publicKey: livePublic,
+      webhookSecret: "",
+      missingEnvVars: ["PAYSTACK_SECRET_KEY"],
+      configError: "PAYSTACK_PUBLIC_KEY is configured without PAYSTACK_SECRET_KEY.",
+      configCode: "CONFIGURATION_INCONSISTENT",
+      hasLegacyTestKeyInProdWithoutFlag: false,
+      allowedTestEmails,
+    };
+  }
+
+  if (liveSecret.startsWith("sk_live_")) {
+    if (livePublic && livePublic.startsWith("pk_test_")) {
+      return {
+        mode: "unconfigured",
+        isTestMode: false,
+        explicitTestMode: false,
+        explicitLiveMode: false,
+        runtimeConfigured: false,
+        webhookConfigured: false,
+        secretKey: "",
+        publicKey: "",
+        webhookSecret: "",
+        missingEnvVars: ["PAYSTACK_PUBLIC_KEY"],
+        configError: "Paystack live secret key (sk_live_*) cannot be paired with test public key (pk_test_*).",
+        configCode: "CONFIGURATION_INCONSISTENT",
+        hasLegacyTestKeyInProdWithoutFlag: false,
+        allowedTestEmails,
+      };
+    }
+    const resolvedWebhook = liveWebhookSecret || liveSecret;
+    return {
+      mode: "live",
+      isTestMode: false,
+      explicitTestMode: false,
+      explicitLiveMode: false,
+      runtimeConfigured: true,
+      webhookConfigured: Boolean(resolvedWebhook),
+      secretKey: liveSecret,
+      publicKey: livePublic,
+      webhookSecret: resolvedWebhook,
+      missingEnvVars: [],
+      hasLegacyTestKeyInProdWithoutFlag: false,
+      allowedTestEmails,
+    };
+  }
+
+  if (liveSecret.startsWith("sk_test_")) {
+    if (livePublic && livePublic.startsWith("pk_live_")) {
+      return {
+        mode: "unconfigured",
+        isTestMode: false,
+        explicitTestMode: false,
+        explicitLiveMode: false,
+        runtimeConfigured: false,
+        webhookConfigured: false,
+        secretKey: "",
+        publicKey: "",
+        webhookSecret: "",
+        missingEnvVars: ["PAYSTACK_PUBLIC_KEY"],
+        configError: "Paystack test secret key (sk_test_*) cannot be paired with live public key (pk_live_*).",
+        configCode: "CONFIGURATION_INCONSISTENT",
+        hasLegacyTestKeyInProdWithoutFlag: false,
+        allowedTestEmails,
+      };
+    }
+    if (isProd) {
+      // Fail closed in production unless PAYSTACK_TEST_MODE=true or PAYSTACK_MODE=test is explicitly enabled
+      return {
+        mode: "unconfigured",
+        isTestMode: false,
+        explicitTestMode: false,
+        explicitLiveMode: false,
+        runtimeConfigured: false,
+        webhookConfigured: false,
+        secretKey: "",
+        publicKey: "",
+        webhookSecret: "",
+        missingEnvVars: ["PAYSTACK_TEST_MODE"],
+        configError:
+          "Paystack test secret key (sk_test_*) requires explicit PAYSTACK_TEST_MODE=true (or PAYSTACK_MODE=test) in production.",
+        configCode: "TEST_MODE_NOT_EXPLICITLY_ENABLED",
+        hasLegacyTestKeyInProdWithoutFlag: true,
+        allowedTestEmails,
+      };
+    }
+    const resolvedWebhook = testWebhookSecret || liveWebhookSecret || liveSecret;
+    return {
+      mode: "test",
+      isTestMode: true,
+      explicitTestMode: false,
+      explicitLiveMode: false,
+      runtimeConfigured: true,
+      webhookConfigured: Boolean(resolvedWebhook),
+      secretKey: liveSecret,
+      publicKey: livePublic,
+      webhookSecret: resolvedWebhook,
+      missingEnvVars: [],
+      hasLegacyTestKeyInProdWithoutFlag: false,
+      allowedTestEmails,
+    };
+  }
+
+  if (liveSecret) {
+    // Non-empty key with unrecognized prefix
+    return {
+      mode: "unconfigured",
+      isTestMode: false,
+      explicitTestMode: false,
+      explicitLiveMode: false,
+      runtimeConfigured: false,
+      webhookConfigured: false,
+      secretKey: "",
+      publicKey: "",
+      webhookSecret: "",
+      missingEnvVars: ["PAYSTACK_SECRET_KEY"],
+      configError: "PAYSTACK_SECRET_KEY has an unrecognized prefix; expected 'sk_live_*' or 'sk_test_*'.",
+      configCode: "CONFIGURATION_INCONSISTENT",
+      hasLegacyTestKeyInProdWithoutFlag: false,
+      allowedTestEmails,
+    };
+  }
+
+  return {
+    mode: "unconfigured",
+    isTestMode: false,
+    explicitTestMode: false,
+    explicitLiveMode: false,
+    runtimeConfigured: false,
+    webhookConfigured: false,
+    secretKey: "",
+    publicKey: "",
+    webhookSecret: "",
+    missingEnvVars: ["PAYSTACK_SECRET_KEY"],
+    hasLegacyTestKeyInProdWithoutFlag: false,
+    allowedTestEmails,
+  };
+}
+
+export function shouldEnforcePaystackTestAccountRestriction(
+  config: ResolvedPaystackConfig = resolvePaystackConfig(),
+  env: NodeJS.ProcessEnv = process.env
+): boolean {
+  if (!config.isTestMode) return false;
+  const isProd = (env.NODE_ENV || "").trim().toLowerCase() === "production";
+  return config.explicitTestMode || isProd;
+}
+
+export function isPaystackTestModeEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  const cfg = resolvePaystackConfig(env);
+  return cfg.runtimeConfigured && cfg.isTestMode;
+}
+
+export function getPaymentProviderStatuses(
+  env: NodeJS.ProcessEnv = process.env,
+  options?: { forDesignatedTestUser?: boolean }
+): PaymentProviderStatus[] {
+  const paystackCfg = resolvePaystackConfig(env);
+  const restrictedTestOnly = shouldEnforcePaystackTestAccountRestriction(paystackCfg, env);
+
+  let paystackSummary: string;
+  if (paystackCfg.configError && !paystackCfg.runtimeConfigured) {
+    paystackSummary = paystackCfg.configError;
+  } else if (paystackCfg.runtimeConfigured) {
+    if (paystackCfg.isTestMode) {
+      paystackSummary = restrictedTestOnly
+        ? "Paystack Test Mode active for designated administrator and allowlisted test accounts only (live artist entitlements isolated)."
+        : "Paystack (test) ready for server-verified checkout and HMAC SHA-512 webhooks.";
+    } else {
+      paystackSummary = "Paystack (live) ready for server-verified checkout and HMAC SHA-512 webhooks.";
+    }
+  } else {
+    paystackSummary = "Paystack server checkout requires PAYSTACK_SECRET_KEY in the runtime environment.";
+  }
+
+  const hideTestDetailsFromOrdinaryArtist =
+    restrictedTestOnly && options?.forDesignatedTestUser === false;
+
+  const paystackStatus: PaymentProviderStatus = {
+    provider: "paystack",
+    label: "Paystack",
+    configured: hideTestDetailsFromOrdinaryArtist ? false : paystackCfg.runtimeConfigured,
+    webhookConfigured: paystackCfg.webhookConfigured,
+    mode: hideTestDetailsFromOrdinaryArtist ? "unconfigured" : paystackCfg.mode,
+    missingEnvVars: paystackCfg.missingEnvVars,
+    supportedCurrencies: ["NGN", "USD"],
+    supportsDirectCheckout: hideTestDetailsFromOrdinaryArtist ? false : paystackCfg.runtimeConfigured,
+    summary: hideTestDetailsFromOrdinaryArtist
+      ? "Paystack is currently running internal verification tests and is unavailable for standard workspace checkouts."
+      : paystackSummary,
+    ...(paystackCfg.configError && options?.forDesignatedTestUser !== false
+      ? { configError: paystackCfg.configError, configCode: paystackCfg.configCode }
+      : {}),
+    ...(paystackCfg.explicitTestMode ? { testModeExplicit: true } : {}),
+    ...(restrictedTestOnly ? { designatedTestOnly: true } : {}),
+    ...(paystackCfg.publicKey && !hideTestDetailsFromOrdinaryArtist
+      ? { publicKey: paystackCfg.publicKey }
+      : {}),
+  };
 
   const flwSecret = (env.FLW_SECRET_KEY || "").trim();
   const flwHash = (env.FLW_SECRET_HASH || "").trim();
@@ -137,19 +771,7 @@ export function getPaymentProviderStatuses(env: NodeJS.ProcessEnv = process.env)
     : "test";
 
   return [
-    {
-      provider: "paystack",
-      label: "Paystack",
-      configured: Boolean(paystackSecret),
-      webhookConfigured: Boolean(paystackSecret),
-      mode: paystackMode,
-      missingEnvVars: paystackMissing,
-      supportedCurrencies: ["NGN", "USD"],
-      supportsDirectCheckout: Boolean(paystackSecret),
-      summary: paystackSecret
-        ? `Paystack (${paystackMode}) ready for server-verified checkout and HMAC SHA-512 webhooks.`
-        : "Paystack server checkout requires PAYSTACK_SECRET_KEY in the runtime environment.",
-    },
+    paystackStatus,
     {
       provider: "flutterwave",
       label: "Flutterwave",
@@ -183,21 +805,45 @@ export function timingSafeSecretEquals(a: string, b: string): boolean {
 export function verifyPaystackWebhookSignature(
   rawBody: Buffer | string | undefined,
   signatureHeader: string | undefined,
-  secretKey: string | undefined = process.env.PAYSTACK_SECRET_KEY
-): { configured: boolean; valid: boolean } {
-  const key = (secretKey || "").trim();
+  secretKeyOrEnv?: string | NodeJS.ProcessEnv
+): {
+  configured: boolean;
+  valid: boolean;
+  mode: PaymentEnvironmentMode | "unconfigured";
+  configError?: string;
+  configCode?: string;
+} {
+  let key = "";
+  let mode: PaymentEnvironmentMode | "unconfigured" = "unconfigured";
+  let configError: string | undefined;
+  let configCode: string | undefined;
+
+  if (typeof secretKeyOrEnv === "string") {
+    key = secretKeyOrEnv.trim();
+    mode = key.startsWith("sk_live_") ? "live" : key ? "test" : "unconfigured";
+  } else {
+    const cfg = resolvePaystackConfig(secretKeyOrEnv || process.env);
+    mode = cfg.mode;
+    configError = cfg.configError;
+    configCode = cfg.configCode;
+    if (cfg.runtimeConfigured && cfg.webhookConfigured) {
+      key = cfg.webhookSecret;
+    }
+  }
+
   if (!key) {
-    return { configured: false, valid: false };
+    return { configured: false, valid: false, mode, configError, configCode };
   }
   const sig = typeof signatureHeader === "string" ? signatureHeader.trim().toLowerCase() : "";
   if (!sig || !rawBody) {
-    return { configured: true, valid: false };
+    return { configured: true, valid: false, mode };
   }
   const payloadBuf = typeof rawBody === "string" ? Buffer.from(rawBody, "utf8") : rawBody;
   const expected = crypto.createHmac("sha512", key).update(payloadBuf).digest("hex").toLowerCase();
   return {
     configured: true,
     valid: timingSafeSecretEquals(expected, sig),
+    mode,
   };
 }
 
@@ -265,12 +911,13 @@ export async function initializeProviderCheckout(
   env: NodeJS.ProcessEnv = process.env
 ): Promise<InitializeCheckoutResult> {
   if (params.provider === "paystack") {
-    const secretKey = (env.PAYSTACK_SECRET_KEY || "").trim();
-    if (!secretKey) {
+    const cfg = resolvePaystackConfig(env);
+    if (!cfg.runtimeConfigured || !cfg.secretKey || cfg.mode === "unconfigured") {
       throw new PaymentProviderError(
         "paystack",
-        "PROVIDER_NOT_CONFIGURED",
-        "Paystack checkout is not configured on this server (missing PAYSTACK_SECRET_KEY).",
+        cfg.configCode || "PROVIDER_NOT_CONFIGURED",
+        cfg.configError ||
+          "Paystack checkout is not configured on this server (missing PAYSTACK_SECRET_KEY).",
         503
       );
     }
@@ -279,7 +926,7 @@ export async function initializeProviderCheckout(
     const res = await activeTransport("https://api.paystack.co/transaction/initialize", {
       method: "POST",
       headers: {
-        Authorization: `Bearer ${secretKey}`,
+        Authorization: `Bearer ${cfg.secretKey}`,
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
@@ -290,6 +937,7 @@ export async function initializeProviderCheckout(
         callback_url: params.callbackUrl,
         metadata: {
           ...params.metadata,
+          paymentMode: cfg.mode,
           expectedAmount: params.amount,
           expectedCurrency: params.currency,
         },
@@ -311,6 +959,8 @@ export async function initializeProviderCheckout(
       reference: data.data.reference || params.reference,
       authorizationUrl: String(data.data.authorization_url),
       accessCode: data.data.access_code ? String(data.data.access_code) : undefined,
+      paymentMode: cfg.mode,
+      isTestTransaction: cfg.isTestMode,
     };
   }
 
@@ -374,13 +1024,21 @@ export async function verifyProviderTransaction(
   env: NodeJS.ProcessEnv = process.env
 ): Promise<VerifyProviderTransactionResult> {
   if (params.provider === "paystack") {
-    const secretKey = (env.PAYSTACK_SECRET_KEY || "").trim();
-    if (!secretKey) {
+    const cfg = resolvePaystackConfig(env);
+    if (!cfg.runtimeConfigured || !cfg.secretKey || cfg.mode === "unconfigured") {
       throw new PaymentProviderError(
         "paystack",
-        "PROVIDER_NOT_CONFIGURED",
-        "Paystack verification unavailable (missing PAYSTACK_SECRET_KEY).",
+        cfg.configCode || "PROVIDER_NOT_CONFIGURED",
+        cfg.configError || "Paystack verification unavailable (missing PAYSTACK_SECRET_KEY).",
         503
+      );
+    }
+    if (params.expectedMode && params.expectedMode !== cfg.mode) {
+      throw new PaymentProviderError(
+        "paystack",
+        "PAYMENT_MODE_MISMATCH",
+        `Transaction belongs to Paystack '${params.expectedMode}' mode, which cannot be verified while server is running '${cfg.mode}' mode.`,
+        409
       );
     }
 
@@ -388,7 +1046,7 @@ export async function verifyProviderTransaction(
     const res = await activeTransport(`https://api.paystack.co/transaction/verify/${encodedRef}`, {
       method: "GET",
       headers: {
-        Authorization: `Bearer ${secretKey}`,
+        Authorization: `Bearer ${cfg.secretKey}`,
         "Content-Type": "application/json",
       },
     });
@@ -402,6 +1060,8 @@ export async function verifyProviderTransaction(
           amount: 0,
           currency: params.expectedCurrency,
           rawStatus: "not_found",
+          paymentMode: cfg.mode,
+          isTestTransaction: cfg.isTestMode,
           failureReason: "Transaction not yet settled at Paystack.",
         };
       }
@@ -418,6 +1078,41 @@ export async function verifyProviderTransaction(
     const txCurrency = String(tx.currency || "").toUpperCase() as BillingCurrency;
     const paidMajor = Number(tx.amount || 0) / 100;
     const txMeta = (tx.metadata && typeof tx.metadata === "object" ? tx.metadata : {}) as Record<string, unknown>;
+    const txDomain = typeof tx.domain === "string" ? tx.domain.trim().toLowerCase() : undefined;
+
+    if (tx.reference && String(tx.reference).trim() !== params.reference) {
+      return {
+        outcome: "failed",
+        provider: "paystack",
+        reference: params.reference,
+        providerReference: tx.id ? String(tx.id) : undefined,
+        amount: paidMajor,
+        currency: txCurrency || params.expectedCurrency,
+        rawStatus: txStatus,
+        domain: txDomain,
+        paymentMode: cfg.mode,
+        isTestTransaction: cfg.isTestMode,
+        failureReason: "Paystack transaction reference mismatch.",
+        metadata: txMeta,
+      };
+    }
+
+    if (txDomain && txDomain !== cfg.mode) {
+      return {
+        outcome: "failed",
+        provider: "paystack",
+        reference: params.reference,
+        providerReference: tx.id ? String(tx.id) : undefined,
+        amount: paidMajor,
+        currency: txCurrency || params.expectedCurrency,
+        rawStatus: txStatus,
+        domain: txDomain,
+        paymentMode: cfg.mode,
+        isTestTransaction: cfg.isTestMode,
+        failureReason: `Paystack transaction domain (${txDomain}) does not match active server mode (${cfg.mode}).`,
+        metadata: txMeta,
+      };
+    }
 
     if (txStatus === "success") {
       if (txCurrency !== params.expectedCurrency) {
@@ -429,10 +1124,13 @@ export async function verifyProviderTransaction(
           amount: paidMajor,
           currency: txCurrency,
           rawStatus: txStatus,
+          domain: txDomain,
+          paymentMode: cfg.mode,
+          isTestTransaction: cfg.isTestMode,
           failureReason: `Currency mismatch: expected ${params.expectedCurrency}, received ${txCurrency}.`,
         };
       }
-      if (paidMajor + 0.001 < params.expectedAmount) {
+      if (!Number.isFinite(paidMajor) || paidMajor + 0.001 < params.expectedAmount) {
         return {
           outcome: "failed",
           provider: "paystack",
@@ -441,6 +1139,9 @@ export async function verifyProviderTransaction(
           amount: paidMajor,
           currency: txCurrency,
           rawStatus: txStatus,
+          domain: txDomain,
+          paymentMode: cfg.mode,
+          isTestTransaction: cfg.isTestMode,
           failureReason: `Paid amount (${paidMajor}) is below required plan amount (${params.expectedAmount}).`,
         };
       }
@@ -457,7 +1158,48 @@ export async function verifyProviderTransaction(
           amount: paidMajor,
           currency: txCurrency,
           rawStatus: txStatus,
+          domain: txDomain,
+          paymentMode: cfg.mode,
+          isTestTransaction: cfg.isTestMode,
           failureReason: "Transaction workspace binding mismatch.",
+        };
+      }
+      if (
+        params.expectedReleaseId &&
+        typeof txMeta.releaseId === "string" &&
+        txMeta.releaseId !== params.expectedReleaseId
+      ) {
+        return {
+          outcome: "failed",
+          provider: "paystack",
+          reference: params.reference,
+          providerReference: tx.id ? String(tx.id) : undefined,
+          amount: paidMajor,
+          currency: txCurrency,
+          rawStatus: txStatus,
+          domain: txDomain,
+          paymentMode: cfg.mode,
+          isTestTransaction: cfg.isTestMode,
+          failureReason: "Transaction release binding mismatch.",
+        };
+      }
+      if (
+        params.expectedPurchaseType &&
+        typeof txMeta.purchaseType === "string" &&
+        txMeta.purchaseType !== params.expectedPurchaseType
+      ) {
+        return {
+          outcome: "failed",
+          provider: "paystack",
+          reference: params.reference,
+          providerReference: tx.id ? String(tx.id) : undefined,
+          amount: paidMajor,
+          currency: txCurrency,
+          rawStatus: txStatus,
+          domain: txDomain,
+          paymentMode: cfg.mode,
+          isTestTransaction: cfg.isTestMode,
+          failureReason: `Transaction purchaseType mismatch: expected ${params.expectedPurchaseType}, got ${txMeta.purchaseType}.`,
         };
       }
       return {
@@ -475,6 +1217,9 @@ export async function verifyProviderTransaction(
           ? String(tx.plan_object.plan_code)
           : undefined,
         rawStatus: txStatus,
+        domain: txDomain,
+        paymentMode: cfg.mode,
+        isTestTransaction: cfg.isTestMode,
         metadata: txMeta,
       };
     }
@@ -488,6 +1233,9 @@ export async function verifyProviderTransaction(
         amount: paidMajor,
         currency: txCurrency || params.expectedCurrency,
         rawStatus: txStatus,
+        domain: txDomain,
+        paymentMode: cfg.mode,
+        isTestTransaction: cfg.isTestMode,
         failureReason: String(tx.gateway_response || `Payment ${txStatus}`),
         metadata: txMeta,
       };
@@ -501,6 +1249,9 @@ export async function verifyProviderTransaction(
       amount: paidMajor,
       currency: txCurrency || params.expectedCurrency,
       rawStatus: txStatus || "pending",
+      domain: txDomain,
+      paymentMode: cfg.mode,
+      isTestTransaction: cfg.isTestMode,
       metadata: txMeta,
     };
   }

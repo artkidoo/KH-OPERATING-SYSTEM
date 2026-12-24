@@ -4648,6 +4648,11 @@ export interface PaymentProviderStatusItem {
   supportedCurrencies: BillingCurrency[];
   supportsDirectCheckout: boolean;
   summary: string;
+  configError?: string;
+  configCode?: string;
+  testModeExplicit?: boolean;
+  designatedTestOnly?: boolean;
+  publicKey?: string;
 }
 
 export interface PlanPricingSpec {
@@ -4775,12 +4780,19 @@ export interface PaymentTransactionItem {
   workspaceId: string;
   workspaceName?: string;
   userEmail?: string;
+  purchaseType?: 'membership' | 'release_activation';
+  releaseId?: string;
+  activationPackageKey?: 'single' | 'two_track' | 'ep' | 'album';
   planCode: string;
   billingInterval: BillingInterval;
   provider: PaymentProviderId;
   amount: number;
   currency: BillingCurrency;
   status: 'pending' | 'succeeded' | 'failed' | 'abandoned' | 'refunded' | 'disputed';
+  paymentMode?: 'live' | 'test';
+  isTestTransaction?: boolean;
+  entitlementDisposition?: 'pending' | 'granted' | 'test_isolated' | 'withheld' | 'revoked';
+  entitlementNote?: string;
   failureReason?: string;
   verifiedAt?: string;
   createdAt: string;
@@ -4819,6 +4831,8 @@ export interface WorkspaceMembershipResponse {
   auditHistory: BillingAuditLogItem[];
   providers: PaymentProviderStatusItem[];
   sandboxPaymentsAvailable?: boolean;
+  paystackTestAccountAllowed?: boolean;
+  paystackRestrictedToTestAccounts?: boolean;
   isDemo?: boolean;
 }
 
@@ -4828,8 +4842,11 @@ export interface BillingWebhookEventItem {
   eventId: string;
   eventType: string;
   reference?: string;
+  paymentMode?: 'live' | 'test';
+  domain?: string;
   signatureVerified: boolean;
-  processingStatus: 'processed' | 'ignored' | 'rejected';
+  processingStatus: 'processed' | 'ignored' | 'ignored_duplicate' | 'rejected' | 'failed';
+  rejectionReason?: string;
   rawSummary: string;
   receivedAt: string;
   processedAt?: string;
@@ -4837,6 +4854,18 @@ export interface BillingWebhookEventItem {
 
 export interface AdminBillingOverviewResponse {
   providers: PaymentProviderStatusItem[];
+  paystackConfigSummary?: {
+    mode: 'live' | 'test' | 'unconfigured';
+    isTestMode: boolean;
+    explicitTestMode: boolean;
+    runtimeConfigured: boolean;
+    webhookConfigured: boolean;
+    designatedTestOnly: boolean;
+    allowedTestEmails: string[];
+    configError?: string;
+    configCode?: string;
+    webhookUrlPath: string;
+  };
   catalog: CatalogPlanItem[];
   releaseActivationPackages?: ReleaseActivationPackageItem[];
   subscriptions: Array<
