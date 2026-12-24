@@ -833,7 +833,7 @@ export function ReleasesView({
     }
   };
 
-  const coverJob = releasePlan?.activeJobs.find(
+  const coverJob = releasePlan?.activeJobs?.find(
     (j) => j.id === releasePlan?.coverMilestone?.latestJobId
   );
 
@@ -1290,7 +1290,7 @@ export function ReleasesView({
 
   const isPlanSwitching = Boolean(selectedRelease && releasePlan?.releaseId !== selectedRelease.id);
   const activeReleasePlan = isPlanSwitching ? null : releasePlan;
-  const activeCoverJob = activeReleasePlan?.activeJobs.find(
+  const activeCoverJob = activeReleasePlan?.activeJobs?.find(
     (j) => j.id === activeReleasePlan?.coverMilestone?.latestJobId
   );
 
@@ -1842,7 +1842,8 @@ export function ReleasesView({
                       <span className="text-[var(--bento-text)] font-medium">
                         {selectedRelease.artistName}
                       </span>
-                      {selectedRelease.featuredArtists?.length
+                      {Array.isArray(selectedRelease.featuredArtists) &&
+                      selectedRelease.featuredArtists.length > 0
                         ? ` ft. ${selectedRelease.featuredArtists.join(", ")}`
                         : ""}
                     </p>

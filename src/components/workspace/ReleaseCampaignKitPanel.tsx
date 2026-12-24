@@ -336,9 +336,10 @@ export function ReleaseCampaignKitPanel({
   const buildPreviewCacheKey = useCallback(
     (item: CampaignDeliverableItem, variantId?: string) => {
       const ov = activeOverridesForItem(item.key);
+      const variants = Array.isArray(item.platformVariants) ? item.platformVariants : [];
       return JSON.stringify({
         key: item.key,
-        v: variantId || item.platformVariants[0]?.id || "master",
+        v: variantId || variants[0]?.id || "master",
         t: ov.themeMode || "dna",
         a: ov.accentColor || "",
         h: ov.headline || "",
@@ -535,8 +536,9 @@ export function ReleaseCampaignKitPanel({
     stopHookAudio();
     setRenderingMotion(true);
     try {
+      const itemVariants = Array.isArray(item.platformVariants) ? item.platformVariants : [];
       const selectedVarId =
-        selectedVariantByKey[item.key] || item.platformVariants[0]?.id;
+        selectedVariantByKey[item.key] || itemVariants[0]?.id;
       const res = await api.releases.renderCampaignDeliverableMotion(
         workspaceId,
         release.id,
@@ -574,13 +576,16 @@ export function ReleaseCampaignKitPanel({
   // Dynamically load customized PNG previews (format + theme + accent + headline/date/CTA) with light debounce
   useEffect(() => {
     if (!previewItem) return;
+    const previewVariants = Array.isArray(previewItem.platformVariants)
+      ? previewItem.platformVariants
+      : [];
     const selectedId =
-      selectedVariantByKey[previewItem.key] || previewItem.platformVariants[0]?.id;
+      selectedVariantByKey[previewItem.key] || previewVariants[0]?.id;
     const ov = activeOverridesForItem(previewItem.key);
     const hasCustomOverrides = Boolean(
       ov.themeMode || ov.accentColor || ov.headline || ov.releaseDate || ov.cta
     );
-    const isDefaultVariant = !selectedId || selectedId === previewItem.platformVariants[0]?.id;
+    const isDefaultVariant = !selectedId || selectedId === previewVariants[0]?.id;
     if (isDefaultVariant && !hasCustomOverrides) {
       setLoadingVariant(false);
       return;
@@ -963,8 +968,12 @@ export function ReleaseCampaignKitPanel({
   };
 
   const deliverables = useMemo(() => {
-    if (!pkg?.deliverables) return [];
-    return [...pkg.deliverables].sort((a, b) => a.scheduledDate.localeCompare(b.scheduledDate));
+    if (!Array.isArray(pkg?.deliverables)) return [];
+    return [...pkg.deliverables]
+      .filter((d): d is CampaignDeliverableItem => Boolean(d))
+      .sort((a, b) =>
+        String(a?.scheduledDate || "").localeCompare(String(b?.scheduledDate || ""))
+      );
   }, [pkg]);
 
   const matchesStage = useCallback(
@@ -1051,9 +1060,9 @@ export function ReleaseCampaignKitPanel({
     return filtered.sort((a, b) => {
       const rankDiff = getPriorityRank(a, stageFilter) - getPriorityRank(b, stageFilter);
       if (rankDiff !== 0) return rankDiff;
-      const keyDiff = a.key.localeCompare(b.key);
+      const keyDiff = String(a?.key || "").localeCompare(String(b?.key || ""));
       if (keyDiff !== 0) return keyDiff;
-      return a.scheduledDate.localeCompare(b.scheduledDate);
+      return String(a?.scheduledDate || "").localeCompare(String(b?.scheduledDate || ""));
     });
   }, [deliverables, stageFilter, matchesStage, getPriorityRank]);
 
@@ -1123,6 +1132,8 @@ export function ReleaseCampaignKitPanel({
     };
   }, [showUnlockOverlay, dismissUnlockOverlay]);
 
+  const isPackageLockedProjection = Boolean((pkg as any)?.locked === true);
+
   // Release Discovery & Activation UX: show package discovery & locked previews before payment
   if (activationState && !activationState.isActivated && activationState.packages.length > 0) {
     const safePreviews = Array.isArray((pkg as any)?.deliverables)
@@ -1151,6 +1162,52 @@ export function ReleaseCampaignKitPanel({
           await onUpdated?.();
         }}
       />
+    );
+  }
+
+  // If the release list payload already projected this campaign package as locked,
+  // never pass preview-only deliverables into the unlocked deliverable grid while
+  // activation options are still loading or recovering from a temporary request failure.
+  if (isPackageLockedProjection || (activationState && !activationState.isActivated)) {
+    return (
+      <div className="bento-card p-5 space-y-3.5" aria-live="polite">
+        <div className="flex items-start gap-3">
+          <div className="relative grid size-9 shrink-0 place-items-center rounded-xl border border-amber-500/35 bg-amber-500/10 text-amber-400">
+            {setupError ? <Clock className="size-4" /> : <Lock className="size-4" />}
+          </div>
+          <div className="min-w-0 flex-1 space-y-1.5">
+            <p className="font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-amber-400">
+              {setupError
+                ? "Activation Status Unavailable"
+                : activationState?.statusLabel || "Release Campaign · Locked"}
+            </p>
+            <h3 className="text-sm font-bold text-[var(--bento-text)]">
+              {setupError
+                ? "Unable to load release activation options right now"
+                : `Loading campaign activation for ${release.title}`}
+            </h3>
+            <p className="text-xs leading-relaxed text-[var(--bento-muted)]">
+              {setupError
+                ? setupError
+                : "Your release campaign kit is protected and will display your activation options as soon as workspace status finishes syncing."}
+            </p>
+            {setupError && (
+              <button
+                type="button"
+                disabled={loading}
+                onClick={() => {
+                  setSetupError(null);
+                  void loadCampaignKit();
+                }}
+                className="mt-2 inline-flex min-h-9 items-center gap-2 rounded-lg bg-theme-accent px-3 py-2 text-xs font-bold text-white cursor-pointer disabled:opacity-50"
+              >
+                <RotateCcw className="size-3.5" />
+                <span>{loading ? "Retrying…" : "Retry Loading Options"}</span>
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
     );
   }
 
@@ -1266,15 +1323,18 @@ export function ReleaseCampaignKitPanel({
     unlockedRolloutCount > 0;
 
   if (!hasUnlockedContent) {
+    const totalSummaryCount = pkg.qcSummary?.totalDeliverables ?? 0;
+    const approvedSummaryCount = pkg.qcSummary?.approvedCount ?? 0;
+    const stageBreakdownList = Array.isArray(pkg.stageBreakdown) ? pkg.stageBreakdown : [];
     return (
       <div className="bento-card p-5 space-y-4">
         <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-center">
           <div className="md:col-span-4 max-w-[260px]">
             <BundlePackThumbnail
               title={`${release.title} Rollout`}
-              subtitle={`${pkg.earliestScheduledDate} → ${pkg.latestScheduledDate}`}
+              subtitle={`${pkg.earliestScheduledDate || ""} → ${pkg.latestScheduledDate || ""}`}
               badgeText="LOCKED · REVIEW"
-              countLabel={`${pkg.qcSummary.totalDeliverables}`}
+              countLabel={`${totalSummaryCount}`}
               tone="amber"
             />
           </div>
@@ -1285,7 +1345,7 @@ export function ReleaseCampaignKitPanel({
               <span>Locked — Pending Admin Approval</span>
             </div>
             <h3 className="text-base font-bold text-[var(--bento-text)]">
-              {pkg.qcSummary.totalDeliverables}-Item Release Rollout Kit
+              {totalSummaryCount}-Item Release Rollout Kit
             </h3>
             <p className="text-xs text-[var(--bento-muted)]">
               {pkg.statusMessage || "Assembled and attached to this release. Each release deliverable unlocks immediately as Admin approves it."}
@@ -1294,15 +1354,15 @@ export function ReleaseCampaignKitPanel({
               Lock reason: Pending Admin approval — individual items unlock here immediately as they are approved.
             </p>
             <div className="flex flex-wrap items-center gap-3 text-[11px] font-mono text-[var(--bento-subtle)] pt-1">
-              <span>{pkg.qcSummary.approvedCount} / {pkg.qcSummary.totalDeliverables} Approved</span>
+              <span>{approvedSummaryCount} / {totalSummaryCount} Approved</span>
               <span>·</span>
-              <span>DNA Readiness {pkg.dnaCompletenessScore}%</span>
+              <span>DNA Readiness {pkg.dnaCompletenessScore ?? 0}%</span>
             </div>
           </div>
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-          {pkg.stageBreakdown.map((st) => (
+          {stageBreakdownList.map((st) => (
             <div
               key={st.stage}
               className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3 space-y-1"
@@ -1540,7 +1600,8 @@ export function ReleaseCampaignKitPanel({
           ) : (
             <div className="grid grid-cols-2 lg:grid-cols-3 gap-2 sm:gap-4 items-stretch">
               {activeDeliverables.map((d, idx) => {
-                const primaryVar = d.platformVariants[0];
+                const itemVariants = Array.isArray(d.platformVariants) ? d.platformVariants : [];
+                const primaryVar = itemVariants[0];
                 const platformLabel = primaryVar?.platform || "Social Master";
                 const isMotionAsset = isMotionDeliverableAsset(d);
                 const hideAfterReleaseDate = isAfterReleaseDayDeliverable(d);
@@ -1615,8 +1676,8 @@ export function ReleaseCampaignKitPanel({
                               <span>P{idx + 1} · {d.offsetLabel}</span>
                             ) : (
                               <>
-                                <span className="sm:hidden">P{idx + 1} · {d.offsetLabel} · {d.scheduledDate.slice(5)}</span>
-                                <span className="hidden sm:inline">P{idx + 1} · {d.offsetLabel} · {d.scheduledDate}</span>
+                                <span className="sm:hidden">P{idx + 1} · {d.offsetLabel || "Scheduled"}{d.scheduledDate ? ` · ${String(d.scheduledDate).slice(5)}` : ""}</span>
+                                <span className="hidden sm:inline">P{idx + 1} · {d.offsetLabel || "Scheduled"}{d.scheduledDate ? ` · ${d.scheduledDate}` : ""}</span>
                               </>
                             )}
                           </span>
@@ -1801,11 +1862,14 @@ export function ReleaseCampaignKitPanel({
                 </div>
               ) : isMotionDeliverableItem(previewItem) ? (
                 (() => {
+                  const previewVariants = Array.isArray(previewItem.platformVariants)
+                    ? previewItem.platformVariants
+                    : [];
                   const selId =
-                    selectedVariantByKey[previewItem.key] || previewItem.platformVariants[0]?.id;
+                    selectedVariantByKey[previewItem.key] || previewVariants[0]?.id;
                   const activeVar =
-                    previewItem.platformVariants.find((v) => v.id === selId) ||
-                    previewItem.platformVariants[0];
+                    previewVariants.find((v) => v.id === selId) ||
+                    previewVariants[0];
                   const cacheKey = buildPreviewCacheKey(previewItem, selId);
                   return (
                     <MotionVectorLoopPreview
@@ -1831,9 +1895,12 @@ export function ReleaseCampaignKitPanel({
                   )}
                   <CampaignAssetImage
                     src={(() => {
+                      const previewVariants = Array.isArray(previewItem.platformVariants)
+                        ? previewItem.platformVariants
+                        : [];
                       const selId =
                         selectedVariantByKey[previewItem.key] ||
-                        previewItem.platformVariants[0]?.id;
+                        previewVariants[0]?.id;
                       const cacheKey = buildPreviewCacheKey(previewItem, selId);
                       return variantBlobUrls[cacheKey] || previewItem.visualPreviewUrl;
                     })()}
@@ -1845,12 +1912,13 @@ export function ReleaseCampaignKitPanel({
               )}
             </div>
 
-            {previewItem.platformVariants.length > 0 && (() => {
+            {Array.isArray(previewItem.platformVariants) && previewItem.platformVariants.length > 0 && (() => {
+              const previewVariants = previewItem.platformVariants;
               const selectedId =
-                selectedVariantByKey[previewItem.key] || previewItem.platformVariants[0]?.id;
+                selectedVariantByKey[previewItem.key] || previewVariants[0]?.id;
               const selectedVariant =
-                previewItem.platformVariants.find((v) => v.id === selectedId) ||
-                previewItem.platformVariants[0];
+                previewVariants.find((v) => v.id === selectedId) ||
+                previewVariants[0];
               return (
                 <div className="space-y-1.5">
                   <p className="text-[11px] font-bold text-[var(--bento-text)]">
@@ -1859,7 +1927,7 @@ export function ReleaseCampaignKitPanel({
                       : "Platform Export Formats"}
                   </p>
                   <div className="flex flex-wrap gap-1.5">
-                    {previewItem.platformVariants.map((v) => (
+                    {previewVariants.map((v) => (
                       <button
                         key={v.id}
                         type="button"
@@ -2320,7 +2388,7 @@ export function ReleaseCampaignKitPanel({
                 <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-3.5 space-y-2 text-xs">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="font-mono text-[10px] uppercase tracking-wider text-[var(--bento-subtle)]">
-                      {previewItem.platformVariants[0]?.platform || "Social"} Caption &amp; Hashtags
+                      {(Array.isArray(previewItem.platformVariants) && previewItem.platformVariants[0]?.platform) || "Social"} Caption &amp; Hashtags
                     </span>
                     <div className="flex items-center gap-1">
                       {(["instagram", "tiktok", "x", "youtube"] as const).map((plat) => (
@@ -2377,9 +2445,12 @@ export function ReleaseCampaignKitPanel({
 
                   {/* Direct Social Platform Sharing Panel (icon-first platform buttons) */}
                   {(() => {
+                    const previewVariants = Array.isArray(previewItem.platformVariants)
+                      ? previewItem.platformVariants
+                      : [];
                     const activeVarId =
-                      selectedVariantByKey[previewItem.key] || previewItem.platformVariants[0]?.id;
-                    const activeVar = previewItem.platformVariants.find((v) => v.id === activeVarId);
+                      selectedVariantByKey[previewItem.key] || previewVariants[0]?.id;
+                    const activeVar = previewVariants.find((v) => v.id === activeVarId);
                     const canonicalLinks = resolveCanonicalReleaseLinks(release, previewItem.stage);
                     const fallbackOrigin =
                       typeof window !== "undefined" ? window.location.origin : "https://keedohub.com";
@@ -2603,20 +2674,26 @@ export function ReleaseCampaignKitPanel({
                   <button
                     type="button"
                     disabled={Boolean(downloadingKey)}
-                    onClick={() =>
+                    onClick={() => {
+                      const previewVariants = Array.isArray(previewItem.platformVariants)
+                        ? previewItem.platformVariants
+                        : [];
                       void handleDownloadExport(
                         previewItem,
                         "png",
-                        selectedVariantByKey[previewItem.key] || previewItem.platformVariants[0]?.id
-                      )
-                    }
+                        selectedVariantByKey[previewItem.key] || previewVariants[0]?.id
+                      );
+                    }}
                     className="inline-flex items-center gap-1.5 rounded-xl bg-theme-accent px-3.5 py-2 text-xs font-bold text-white cursor-pointer disabled:opacity-50 whitespace-nowrap"
                   >
                     <Download className="w-3.5 h-3.5" />
                     <span>
                       {(() => {
-                        const vId = selectedVariantByKey[previewItem.key] || previewItem.platformVariants[0]?.id;
-                        const activeVar = previewItem.platformVariants.find((v) => v.id === vId);
+                        const previewVariants = Array.isArray(previewItem.platformVariants)
+                          ? previewItem.platformVariants
+                          : [];
+                        const vId = selectedVariantByKey[previewItem.key] || previewVariants[0]?.id;
+                        const activeVar = previewVariants.find((v) => v.id === vId);
                         return activeVar ? `Download ${activeVar.aspectRatio} PNG` : "Download PNG";
                       })()}
                     </span>

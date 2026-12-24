@@ -232,7 +232,7 @@ export function ArtistHome({
 
   const featuredCoverResolution = useMemo(() => {
     if (!currentRelease) return { canonicalUrl: "", sourceLabel: "", revisionProofs: [] };
-    const coverJob = activePlan?.activeJobs.find(
+    const coverJob = activePlan?.activeJobs?.find(
       (j) => j.id === activePlan?.coverMilestone?.latestJobId
     );
     return resolveCanonicalReleaseCover({

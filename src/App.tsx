@@ -34,7 +34,11 @@ class RouteErrorBoundary extends React.Component<
   }
 
   componentDidCatch(error: Error) {
-    console.warn("[KeedoHub] Lazy route boundary caught load error:", error?.message || error);
+    console.warn(
+      "[KeedoHub] Workspace view boundary caught error:",
+      error?.name || "Error",
+      error?.message || error
+    );
   }
 
   render() {
@@ -46,12 +50,24 @@ class RouteErrorBoundary extends React.Component<
             View Recovery
           </p>
           <h2 className="text-lg font-bold text-[var(--bento-text)]">
-            Unable to load this workspace module right now
+            {isChunkErr
+              ? "Unable to load this workspace module right now"
+              : "Something interrupted this view"}
           </h2>
           <p className="text-xs text-[var(--bento-muted)] leading-relaxed">
-            A temporary connection interruption or updated bundle prevented loading{" "}
-            <span className="font-semibold text-[var(--bento-text)]">this section</span>. Retry
-            below or reload the page to sync the latest build.
+            {isChunkErr ? (
+              <>
+                A temporary connection interruption or updated bundle prevented loading{" "}
+                <span className="font-semibold text-[var(--bento-text)]">this section</span>. Retry
+                below or reload the page to sync the latest build.
+              </>
+            ) : (
+              <>
+                An unexpected error occurred while displaying{" "}
+                <span className="font-semibold text-[var(--bento-text)]">this section</span>. Retry
+                below, reload the app, or return Home. Your saved releases and files are safe.
+              </>
+            )}
           </p>
           <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
             <button
