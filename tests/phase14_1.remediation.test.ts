@@ -192,10 +192,8 @@ describe("KEEDOHUB — PHASE 14.1: VERIFIED REMEDIATION & FINAL ACCEPTANCE", () 
       assert.ok(paystackItem);
       assert.match(paystackItem.configSource, /PAYSTACK_SECRET_KEY/);
 
-      const flwItem = byId.get("billing_flutterwave");
-      assert.ok(flwItem);
-      assert.match(flwItem.configSource, /FLW_SECRET_KEY/);
-      assert.match(flwItem.configSource, /FLW_SECRET_HASH/);
+      // Consolidated payment infrastructure: Flutterwave is retired
+      assert.equal(byId.get("billing_flutterwave"), undefined);
 
       const authItem = byId.get("core_auth_rbac");
       assert.ok(authItem);

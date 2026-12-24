@@ -82,7 +82,7 @@ function getStatusStamp(receipt: PaymentReceiptData): { label: string; color: st
 
 export function downloadReceiptHtml(receipt: PaymentReceiptData): void {
   const stamp = getStatusStamp(receipt);
-  const providerLabel = receipt.provider === "flutterwave" ? "Flutterwave" : "Paystack";
+  const providerLabel = String(receipt.provider || "paystack") === "flutterwave" ? "Flutterwave" : "Paystack";
   const formattedAmount = formatReceiptMoney(receipt.amount, receipt.currency);
   const formattedDate = formatReceiptDate(receipt.issuedAt);
   const sandboxBanner = receipt.isSandbox

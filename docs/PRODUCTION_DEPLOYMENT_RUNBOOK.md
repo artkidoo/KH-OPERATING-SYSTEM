@@ -68,9 +68,6 @@ All environment variables below are catalogued cleanly in `.env.example` (empty 
 | `EMAIL_FETCH_TIMEOUT_MS` | Optional | No | `10000` | Bounded `AbortController` timeout (`500..60000` ms) for email provider API requests. |
 | `PAYSTACK_SECRET_KEY` | Required for Paystack | **Yes** | Unset | Server secret for Paystack checkout initialization, `/verify`, and HMAC SHA-512 webhook verification (`x-paystack-signature`). |
 | `PAYSTACK_PUBLIC_KEY` | Optional | No | Unset | Public key metadata (if needed by client extensions); never required for server verification. |
-| `FLW_SECRET_KEY` | Required for Flutterwave | **Yes** | Unset | Server secret for Flutterwave v3 checkout and transaction verification. |
-| `FLW_SECRET_HASH` | Required with `FLW_SECRET_KEY` | **Yes** | Unset | Secret hash for Flutterwave `verif-hash` webhook validation. Must be set whenever `FLW_SECRET_KEY` is present in production. |
-| `FLW_PUBLIC_KEY` | Optional | No | Unset | Public key metadata (never used for server verification). |
 | `CONNECTED_MUSIC_TOKEN_ENCRYPTION_KEY` | Recommended with Connected Music | **Yes** | Unset (falls back in dev only) | 32+ char AES-256-GCM key protecting stored Spotify, Apple Music, and YouTube Music provider tokens. |
 | `SPOTIFY_CLIENT_ID` / `SPOTIFY_CLIENT_SECRET` / `SPOTIFY_APP_TIER` | Optional | **Secret** | `personal` | Spotify OAuth 2.0 + PKCE credentials (`personal` enforces `SPOTIFY_PERSONAL_ALLOWLIST_EMAILS`). |
 | `APPLE_MUSIC_TEAM_ID` / `APPLE_MUSIC_KEY_ID` / `APPLE_MUSIC_PRIVATE_KEY` | Optional | **Private Key** | Unset | Apple MusicKit ES256 JWT signing configuration for Developer Tokens. |
@@ -133,10 +130,9 @@ None of the external providers can be verified in offline/credential-free sandbo
    - Confirm `GET /api/membership/catalog` reports `paystack.configured === true` and `mode === "test"`.
    - Execute checkout -> complete Paystack test card flow -> verify `?billingCallback=1` calls `POST /api/workspaces/:id/billing/verify` and upgrades entitlements only after server verification.
    - Configure Paystack Dashboard Webhook URL to `https://staging.example.com/api/webhooks/paystack`; send test `charge.success`, `charge.failed`, and `refund.processed` events and verify `billing_webhook_events` deduplicates replays and updates status cleanly.
-2. **Flutterwave (Test Mode `FLWSECK_TEST-...`):**
-   - Configure both `FLW_SECRET_KEY` and `FLW_SECRET_HASH`.
-   - Point Flutterwave Webhook URL to `https://staging.example.com/api/webhooks/flutterwave` with matching `verif-hash`.
-   - Verify test checkout, server `/verify`, invalid `verif-hash` rejection (`401`), and replay idempotency.
+2. **Paystack Webhook Endpoint Registration:**
+   - Configure Paystack Dashboard Webhook URL to `https://<your-domain>/api/webhooks/paystack` (matching `PAYSTACK_WEBHOOK_SECRET` or `PAYSTACK_SECRET_KEY`).
+   - Replay protection and idempotency ensure duplicate webhooks are processed safely.
 3. **Resend / SendGrid Email Delivery:**
    - Verify sender DNS (SPF, DKIM, DMARC) for `EMAIL_FROM` domain.
    - Set `RESEND_API_KEY` (or `SENDGRID_API_KEY`) and remove `EMAIL_DELIVERY_MODE=sandbox`.
@@ -159,7 +155,7 @@ None of the external providers can be verified in offline/credential-free sandbo
 ### Alert Thresholds (Recommended Initial Production Monitors)
 - **Readiness / Liveness:** `GET /api/ready != 200` for > 60s, or `GET /api/health != 200` for > 30s.
 - **5xx Spike:** `statusCode >= 500` > 1% of `/api/*` responses over 5m.
-- **Webhook Security:** Spike in `401` on `/api/webhooks/paystack` or `/api/webhooks/flutterwave`, or `429` throttling.
+- **Webhook Security:** Spike in `401` on `/api/webhooks/paystack` or `429` throttling.
 - **Email Outbox Backlog:** `outboxDeadLetter > 0` or `outboxFailed` growing across consecutive 5m checks.
 - **Disk Capacity:** `KEEDOHUB_PRIVATE_AUDIO_DIR` volume utilization > 80%.
 

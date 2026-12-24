@@ -488,7 +488,6 @@ export function ReleaseActivationDiscoveryCard({
                   ? providers
                   : ([
                       { provider: "paystack", label: "Paystack", configured: false, mode: "unconfigured", summary: "Awaiting server keys" },
-                      { provider: "flutterwave", label: "Flutterwave", configured: false, mode: "unconfigured", summary: "Awaiting server keys" },
                     ] as PaymentProviderStatusItem[])
                 ).map((p) => (
                   <button

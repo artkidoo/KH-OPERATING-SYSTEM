@@ -37,7 +37,6 @@ export async function getSystemInventory(): Promise<SystemInventoryReport> {
   const devDemoEnabled = isDevTempDemoEnabled();
 
   const paystack = payments.find((p) => p.provider === "paystack");
-  const flutterwave = payments.find((p) => p.provider === "flutterwave");
   const envName = process.env.NODE_ENV || "development";
   const bootstrapConfigured = Boolean(
     (process.env.ADMIN_BOOTSTRAP_EMAIL || "").trim() &&
@@ -244,9 +243,9 @@ export async function getSystemInventory(): Promise<SystemInventoryReport> {
       canTestSafe: true,
       environmentMode: envName,
       credentialPresence: "Managed Internally",
-      dependencies: ["db_persistence", "billing_paystack", "billing_flutterwave"],
+      dependencies: ["db_persistence", "billing_paystack"],
       operationalLimitations:
-        "Online Pro upgrades require Paystack or Flutterwave credentials; Admin HQ can grant manual overrides.",
+        "Online Pro upgrades require Paystack credentials; Admin HQ can grant manual overrides.",
       lastVerifiedAt: checkedAt,
       honestNote: "Canonical plan catalog & entitlement evaluator active.",
     },
@@ -622,54 +621,6 @@ export async function getSystemInventory(): Promise<SystemInventoryReport> {
       honestNote: paystack?.summary || "PAYSTACK_SECRET_KEY not set; Paystack checkout is disabled until configured.",
     },
     {
-      id: "billing_flutterwave",
-      name: "Flutterwave Checkout & Webhooks",
-      category: "Payments",
-      provider: "Flutterwave v3 API",
-      purpose:
-        "Handles card/mobile checkout and verified webhook reconciliation across African and global currencies.",
-      configSource: "FLW_SECRET_KEY / FLW_SECRET_HASH",
-      backendModule: "server/billing/paymentProviders.ts & server/billing/billingRoutes.ts",
-      apiRoutes: [
-        "/api/billing/checkout",
-        "/api/billing/verify",
-        "/api/billing/webhooks/flutterwave",
-      ],
-      frontendSurface: "Membership & Billing + Admin Subscriptions",
-      persistence: "subscriptions, payment_transactions, billing_webhook_events",
-      status: flutterwave?.configured ? "Configured" : "Missing Key",
-      operationalState: !flutterwave?.configured
-        ? "Missing Configuration"
-        : flutterwave.webhookConfigured
-          ? "Configured, Unverified"
-          : "Degraded",
-      healthCheckMethod: "env_presence",
-      capabilities: [
-        "Flutterwave v3 standard checkout initialization",
-        "verif-hash webhook signature validation via FLW_SECRET_HASH",
-      ],
-      remediationGuidance: !flutterwave?.configured
-        ? "Set both FLW_SECRET_KEY and FLW_SECRET_HASH in runtime secrets to enable Flutterwave billing & webhooks."
-        : !flutterwave.webhookConfigured
-          ? "FLW_SECRET_KEY is present, but FLW_SECRET_HASH is missing — set FLW_SECRET_HASH for webhook verification."
-          : "Both FLW_SECRET_KEY and FLW_SECRET_HASH are set; verify with a staging test transaction.",
-      canTestSafe: true,
-      environmentMode: flutterwave?.mode || "disabled",
-      credentialPresence: flutterwave?.configured ? "Configured" : "Not Set",
-      dependencies: ["core_membership_billing", "billing_reconciliation"],
-      operationalLimitations: flutterwave?.configured
-        ? flutterwave.webhookConfigured
-          ? "Credentials set; external API connectivity only tested during live transaction/reconcile calls."
-          : "Webhook verification fails until FLW_SECRET_HASH is configured."
-        : "Checkout disabled until FLW_SECRET_KEY and FLW_SECRET_HASH are set.",
-      lastVerifiedAt: checkedAt,
-      honestNote: flutterwave?.configured
-        ? `FLW_SECRET_KEY configured (${flutterwave.mode}); webhook hash ${
-            flutterwave.webhookConfigured ? "set" : "MISSING"
-          }.`
-        : "FLW_SECRET_KEY & FLW_SECRET_HASH not set; live Flutterwave checkout is disabled until configured.",
-    },
-    {
       id: "billing_reconciliation",
       name: "Billing Reconciliation & Subscription Ledger",
       category: "Payments",
@@ -691,11 +642,11 @@ export async function getSystemInventory(): Promise<SystemInventoryReport> {
         "Idempotent transaction verification & webhook deduplication",
         "Admin manual transaction reconcile action",
       ],
-      remediationGuidance: "Remote provider verification activates when Paystack/Flutterwave keys are set.",
+      remediationGuidance: "Remote provider verification activates when Paystack keys are set.",
       canTestSafe: true,
       environmentMode: envName,
       credentialPresence: "Managed Internally",
-      dependencies: ["billing_paystack", "billing_flutterwave", "db_persistence"],
+      dependencies: ["billing_paystack", "db_persistence"],
       operationalLimitations: "Remote reconciliation skips external call when provider keys are unset.",
       lastVerifiedAt: checkedAt,
       honestNote: "Transaction idempotency & Admin manual reconciliation ledger active.",
@@ -1334,10 +1285,8 @@ export async function testSystemConnectionSafe(serviceId: string): Promise<{
         detail: "Creative Memory barrier retrieval, trigram similarity, and Creative Radar active.",
       };
     }
-    case "billing_paystack":
-    case "billing_flutterwave": {
-      const target = serviceId.replace("billing_", "");
-      const status = getPaymentProviderStatuses().find((p) => p.provider === target);
+    case "billing_paystack": {
+      const status = getPaymentProviderStatuses()[0];
       return {
         ok: Boolean(status?.configured),
         serviceId,
@@ -1345,7 +1294,7 @@ export async function testSystemConnectionSafe(serviceId: string): Promise<{
         status: status?.configured ? "Configured" : "Missing Key",
         detail: status?.configured
           ? `${status.provider} secret configured (${status.mode}; webhookConfigured=${status.webhookConfigured}).`
-          : `${target} secret key missing in environment (${status?.missingEnvVars.join(", ") || "env unset"}).`,
+          : `Paystack secret key missing in environment (${status?.missingEnvVars.join(", ") || "env unset"}).`,
       };
     }
     case "billing_reconciliation": {

@@ -36,7 +36,6 @@ import {
   PaymentProviderError,
   resolvePaystackConfig,
   shouldEnforcePaystackTestAccountRestriction,
-  verifyFlutterwaveWebhookSignature,
   verifyPaystackWebhookSignature,
   verifyProviderTransaction,
   type BillingCurrency,
@@ -700,8 +699,8 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
       if (normalizedCurrency !== "USD" && normalizedCurrency !== "NGN") {
         return res.status(400).json({ error: "currency must be 'USD' or 'NGN'" });
       }
-      if (provider !== "paystack" && provider !== "flutterwave") {
-        return res.status(400).json({ error: "provider must be 'paystack' or 'flutterwave'" });
+      if (provider !== "paystack") {
+        return res.status(400).json({ error: "provider must be 'paystack'" });
       }
 
       const paystackCfg = provider === "paystack" ? resolvePaystackConfig() : null;
@@ -1092,8 +1091,8 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
       if (normalizedCurrency !== "USD" && normalizedCurrency !== "NGN") {
         return res.status(400).json({ error: "currency must be 'USD' or 'NGN'" });
       }
-      if (provider !== "paystack" && provider !== "flutterwave") {
-        return res.status(400).json({ error: "provider must be 'paystack' or 'flutterwave'" });
+      if (provider !== "paystack") {
+        return res.status(400).json({ error: "provider must be 'paystack'" });
       }
 
       const paystackCfg = provider === "paystack" ? resolvePaystackConfig() : null;
@@ -1393,8 +1392,8 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
       if (normalizedCurrency !== "USD" && normalizedCurrency !== "NGN") {
         return res.status(400).json({ error: "currency must be 'USD' or 'NGN'" });
       }
-      if (provider !== "paystack" && provider !== "flutterwave") {
-        return res.status(400).json({ error: "provider must be 'paystack' or 'flutterwave'" });
+      if (provider !== "paystack") {
+        return res.status(400).json({ error: "provider must be 'paystack'" });
       }
 
       const serverAmount = getPlanPrice(targetPlan, billingInterval, normalizedCurrency);
@@ -1589,8 +1588,8 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
       if (normalizedCurrency !== "USD" && normalizedCurrency !== "NGN") {
         return res.status(400).json({ error: "currency must be 'USD' or 'NGN'" });
       }
-      if (provider !== "paystack" && provider !== "flutterwave") {
-        return res.status(400).json({ error: "provider must be 'paystack' or 'flutterwave'" });
+      if (provider !== "paystack") {
+        return res.status(400).json({ error: "provider must be 'paystack'" });
       }
 
       const serverAmount = getReleaseActivationPrice(targetPkg, normalizedCurrency);
@@ -2228,194 +2227,6 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
     }
 
     return res.json({ received: true, eventId: webhookEvent.id, paymentMode: activeMode });
-  });
-
-  // 8. Verified Flutterwave Webhook (verif-hash timing-safe equality)
-  apiRouter.post("/webhooks/flutterwave", webhookRateLimit, async (req: Request, res: Response) => {
-    const verifHash = req.headers["verif-hash"] as string | undefined;
-    const verification = verifyFlutterwaveWebhookSignature(verifHash);
-
-    if (!verification.configured) {
-      return res.status(503).json({ error: "Flutterwave webhook verification is not configured on this server." });
-    }
-    if (!verification.valid) {
-      db.recordBillingWebhookEvent({
-        provider: "flutterwave",
-        eventId: `rejected_${Date.now()}_${crypto.randomBytes(3).toString("hex")}`,
-        eventType: String(req.body?.event || "unknown"),
-        reference: req.body?.data?.tx_ref ? String(req.body.data.tx_ref) : undefined,
-        signatureVerified: false,
-        processingStatus: "rejected",
-        rawSummary: "Invalid or missing verif-hash header.",
-      });
-      return res.status(401).json({ error: "Invalid Flutterwave webhook signature" });
-    }
-
-    const eventType = String(req.body?.event || "unknown");
-    const data = req.body?.data || {};
-    const reference = data?.tx_ref ? String(data.tx_ref) : undefined;
-    const rawEventId = data?.id ? `${eventType}:${data.id}` : `${eventType}:${reference || Date.now()}`;
-
-    const duplicate = db.getBillingWebhookEvent("flutterwave", rawEventId);
-    if (duplicate) {
-      return res.json({ received: true, duplicate: true, eventId: duplicate.id });
-    }
-
-    const webhookEvent = db.recordBillingWebhookEvent({
-      provider: "flutterwave",
-      eventId: rawEventId,
-      eventType,
-      reference,
-      signatureVerified: true,
-      processingStatus: "processed",
-      rawSummary: `${eventType} (${reference || "no-ref"})`,
-      processedAt: new Date().toISOString(),
-    });
-
-    const flwStatus = String(data?.status || "").toLowerCase();
-    const flwCustomerId = data?.customer?.id ? String(data.customer.id) : undefined;
-    const flwSubCode = data?.payment_plan ? String(data.payment_plan) : undefined;
-    const flwMetaWorkspaceId =
-      typeof req.body?.meta?.workspaceId === "string"
-        ? req.body.meta.workspaceId
-        : typeof data?.meta?.workspaceId === "string"
-        ? data.meta.workspaceId
-        : undefined;
-
-    if (reference) {
-      let tx = db.getPaymentTransactionByReference(reference);
-
-      // Cycle 2+ recurring Flutterwave charges generate a new tx_ref.
-      if (!tx && (eventType === "charge.completed" || eventType === "charge.failed")) {
-        const matchedSub = db.findSubscriptionByProviderHint({
-          subscriptionCode: flwSubCode,
-          customerId: flwCustomerId,
-          workspaceId: flwMetaWorkspaceId,
-          provider: "flutterwave",
-        });
-        if (matchedSub) {
-          const ws = db.getWorkspaceById(matchedSub.workspaceId);
-          if (ws) {
-            const proPlan = getDefaultCanonicalPlan(ws.identityType, "pro");
-            const targetPlanCode = isPaidPlanCode(matchedSub.planCode) ? matchedSub.planCode : proPlan;
-            const catalogPlan = buildMergedPlanCatalog(db.getPlatformSettings().planConfigs).find(
-              (p) => p.plan === targetPlanCode
-            );
-            const interval: BillingInterval = matchedSub.billingInterval === "annual" ? "annual" : "monthly";
-            const currency = (matchedSub.currency || String(data?.currency || "USD").toUpperCase()) as BillingCurrency;
-            const expectedAmount =
-              catalogPlan && (currency === "NGN" || currency === "USD")
-                ? getPlanPrice(catalogPlan, interval, currency)
-                : matchedSub.amount || 0;
-            if (expectedAmount > 0 && (currency === "NGN" || currency === "USD")) {
-              tx = db.createPaymentTransaction({
-                reference,
-                workspaceId: matchedSub.workspaceId,
-                userId: matchedSub.userId,
-                subscriptionId: matchedSub.id,
-                planCode: (catalogPlan?.plan as CanonicalPlanCode) || proPlan,
-                billingInterval: interval,
-                provider: "flutterwave",
-                amount: expectedAmount,
-                currency,
-                status: "pending",
-                metadata: {
-                  renewal: true,
-                  source: "flutterwave_webhook",
-                  paymentPlan: flwSubCode,
-                },
-              });
-            }
-          }
-        }
-      }
-
-      if (tx) {
-        if (eventType === "charge.completed" && flwStatus === "successful") {
-          const paidAmount = Number(data?.amount || 0);
-          const paidCurrency = String(data?.currency || tx.currency).toUpperCase();
-          if (paidCurrency === tx.currency && paidAmount + 0.001 >= tx.amount) {
-            applyVerifiedPaymentSuccess({
-              tx,
-              providerReference: data?.id ? String(data.id) : undefined,
-              paidAt: data?.created_at ? String(data.created_at) : undefined,
-              customerId: flwCustomerId,
-              subscriptionCode: flwSubCode,
-              webhookEventId: webhookEvent.id,
-              actorUserId: "system_webhook",
-              actorEmail: "flutterwave-webhook@keedohub.system",
-              actorRole: "system",
-              sourceLabel: "flutterwave_webhook",
-            });
-          } else {
-            applyFailedOrGracePayment({
-              tx,
-              reason: `Flutterwave webhook amount/currency mismatch (${paidAmount} ${paidCurrency} vs ${tx.amount} ${tx.currency}).`,
-              webhookEventId: webhookEvent.id,
-              actorUserId: "system_webhook",
-              actorEmail: "flutterwave-webhook@keedohub.system",
-              actorRole: "system",
-            });
-          }
-        } else if (flwStatus === "failed" || eventType === "charge.failed") {
-          applyFailedOrGracePayment({
-            tx,
-            reason: String(data?.processor_response || `Flutterwave webhook ${eventType}`),
-            webhookEventId: webhookEvent.id,
-            actorUserId: "system_webhook",
-            actorEmail: "flutterwave-webhook@keedohub.system",
-            actorRole: "system",
-          });
-        } else if (eventType === "charge.refunded" || flwStatus === "refunded") {
-          applyRefundOrDisputeRevocation({
-            tx,
-            reason: `Flutterwave ${eventType} processed.`,
-            webhookEventId: webhookEvent.id,
-            actorUserId: "system_webhook",
-            actorEmail: "flutterwave-webhook@keedohub.system",
-            actorRole: "system",
-          });
-        }
-      }
-    }
-
-    if (eventType === "subscription.cancelled" || flwStatus === "deactivated") {
-      const matchedSub = db.findSubscriptionByProviderHint({
-        subscriptionCode: flwSubCode,
-        customerId: flwCustomerId,
-        workspaceId: flwMetaWorkspaceId,
-        provider: "flutterwave",
-      });
-      if (matchedSub) {
-        const updated = db.upsertWorkspaceSubscription(matchedSub.workspaceId, {
-          status: "cancelled",
-          cancelAtPeriodEnd: true,
-          cancelledAt: new Date().toISOString(),
-          cancellationReason: `Flutterwave webhook ${eventType}`,
-        });
-        db.createBillingAuditLog({
-          workspaceId: matchedSub.workspaceId,
-          subscriptionId: updated.id,
-          actorUserId: "system_webhook",
-          actorEmail: "flutterwave-webhook@keedohub.system",
-          actorRole: "system",
-          action: "WEBHOOK_SUBSCRIPTION_DISABLED",
-          previousPlan: matchedSub.planCode,
-          newPlan: updated.planCode,
-          previousStatus: matchedSub.status,
-          newStatus: "cancelled",
-          reason: `Flutterwave webhook ${eventType}`,
-        });
-      }
-    }
-
-    try {
-      await db.flushPersistence();
-    } catch {
-      return res.status(503).json({ error: "Persistence write failed; retry webhook delivery.", code: "PERSISTENCE_WRITE_FAILED" });
-    }
-
-    return res.json({ received: true, eventId: webhookEvent.id });
   });
 
   // 9. Admin Billing Overview (Read-only for support, admin, super_admin)

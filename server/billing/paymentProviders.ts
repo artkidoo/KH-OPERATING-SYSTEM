@@ -1,7 +1,7 @@
 import crypto from "crypto";
 import { isFullSystemAdmin } from "../security/guards";
 
-export type PaymentProviderId = "paystack" | "flutterwave";
+export type PaymentProviderId = "paystack";
 export type BillingCurrency = "NGN" | "USD";
 export type PaymentEnvironmentMode = "live" | "test";
 
@@ -758,36 +758,7 @@ export function getPaymentProviderStatuses(
       : {}),
   };
 
-  const flwSecret = (env.FLW_SECRET_KEY || "").trim();
-  const flwHash = (env.FLW_SECRET_HASH || "").trim();
-  const flwMissing: string[] = [];
-  if (!flwSecret) flwMissing.push("FLW_SECRET_KEY");
-  if (!flwHash) flwMissing.push("FLW_SECRET_HASH");
-
-  const flwMode: PaymentProviderStatus["mode"] = !flwSecret
-    ? "unconfigured"
-    : flwSecret.includes("LIVE")
-    ? "live"
-    : "test";
-
-  return [
-    paystackStatus,
-    {
-      provider: "flutterwave",
-      label: "Flutterwave",
-      configured: Boolean(flwSecret),
-      webhookConfigured: Boolean(flwHash),
-      mode: flwMode,
-      missingEnvVars: flwMissing,
-      supportedCurrencies: ["USD", "NGN"],
-      supportsDirectCheckout: Boolean(flwSecret),
-      summary: flwSecret
-        ? flwHash
-          ? `Flutterwave (${flwMode}) ready for server-verified checkout and webhook verification.`
-          : `Flutterwave (${flwMode}) checkout active; set FLW_SECRET_HASH to verify webhooks.`
-        : "Flutterwave server checkout requires FLW_SECRET_KEY and FLW_SECRET_HASH in the runtime environment.",
-    },
-  ];
+  return [paystackStatus];
 }
 
 export function generatePaymentReference(prefix = "ref_kdh"): string {
@@ -844,24 +815,6 @@ export function verifyPaystackWebhookSignature(
     configured: true,
     valid: timingSafeSecretEquals(expected, sig),
     mode,
-  };
-}
-
-export function verifyFlutterwaveWebhookSignature(
-  verifHashHeader: string | undefined,
-  secretHash: string | undefined = process.env.FLW_SECRET_HASH
-): { configured: boolean; valid: boolean } {
-  const hash = (secretHash || "").trim();
-  if (!hash) {
-    return { configured: false, valid: false };
-  }
-  const incoming = typeof verifHashHeader === "string" ? verifHashHeader.trim() : "";
-  if (!incoming) {
-    return { configured: true, valid: false };
-  }
-  return {
-    configured: true,
-    valid: timingSafeSecretEquals(hash, incoming),
   };
 }
 
@@ -964,60 +917,15 @@ export async function initializeProviderCheckout(
     };
   }
 
-  // Flutterwave v3 hosted standard checkout
-  const flwSecret = (env.FLW_SECRET_KEY || "").trim();
-  if (!flwSecret) {
-    throw new PaymentProviderError(
-      "flutterwave",
-      "PROVIDER_NOT_CONFIGURED",
-      "Flutterwave checkout is not configured on this server (missing FLW_SECRET_KEY).",
-      503
-    );
-  }
-
-  const res = await activeTransport("https://api.flutterwave.com/v3/payments", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${flwSecret}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      tx_ref: params.reference,
-      amount: params.amount,
-      currency: params.currency,
-      redirect_url: params.callbackUrl,
-      customer: {
-        email: params.email,
-        name: params.metadata.customerName || params.email,
-      },
-      meta: {
-        ...params.metadata,
-        expectedAmount: params.amount,
-        expectedCurrency: params.currency,
-      },
-      customizations: {
-        title: "KeedoHub Membership",
-        description: `KeedoHub ${params.metadata.planCode} (${params.metadata.billingInterval})`,
-      },
-    }),
-  });
-
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok || data?.status !== "success" || !data?.data?.link) {
-    throw new PaymentProviderError(
-      "flutterwave",
-      "CHECKOUT_INIT_FAILED",
-      data?.message || "Flutterwave declined checkout initialization.",
-      res.status >= 400 && res.status < 500 ? 400 : 502
-    );
-  }
-
-  return {
-    provider: "flutterwave",
-    reference: params.reference,
-    authorizationUrl: String(data.data.link),
-  };
+  throw new PaymentProviderError(
+    "paystack",
+    "UNSUPPORTED_PROVIDER",
+    `Unsupported payment provider: ${params.provider}`,
+    400
+  );
 }
+
+
 
 export async function verifyProviderTransaction(
   params: VerifyProviderTransactionParams,
@@ -1256,145 +1164,11 @@ export async function verifyProviderTransaction(
     };
   }
 
-  // Flutterwave verification
-  const flwSecret = (env.FLW_SECRET_KEY || "").trim();
-  if (!flwSecret) {
-    throw new PaymentProviderError(
-      "flutterwave",
-      "PROVIDER_NOT_CONFIGURED",
-      "Flutterwave verification unavailable (missing FLW_SECRET_KEY).",
-      503
-    );
-  }
-
-  const verifyUrl = params.providerTransactionId
-    ? `https://api.flutterwave.com/v3/transactions/${encodeURIComponent(params.providerTransactionId)}/verify`
-    : `https://api.flutterwave.com/v3/transactions/verify_by_reference?tx_ref=${encodeURIComponent(params.reference)}`;
-
-  const res = await activeTransport(verifyUrl, {
-    method: "GET",
-    headers: {
-      Authorization: `Bearer ${flwSecret}`,
-      "Content-Type": "application/json",
-    },
-  });
-  const body = await res.json().catch(() => ({}));
-  if (!res.ok || body?.status !== "success" || !body?.data) {
-    if (res.status === 404) {
-      return {
-        outcome: "pending",
-        provider: "flutterwave",
-        reference: params.reference,
-        amount: 0,
-        currency: params.expectedCurrency,
-        rawStatus: "not_found",
-        failureReason: "Transaction not yet settled at Flutterwave.",
-      };
-    }
-    throw new PaymentProviderError(
-      "flutterwave",
-      "VERIFY_FAILED",
-      body?.message || "Failed to verify Flutterwave transaction.",
-      502
-    );
-  }
-
-  const tx = body.data;
-  const txStatus = String(tx.status || "").toLowerCase();
-  const txCurrency = String(tx.currency || "").toUpperCase() as BillingCurrency;
-  const paidAmount = Number(tx.amount || 0);
-  const txMeta = (tx.meta && typeof tx.meta === "object" ? tx.meta : {}) as Record<string, unknown>;
-
-  if (tx.tx_ref && String(tx.tx_ref) !== params.reference) {
-    return {
-      outcome: "failed",
-      provider: "flutterwave",
-      reference: params.reference,
-      providerReference: tx.id ? String(tx.id) : undefined,
-      amount: paidAmount,
-      currency: txCurrency || params.expectedCurrency,
-      rawStatus: txStatus,
-      failureReason: "Transaction reference mismatch.",
-    };
-  }
-
-  if (txStatus === "successful") {
-    if (txCurrency !== params.expectedCurrency) {
-      return {
-        outcome: "failed",
-        provider: "flutterwave",
-        reference: params.reference,
-        providerReference: tx.id ? String(tx.id) : undefined,
-        amount: paidAmount,
-        currency: txCurrency,
-        rawStatus: txStatus,
-        failureReason: `Currency mismatch: expected ${params.expectedCurrency}, received ${txCurrency}.`,
-      };
-    }
-    if (paidAmount + 0.001 < params.expectedAmount) {
-      return {
-        outcome: "failed",
-        provider: "flutterwave",
-        reference: params.reference,
-        providerReference: tx.id ? String(tx.id) : undefined,
-        amount: paidAmount,
-        currency: txCurrency,
-        rawStatus: txStatus,
-        failureReason: `Paid amount (${paidAmount}) is below required plan amount (${params.expectedAmount}).`,
-      };
-    }
-    if (
-      params.expectedWorkspaceId &&
-      typeof txMeta.workspaceId === "string" &&
-      txMeta.workspaceId !== params.expectedWorkspaceId
-    ) {
-      return {
-        outcome: "failed",
-        provider: "flutterwave",
-        reference: params.reference,
-        providerReference: tx.id ? String(tx.id) : undefined,
-        amount: paidAmount,
-        currency: txCurrency,
-        rawStatus: txStatus,
-        failureReason: "Transaction workspace binding mismatch.",
-      };
-    }
-    return {
-      outcome: "succeeded",
-      provider: "flutterwave",
-      reference: String(tx.tx_ref || params.reference),
-      providerReference: tx.id ? String(tx.id) : undefined,
-      amount: paidAmount,
-      currency: txCurrency,
-      paidAt: tx.created_at ? String(tx.created_at) : new Date().toISOString(),
-      customerId: tx.customer?.id ? String(tx.customer.id) : undefined,
-      rawStatus: txStatus,
-      metadata: txMeta,
-    };
-  }
-
-  if (txStatus === "failed" || txStatus === "cancelled") {
-    return {
-      outcome: "failed",
-      provider: "flutterwave",
-      reference: params.reference,
-      providerReference: tx.id ? String(tx.id) : undefined,
-      amount: paidAmount,
-      currency: txCurrency || params.expectedCurrency,
-      rawStatus: txStatus,
-      failureReason: String(tx.processor_response || `Payment ${txStatus}`),
-      metadata: txMeta,
-    };
-  }
-
-  return {
-    outcome: "pending",
-    provider: "flutterwave",
-    reference: params.reference,
-    providerReference: tx.id ? String(tx.id) : undefined,
-    amount: paidAmount,
-    currency: txCurrency || params.expectedCurrency,
-    rawStatus: txStatus || "pending",
-    metadata: txMeta,
-  };
+  throw new PaymentProviderError(
+    "paystack",
+    "UNSUPPORTED_PROVIDER",
+    `Unsupported payment provider: ${params.provider}`,
+    400
+  );
 }
+

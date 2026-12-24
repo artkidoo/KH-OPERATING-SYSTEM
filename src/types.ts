@@ -4634,7 +4634,7 @@ export type SubscriptionLifecycleStatus =
   | 'suspended'
   | 'refunded';
 
-export type PaymentProviderId = 'paystack' | 'flutterwave';
+export type PaymentProviderId = 'paystack';
 export type BillingCurrency = 'USD' | 'NGN';
 export type BillingInterval = 'monthly' | 'annual';
 

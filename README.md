@@ -105,7 +105,7 @@ KH-OPERATING-SYSTEM/
 
 ### Prerequisites
 - **Node.js 22+** and **npm**
-- Optional for production/staging: **PostgreSQL** (`DATABASE_URL`), **ImageMagick `convert`** (raster artwork master exports), and provider keys (`GEMINI_API_KEY`, `PAYSTACK_SECRET_KEY`, `FLW_SECRET_KEY` + `FLW_SECRET_HASH`, `RESEND_API_KEY` / `SENDGRID_API_KEY`).
+- Optional for production/staging: **PostgreSQL** (`DATABASE_URL`), **ImageMagick `convert`** (raster artwork master exports), and provider keys (`GEMINI_API_KEY`, `PAYSTACK_SECRET_KEY`, `RESEND_API_KEY` / `SENDGRID_API_KEY`).
 
 ### Getting Started
 ```bash
@@ -131,7 +131,7 @@ Key variables from `.env.example`:
 - `SESSION_SECRET`: Server signing secret (>= 32 chars in production).
 - `KEEDOHUB_AUDIO_SIGNING_SECRET`: HMAC signing secret for private audio streams (>= 32 chars in production).
 - `KEEDOHUB_PRIVATE_AUDIO_DIR`: POSIX directory path for private master audio files.
-- `PAYSTACK_SECRET_KEY` / `FLW_SECRET_KEY`: Payment gateway credentials.
+- `PAYSTACK_SECRET_KEY`: Payment gateway credentials (Paystack is the sole active gateway).
 - `GEMINI_API_KEY`: Server-side Gemini AI credential.
 - `RESEND_API_KEY` / `SENDGRID_API_KEY`: Transactional email credentials.
 - `SPOTIFY_CLIENT_ID` / `APPLE_MUSIC_KEY_ID` / `YOUTUBE_CLIENT_ID` & `CONNECTED_MUSIC_TOKEN_ENCRYPTION_KEY`: Optional Connected Music OAuth & MusicKit credentials (see [`docs/INTEGRATIONS.md`](docs/INTEGRATIONS.md)).

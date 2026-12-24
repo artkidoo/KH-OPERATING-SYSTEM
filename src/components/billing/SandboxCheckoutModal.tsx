@@ -78,8 +78,8 @@ export function SandboxCheckoutModal({
 
   if (!open) return null;
 
-  const providerLabel = provider === "flutterwave" ? "Flutterwave" : "Paystack";
-  const providerColor = provider === "flutterwave" ? "text-amber-400" : "text-sky-400";
+  const providerLabel = "Paystack";
+  const providerColor = "text-sky-400";
   const methodLabel =
     method === "bank_transfer"
       ? "Test Bank Transfer"

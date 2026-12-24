@@ -301,39 +301,39 @@ describe("Phase 21 — Commercial Readiness & Lifecycle Integration", () => {
     );
   });
 
-  it("2. Flutterwave recurring renewal + subscription.cancelled + customer cancel & resume persistence", async () => {
-    process.env.FLW_SECRET_KEY = "FLWSECK_TEST_P21";
-    process.env.FLW_SECRET_HASH = "flw_hash_p21";
-    const customer = await signupArtist("artist-flw@keedohub.test", "Nova");
+  it("2. Paystack checkout + verification + customer cancel & resume persistence", async () => {
+    process.env.PAYSTACK_SECRET_KEY = "sk_test_phase21_p21";
+    process.env.PAYSTACK_TEST_ALLOWED_EMAILS = "artist-ps@keedohub.test";
+    const customer = await signupArtist("artist-ps@keedohub.test", "Nova");
 
-    // Seed verified initial Flutterwave checkout via webhook or verify
-    setBillingHttpTransport(async (url, _init) => {
-      if (url.includes("/v3/payments")) {
+    setBillingHttpTransport(async (url, init) => {
+      if (url.includes("/transaction/initialize")) {
+        const payload = JSON.parse(String(init?.body || "{}"));
         return {
           ok: true,
           status: 200,
           json: async () => ({
-            status: "success",
-            data: { link: "https://checkout.flutterwave.com/p21-test" },
+            status: true,
+            data: { reference: payload.reference, authorization_url: "https://checkout.paystack.co/p21" },
           }),
         };
       }
-      if (url.includes("/verify_by_reference")) {
-        const u = new URL(url);
-        const ref = u.searchParams.get("tx_ref") || "";
+      if (url.includes("/transaction/verify/")) {
+        const ref = decodeURIComponent(url.split("/transaction/verify/")[1]);
         return {
           ok: true,
           status: 200,
           json: async () => ({
-            status: "success",
+            status: true,
             data: {
-              id: 77001,
-              tx_ref: ref,
-              status: "successful",
-              amount: 19,
+              reference: ref,
+              status: "success",
+              amount: 1499,
               currency: "USD",
-              created_at: new Date().toISOString(),
-              customer: { id: "FLW_CUST_P21" },
+              domain: "test",
+              paid_at: new Date().toISOString(),
+              customer: { customer_code: "CUS_P21" },
+              metadata: { workspaceId: customer.workspace.id },
             },
           }),
         };
@@ -348,7 +348,7 @@ describe("Phase 21 — Commercial Readiness & Lifecycle Integration", () => {
         planCode: "artist_pro",
         billingInterval: "monthly",
         currency: "USD",
-        provider: "flutterwave",
+        provider: "paystack",
       },
     });
     assert.equal(checkout.status, 201);
@@ -356,7 +356,7 @@ describe("Phase 21 — Commercial Readiness & Lifecycle Integration", () => {
     const verified = await apiFetch(`/api/workspaces/${customer.workspace.id}/billing/verify`, {
       method: "POST",
       token: customer.token,
-      body: { reference: checkout.json.transaction.reference, provider: "flutterwave" },
+      body: { reference: checkout.json.transaction.reference, provider: "paystack" },
     });
     assert.equal(verified.status, 200);
     assert.equal(verified.json.subscription.status, "active");
@@ -388,61 +388,6 @@ describe("Phase 21 — Commercial Readiness & Lifecycle Integration", () => {
     assert.equal(resumeRes.status, 200);
     assert.equal(resumeRes.json.subscription.status, "active");
     assert.equal(resumeRes.json.subscription.cancelAtPeriodEnd, false);
-
-    // Flutterwave recurring renewal + cancellation webhook (even with tx_ref present)
-    const flwRenew = await apiFetch("/api/webhooks/flutterwave", {
-      method: "POST",
-      headers: { "verif-hash": process.env.FLW_SECRET_HASH },
-      body: {
-        event: "charge.completed",
-        data: {
-          id: 88002,
-          tx_ref: "FLW_RENEW_CYCLE_2",
-          status: "successful",
-          amount: 19,
-          currency: "USD",
-          customer: { id: "FLW_CUST_P21" },
-          payment_plan: "PLAN_P21_ARTIST",
-          created_at: new Date().toISOString(),
-        },
-      },
-    });
-    assert.equal(flwRenew.status, 200);
-
-    // Replay same event -> duplicate: true
-    const flwReplay = await apiFetch("/api/webhooks/flutterwave", {
-      method: "POST",
-      headers: { "verif-hash": process.env.FLW_SECRET_HASH },
-      body: {
-        event: "charge.completed",
-        data: { id: 88002, tx_ref: "FLW_RENEW_CYCLE_2", status: "successful", amount: 19, currency: "USD" },
-      },
-    });
-    assert.equal(flwReplay.status, 200);
-    assert.equal(flwReplay.json.duplicate, true);
-
-    // Subscription cancelled webhook WITH tx_ref included must still cancel the subscription
-    const flwCancelHook = await apiFetch("/api/webhooks/flutterwave", {
-      method: "POST",
-      headers: { "verif-hash": process.env.FLW_SECRET_HASH },
-      body: {
-        event: "subscription.cancelled",
-        data: {
-          id: 88003,
-          tx_ref: "FLW_CANCEL_REF",
-          status: "deactivated",
-          payment_plan: "PLAN_P21_ARTIST",
-          customer: { id: "FLW_CUST_P21" },
-        },
-      },
-    });
-    assert.equal(flwCancelHook.status, 200);
-
-    const postCancelEnt = await apiFetch(`/api/workspaces/${customer.workspace.id}/membership`, {
-      token: customer.token,
-    });
-    assert.equal(postCancelEnt.json.subscription.status, "cancelled");
-    assert.equal(postCancelEnt.json.subscription.cancelAtPeriodEnd, true);
   });
 
   it("3. Dynamic Admin catalog pricing & quotas persist and enforce checkout + request limits immediately", async () => {

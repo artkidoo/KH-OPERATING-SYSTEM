@@ -172,7 +172,7 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
         reference: String(tx?.reference || ""),
         status: overrideStatus || tx?.status || "pending",
         isSandbox: Boolean(tx?.isSandbox),
-        provider: (tx?.provider === "flutterwave" ? "flutterwave" : "paystack") as PaymentProviderId,
+        provider: "paystack" as PaymentProviderId,
         title,
         description: isRelease
           ? "Per-Release Campaign Kit Activation"

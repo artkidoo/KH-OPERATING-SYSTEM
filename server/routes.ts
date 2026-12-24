@@ -17718,17 +17718,6 @@ apiRouter.get(
             "PAYSTACK_SECRET_KEY unset",
         },
         {
-          id: "flutterwave",
-          label: "Flutterwave Checkout (FLW_SECRET_KEY + FLW_SECRET_HASH)",
-          configured: Boolean(
-            paymentStatuses.find((p) => p.provider === "flutterwave")?.configured &&
-              paymentStatuses.find((p) => p.provider === "flutterwave")?.webhookConfigured
-          ),
-          detail:
-            paymentStatuses.find((p) => p.provider === "flutterwave")?.summary ||
-            "FLW_SECRET_KEY / FLW_SECRET_HASH unset",
-        },
-        {
           id: "seo_search_tokens",
           label: "Google Search Console & GA4",
           configured: Boolean((seoCfg.googleSiteVerification || "").trim() && (seoCfg.ga4MeasurementId || "").trim()),

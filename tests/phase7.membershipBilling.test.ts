@@ -161,9 +161,8 @@ describe("Phase 7 — Membership & Customer Experience", () => {
     assert.ok(!artistCatalog.json.plans.some((p: any) => p.plan === "brand_pro"));
     assert.ok(Array.isArray(artistCatalog.json.releaseActivationPackages));
     assert.equal(artistCatalog.json.releaseActivationPackages.length, 4);
-    assert.equal(artistCatalog.json.providers.length, 2);
+    assert.equal(artistCatalog.json.providers.length, 1);
     assert.equal(artistCatalog.json.providers[0].configured, false);
-    assert.equal(artistCatalog.json.providers[1].configured, false);
 
     const customer = await signupCustomer("artist-unconf@keedohub.test", "artist", "Kofi");
 
@@ -383,46 +382,47 @@ describe("Phase 7 — Membership & Customer Experience", () => {
     assert.equal(repeatVerifyRes.json.subscription.currentPeriodEnd, periodEndAfterFirst);
   });
 
-  it("3. Flutterwave checkout & verify activates Artist Pro", async () => {
-    process.env.FLW_SECRET_KEY = "FLWSECK_TEST-phase7";
-    process.env.FLW_SECRET_HASH = "flw_hash_phase7";
-    const artist = await signupCustomer("artist-flw@keedohub.test", "artist", "Nova Waves");
+  it("3. Paystack annual checkout & verify activates Artist Pro", async () => {
+    process.env.PAYSTACK_SECRET_KEY = "sk_test_phase7_annual";
+    process.env.PAYSTACK_TEST_ALLOWED_EMAILS = "artist-ps-annual@keedohub.test";
+    const artist = await signupCustomer("artist-ps-annual@keedohub.test", "artist", "Nova Waves");
 
     let txRef = "";
     let expectedAmount = 0;
 
     setBillingHttpTransport(async (url, init) => {
-      if (url.endsWith("/payments")) {
+      if (url.includes("/transaction/initialize")) {
         const body = JSON.parse(init.body || "{}");
-        txRef = body.tx_ref;
+        txRef = body.reference;
         expectedAmount = body.amount;
         return {
           ok: true,
           status: 200,
           json: async () => ({
-            status: "success",
-            data: { link: `https://checkout.flutterwave.com/v3/hosted/pay/${txRef}` },
+            status: true,
+            data: { reference: txRef, authorization_url: `https://checkout.paystack.co/${txRef}` },
           }),
         };
       }
-      if (url.includes("/transactions/verify_by_reference")) {
+      if (url.includes("/transaction/verify/")) {
         return {
           ok: true,
           status: 200,
           json: async () => ({
-            status: "success",
+            status: true,
             data: {
-              id: 774411,
-              tx_ref: txRef,
-              status: "successful",
+              reference: txRef,
+              status: "success",
               amount: expectedAmount,
               currency: "USD",
-              meta: { workspaceId: artist.workspace.id },
+              domain: "test",
+              paid_at: new Date().toISOString(),
+              metadata: { workspaceId: artist.workspace.id },
             },
           }),
         };
       }
-      throw new Error(`Unexpected FLW URL: ${url}`);
+      throw new Error(`Unexpected Paystack URL: ${url}`);
     });
 
     const checkoutRes = await apiFetch(`/api/workspaces/${artist.workspace.id}/billing/checkout`, {
@@ -432,16 +432,16 @@ describe("Phase 7 — Membership & Customer Experience", () => {
         planCode: "artist_pro",
         billingInterval: "annual",
         currency: "USD",
-        provider: "flutterwave",
+        provider: "paystack",
       },
     });
     assert.equal(checkoutRes.status, 201);
-    assert.ok(checkoutRes.json.authorizationUrl.includes("flutterwave.com"));
+    assert.ok(checkoutRes.json.authorizationUrl.includes("paystack.co"));
 
     const verifyRes = await apiFetch(`/api/workspaces/${artist.workspace.id}/billing/verify`, {
       method: "POST",
       token: artist.token,
-      body: { reference: checkoutRes.json.reference },
+      body: { reference: checkoutRes.json.reference, provider: "paystack" },
     });
     assert.equal(verifyRes.status, 200);
     assert.equal(verifyRes.json.verified, true);
@@ -451,10 +451,7 @@ describe("Phase 7 — Membership & Customer Experience", () => {
 
   it("4. Webhooks enforce raw-body signatures, idempotency, grace period, and refund revocation", async () => {
     const psSecret = "sk_test_webhook_secret_123";
-    const flwHash = "flw_webhook_hash_456";
     process.env.PAYSTACK_SECRET_KEY = psSecret;
-    process.env.FLW_SECRET_KEY = "FLWSECK_TEST-hook";
-    process.env.FLW_SECRET_HASH = flwHash;
 
     const artist = await signupCustomer("artist-hook@keedohub.test", "artist", "Kairo");
 
@@ -569,25 +566,12 @@ describe("Phase 7 — Membership & Customer Experience", () => {
     assert.equal(revokedMembership.json.subscription.status, "refunded");
     assert.equal(revokedMembership.json.entitlements.effectiveTier, "free");
 
-    // Flutterwave invalid verif-hash rejected 401
-    const flwBad = await apiFetch("/api/webhooks/flutterwave", {
+    // Retired Flutterwave webhook endpoint returns 404
+    const flwRetired = await apiFetch("/api/webhooks/flutterwave", {
       method: "POST",
-      body: { event: "charge.completed", data: { id: 88, tx_ref: ref, status: "successful" } },
-      headers: { "verif-hash": "wrong_hash" },
+      body: { event: "charge.completed" },
     });
-    assert.equal(flwBad.status, 401);
-
-    // Flutterwave valid verif-hash accepted
-    const flwGood = await apiFetch("/api/webhooks/flutterwave", {
-      method: "POST",
-      body: {
-        event: "charge.completed",
-        data: { id: 89, tx_ref: ref, status: "successful", amount, currency: "USD" },
-      },
-      headers: { "verif-hash": flwHash },
-    });
-    assert.equal(flwGood.status, 200);
-    assert.equal(flwGood.json.received, true);
+    assert.equal(flwRetired.status, 404);
   });
 
   it("5. Expiry fallback, canonical quota enforcement (briefs & revisions), and data-preserving downgrade/cancel", async () => {

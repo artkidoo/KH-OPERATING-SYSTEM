@@ -43,7 +43,7 @@ export function PaymentReceiptModal({
   const isSuccess = receipt.status === "succeeded";
   const isFailed = receipt.status === "failed" || receipt.status === "disputed";
   const isRefunded = receipt.status === "refunded";
-  const providerLabel = receipt.provider === "flutterwave" ? "Flutterwave" : "Paystack";
+  const providerLabel = String(receipt.provider || "paystack") === "flutterwave" ? "Flutterwave" : "Paystack";
 
   const handleCopyRef = async () => {
     try {
