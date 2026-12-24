@@ -29,11 +29,51 @@ import {
 } from "../server/audio/artworkStudioStorage";
 import { setObjectStorageFetchOverride } from "../server/audio/objectStorageClient";
 
-// Valid minimal 1x1 PNG buffer
-const MINIMAL_PNG_BUF = Buffer.from(
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
-  "base64"
-);
+import zlib from "node:zlib";
+
+function crc32(buf: Buffer): number {
+  let c = 0xffffffff;
+  for (let i = 0; i < buf.length; i++) {
+    c ^= buf[i];
+    for (let k = 0; k < 8; k++) {
+      c = (c >>> 1) ^ (c & 1 ? 0xedb88320 : 0);
+    }
+  }
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+function pngChunk(type: string, data: Buffer): Buffer {
+  const len = Buffer.alloc(4);
+  len.writeUInt32BE(data.length, 0);
+  const typeBuf = Buffer.from(type, "ascii");
+  const crcBuf = Buffer.alloc(4);
+  crcBuf.writeUInt32BE(crc32(Buffer.concat([typeBuf, data])), 0);
+  return Buffer.concat([len, typeBuf, data, crcBuf]);
+}
+
+function createValidPngBuffer(width = 256, height = 256): Buffer {
+  const sig = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 2;
+  const rowLen = 1 + width * 3;
+  const raw = Buffer.alloc(rowLen * height);
+  for (let y = 0; y < height; y++) {
+    const base = y * rowLen;
+    raw[base] = 0;
+    for (let x = 0; x < width; x++) {
+      raw[base + 1 + x * 3] = 20;
+      raw[base + 2 + x * 3] = 22;
+      raw[base + 3 + x * 3] = 26;
+    }
+  }
+  const idat = zlib.deflateSync(raw);
+  return Buffer.concat([sig, pngChunk("IHDR", ihdr), pngChunk("IDAT", idat), pngChunk("IEND", Buffer.alloc(0))]);
+}
+
+const MINIMAL_PNG_BUF = createValidPngBuffer(256, 256);
 const MINIMAL_PNG_DATA_URL = `data:image/png;base64,${MINIMAL_PNG_BUF.toString("base64")}`;
 const SVG_DATA_URL = `data:image/svg+xml;base64,${Buffer.from("<svg xmlns='http://www.w3.org/2000/svg'></svg>").toString("base64")}`;
 
@@ -297,8 +337,19 @@ describe("Phase 4 — Creative Intelligence Infrastructure & Music Cover Art Bra
     assert.equal(legacyRes.json.code, "ARTWORK_STUDIO_ADMIN_ONLY");
   });
 
-  it("4. Enforces confirmation gate, likeness consent, SVG blocking, and honest unconfigured errors without charging quota", async () => {
+  it("4. Blocks artist direct generation (403) and enforces Admin confirmation gate, likeness consent, SVG blocking, support RBAC, and honest unconfigured errors without charging quota", async () => {
     const artist = await signupArtist(baseUrl, "guard-artist@keedohub.test", "Sola");
+    const adminToken = await loginAdmin(baseUrl, ADMIN_EMAIL, ADMIN_PASSWORD);
+
+    // Create a support user via signup + systemRole assignment + re-login to ensure support cannot perform Admin creative production
+    const supportSignup = await apiJson(baseUrl, "/api/auth/signup", {
+      method: "POST",
+      body: { email: "support-login-p4@keedohub.test", password: "StrongPassword#2026!", fullName: "Support Two" },
+    });
+    assert.equal(supportSignup.status, 201);
+    db.updateUserSystemRole(supportSignup.json.user.id, "support");
+    const supportToken = await loginAdmin(baseUrl, "support-login-p4@keedohub.test", "StrongPassword#2026!");
+
     let providerCalls = 0;
     setArtworkProviderForTesting({
       id: "mock_image",
@@ -332,13 +383,85 @@ describe("Phase 4 — Creative Intelligence Infrastructure & Music Cover Art Bra
       },
     });
 
-    // Missing explicit confirmation blocks BEFORE calling provider
-    const noConfirm = await apiJson(
+    // Artist direct generation endpoints are strictly blocked
+    const artistBriefBlock = await apiJson(
+      baseUrl,
+      `/api/workspaces/${artist.workspaceId}/intelligence/cover-art-brain/brief`,
+      {
+        method: "POST",
+        token: artist.token,
+        body: { releaseTitle: "Echoes", moodOrTheme: "Nocturnal" },
+      }
+    );
+    assert.equal(artistBriefBlock.status, 403);
+    assert.equal(artistBriefBlock.json.code, "ADMIN_ONLY_CREATIVE_PRODUCTION");
+
+    const artistConceptBlock = await apiJson(
       baseUrl,
       `/api/workspaces/${artist.workspaceId}/intelligence/cover-art-brain/generate-concept`,
       {
         method: "POST",
         token: artist.token,
+        body: { releaseTitle: "Echoes", prompt: "Editorial obsidian cover", confirmCreditUsage: true },
+      }
+    );
+    assert.equal(artistConceptBlock.status, 403);
+    assert.equal(artistConceptBlock.json.code, "ADMIN_ONLY_CREATIVE_PRODUCTION");
+
+    // Support role cannot trigger Admin creative production
+    const supportBlock = await apiJson(
+      baseUrl,
+      `/api/admin/ai-intelligence/workspaces/${artist.workspaceId}/cover-art-brain/generate-concept`,
+      {
+        method: "POST",
+        token: supportToken,
+        body: { releaseTitle: "Echoes", prompt: "Editorial obsidian cover", confirmCreditUsage: true },
+      }
+    );
+    assert.equal(supportBlock.status, 403);
+
+    // Artist creative request validates SVG & likeness consent
+    const artistSvgReq = await apiJson(
+      baseUrl,
+      `/api/workspaces/${artist.workspaceId}/intelligence/cover-art-brain/request`,
+      {
+        method: "POST",
+        token: artist.token,
+        body: {
+          releaseTitle: "Echoes",
+          prompt: "Editorial portrait",
+          referenceImageDataUrl: SVG_DATA_URL,
+        },
+      }
+    );
+    assert.equal(artistSvgReq.status, 400);
+    assert.equal(artistSvgReq.json.code, "INVALID_REFERENCE_IMAGE");
+
+    const artistConsentReq = await apiJson(
+      baseUrl,
+      `/api/workspaces/${artist.workspaceId}/intelligence/cover-art-brain/request`,
+      {
+        method: "POST",
+        token: artist.token,
+        body: {
+          releaseTitle: "Echoes",
+          prompt: "Editorial portrait",
+          referenceImageDataUrl: MINIMAL_PNG_DATA_URL,
+          useLikenessReference: true,
+          likenessConsentGranted: false,
+        },
+      }
+    );
+    assert.equal(artistConsentReq.status, 400);
+    assert.equal(artistConsentReq.json.code, "LIKENESS_CONSENT_REQUIRED");
+
+    // Missing explicit confirmation on Admin generation blocks BEFORE calling provider
+    const noConfirm = await apiJson(
+      baseUrl,
+      `/api/admin/ai-intelligence/workspaces/${artist.workspaceId}/cover-art-brain/generate-concept`,
+      {
+        method: "POST",
+        token: adminToken,
         body: { releaseTitle: "Echoes", prompt: "Editorial obsidian cover" },
       }
     );
@@ -349,10 +472,10 @@ describe("Phase 4 — Creative Intelligence Infrastructure & Music Cover Art Bra
     // Likeness reference without consent is blocked
     const noConsent = await apiJson(
       baseUrl,
-      `/api/workspaces/${artist.workspaceId}/intelligence/cover-art-brain/generate-concept`,
+      `/api/admin/ai-intelligence/workspaces/${artist.workspaceId}/cover-art-brain/generate-concept`,
       {
         method: "POST",
-        token: artist.token,
+        token: adminToken,
         body: {
           releaseTitle: "Echoes",
           prompt: "Portrait in signal red light",
@@ -370,10 +493,10 @@ describe("Phase 4 — Creative Intelligence Infrastructure & Music Cover Art Bra
     // SVG reference upload is rejected
     const svgRef = await apiJson(
       baseUrl,
-      `/api/workspaces/${artist.workspaceId}/intelligence/cover-art-brain/generate-concept`,
+      `/api/admin/ai-intelligence/workspaces/${artist.workspaceId}/cover-art-brain/generate-concept`,
       {
         method: "POST",
-        token: artist.token,
+        token: adminToken,
         body: {
           releaseTitle: "Echoes",
           prompt: "Editorial portrait",
@@ -389,10 +512,10 @@ describe("Phase 4 — Creative Intelligence Infrastructure & Music Cover Art Bra
     // Unconfigured provider returns 503 honestly and does NOT deduct quota
     const unconfRes = await apiJson(
       baseUrl,
-      `/api/workspaces/${artist.workspaceId}/intelligence/cover-art-brain/generate-concept`,
+      `/api/admin/ai-intelligence/workspaces/${artist.workspaceId}/cover-art-brain/generate-concept`,
       {
         method: "POST",
-        token: artist.token,
+        token: adminToken,
         body: {
           releaseTitle: "Echoes",
           prompt: "Editorial portrait",
@@ -412,10 +535,65 @@ describe("Phase 4 — Creative Intelligence Infrastructure & Music Cover Art Bra
     assert.equal(overview.json.quotas.imageConcepts.used, 0);
   });
 
-  it("5. Full Cover Art Brain lifecycle: brief, private R2 concept proof, cross-tenant block, approval gate, quota, and admin telemetry", async () => {
+  it("5. Full Admin-controlled Cover Art Brain lifecycle: artist request, private R2 admin proof, hidden draft until publish, cross-tenant block, artist approval, 3000x3000 final cover selection, and telemetry", async () => {
     const artistA = await signupArtist(baseUrl, "artist-a@keedohub.test", "Kofi");
     const artistB = await signupArtist(baseUrl, "artist-b@keedohub.test", "Zara");
     const adminToken = await loginAdmin(baseUrl, ADMIN_EMAIL, ADMIN_PASSWORD);
+
+    // Seed an active release for Artist A so they can attach the approved 3000x3000 final cover
+    const wavBuf = Buffer.alloc(48);
+    wavBuf.write("RIFF", 0, "ascii");
+    wavBuf.writeUInt32LE(40, 4);
+    wavBuf.write("WAVE", 8, "ascii");
+    wavBuf.write("fmt ", 12, "ascii");
+    wavBuf.writeUInt32LE(16, 16);
+    wavBuf.writeUInt16LE(1, 20);
+    wavBuf.writeUInt16LE(1, 22);
+    wavBuf.writeUInt32LE(44100, 24);
+    wavBuf.writeUInt32LE(88200, 28);
+    wavBuf.writeUInt16LE(2, 32);
+    wavBuf.writeUInt16LE(16, 34);
+    wavBuf.write("data", 36, "ascii");
+    wavBuf.writeUInt32LE(4, 40);
+    const wavDataUrl = `data:audio/wav;base64,${wavBuf.toString("base64")}`;
+
+    const relRes = await apiJson(
+      baseUrl,
+      `/api/workspaces/${artistA.workspaceId}/releases/create-with-assets`,
+      {
+        method: "POST",
+        token: artistA.token,
+        body: {
+          title: "Midnight Signal",
+          releaseType: "Single",
+          releaseDate: "2027-08-01",
+          coverArtwork: { mode: "upload", fileName: "temp-cover.png", dataUrl: MINIMAL_PNG_DATA_URL },
+          masterAudioTracks: [{ fileName: "midnight.wav", mimeType: "audio/wav", dataUrl: wavDataUrl }],
+        },
+      }
+    );
+    assert.equal(relRes.status, 201, JSON.stringify(relRes.json));
+    const releaseId = relRes.json.release.id as string;
+
+    // 1. Artist submits creative brief request with consented PNG reference
+    const reqRes = await apiJson(
+      baseUrl,
+      `/api/workspaces/${artistA.workspaceId}/intelligence/cover-art-brain/request`,
+      {
+        method: "POST",
+        token: artistA.token,
+        body: {
+          releaseId,
+          releaseTitle: "Midnight Signal",
+          directionId: "editorial_portrait",
+          prompt: "Nocturnal Lagos studio portrait with subtle red rim lighting",
+          referenceImageDataUrl: MINIMAL_PNG_DATA_URL,
+          likenessConsentGranted: true,
+        },
+      }
+    );
+    assert.equal(reqRes.status, 201, JSON.stringify(reqRes.json));
+    assert.equal(reqRes.json.job.approvalStatus, "requested");
 
     setBriefGeneratorForTesting(async () => ({
       ok: true,
@@ -442,18 +620,25 @@ describe("Phase 4 — Creative Intelligence Infrastructure & Music Cover Art Bra
       },
     }));
 
+    // 2. Admin generates 3-concept brief (stays unpublished internal draft initially)
     const briefRes = await apiJson(
       baseUrl,
-      `/api/workspaces/${artistA.workspaceId}/intelligence/cover-art-brain/brief`,
+      `/api/admin/ai-intelligence/workspaces/${artistA.workspaceId}/cover-art-brain/brief`,
       {
         method: "POST",
-        token: artistA.token,
-        body: { releaseTitle: "Midnight Signal", moodOrTheme: "Nocturnal confidence" },
+        token: adminToken,
+        body: {
+          releaseId,
+          releaseTitle: "Midnight Signal",
+          moodOrTheme: "Nocturnal confidence",
+          internalAdminNotes: "CONFIDENTIAL_INTERNAL_ART_DIRECTION_NOTE",
+          publishImmediately: false,
+        },
       }
     );
     assert.equal(briefRes.status, 201);
-    assert.equal(briefRes.json.approvalRequired, true);
-    assert.equal(briefRes.json.job.approvalStatus, "pending_approval");
+    assert.equal(briefRes.json.job.publishedToArtist, false);
+    assert.equal(briefRes.json.job.internalAdminNotes, "CONFIDENTIAL_INTERNAL_ART_DIRECTION_NOTE");
 
     // Mock successful concept proof generation
     setArtworkProviderForTesting({
@@ -492,16 +677,20 @@ describe("Phase 4 — Creative Intelligence Infrastructure & Music Cover Art Bra
       }),
     });
 
+    // 3. Admin generates raster proof (unpublished first)
     const genRes = await apiJson(
       baseUrl,
-      `/api/workspaces/${artistA.workspaceId}/intelligence/cover-art-brain/generate-concept`,
+      `/api/admin/ai-intelligence/workspaces/${artistA.workspaceId}/cover-art-brain/generate-concept`,
       {
         method: "POST",
-        token: artistA.token,
+        token: adminToken,
         body: {
+          releaseId,
           releaseTitle: "Midnight Signal",
           prompt: "High-contrast obsidian studio silhouette lit by subtle signal red rim light.",
           confirmCreditUsage: true,
+          internalAdminNotes: "SECRET_PROMPT_TUNING_NOTE",
+          publishImmediately: false,
         },
       }
     );
@@ -510,7 +699,47 @@ describe("Phase 4 — Creative Intelligence Infrastructure & Music Cover Art Bra
     const storageKey = genRes.json.job.privateAsset.storageKey as string;
     const jobId = genRes.json.job.id as string;
 
-    // Owner workspace can read its private asset
+    // Before publishing: Artist A cannot see unpublished draft job, private asset, or internalAdminNotes
+    const artistOverviewPre = await apiJson(
+      baseUrl,
+      `/api/workspaces/${artistA.workspaceId}/intelligence/overview`,
+      { token: artistA.token }
+    );
+    assert.equal(artistOverviewPre.status, 200);
+    assert.equal(
+      (artistOverviewPre.json.recentJobs || []).some((j: any) => j.id === jobId || j.id === briefRes.json.job.id),
+      false,
+      "Unpublished Admin drafts must stay hidden from Artist overview"
+    );
+    assert.equal(JSON.stringify(artistOverviewPre.json).includes("SECRET_PROMPT_TUNING_NOTE"), false);
+
+    const hiddenAssetPre = await fetch(
+      `${baseUrl}/api/workspaces/${artistA.workspaceId}/intelligence/assets/${encodeURIComponent(storageKey)}`,
+      { headers: { Authorization: `Bearer ${artistA.token}` } }
+    );
+    assert.equal(hiddenAssetPre.status, 404);
+
+    // Admin can read unpublished asset via Admin route
+    const adminAsset = await fetch(
+      `${baseUrl}/api/admin/ai-intelligence/assets/${artistA.workspaceId}/${encodeURIComponent(storageKey)}`,
+      { headers: { Authorization: `Bearer ${adminToken}` } }
+    );
+    assert.equal(adminAsset.status, 200);
+
+    // 4. Admin publishes concept proof to Artist A
+    const pubRes = await apiJson(
+      baseUrl,
+      `/api/admin/ai-intelligence/workspaces/${artistA.workspaceId}/jobs/${encodeURIComponent(jobId)}/publish`,
+      {
+        method: "POST",
+        token: adminToken,
+        body: { artistVisibleNote: "Master square silhouette candidate for Midnight Signal." },
+      }
+    );
+    assert.equal(pubRes.status, 200);
+    assert.equal(pubRes.json.job.publishedToArtist, true);
+
+    // Owner workspace can now read its published private asset
     const ownerAsset = await fetch(
       `${baseUrl}/api/workspaces/${artistA.workspaceId}/intelligence/assets/${encodeURIComponent(storageKey)}`,
       { headers: { Authorization: `Bearer ${artistA.token}` } }
@@ -534,39 +763,46 @@ describe("Phase 4 — Creative Intelligence Infrastructure & Music Cover Art Bra
     );
     assert.equal(crossAsset.status, 404);
 
-    // Explicit human approval gate
+    // 5. Artist approves published artwork & selects it as final 3000x3000 release cover
     const approveRes = await apiJson(
       baseUrl,
-      `/api/workspaces/${artistA.workspaceId}/intelligence/jobs/${encodeURIComponent(jobId)}/approve`,
-      { method: "POST", token: artistA.token, body: { note: "Ready for release room." } }
+      `/api/workspaces/${artistA.workspaceId}/intelligence/jobs/${encodeURIComponent(jobId)}/respond`,
+      { method: "POST", token: artistA.token, body: { action: "approve", note: "Ready for release room." } }
     );
     assert.equal(approveRes.status, 200);
     assert.equal(approveRes.json.job.approvalStatus, "approved");
 
-    // Free-tier daily throttle (2/day): 2nd succeeds, 3rd returns 429
-    const secondGen = await apiJson(
+    const selectCoverRes = await apiJson(
       baseUrl,
-      `/api/workspaces/${artistA.workspaceId}/intelligence/cover-art-brain/generate-concept`,
+      `/api/workspaces/${artistA.workspaceId}/intelligence/jobs/${encodeURIComponent(jobId)}/select-cover`,
       {
         method: "POST",
         token: artistA.token,
-        body: { releaseTitle: "Midnight Signal v2", prompt: "Warm paper contrast", confirmCreditUsage: true },
+        body: { releaseId },
+      }
+    );
+    assert.equal(selectCoverRes.status, 200, JSON.stringify(selectCoverRes.json));
+    assert.equal(selectCoverRes.json.asset?.dimensions, "3000x3000");
+    assert.ok(selectCoverRes.json.release?.coverUrl);
+
+    // 6. Admin generates second proof immediately published; Admin overview sees accurate usage & cost, zero secrets
+    const secondGen = await apiJson(
+      baseUrl,
+      `/api/admin/ai-intelligence/workspaces/${artistA.workspaceId}/cover-art-brain/generate-concept`,
+      {
+        method: "POST",
+        token: adminToken,
+        body: {
+          releaseId,
+          releaseTitle: "Midnight Signal v2",
+          prompt: "Warm paper contrast",
+          confirmCreditUsage: true,
+          publishImmediately: true,
+        },
       }
     );
     assert.equal(secondGen.status, 201);
 
-    const thirdGen = await apiJson(
-      baseUrl,
-      `/api/workspaces/${artistA.workspaceId}/intelligence/cover-art-brain/generate-concept`,
-      {
-        method: "POST",
-        token: artistA.token,
-        body: { releaseTitle: "Midnight Signal v3", prompt: "Third proof today", confirmCreditUsage: true },
-      }
-    );
-    assert.equal(thirdGen.status, 429);
-
-    // Admin overview sees accurate usage & cost, zero secrets
     const adminOverview = await apiJson(baseUrl, "/api/admin/ai-intelligence/overview", {
       token: adminToken,
     });

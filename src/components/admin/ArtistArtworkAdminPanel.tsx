@@ -160,6 +160,22 @@ export const ArtistArtworkAdminPanel: React.FC<{
   const [studioBusy, setStudioBusy] = useState(false);
   const refInputRef = useRef<HTMLInputElement | null>(null);
 
+  // Admin Cover Art Brain (Brief Queue & Concept Proofs) State
+  const [cabLoading, setCabLoading] = useState(false);
+  const [cabBusy, setCabBusy] = useState(false);
+  const [cabOverview, setCabOverview] = useState<Awaited<
+    ReturnType<typeof api.adminAiIntelligence.getWorkspaceOverview>
+  > | null>(null);
+  const [cabSourceRequestId, setCabSourceRequestId] = useState("");
+  const [cabReleaseId, setCabReleaseId] = useState("");
+  const [cabReleaseTitle, setCabReleaseTitle] = useState("");
+  const [cabDirectionId, setCabDirectionId] = useState("");
+  const [cabMood, setCabMood] = useState("");
+  const [cabPrompt, setCabPrompt] = useState("");
+  const [cabInternalNotes, setCabInternalNotes] = useState("");
+  const [cabPublishImmediately, setCabPublishImmediately] = useState(false);
+  const [cabConfirmCredit, setCabConfirmCredit] = useState(true);
+
   // Content Engine Admin Tooling State
   const [ceItems, setCeItems] = useState<ContentItem[]>([]);
   const [ceGaps, setCeGaps] = useState<any[]>([]);
@@ -299,12 +315,36 @@ export const ArtistArtworkAdminPanel: React.FC<{
     }
   }, []);
 
+  const loadCoverArtBrainForWorkspace = useCallback(async (wsId: string) => {
+    if (!wsId) {
+      setCabOverview(null);
+      return;
+    }
+    setCabLoading(true);
+    try {
+      const res = await api.adminAiIntelligence.getWorkspaceOverview(wsId);
+      setCabOverview(res);
+      if (res.directions?.[0]?.id && !cabDirectionId) {
+        setCabDirectionId(res.directions[0].id);
+      }
+      if (res.releases?.[0] && !cabReleaseId) {
+        setCabReleaseId(res.releases[0].id);
+        setCabReleaseTitle((prev) => prev || res.releases[0].title);
+      }
+    } catch {
+      // keep silent if intelligence overview is unavailable
+    } finally {
+      setCabLoading(false);
+    }
+  }, [cabDirectionId, cabReleaseId]);
+
   useEffect(() => {
     if (selectedWorkspaceId) {
       void loadWorkspaceStudio(selectedWorkspaceId);
       void loadContentEngineForWorkspace(selectedWorkspaceId);
+      void loadCoverArtBrainForWorkspace(selectedWorkspaceId);
     }
-  }, [selectedWorkspaceId, loadWorkspaceStudio, loadContentEngineForWorkspace]);
+  }, [selectedWorkspaceId, loadWorkspaceStudio, loadContentEngineForWorkspace, loadCoverArtBrainForWorkspace]);
 
   const activeProject = useMemo(
     () => wsProjects.find((p) => p.id === activeProjectId) || wsProjects[0] || null,
@@ -455,6 +495,89 @@ export const ArtistArtworkAdminPanel: React.FC<{
       setNotice({ type: "error", text: err?.message || "Export failed" });
     } finally {
       setStudioBusy(false);
+    }
+  };
+
+  // --- Admin Cover Art Brain Handlers ---
+  const handleAdminGenerateCoverBrief = async () => {
+    if (!canMutate || !selectedWorkspaceId) return;
+    const title = cabReleaseTitle.trim() || wsReleases.find((r) => r.id === cabReleaseId)?.title || "";
+    if (!title) {
+      setNotice({ type: "error", text: "Enter a release title before generating a 3-concept brief." });
+      return;
+    }
+    setCabBusy(true);
+    try {
+      const res = await api.adminAiIntelligence.generateCoverBrief(selectedWorkspaceId, {
+        releaseId: cabReleaseId || undefined,
+        releaseTitle: title,
+        moodOrTheme: cabMood.trim() || undefined,
+        directionId: cabDirectionId || undefined,
+        sourceRequestId: cabSourceRequestId || undefined,
+        internalAdminNotes: cabInternalNotes.trim() || undefined,
+        publishImmediately: cabPublishImmediately,
+      });
+      const firstPrompt = res.job?.briefPayload?.concepts?.[0]?.promptPreview;
+      if (firstPrompt) setCabPrompt(firstPrompt);
+      setNotice({
+        type: "success",
+        text: cabPublishImmediately
+          ? "Generated 3-concept brief and published to artist."
+          : "Generated 3-concept brief as internal draft.",
+      });
+      await loadCoverArtBrainForWorkspace(selectedWorkspaceId);
+    } catch (err: any) {
+      setNotice({ type: "error", text: err?.message || "Brief generation failed" });
+    } finally {
+      setCabBusy(false);
+    }
+  };
+
+  const handleAdminGenerateCoverConcept = async () => {
+    if (!canMutate || !selectedWorkspaceId) return;
+    const title = cabReleaseTitle.trim() || wsReleases.find((r) => r.id === cabReleaseId)?.title || "";
+    if (!title || !cabPrompt.trim()) {
+      setNotice({ type: "error", text: "Enter a release title and concept prompt first." });
+      return;
+    }
+    setCabBusy(true);
+    try {
+      await api.adminAiIntelligence.generateCoverConcept(selectedWorkspaceId, {
+        releaseId: cabReleaseId || undefined,
+        releaseTitle: title,
+        prompt: cabPrompt.trim(),
+        directionId: cabDirectionId || undefined,
+        aspectRatio: "1:1",
+        confirmCreditUsage: cabConfirmCredit,
+        sourceRequestId: cabSourceRequestId || undefined,
+        internalAdminNotes: cabInternalNotes.trim() || undefined,
+        publishImmediately: cabPublishImmediately,
+      });
+      setNotice({
+        type: "success",
+        text: cabPublishImmediately
+          ? "Generated cover concept proof and published to artist."
+          : "Generated private cover concept proof draft (review and publish when ready).",
+      });
+      await loadCoverArtBrainForWorkspace(selectedWorkspaceId);
+    } catch (err: any) {
+      setNotice({ type: "error", text: err?.message || "Concept proof generation failed" });
+    } finally {
+      setCabBusy(false);
+    }
+  };
+
+  const handlePublishIntelligenceJob = async (jobId: string) => {
+    if (!canMutate || !selectedWorkspaceId) return;
+    setCabBusy(true);
+    try {
+      await api.adminAiIntelligence.publishJob(selectedWorkspaceId, jobId);
+      setNotice({ type: "success", text: "Published proposal to artist's Cover Art Studio." });
+      await loadCoverArtBrainForWorkspace(selectedWorkspaceId);
+    } catch (err: any) {
+      setNotice({ type: "error", text: err?.message || "Failed to publish job" });
+    } finally {
+      setCabBusy(false);
     }
   };
 
@@ -807,7 +930,249 @@ export const ArtistArtworkAdminPanel: React.FC<{
           ) : wsLoading ? (
             <AdminTableSkeleton rows={4} />
           ) : (
-            <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+            <div className="space-y-5">
+              {/* ADMIN COVER ART BRAIN — BRIEF QUEUE & CONCEPT STUDIO */}
+              <div className="rounded-2xl border border-theme-main bg-theme-card p-5 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-theme-main pb-3">
+                  <div>
+                    <p className="text-[10px] font-mono uppercase tracking-wider text-theme-accent font-bold">
+                      Cover Art Brain · Admin Creative Production
+                    </p>
+                    <h3 className="text-sm font-bold text-theme-main">
+                      Artist Cover Requests, Concept Briefs &amp; Published Artwork Proofs
+                    </h3>
+                  </div>
+                  <div className="flex items-center gap-2 text-[10px] font-mono text-theme-muted">
+                    <span>
+                      Briefs:{" "}
+                      <strong className={cabOverview?.capabilities.textBriefsConfigured ? "text-emerald-400" : "text-amber-400"}>
+                        {cabOverview?.capabilities.textBriefsConfigured ? "Active" : "Fallback"}
+                      </strong>
+                    </span>
+                    <span>·</span>
+                    <span>
+                      Images:{" "}
+                      <strong className={cabOverview?.capabilities.imageGenerationConfigured ? "text-emerald-400" : "text-amber-400"}>
+                        {cabOverview?.capabilities.imageGenerationConfigured ? "Active" : "Not Configured"}
+                      </strong>
+                    </span>
+                  </div>
+                </div>
+
+                {canMutate && (
+                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 rounded-xl border border-theme-main bg-theme-main p-4">
+                    <div className="lg:col-span-6 space-y-2.5">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <select
+                          value={cabReleaseId}
+                          onChange={(e) => {
+                            setCabReleaseId(e.target.value);
+                            const rel = (cabOverview?.releases || wsReleases).find((r) => r.id === e.target.value);
+                            if (rel) setCabReleaseTitle(rel.title);
+                          }}
+                          className="rounded-lg border border-theme-main bg-theme-card px-2.5 py-1.5 text-xs text-theme-main"
+                        >
+                          <option value="">Standalone / Custom Release</option>
+                          {(cabOverview?.releases || wsReleases).map((r) => (
+                            <option key={r.id} value={r.id}>
+                              {r.title}
+                            </option>
+                          ))}
+                        </select>
+                        <input
+                          type="text"
+                          value={cabReleaseTitle}
+                          onChange={(e) => setCabReleaseTitle(e.target.value)}
+                          placeholder="Release title *"
+                          className="rounded-lg border border-theme-main bg-theme-card px-2.5 py-1.5 text-xs text-theme-main"
+                        />
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <select
+                          value={cabDirectionId}
+                          onChange={(e) => setCabDirectionId(e.target.value)}
+                          className="rounded-lg border border-theme-main bg-theme-card px-2.5 py-1.5 text-xs text-theme-main"
+                        >
+                          {(cabOverview?.directions || []).map((d) => (
+                            <option key={d.id} value={d.id}>
+                              {d.label}
+                            </option>
+                          ))}
+                        </select>
+                        <select
+                          value={cabSourceRequestId}
+                          onChange={(e) => setCabSourceRequestId(e.target.value)}
+                          className="rounded-lg border border-theme-main bg-theme-card px-2.5 py-1.5 text-xs text-theme-main"
+                        >
+                          <option value="">No linked artist request</option>
+                          {(cabOverview?.jobs || [])
+                            .filter((j) => j.serviceId === "ci_cover_art_request")
+                            .map((req) => (
+                              <option key={req.id} value={req.id}>
+                                Request: {req.title}
+                              </option>
+                            ))}
+                        </select>
+                      </div>
+
+                      <input
+                        type="text"
+                        value={cabMood}
+                        onChange={(e) => setCabMood(e.target.value)}
+                        placeholder="Mood / art direction notes..."
+                        className="w-full rounded-lg border border-theme-main bg-theme-card px-2.5 py-1.5 text-xs text-theme-main"
+                      />
+
+                      <input
+                        type="text"
+                        value={cabInternalNotes}
+                        onChange={(e) => setCabInternalNotes(e.target.value)}
+                        placeholder="Internal Admin Notes (strictly hidden from artist)..."
+                        className="w-full rounded-lg border border-amber-500/30 bg-amber-500/5 px-2.5 py-1.5 text-xs text-theme-main"
+                      />
+                    </div>
+
+                    <div className="lg:col-span-6 space-y-2.5">
+                      <textarea
+                        rows={3}
+                        value={cabPrompt}
+                        onChange={(e) => setCabPrompt(e.target.value)}
+                        placeholder="Concept image prompt (select from generated 3-concept brief or write custom prompt)..."
+                        className="w-full rounded-lg border border-theme-main bg-theme-card px-2.5 py-1.5 text-xs text-theme-main"
+                      />
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-theme-muted">
+                        <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={cabPublishImmediately}
+                            onChange={(e) => setCabPublishImmediately(e.target.checked)}
+                          />
+                          <span>Publish directly to artist</span>
+                        </label>
+                        <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={cabConfirmCredit}
+                            onChange={(e) => setCabConfirmCredit(e.target.checked)}
+                          />
+                          <span>Confirm credit usage</span>
+                        </label>
+                      </div>
+
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          disabled={cabBusy}
+                          onClick={() => void handleAdminGenerateCoverBrief()}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-theme-main bg-theme-card px-3 py-1.5 text-xs font-bold text-theme-main hover:border-[var(--accent-color)] cursor-pointer disabled:opacity-50"
+                        >
+                          <Sparkles className="w-3.5 h-3.5 text-theme-accent" />
+                          <span>Generate 3-Concept Brief</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={cabBusy || !cabConfirmCredit}
+                          onClick={() => void handleAdminGenerateCoverConcept()}
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-theme-accent px-3.5 py-1.5 text-xs font-bold text-white cursor-pointer disabled:opacity-50"
+                        >
+                          <ImageIcon className="w-3.5 h-3.5" />
+                          <span>Generate Concept Proof</span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {cabLoading ? (
+                  <p className="text-xs text-theme-muted">Loading Cover Art Brain jobs…</p>
+                ) : (cabOverview?.jobs || []).length === 0 ? (
+                  <p className="text-xs text-theme-muted">
+                    No artist cover briefs or Cover Art Brain drafts in this workspace yet.
+                  </p>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    {(cabOverview?.jobs || []).slice(0, 8).map((job: any) => (
+                      <div
+                        key={job.id}
+                        className="rounded-xl border border-theme-main bg-theme-main p-3 space-y-2"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="text-xs font-bold text-theme-main truncate">{job.title}</div>
+                            <div className="text-[10px] font-mono text-theme-muted">
+                              {job.serviceId === "ci_cover_art_request"
+                                ? "Artist Brief Request"
+                                : job.publishedToArtist
+                                ? `Published · ${job.approvalStatus}`
+                                : "Internal Draft (Hidden from Artist)"}
+                            </div>
+                          </div>
+                          {canMutate &&
+                            job.serviceId !== "ci_cover_art_request" &&
+                            !job.publishedToArtist &&
+                            job.status === "completed" && (
+                              <button
+                                type="button"
+                                disabled={cabBusy}
+                                onClick={() => void handlePublishIntelligenceJob(job.id)}
+                                className="rounded-md bg-emerald-600 hover:bg-emerald-500 px-2.5 py-1 text-[10px] font-bold text-white cursor-pointer shrink-0"
+                              >
+                                Publish to Artist
+                              </button>
+                            )}
+                        </div>
+
+                        {job.privateAsset?.storageKey && (
+                          <AdminRevisionThumbnail
+                            fileUrl={`/api/admin/ai-intelligence/assets/${encodeURIComponent(
+                              selectedWorkspaceId
+                            )}/${encodeURIComponent(job.privateAsset.storageKey)}`}
+                            alt={job.title}
+                            className="w-24 h-24 rounded-lg object-cover border border-theme-main"
+                          />
+                        )}
+                        {job.referenceAsset?.storageKey && (
+                          <AdminRevisionThumbnail
+                            fileUrl={`/api/admin/ai-intelligence/assets/${encodeURIComponent(
+                              selectedWorkspaceId
+                            )}/${encodeURIComponent(job.referenceAsset.storageKey)}`}
+                            alt="Artist reference"
+                            className="w-20 h-20 rounded-lg object-cover border border-theme-main"
+                          />
+                        )}
+
+                        {job.briefPayload?.concepts && (
+                          <div className="flex flex-wrap gap-1.5">
+                            {job.briefPayload.concepts.map((c: any, idx: number) => (
+                              <button
+                                key={idx}
+                                type="button"
+                                onClick={() => {
+                                  setCabPrompt(c.promptPreview || "");
+                                  if (c.directionId) setCabDirectionId(c.directionId);
+                                }}
+                                className="rounded border border-theme-main bg-theme-card px-2 py-1 text-[10px] text-theme-text hover:border-[var(--accent-color)] cursor-pointer"
+                              >
+                                Use &ldquo;{c.title}&rdquo;
+                              </button>
+                            ))}
+                          </div>
+                        )}
+
+                        {job.internalAdminNotes && (
+                          <div className="text-[10px] text-amber-300 bg-amber-500/10 border border-amber-500/20 rounded px-2 py-1">
+                            Internal Note: {job.internalAdminNotes}
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
               {/* Left: Projects + New Project Creator */}
               <div className="xl:col-span-5 space-y-4">
                 <div className="rounded-2xl border border-theme-main bg-theme-card p-4 space-y-3">
@@ -1076,6 +1441,7 @@ export const ArtistArtworkAdminPanel: React.FC<{
                     </div>
                   </>
                 )}
+              </div>
               </div>
             </div>
           )}

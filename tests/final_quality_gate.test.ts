@@ -364,17 +364,27 @@ describe("KEEDOHUB — FINAL QUALITY GATE & REGRESSION VERIFICATION", () => {
       },
     });
 
-    const viSoulRes = await apiFetch(`/api/workspaces/${artistSoul.workspace.id}/artist-dna/visual-identity/generate`, {
+    // Artist direct visual identity generation must be rejected (Admin-managed Creative Identity)
+    const artistDirectBlock = await apiFetch(`/api/workspaces/${artistSoul.workspace.id}/artist-dna/visual-identity/generate`, {
       method: "POST",
       token: artistSoul.token,
+      body: { references: ["Warm terracotta clay"] },
+    });
+    assert.equal(artistDirectBlock.status, 403);
+    assert.equal(artistDirectBlock.json.code, "ADMIN_ONLY_CREATIVE_PRODUCTION");
+
+    const viSoulRes = await apiFetch(`/api/admin/workspaces/${artistSoul.workspace.id}/creative-identity/generate`, {
+      method: "POST",
+      token: adminToken,
       body: {
         references: ["Warm terracotta clay", "70s Lagos vinyl sleeves"],
         evolutionNotes: "Earthy sunset analog photography",
+        internalAdminNotes: "INTERNAL_ADMIN_CURATION_SOUL",
       },
     });
-    const viTechnoRes = await apiFetch(`/api/workspaces/${artistTechno.workspace.id}/artist-dna/visual-identity/generate`, {
+    const viTechnoRes = await apiFetch(`/api/admin/workspaces/${artistTechno.workspace.id}/creative-identity/generate`, {
       method: "POST",
-      token: artistTechno.token,
+      token: adminToken,
       body: {
         references: ["Brutalist concrete monolith", "Sharp monochrome strobe laser"],
         evolutionNotes: "High-contrast cold metallic club architecture",
@@ -383,8 +393,8 @@ describe("KEEDOHUB — FINAL QUALITY GATE & REGRESSION VERIFICATION", () => {
     assert.equal(viSoulRes.status, 200);
     assert.equal(viTechnoRes.status, 200);
 
-    const viSoul = viSoulRes.json.visualIdentity;
-    const viTechno = viTechnoRes.json.visualIdentity;
+    const viSoul = viSoulRes.json.creativeIdentityDraft || viSoulRes.json.visualIdentity;
+    const viTechno = viTechnoRes.json.creativeIdentityDraft || viTechnoRes.json.visualIdentity;
     assert.notDeepEqual(viSoul.colorPalette, viTechno.colorPalette, "Distinct genres must produce distinct color palettes");
     assert.notEqual(
       `${viSoul.directionName}:${viSoul.visualMood}:${viSoul.typographyDirection?.headingFont}`,
@@ -392,7 +402,7 @@ describe("KEEDOHUB — FINAL QUALITY GATE & REGRESSION VERIFICATION", () => {
       "Distinct artists must produce distinct visual identities"
     );
 
-    // Approve customized Visual Identity on Artist 1, then regenerate (prior approved stays intact)
+    // Admin customizes and publishes Creative Identity proposal, then Artist approves it
     const approvedSpec = {
       ...viSoul,
       directionName: "Sunset Brass Manifesto",
@@ -406,21 +416,28 @@ describe("KEEDOHUB — FINAL QUALITY GATE & REGRESSION VERIFICATION", () => {
       },
       imageryRules: ["35mm film grain with warm brass highlights"],
     };
-    const appRes = await apiFetch(`/api/workspaces/${artistSoul.workspace.id}/artist-dna/visual-identity/approve`, {
+    const pubRes = await apiFetch(`/api/admin/workspaces/${artistSoul.workspace.id}/creative-identity/publish`, {
+      method: "POST",
+      token: adminToken,
+      body: { visualIdentity: approvedSpec, artistSummaryNote: "Custom Sunset Brass creative system ready for your sign-off." },
+    });
+    assert.equal(pubRes.status, 200, pubRes.text);
+    assert.equal(pubRes.json.artistDNA.creativeIdentityStatus, "pending_artist_approval");
+
+    const appRes = await apiFetch(`/api/workspaces/${artistSoul.workspace.id}/artist-dna/creative-identity/respond`, {
       method: "POST",
       token: artistSoul.token,
-      body: { visualIdentity: approvedSpec },
+      body: { action: "approve", note: "Approved for Brass Daylight era." },
     });
-    assert.equal(appRes.status, 200);
+    assert.equal(appRes.status, 200, appRes.text);
     assert.equal(appRes.json.visualIdentity.status, "approved");
 
-    const regenRes = await apiFetch(`/api/workspaces/${artistSoul.workspace.id}/artist-dna/visual-identity/generate`, {
+    const regenRes = await apiFetch(`/api/admin/workspaces/${artistSoul.workspace.id}/creative-identity/generate`, {
       method: "POST",
-      token: artistSoul.token,
+      token: adminToken,
       body: { seedOffset: 2, evolutionNotes: "Try colder night rain palette" },
     });
     assert.equal(regenRes.status, 200);
-    assert.equal(regenRes.json.visualIdentity.status, "proposed");
     assert.equal(regenRes.json.previousApprovedPreserved, true);
     assert.equal(db.getArtistDNA(artistSoul.workspace.id)?.visualIdentity?.directionName, "Sunset Brass Manifesto");
     assert.equal(db.getArtistDNA(artistSoul.workspace.id)?.visualIdentity?.status, "approved");

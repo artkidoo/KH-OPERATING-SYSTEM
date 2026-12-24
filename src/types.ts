@@ -1375,8 +1375,31 @@ export interface ArtistVisualIdentitySpec {
   evolutionNotes?: string;
   source: 'gemini' | 'creative_brain_deterministic';
   generatedAt: string;
+  publishedAt?: string;
+  publishedBy?: string;
   approvedAt?: string;
   approvedBy?: string;
+}
+
+export type CreativeIdentityStatus =
+  | 'unassigned'
+  | 'draft_internal'
+  | 'pending_artist_approval'
+  | 'approved'
+  | 'changes_requested';
+
+export interface ArtistDnaCorrectionRequest {
+  id: string;
+  field: string;
+  currentValue?: string;
+  requestedValue: string;
+  note?: string;
+  status: 'pending' | 'applied' | 'dismissed';
+  requestedBy: string;
+  requestedAt: string;
+  resolvedBy?: string;
+  resolvedAt?: string;
+  resolutionNote?: string;
 }
 
 export interface ArtistPressMention {
@@ -1449,6 +1472,13 @@ export interface ArtistDNA {
     donts?: string[];
   };
   visualIdentity?: ArtistVisualIdentitySpec | null;
+  creativeIdentityStatus?: CreativeIdentityStatus;
+  proposedVisualIdentity?: ArtistVisualIdentitySpec | null;
+  artistIdentityFeedback?: string;
+  artistIdentityRespondedAt?: string;
+  likenessConsentApproved?: boolean;
+  likenessConsentUpdatedAt?: string;
+  factualCorrectionRequests?: ArtistDnaCorrectionRequest[];
   // Release Information
   preferredReleaseStyle?: string;
   preferredVisualDirection?: string;

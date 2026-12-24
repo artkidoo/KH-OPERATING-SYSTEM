@@ -2364,50 +2364,43 @@ export const api = {
         body: JSON.stringify(payload),
       });
     },
-    generateVisualIdentity: async (
+    respondCreativeIdentity: async (
       workspaceId: string,
       payload: {
-        references?: string[] | string;
-        evolutionNotes?: string;
-        focusPrompt?: string;
-        seedOffset?: number;
-        artistDNAOverride?: {
-          artistName?: string;
-          stageName?: string;
-          primaryGenre?: string;
-          genre?: string;
-          secondaryGenres?: string[];
-          soundDescription?: string;
-          bio?: string;
-          story?: string;
-          location?: string;
-          goals?: string;
-          thingsToAvoid?: string[];
-          visualMood?: string;
-        };
+        action: "approve" | "request_changes" | "reject";
+        feedback?: string;
+        likenessConsentApproved?: boolean;
       }
     ) => {
       return request<{
         success: boolean;
-        visualIdentity: ArtistVisualIdentitySpec;
-        previousApprovedPreserved?: boolean;
-      }>(`/api/workspaces/${encodeURIComponent(workspaceId)}/artist-dna/visual-identity/generate`, {
+        artistDNA: ArtistDNA;
+        visualIdentity: ArtistVisualIdentitySpec | null;
+      }>(`/api/workspaces/${encodeURIComponent(workspaceId)}/artist-dna/creative-identity/respond`, {
         method: "POST",
         body: JSON.stringify(payload),
       });
     },
-    approveVisualIdentity: async (
+    updateLikenessConsent: async (workspaceId: string, likenessConsentApproved: boolean) => {
+      return request<{ success: boolean; artistDNA: ArtistDNA }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/artist-dna/likeness-consent`,
+        {
+          method: "POST",
+          body: JSON.stringify({ likenessConsentApproved }),
+        }
+      );
+    },
+    submitCorrectionRequest: async (
       workspaceId: string,
-      visualIdentity: ArtistVisualIdentitySpec
+      payload: { field: string; currentValue?: string; requestedValue: string; note?: string }
     ) => {
-      return request<{
-        success: boolean;
-        artistDNA: ArtistDNA;
-        visualIdentity: ArtistVisualIdentitySpec;
-      }>(`/api/workspaces/${encodeURIComponent(workspaceId)}/artist-dna/visual-identity/approve`, {
-        method: "POST",
-        body: JSON.stringify({ visualIdentity }),
-      });
+      return request<{ success: boolean; correctionRequest: any; artistDNA: ArtistDNA }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/artist-dna/correction-requests`,
+        {
+          method: "POST",
+          body: JSON.stringify(payload),
+        }
+      );
     },
   },
 
@@ -4214,9 +4207,16 @@ export const api = {
     },
 
     getWorkspaceArtistDna: async (workspaceId: string) => {
-      return request<{ success: boolean; artistDNA: any; workspace?: { id: string; name: string; identityType: string } }>(
-        `/api/admin/workspaces/${encodeURIComponent(workspaceId)}/artist-dna`
-      );
+      return request<{
+        success: boolean;
+        artistDNA: any;
+        workspace?: { id: string; name: string; identityType: string };
+        workspaceContext?: {
+          releasesCount: number;
+          releases: Array<{ id: string; title: string; releaseType: string; releaseDate: string; status: string; coverUrl?: string }>;
+          approvedPhotos: Array<{ id: string; name: string; url: string; category: string }>;
+        };
+      }>(`/api/admin/workspaces/${encodeURIComponent(workspaceId)}/artist-dna`);
     },
 
     updateWorkspaceArtistDna: async (workspaceId: string, payload: Record<string, any>) => {
@@ -4228,6 +4228,61 @@ export const api = {
           body: JSON.stringify(payload),
         }
       );
+    },
+
+    creativeIdentity: {
+      generateProposal: async (
+        workspaceId: string,
+        payload: { references?: string[] | string; evolutionNotes?: string; focusPrompt?: string; seedOffset?: number }
+      ) => {
+        return request<{
+          success: boolean;
+          visualIdentity: ArtistVisualIdentitySpec;
+          artistDNA: any;
+          previousApprovedPreserved?: boolean;
+        }>(`/api/admin/workspaces/${encodeURIComponent(workspaceId)}/creative-identity/generate`, {
+          method: "POST",
+          body: JSON.stringify(payload),
+        });
+      },
+      saveInternalDraft: async (
+        workspaceId: string,
+        payload: { internalAdminNotes?: string; internalRationale?: string; draftDirection?: Record<string, any> }
+      ) => {
+        return request<{ success: boolean; artistDNA: any }>(
+          `/api/admin/workspaces/${encodeURIComponent(workspaceId)}/creative-identity`,
+          {
+            method: "PUT",
+            body: JSON.stringify(payload),
+          }
+        );
+      },
+      publishProposal: async (
+        workspaceId: string,
+        payload: { direction?: Record<string, any>; internalAdminNotes?: string }
+      ) => {
+        return request<{
+          success: boolean;
+          proposedVisualIdentity: ArtistVisualIdentitySpec;
+          artistDNA: any;
+        }>(`/api/admin/workspaces/${encodeURIComponent(workspaceId)}/creative-identity/publish`, {
+          method: "POST",
+          body: JSON.stringify(payload),
+        });
+      },
+      resolveCorrection: async (
+        workspaceId: string,
+        requestId: string,
+        payload: { status: "applied" | "dismissed"; resolutionNote?: string; applyValue?: boolean }
+      ) => {
+        return request<{ success: boolean; artistDNA: any }>(
+          `/api/admin/workspaces/${encodeURIComponent(workspaceId)}/creative-identity/corrections/${encodeURIComponent(requestId)}/resolve`,
+          {
+            method: "POST",
+            body: JSON.stringify(payload),
+          }
+        );
+      },
     },
 
     updateWorkspaceStatus: async (
@@ -8617,6 +8672,7 @@ export const api = {
       return request<{
         success: boolean;
         effectiveTier: "free" | "pro" | "premier";
+        adminManagedCoverArt?: boolean;
         quotas: {
           briefs: { used: number; limit: number; remaining: number };
           imageConcepts: {
@@ -8640,6 +8696,7 @@ export const api = {
           estimatedImageConceptCostUsd: number;
           explicitConfirmationRequired: boolean;
           approvalGateRequired: boolean;
+          adminOnlyGeneration?: boolean;
         };
         storage: {
           mode: string;
@@ -8661,11 +8718,23 @@ export const api = {
           releaseDate: string | null;
           genre: string | null;
           status: string;
+          coverUrl?: string | null;
+          coverAssetId?: string | null;
+        }>;
+        availableCoverAssets?: Array<{
+          id: string;
+          name: string;
+          url: string;
+          dimensions: string;
+          createdAt: string;
+          source: string;
         }>;
         recentJobs: Array<{
           id: string;
+          workspaceId?: string;
           serviceId: string;
           title: string;
+          prompt?: string;
           status: string;
           currentStage: string;
           errorMessage: string | null;
@@ -8674,11 +8743,17 @@ export const api = {
             modelUsed: string;
           } | null;
           approvalRequired: boolean;
-          approvalStatus: "pending_approval" | "approved";
+          publishedToArtist?: boolean;
+          publishedAt?: string | null;
+          approvalStatus: "requested" | "admin_draft" | "pending_approval" | "approved" | "revision_requested" | "rejected";
+          approvalNote?: string | null;
           approvedBy: string | null;
           approvedAt: string | null;
+          artistFeedback?: string | null;
           releaseId: string | null;
           directionId: string | null;
+          sourceRequestId?: string | null;
+          selectedReleaseCoverId?: string | null;
           briefPayload: {
             summary: string;
             eraPositioning: string;
@@ -8702,6 +8777,12 @@ export const api = {
             height: number;
             storageDriver: string;
           } | null;
+          referenceAsset?: {
+            storageKey: string;
+            previewUrl: string;
+            mimeType: string;
+            likenessConsentGranted: boolean;
+          } | null;
           createdAt: string;
           updatedAt: string;
           completedAt: string | null;
@@ -8719,37 +8800,31 @@ export const api = {
       }>(`/api/workspaces/${encodeURIComponent(workspaceId)}/intelligence/overview`);
     },
 
-    createCoverBrief: async (
+    submitRequest: async (
       workspaceId: string,
       payload: {
         releaseId?: string;
         releaseTitle: string;
         moodOrTheme?: string;
         directionId?: string;
-      }
-    ) => {
-      return request<{ success: boolean; job: any; approvalRequired: boolean }>(
-        `/api/workspaces/${encodeURIComponent(workspaceId)}/intelligence/cover-art-brain/brief`,
-        { method: "POST", body: JSON.stringify(payload) }
-      );
-    },
-
-    generateCoverConcept: async (
-      workspaceId: string,
-      payload: {
-        releaseId?: string;
-        releaseTitle: string;
-        prompt: string;
-        directionId?: string;
-        aspectRatio?: "1:1" | "4:5" | "16:9" | "9:16";
-        confirmCreditUsage: boolean;
         referenceImageDataUrl?: string;
         useLikenessReference?: boolean;
         likenessConsentGranted?: boolean;
       }
     ) => {
-      return request<{ success: boolean; job: any; approvalRequired: boolean }>(
-        `/api/workspaces/${encodeURIComponent(workspaceId)}/intelligence/cover-art-brain/generate-concept`,
+      return request<{ success: boolean; job: any }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/intelligence/cover-art-brain/request`,
+        { method: "POST", body: JSON.stringify(payload) }
+      );
+    },
+
+    respondToJob: async (
+      workspaceId: string,
+      jobId: string,
+      payload: { action: "approve" | "request_revision" | "reject"; note?: string }
+    ) => {
+      return request<{ success: boolean; job: any }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/intelligence/jobs/${encodeURIComponent(jobId)}/respond`,
         { method: "POST", body: JSON.stringify(payload) }
       );
     },
@@ -8758,6 +8833,17 @@ export const api = {
       return request<{ success: boolean; job: any }>(
         `/api/workspaces/${encodeURIComponent(workspaceId)}/intelligence/jobs/${encodeURIComponent(jobId)}/approve`,
         { method: "POST", body: JSON.stringify({ note }) }
+      );
+    },
+
+    selectReleaseCover: async (
+      workspaceId: string,
+      jobId: string,
+      payload: { releaseId: string; confirmApproval?: boolean }
+    ) => {
+      return request<{ success: boolean; release: any; asset: any; job: any }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/intelligence/jobs/${encodeURIComponent(jobId)}/select-cover`,
+        { method: "POST", body: JSON.stringify(payload) }
       );
     },
 
@@ -8771,6 +8857,92 @@ export const api = {
       return URL.createObjectURL(blob);
     },
   },
+
+  adminAiIntelligence: {
+    getWorkspaceOverview: async (workspaceId: string) => {
+      return request<{
+        success: boolean;
+        workspace: { id: string; name: string };
+        effectiveTier: string;
+        capabilities: {
+          textBriefsConfigured: boolean;
+          activeTextModel: string;
+          imageGenerationConfigured: boolean;
+          activeImageModel: string;
+        };
+        directions: Array<{
+          id: string;
+          label: string;
+          shortLabel: string;
+          description: string;
+          paletteHint: string[];
+        }>;
+        releases: Array<{
+          id: string;
+          title: string;
+          releaseType: string;
+          releaseDate: string | null;
+          status: string;
+          coverUrl?: string | null;
+        }>;
+        jobs: any[];
+      }>(`/api/admin/ai-intelligence/workspaces/${encodeURIComponent(workspaceId)}/overview`);
+    },
+
+    generateCoverBrief: async (
+      workspaceId: string,
+      payload: {
+        releaseId?: string;
+        releaseTitle: string;
+        moodOrTheme?: string;
+        directionId?: string;
+        sourceRequestId?: string;
+        internalAdminNotes?: string;
+        publishImmediately?: boolean;
+      }
+    ) => {
+      return request<{ success: boolean; job: any }>(
+        `/api/admin/ai-intelligence/workspaces/${encodeURIComponent(workspaceId)}/cover-art-brain/brief`,
+        { method: "POST", body: JSON.stringify(payload) }
+      );
+    },
+
+    generateCoverConcept: async (
+      workspaceId: string,
+      payload: {
+        releaseId?: string;
+        releaseTitle: string;
+        prompt: string;
+        directionId?: string;
+        aspectRatio?: "1:1" | "4:5" | "16:9" | "9:16";
+        confirmCreditUsage: boolean;
+        sourceRequestId?: string;
+        referenceImageDataUrl?: string;
+        useLikenessReference?: boolean;
+        likenessConsentGranted?: boolean;
+        internalAdminNotes?: string;
+        artistVisibleSummary?: string;
+        publishImmediately?: boolean;
+      }
+    ) => {
+      return request<{ success: boolean; job: any }>(
+        `/api/admin/ai-intelligence/workspaces/${encodeURIComponent(workspaceId)}/cover-art-brain/generate-concept`,
+        { method: "POST", body: JSON.stringify(payload) }
+      );
+    },
+
+    publishJob: async (
+      workspaceId: string,
+      jobId: string,
+      payload?: { artistVisibleNote?: string }
+    ) => {
+      return request<{ success: boolean; job: any }>(
+        `/api/admin/ai-intelligence/workspaces/${encodeURIComponent(workspaceId)}/jobs/${encodeURIComponent(jobId)}/publish`,
+        { method: "POST", body: JSON.stringify(payload || {}) }
+      );
+    },
+  },
 };
+
 
 

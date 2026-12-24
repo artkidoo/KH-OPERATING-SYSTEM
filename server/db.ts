@@ -2293,6 +2293,35 @@ export interface WorkspaceGoalRecord {
   updatedAt: string;
 }
 
+export type CreativeIdentityStatus =
+  | "unassigned"
+  | "draft_internal"
+  | "pending_artist_approval"
+  | "approved"
+  | "changes_requested";
+
+export interface ArtistDnaCorrectionRequest {
+  id: string;
+  field: string;
+  currentValue?: string;
+  requestedValue: string;
+  note?: string;
+  status: "pending" | "applied" | "dismissed";
+  requestedBy: string;
+  requestedAt: string;
+  resolvedBy?: string;
+  resolvedAt?: string;
+  resolutionNote?: string;
+}
+
+export interface ArtistCreativeIdentityInternal {
+  internalAdminNotes?: string;
+  internalRationale?: string;
+  draftDirection?: Record<string, any> | null;
+  updatedAt?: string;
+  updatedBy?: string;
+}
+
 export interface ArtistDNARecord {
   id: string;
   workspaceId: string;
@@ -2306,6 +2335,14 @@ export interface ArtistDNARecord {
   voiceAndLanguage: string;
   visualDirection: string;
   visualIdentity?: Record<string, any> | null;
+  creativeIdentityStatus?: CreativeIdentityStatus;
+  proposedVisualIdentity?: Record<string, any> | null;
+  creativeIdentityInternal?: ArtistCreativeIdentityInternal | null;
+  artistIdentityFeedback?: string;
+  artistIdentityRespondedAt?: string;
+  likenessConsentApproved?: boolean;
+  likenessConsentUpdatedAt?: string;
+  factualCorrectionRequests?: ArtistDnaCorrectionRequest[];
   contentPillars: string[];
   recurringThemes: string[];
   highlights?: string[];
@@ -18000,12 +18037,14 @@ function applyArtistDnaProfilePatch(dna: ArtistDNARecord, patch: Record<string, 
           .map((g: unknown) => String(g || "").trim())
           .filter((g: string) => Boolean(g) && g.toLowerCase() !== activePrimary)
       )
-    ).slice(0, 8);
+    ).slice(0, 2);
     dna.secondaryGenres = cleaned;
     prefs.secondaryGenres = cleaned;
     prefs.subgenres = cleaned;
     if (patch.subgenre === undefined && !prefs.subgenre && cleaned.length > 0) {
       prefs.subgenre = cleaned.join(", ");
+    } else if (patch.subgenre === undefined && cleaned.length === 0) {
+      prefs.subgenre = "";
     }
   }
   if (patch.soundDescription !== undefined) dna.soundDescription = patch.soundDescription;
@@ -18220,6 +18259,53 @@ function applyArtistDnaProfilePatch(dna: ArtistDNARecord, patch: Record<string, 
     }
   }
 
+  if (patch.creativeIdentityStatus !== undefined) {
+    dna.creativeIdentityStatus = patch.creativeIdentityStatus;
+    prefs.creativeIdentityStatus = patch.creativeIdentityStatus;
+  }
+  if (patch.proposedVisualIdentity !== undefined) {
+    if (patch.proposedVisualIdentity === null) {
+      dna.proposedVisualIdentity = null;
+      delete prefs.proposedVisualIdentity;
+    } else if (typeof patch.proposedVisualIdentity === "object") {
+      dna.proposedVisualIdentity = patch.proposedVisualIdentity;
+      prefs.proposedVisualIdentity = patch.proposedVisualIdentity;
+    }
+  }
+  if (patch.creativeIdentityInternal !== undefined) {
+    if (patch.creativeIdentityInternal === null) {
+      dna.creativeIdentityInternal = null;
+      delete prefs.creativeIdentityInternal;
+    } else if (typeof patch.creativeIdentityInternal === "object") {
+      const mergedInternal = {
+        ...(dna.creativeIdentityInternal || prefs.creativeIdentityInternal || {}),
+        ...patch.creativeIdentityInternal,
+      };
+      dna.creativeIdentityInternal = mergedInternal;
+      prefs.creativeIdentityInternal = mergedInternal;
+    }
+  }
+  if (patch.artistIdentityFeedback !== undefined) {
+    dna.artistIdentityFeedback = String(patch.artistIdentityFeedback || "").trim().slice(0, 1200);
+    prefs.artistIdentityFeedback = dna.artistIdentityFeedback;
+  }
+  if (patch.artistIdentityRespondedAt !== undefined) {
+    dna.artistIdentityRespondedAt = patch.artistIdentityRespondedAt;
+    prefs.artistIdentityRespondedAt = patch.artistIdentityRespondedAt;
+  }
+  if (patch.likenessConsentApproved !== undefined) {
+    dna.likenessConsentApproved = Boolean(patch.likenessConsentApproved);
+    prefs.likenessConsentApproved = Boolean(patch.likenessConsentApproved);
+  }
+  if (patch.likenessConsentUpdatedAt !== undefined) {
+    dna.likenessConsentUpdatedAt = patch.likenessConsentUpdatedAt;
+    prefs.likenessConsentUpdatedAt = patch.likenessConsentUpdatedAt;
+  }
+  if (Array.isArray(patch.factualCorrectionRequests)) {
+    dna.factualCorrectionRequests = patch.factualCorrectionRequests.slice(0, 50);
+    prefs.factualCorrectionRequests = dna.factualCorrectionRequests;
+  }
+
   dna.preferences = prefs;
   return dna;
 }
@@ -18329,6 +18415,27 @@ function normalizeArtistDnaRecord(dna: ArtistDNARecord, ws?: WorkspaceRecord): A
     preferredReleaseStyle: prefs.preferredReleaseStyle || "",
     preferredVisualDirection: prefs.preferredVisualDirection || dna.visualDirection || "",
     visualIdentity: dna.visualIdentity ?? prefs.visualIdentity ?? null,
+    creativeIdentityStatus:
+      dna.creativeIdentityStatus ||
+      prefs.creativeIdentityStatus ||
+      (dna.visualIdentity?.status === "approved"
+        ? "approved"
+        : dna.proposedVisualIdentity || prefs.proposedVisualIdentity
+        ? "pending_artist_approval"
+        : dna.creativeIdentityInternal?.draftDirection || prefs.creativeIdentityInternal?.draftDirection
+        ? "draft_internal"
+        : "unassigned"),
+    proposedVisualIdentity: dna.proposedVisualIdentity ?? prefs.proposedVisualIdentity ?? null,
+    creativeIdentityInternal: dna.creativeIdentityInternal ?? prefs.creativeIdentityInternal ?? null,
+    artistIdentityFeedback: dna.artistIdentityFeedback ?? prefs.artistIdentityFeedback ?? "",
+    artistIdentityRespondedAt: dna.artistIdentityRespondedAt ?? prefs.artistIdentityRespondedAt ?? undefined,
+    likenessConsentApproved: Boolean(dna.likenessConsentApproved ?? prefs.likenessConsentApproved),
+    likenessConsentUpdatedAt: dna.likenessConsentUpdatedAt ?? prefs.likenessConsentUpdatedAt ?? undefined,
+    factualCorrectionRequests: Array.isArray(dna.factualCorrectionRequests)
+      ? dna.factualCorrectionRequests
+      : Array.isArray(prefs.factualCorrectionRequests)
+      ? prefs.factualCorrectionRequests
+      : [],
     recurringCreativePreferences: prefs.recurringCreativePreferences || (dna.recurringThemes || []).join("\n"),
     creativeDirection,
     allowPerReleaseVisualOverride:
@@ -18346,6 +18453,31 @@ function normalizeArtistDnaRecord(dna: ArtistDNARecord, ws?: WorkspaceRecord): A
     collaborationNote: prefs.collaborationNote || "",
     collaborationRoles: Array.isArray(prefs.collaborationRoles) ? prefs.collaborationRoles : [],
   };
+}
+
+export function sanitizeArtistDnaForClient<T extends Record<string, any> | null | undefined>(dna: T): T {
+  if (!dna || typeof dna !== "object") return dna;
+  const clone: Record<string, any> = { ...dna };
+  delete clone.creativeIdentityInternal;
+  delete clone.internalAdminNotes;
+  delete clone.internalRationale;
+  delete clone.draftDirection;
+  if (clone.creativeIdentityStatus === "draft_internal") {
+    clone.creativeIdentityStatus =
+      clone.visualIdentity?.status === "approved" ? "approved" : "unassigned";
+  }
+  if (clone.preferences && typeof clone.preferences === "object") {
+    const cleanPrefs = { ...clone.preferences };
+    delete cleanPrefs.creativeIdentityInternal;
+    delete cleanPrefs.internalAdminNotes;
+    delete cleanPrefs.internalRationale;
+    delete cleanPrefs.draftDirection;
+    if (cleanPrefs.creativeIdentityStatus === "draft_internal") {
+      cleanPrefs.creativeIdentityStatus = clone.creativeIdentityStatus;
+    }
+    clone.preferences = cleanPrefs;
+  }
+  return clone as T;
 }
 
 function buildDefaultDeliverables(serviceId: string, serviceName?: string): ProductionDeliverableRecord[] {

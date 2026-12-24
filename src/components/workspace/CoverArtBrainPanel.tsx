@@ -1,19 +1,41 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
-  AlertTriangle,
   Check,
-  ImagePlus,
+  CheckCircle2,
+  Disc3,
+  FileText,
   Loader2,
+  MessageSquare,
   Palette,
   RefreshCw,
+  Send,
   ShieldCheck,
-  Sparkles,
   Upload,
+  XCircle,
 } from "lucide-react";
 import { api } from "../../services/api";
 
 type IntelligenceOverview = Awaited<ReturnType<typeof api.creativeIntelligence.getOverview>>;
 type IntelligenceJob = IntelligenceOverview["recentJobs"][number];
+
+const STATUS_BADGE: Record<string, { label: string; className: string }> = {
+  pending_approval: {
+    label: "Awaiting Your Review",
+    className: "border-amber-500/40 bg-amber-500/10 text-amber-300",
+  },
+  approved: {
+    label: "Approved",
+    className: "border-emerald-500/40 bg-emerald-500/10 text-emerald-300",
+  },
+  revision_requested: {
+    label: "Revision Requested",
+    className: "border-sky-500/40 bg-sky-500/10 text-sky-300",
+  },
+  rejected: {
+    label: "Rejected",
+    className: "border-rose-500/40 bg-rose-500/10 text-rose-300",
+  },
+};
 
 export function CoverArtBrainPanel({
   workspaceId,
@@ -26,22 +48,22 @@ export function CoverArtBrainPanel({
   const [loading, setLoading] = useState(true);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
 
+  // Artist Creative Brief Request form state
   const [releaseId, setReleaseId] = useState<string>("");
   const [releaseTitle, setReleaseTitle] = useState<string>("");
   const [moodOrTheme, setMoodOrTheme] = useState<string>("");
   const [directionId, setDirectionId] = useState<string>("");
-
-  const [selectedPrompt, setSelectedPrompt] = useState<string>("");
-  const [confirmCreditUsage, setConfirmCreditUsage] = useState(false);
 
   const [referenceDataUrl, setReferenceDataUrl] = useState<string | null>(null);
   const [referenceFileName, setReferenceFileName] = useState<string>("");
   const [useLikenessReference, setUseLikenessReference] = useState(false);
   const [likenessConsentGranted, setLikenessConsentGranted] = useState(false);
 
-  const [generatingBrief, setGeneratingBrief] = useState(false);
-  const [generatingConcept, setGeneratingConcept] = useState(false);
-  const [approvingJobId, setApprovingJobId] = useState<string | null>(null);
+  const [submittingRequest, setSubmittingRequest] = useState(false);
+  const [busyJobId, setBusyJobId] = useState<string | null>(null);
+  const [revisionNoteByJob, setRevisionNoteByJob] = useState<Record<string, string>>({});
+  const [openRevisionJobId, setOpenRevisionJobId] = useState<string | null>(null);
+  const [targetReleaseByJob, setTargetReleaseByJob] = useState<Record<string, string>>({});
 
   const [privatePreviewUrls, setPrivatePreviewUrls] = useState<Record<string, string>>({});
   const previewUrlsRef = useRef<Record<string, string>>({});
@@ -61,7 +83,7 @@ export function CoverArtBrainPanel({
         setReleaseTitle((prev) => prev || data.releases[0].title);
       }
     } catch (err: any) {
-      setErrorBanner(err?.message || "Unable to load Music Cover Art Brain right now.");
+      setErrorBanner(err?.message || "Unable to load Cover Art Studio right now.");
     } finally {
       setLoading(false);
     }
@@ -81,23 +103,33 @@ export function CoverArtBrainPanel({
   useEffect(() => {
     if (!overview) return;
     let cancelled = false;
-    const jobsWithAssets = overview.recentJobs.filter((j) => j.privateAsset?.previewUrl);
+    const jobsWithAssets = overview.recentJobs.filter(
+      (j) => j.privateAsset?.previewUrl || j.referenceAsset?.previewUrl
+    );
     for (const job of jobsWithAssets) {
-      const key = job.id;
-      if (previewUrlsRef.current[key]) continue;
-      api.creativeIntelligence
-        .fetchPrivateAssetBlobUrl(job.privateAsset!.previewUrl)
-        .then((blobUrl) => {
-          if (cancelled) {
-            URL.revokeObjectURL(blobUrl);
-            return;
-          }
-          previewUrlsRef.current[key] = blobUrl;
-          setPrivatePreviewUrls((prev) => ({ ...prev, [key]: blobUrl }));
-        })
-        .catch(() => {
-          // Leave unloaded preview state honest
-        });
+      const urlsToLoad: Array<{ cacheKey: string; url: string }> = [];
+      if (job.privateAsset?.previewUrl) {
+        urlsToLoad.push({ cacheKey: job.id, url: job.privateAsset.previewUrl });
+      }
+      if (job.referenceAsset?.previewUrl) {
+        urlsToLoad.push({ cacheKey: `${job.id}::ref`, url: job.referenceAsset.previewUrl });
+      }
+      for (const item of urlsToLoad) {
+        if (previewUrlsRef.current[item.cacheKey]) continue;
+        api.creativeIntelligence
+          .fetchPrivateAssetBlobUrl(item.url)
+          .then((blobUrl) => {
+            if (cancelled) {
+              URL.revokeObjectURL(blobUrl);
+              return;
+            }
+            previewUrlsRef.current[item.cacheKey] = blobUrl;
+            setPrivatePreviewUrls((prev) => ({ ...prev, [item.cacheKey]: blobUrl }));
+          })
+          .catch(() => {
+            // Keep honest fallback if asset preview cannot be decoded
+          });
+      }
     }
     return () => {
       cancelled = true;
@@ -133,82 +165,102 @@ export function CoverArtBrainPanel({
     reader.readAsDataURL(file);
   };
 
-  const handleCreateBrief = async () => {
+  const handleSubmitRequest = async (e: React.FormEvent) => {
+    e.preventDefault();
     if (!releaseTitle.trim()) {
-      onNotify("Enter a release title before generating cover art concepts.", "error");
+      onNotify("Enter a release title or select a release first.", "error");
       return;
     }
-    setGeneratingBrief(true);
+    if (referenceDataUrl && useLikenessReference && !likenessConsentGranted) {
+      onNotify("Confirm likeness consent before attaching your reference photo.", "error");
+      return;
+    }
+    setSubmittingRequest(true);
     setErrorBanner(null);
     try {
-      const res = await api.creativeIntelligence.createCoverBrief(workspaceId, {
+      await api.creativeIntelligence.submitRequest(workspaceId, {
         releaseId: releaseId || undefined,
         releaseTitle: releaseTitle.trim(),
         moodOrTheme: moodOrTheme.trim() || undefined,
         directionId: directionId || undefined,
-      });
-      onNotify("3 art-directed cover concepts generated. Review and approve below.", "success");
-      const firstPrompt = res.job?.briefPayload?.concepts?.[0]?.promptPreview;
-      if (firstPrompt) setSelectedPrompt(firstPrompt);
-      await loadOverview();
-    } catch (err: any) {
-      const msg = err?.message || "Cover art brief generation failed.";
-      setErrorBanner(msg);
-      onNotify(msg, "error");
-    } finally {
-      setGeneratingBrief(false);
-    }
-  };
-
-  const handleGenerateConcept = async () => {
-    if (!releaseTitle.trim() || !selectedPrompt.trim()) {
-      onNotify("Enter a release title and concept prompt first.", "error");
-      return;
-    }
-    if (!confirmCreditUsage) {
-      onNotify("Confirm credit usage before generating a private concept proof.", "error");
-      return;
-    }
-    if (referenceDataUrl && useLikenessReference && !likenessConsentGranted) {
-      onNotify("Grant likeness consent before using a personal artist photo reference.", "error");
-      return;
-    }
-    setGeneratingConcept(true);
-    setErrorBanner(null);
-    try {
-      await api.creativeIntelligence.generateCoverConcept(workspaceId, {
-        releaseId: releaseId || undefined,
-        releaseTitle: releaseTitle.trim(),
-        prompt: selectedPrompt.trim(),
-        directionId: directionId || undefined,
-        aspectRatio: "1:1",
-        confirmCreditUsage: true,
         referenceImageDataUrl: referenceDataUrl || undefined,
         useLikenessReference,
         likenessConsentGranted,
       });
-      setConfirmCreditUsage(false);
-      onNotify("Private concept proof saved. Inspect and explicitly approve before delivery.", "success");
+      setMoodOrTheme("");
+      setReferenceDataUrl(null);
+      setReferenceFileName("");
+      setUseLikenessReference(false);
+      setLikenessConsentGranted(false);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+      onNotify(
+        "Cover art creative brief sent to KeedoHub Studio. You will be notified when concepts and artwork are ready for review.",
+        "success"
+      );
       await loadOverview();
     } catch (err: any) {
-      const msg = err?.message || "Concept proof generation failed.";
+      const msg = err?.message || "Unable to submit cover art request.";
       setErrorBanner(msg);
       onNotify(msg, "error");
     } finally {
-      setGeneratingConcept(false);
+      setSubmittingRequest(false);
     }
   };
 
-  const handleApproveJob = async (job: IntelligenceJob) => {
-    setApprovingJobId(job.id);
+  const handleRespondToJob = async (
+    job: IntelligenceJob,
+    action: "approve" | "request_revision" | "reject"
+  ) => {
+    const note = (revisionNoteByJob[job.id] || "").trim();
+    if (action === "request_revision" && !note) {
+      onNotify("Add a short revision note so KeedoHub Studio knows what to refine.", "error");
+      return;
+    }
+    setBusyJobId(job.id);
     try {
-      await api.creativeIntelligence.approveJob(workspaceId, job.id);
-      onNotify("Approved for studio delivery.", "success");
+      await api.creativeIntelligence.respondToJob(workspaceId, job.id, {
+        action,
+        note: note || undefined,
+      });
+      setOpenRevisionJobId(null);
+      onNotify(
+        action === "approve"
+          ? "Concept / cover proposal approved."
+          : action === "request_revision"
+          ? "Revision feedback sent to KeedoHub Studio."
+          : "Proposal rejected.",
+        action === "reject" ? "info" : "success"
+      );
       await loadOverview();
     } catch (err: any) {
-      onNotify(err?.message || "Could not approve this item.", "error");
+      onNotify(err?.message || "Could not submit your response.", "error");
     } finally {
-      setApprovingJobId(null);
+      setBusyJobId(null);
+    }
+  };
+
+  const handleSelectFinalCover = async (job: IntelligenceJob) => {
+    const chosenReleaseId =
+      targetReleaseByJob[job.id] || job.releaseId || overview?.releases?.[0]?.id || "";
+    if (!chosenReleaseId) {
+      onNotify("Create or select a release first before attaching a final cover.", "error");
+      return;
+    }
+    setBusyJobId(job.id);
+    try {
+      const res = await api.creativeIntelligence.selectReleaseCover(workspaceId, job.id, {
+        releaseId: chosenReleaseId,
+        confirmApproval: job.approvalStatus !== "approved",
+      });
+      onNotify(
+        `Approved 3000×3000 master cover attached to "${res.release?.title || "your release"}".`,
+        "success"
+      );
+      await loadOverview();
+    } catch (err: any) {
+      onNotify(err?.message || "Could not attach selected cover to release.", "error");
+    } finally {
+      setBusyJobId(null);
     }
   };
 
@@ -216,71 +268,46 @@ export function CoverArtBrainPanel({
     return (
       <div className="rounded-xl border border-white/[0.08] bg-[#0B0B0B] p-8 flex items-center justify-center gap-3 text-xs text-zinc-400">
         <Loader2 className="w-4 h-4 animate-spin text-[#FF1E1E]" />
-        <span>Loading Music Cover Art Brain…</span>
+        <span>Loading Cover Art Studio…</span>
       </div>
     );
   }
 
+  const publishedProposals = (overview?.recentJobs || []).filter(
+    (j) => j.serviceId !== "ci_cover_art_request"
+  );
+  const artistBriefRequests = (overview?.recentJobs || []).filter(
+    (j) => j.serviceId === "ci_cover_art_request"
+  );
+  const availableCoverAssets = overview?.availableCoverAssets || [];
+
   return (
     <div className="space-y-5">
-      {/* Header / Quotas */}
+      {/* Studio Header */}
       <div className="rounded-xl border border-white/[0.09] bg-[#0B0B0B] p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
         <div className="space-y-1.5">
           <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.18em] text-[#FF1E1E]">
-            <Sparkles className="w-3.5 h-3.5" />
-            <span>Music Cover Art Brain · Creative Intelligence</span>
+            <ShieldCheck className="w-3.5 h-3.5" />
+            <span>Cover Art Studio · KeedoHub Creative Production</span>
           </div>
           <h3 className="text-lg font-black text-white tracking-tight">
-            Art-directed release concepts & private concept proofs
+            Commission cover briefs, review studio concepts &amp; approve final release art
           </h3>
           <p className="text-xs text-[#F4EFE6]/65 max-w-2xl leading-relaxed">
-            Grounded in your Artist DNA and active release metadata. Paid proof generation always requires explicit confirmation, stores privately, and waits for your approval before delivery.
+            KeedoHub&apos;s creative team produces cover-art concepts and 3000×3000 DSP-ready masters tailored to your Artist DNA. Submit a creative brief and optional consented photo references below, then approve or request revisions on published artwork proposals.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-          {overview && (
-            <>
-              <div className="rounded-lg border border-white/[0.08] bg-[#080808] px-3 py-2 text-right">
-                <div className="text-[10px] uppercase tracking-wider text-zinc-500 font-bold">
-                  Briefs (30d)
-                </div>
-                <div className="text-sm font-black text-white tabular-nums">
-                  {overview.quotas.briefs.used} / {overview.quotas.briefs.limit}
-                </div>
-              </div>
-              <div className="rounded-lg border border-white/[0.08] bg-[#080808] px-3 py-2 text-right">
-                <div className="text-[10px] uppercase tracking-wider text-zinc-500 font-bold">
-                  Proofs (30d)
-                </div>
-                <div className="text-sm font-black text-white tabular-nums">
-                  {overview.quotas.imageConcepts.used} / {overview.quotas.imageConcepts.limit}
-                </div>
-              </div>
-            </>
-          )}
-          <button
-            type="button"
-            onClick={() => void loadOverview()}
-            disabled={loading}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.12] bg-white/[0.04] px-3 py-2 text-xs font-bold text-zinc-200 hover:bg-white/[0.08] transition-colors cursor-pointer"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
-            <span>Refresh</span>
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={() => void loadOverview()}
+          disabled={loading}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.12] bg-white/[0.04] px-3 py-2 text-xs font-bold text-zinc-200 hover:bg-white/[0.08] transition-colors cursor-pointer shrink-0 self-start lg:self-auto"
+        >
+          <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
+          <span>Refresh</span>
+        </button>
       </div>
-
-      {/* Honest provider configuration notice */}
-      {overview && !overview.capabilities.textBriefsConfigured && (
-        <div className="rounded-xl border border-amber-500/30 bg-amber-500/[0.06] px-4 py-3 flex items-start gap-3 text-xs text-amber-200/90">
-          <AlertTriangle className="w-4 h-4 text-amber-400 mt-0.5 shrink-0" />
-          <div>
-            <span className="font-bold text-amber-100">AI generation is paused on this server.</span>{" "}
-            Server-side provider credentials are not currently active. Requests return an honest unavailable notice without fabricating outputs or deducting quota.
-          </div>
-        </div>
-      )}
 
       {errorBanner && (
         <div className="rounded-xl border border-[#FF1E1E]/40 bg-[#FF1E1E]/[0.08] px-4 py-3 text-xs text-red-100">
@@ -288,48 +315,53 @@ export function CoverArtBrainPanel({
         </div>
       )}
 
-      {/* Brief Builder + Proof Generator */}
-      <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
-        {/* Step 1: 3-Concept Art Direction Brief */}
-        <div className="rounded-xl border border-white/[0.09] bg-[#0C0C0C] p-5 space-y-4">
+      {/* Submit Cover Art Creative Brief + Reference Upload */}
+      <form
+        onSubmit={handleSubmitRequest}
+        className="rounded-xl border border-white/[0.09] bg-[#0C0C0C] p-5 space-y-4"
+      >
+        <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-xs font-black uppercase tracking-wider text-[#F4EFE6]">
             <Palette className="w-4 h-4 text-[#FF1E1E]" />
-            <span>1. Art Direction Brief (3 Concepts)</span>
+            <span>Submit Cover Art Creative Brief</span>
           </div>
+          <span className="text-[10px] font-mono uppercase tracking-wider text-zinc-400">
+            Produced by KeedoHub Studio
+          </span>
+        </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {overview && overview.releases.length > 0 && (
-              <label className="space-y-1 block">
-                <span className="text-[11px] font-bold text-zinc-400">Link Release</span>
-                <select
-                  value={releaseId}
-                  onChange={(e) => handleReleaseChange(e.target.value)}
-                  className="w-full rounded-lg border border-white/[0.12] bg-[#080808] px-3 py-2 text-xs text-white focus:border-[#FF1E1E] focus:outline-none"
-                >
-                  <option value="">Standalone Concept</option>
-                  {overview.releases.map((r) => (
-                    <option key={r.id} value={r.id}>
-                      {r.title}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          {overview && overview.releases.length > 0 && (
             <label className="space-y-1 block">
-              <span className="text-[11px] font-bold text-zinc-400">Release Title</span>
-              <input
-                type="text"
-                value={releaseTitle}
-                onChange={(e) => setReleaseTitle(e.target.value)}
-                placeholder="e.g. Midnight Signal"
-                className="w-full rounded-lg border border-white/[0.12] bg-[#080808] px-3 py-2 text-xs text-white placeholder:text-zinc-600 focus:border-[#FF1E1E] focus:outline-none"
-              />
+              <span className="text-[11px] font-bold text-zinc-400">Target Release</span>
+              <select
+                value={releaseId}
+                onChange={(e) => handleReleaseChange(e.target.value)}
+                className="w-full rounded-lg border border-white/[0.12] bg-[#080808] px-3 py-2 text-xs text-white focus:border-[#FF1E1E] focus:outline-none"
+              >
+                <option value="">Standalone Concept</option>
+                {overview.releases.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.title}
+                  </option>
+                ))}
+              </select>
             </label>
-          </div>
+          )}
 
           <label className="space-y-1 block">
-            <span className="text-[11px] font-bold text-zinc-400">Visual Direction</span>
+            <span className="text-[11px] font-bold text-zinc-400">Release Title *</span>
+            <input
+              type="text"
+              value={releaseTitle}
+              onChange={(e) => setReleaseTitle(e.target.value)}
+              placeholder="e.g. Midnight Signal"
+              className="w-full rounded-lg border border-white/[0.12] bg-[#080808] px-3 py-2 text-xs text-white placeholder:text-zinc-600 focus:border-[#FF1E1E] focus:outline-none"
+            />
+          </label>
+
+          <label className="space-y-1 block">
+            <span className="text-[11px] font-bold text-zinc-400">Preferred Visual Direction</span>
             <select
               value={directionId}
               onChange={(e) => setDirectionId(e.target.value)}
@@ -342,243 +374,388 @@ export function CoverArtBrainPanel({
               ))}
             </select>
           </label>
-
-          <label className="space-y-1 block">
-            <span className="text-[11px] font-bold text-zinc-400">Mood, Story or Era Notes</span>
-            <textarea
-              value={moodOrTheme}
-              onChange={(e) => setMoodOrTheme(e.target.value)}
-              rows={3}
-              placeholder="Rain-slicked midnight highway, editorial grain, warm paper contrast…"
-              className="w-full rounded-lg border border-white/[0.12] bg-[#080808] px-3 py-2 text-xs text-white placeholder:text-zinc-600 focus:border-[#FF1E1E] focus:outline-none resize-none"
-            />
-          </label>
-
-          <button
-            type="button"
-            onClick={() => void handleCreateBrief()}
-            disabled={generatingBrief}
-            className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-[#FF1E1E] px-4 py-2.5 text-xs font-black text-white hover:bg-[#e01919] disabled:opacity-50 transition-colors cursor-pointer"
-          >
-            {generatingBrief ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            ) : (
-              <Sparkles className="w-3.5 h-3.5" />
-            )}
-            <span>{generatingBrief ? "Drafting 3 Concepts…" : "Generate 3 Art-Directed Concepts"}</span>
-          </button>
         </div>
 
-        {/* Step 2: Controlled Concept Proof Generation */}
-        <div className="rounded-xl border border-white/[0.09] bg-[#0C0C0C] p-5 space-y-4">
+        <label className="space-y-1 block">
+          <span className="text-[11px] font-bold text-zinc-400">
+            Mood, Story, Symbolism &amp; Creative References
+          </span>
+          <textarea
+            value={moodOrTheme}
+            onChange={(e) => setMoodOrTheme(e.target.value)}
+            rows={3}
+            placeholder="Share the story of the song, key imagery, lighting mood, or references for KeedoHub&apos;s design team…"
+            className="w-full rounded-lg border border-white/[0.12] bg-[#080808] px-3 py-2 text-xs text-white placeholder:text-zinc-600 focus:border-[#FF1E1E] focus:outline-none resize-none"
+          />
+        </label>
+
+        {/* Optional Reference Photo with Likeness Consent */}
+        <div className="rounded-lg border border-white/[0.08] bg-[#080808] p-3.5 space-y-2.5">
           <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-xs font-black uppercase tracking-wider text-[#F4EFE6]">
-              <ImagePlus className="w-4 h-4 text-[#FF1E1E]" />
-              <span>2. Private Concept Proof (1:1)</span>
+            <div>
+              <span className="text-[11px] font-bold text-zinc-200 block">
+                Reference Photograph or Visual Inspiration (Optional · PNG/JPEG/WebP)
+              </span>
+              <span className="text-[10px] text-zinc-500">
+                Stored privately in your workspace. Personal portraits always require your likeness consent.
+              </span>
             </div>
-            <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-400 tabular-nums">
-              Est. ${overview?.capabilities.estimatedImageConceptCostUsd.toFixed(2) || "0.04"}
-            </span>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              className="hidden"
+              onChange={handleReferenceFile}
+            />
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="inline-flex items-center gap-1.5 rounded-md border border-white/[0.12] px-3 py-1.5 text-[11px] font-bold text-zinc-200 hover:bg-white/[0.06] cursor-pointer shrink-0"
+            >
+              <Upload className="w-3.5 h-3.5" />
+              <span>{referenceFileName ? "Replace Photo" : "Upload Reference"}</span>
+            </button>
           </div>
 
-          <label className="space-y-1 block">
-            <span className="text-[11px] font-bold text-zinc-400">Concept Prompt</span>
-            <textarea
-              value={selectedPrompt}
-              onChange={(e) => setSelectedPrompt(e.target.value)}
-              rows={3}
-              placeholder="Select a concept below or describe your exact lighting, framing, and symbolism…"
-              className="w-full rounded-lg border border-white/[0.12] bg-[#080808] px-3 py-2 text-xs text-white placeholder:text-zinc-600 focus:border-[#FF1E1E] focus:outline-none resize-none"
-            />
-          </label>
-
-          {/* Optional Reference Photo */}
-          <div className="rounded-lg border border-white/[0.08] bg-[#080808] p-3 space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-bold text-zinc-300">
-                Optional Reference Photo (PNG/JPEG/WebP)
-              </span>
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/png,image/jpeg,image/webp"
-                className="hidden"
-                onChange={handleReferenceFile}
-              />
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                className="inline-flex items-center gap-1 rounded-md border border-white/[0.12] px-2.5 py-1 text-[10px] font-bold text-zinc-200 hover:bg-white/[0.06] cursor-pointer"
-              >
-                <Upload className="w-3 h-3" />
-                <span>{referenceFileName ? "Replace" : "Attach"}</span>
-              </button>
-            </div>
-            {referenceFileName && (
-              <div className="space-y-1.5 text-[11px] text-zinc-400">
-                <div className="truncate text-[#F4EFE6]/80">Attached: {referenceFileName}</div>
-                <label className="flex items-center gap-2 cursor-pointer">
+          {referenceFileName && (
+            <div className="space-y-2 pt-1 border-t border-white/[0.07] text-[11px] text-zinc-300">
+              <div className="flex items-center justify-between gap-2">
+                <span className="truncate text-[#F4EFE6]/90">Attached: {referenceFileName}</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setReferenceDataUrl(null);
+                    setReferenceFileName("");
+                    setUseLikenessReference(false);
+                    setLikenessConsentGranted(false);
+                    if (fileInputRef.current) fileInputRef.current.value = "";
+                  }}
+                  className="text-[10px] text-zinc-400 hover:text-white underline cursor-pointer"
+                >
+                  Remove
+                </button>
+              </div>
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={useLikenessReference}
+                  onChange={(e) => setUseLikenessReference(e.target.checked)}
+                  className="accent-[#FF1E1E]"
+                />
+                <span>This reference depicts the artist&apos;s personal likeness</span>
+              </label>
+              {useLikenessReference && (
+                <label className="flex items-center gap-2 cursor-pointer text-amber-200">
                   <input
                     type="checkbox"
-                    checked={useLikenessReference}
-                    onChange={(e) => setUseLikenessReference(e.target.checked)}
+                    checked={likenessConsentGranted}
+                    onChange={(e) => setLikenessConsentGranted(e.target.checked)}
                     className="accent-[#FF1E1E]"
                   />
-                  <span>This photo depicts the artist&apos;s personal likeness</span>
+                  <span>
+                    I grant explicit consent for KeedoHub Studio to reference this likeness in cover art production
+                  </span>
                 </label>
-                {useLikenessReference && (
-                  <label className="flex items-center gap-2 cursor-pointer text-amber-200/90">
-                    <input
-                      type="checkbox"
-                      checked={likenessConsentGranted}
-                      onChange={(e) => setLikenessConsentGranted(e.target.checked)}
-                      className="accent-[#FF1E1E]"
-                    />
-                    <span>I confirm explicit artist consent to reference this likeness</span>
-                  </label>
-                )}
-              </div>
-            )}
-          </div>
-
-          <label className="flex items-start gap-2.5 rounded-lg border border-white/[0.08] bg-[#080808] p-3 cursor-pointer text-[11px] text-zinc-300">
-            <input
-              type="checkbox"
-              checked={confirmCreditUsage}
-              onChange={(e) => setConfirmCreditUsage(e.target.checked)}
-              className="mt-0.5 accent-[#FF1E1E]"
-            />
-            <span>
-              I confirm using 1 concept proof credit from my workspace quota. Outputs remain private until explicitly approved.
-            </span>
-          </label>
-
-          <button
-            type="button"
-            onClick={() => void handleGenerateConcept()}
-            disabled={generatingConcept || !confirmCreditUsage}
-            className="w-full inline-flex items-center justify-center gap-2 rounded-lg border border-[#FF1E1E] bg-[#FF1E1E]/15 px-4 py-2.5 text-xs font-black text-white hover:bg-[#FF1E1E] disabled:opacity-40 transition-colors cursor-pointer"
-          >
-            {generatingConcept ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            ) : (
-              <ShieldCheck className="w-3.5 h-3.5" />
-            )}
-            <span>{generatingConcept ? "Generating Private Proof…" : "Generate Controlled Concept Proof"}</span>
-          </button>
+              )}
+            </div>
+          )}
         </div>
-      </div>
 
-      {/* Recent Concepts & Proofs */}
+        <button
+          type="submit"
+          disabled={submittingRequest}
+          className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#FF1E1E] px-5 py-2.5 text-xs font-black text-white hover:bg-[#e01919] disabled:opacity-50 transition-colors cursor-pointer"
+        >
+          {submittingRequest ? (
+            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+          ) : (
+            <Send className="w-3.5 h-3.5" />
+          )}
+          <span>{submittingRequest ? "Sending Creative Brief…" : "Submit Cover Art Brief to Studio"}</span>
+        </button>
+      </form>
+
+      {/* Admin-Published Concepts & Artwork Proposals for Review */}
       <div className="space-y-3">
-        <h4 className="text-xs font-black uppercase tracking-wider text-zinc-400">
-          Recent Concepts &amp; Private Proofs ({overview?.recentJobs.length || 0})
-        </h4>
-        {!overview || overview.recentJobs.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-white/[0.12] bg-[#0B0B0B] p-6 text-center text-xs text-zinc-500">
-            No cover art concepts yet. Generate a 3-concept brief above to start your release visual direction.
+        <div className="flex items-center justify-between gap-2">
+          <h4 className="text-xs font-black uppercase tracking-wider text-zinc-300">
+            Studio Cover Concepts &amp; Artwork Proposals ({publishedProposals.length})
+          </h4>
+          {artistBriefRequests.length > 0 && (
+            <span className="text-[11px] text-zinc-500 tabular-nums">
+              {artistBriefRequests.length} submitted {artistBriefRequests.length === 1 ? "brief" : "briefs"}
+            </span>
+          )}
+        </div>
+
+        {publishedProposals.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-white/[0.12] bg-[#0B0B0B] p-6 text-center space-y-1.5">
+            <p className="text-xs font-bold text-zinc-300">No published cover proposals yet</p>
+            <p className="text-[11px] text-zinc-500 max-w-md mx-auto">
+              Once you submit a cover art brief above, KeedoHub Studio will prepare concepts and high-resolution cover proofs here for your review and final selection.
+            </p>
           </div>
         ) : (
           <div className="space-y-3">
-            {overview.recentJobs.map((job) => (
-              <div
-                key={job.id}
-                className="rounded-xl border border-white/[0.08] bg-[#0B0B0B] p-4 space-y-3"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <div className="text-xs font-black text-white">{job.title}</div>
-                    <div className="text-[10px] text-zinc-500">
-                      {job.status.toUpperCase()} ·{" "}
-                      {job.approvalStatus === "approved" ? "Approved" : "Pending Approval"}
+            {publishedProposals.map((job) => {
+              const badge = STATUS_BADGE[job.approvalStatus] || STATUS_BADGE.pending_approval;
+              const isBusy = busyJobId === job.id;
+              const selectedRelId =
+                targetReleaseByJob[job.id] || job.releaseId || overview?.releases?.[0]?.id || "";
+
+              return (
+                <div
+                  key={job.id}
+                  className="rounded-xl border border-white/[0.08] bg-[#0B0B0B] p-4 space-y-3"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-xs font-black text-white">{job.title}</span>
+                        <span
+                          className={`rounded-md border px-2 py-0.5 text-[10px] font-bold ${badge.className}`}
+                        >
+                          {badge.label}
+                        </span>
+                      </div>
+                      <div className="text-[10px] text-zinc-500 mt-0.5">
+                        {job.serviceId === "ci_cover_art_brief"
+                          ? "Studio Concept Directions"
+                          : "Cover Artwork Proof"}{" "}
+                        · {new Date(job.updatedAt || job.createdAt).toLocaleDateString()}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {job.status === "completed" && job.approvalStatus !== "approved" && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => void handleRespondToJob(job, "approve")}
+                            disabled={isBusy}
+                            className="inline-flex items-center gap-1 rounded-lg bg-emerald-600/90 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-500 cursor-pointer disabled:opacity-50"
+                          >
+                            <Check className="w-3.5 h-3.5" />
+                            <span>Approve</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setOpenRevisionJobId((prev) => (prev === job.id ? null : job.id))
+                            }
+                            disabled={isBusy}
+                            className="inline-flex items-center gap-1 rounded-lg border border-sky-500/40 bg-sky-500/10 px-2.5 py-1.5 text-[11px] font-bold text-sky-200 hover:bg-sky-500/20 cursor-pointer"
+                          >
+                            <MessageSquare className="w-3 h-3" />
+                            <span>Request Revision</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleRespondToJob(job, "reject")}
+                            disabled={isBusy}
+                            className="inline-flex items-center gap-1 rounded-lg border border-rose-500/40 bg-rose-500/10 px-2.5 py-1.5 text-[11px] font-bold text-rose-200 hover:bg-rose-500/20 cursor-pointer"
+                          >
+                            <XCircle className="w-3 h-3" />
+                            <span>Reject</span>
+                          </button>
+                        </>
+                      )}
                     </div>
                   </div>
-                  {job.status === "completed" && job.approvalStatus !== "approved" && (
-                    <button
-                      type="button"
-                      onClick={() => void handleApproveJob(job)}
-                      disabled={approvingJobId === job.id}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600/90 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-500 cursor-pointer disabled:opacity-50"
-                    >
-                      <Check className="w-3.5 h-3.5" />
-                      <span>{approvingJobId === job.id ? "Approving…" : "Approve"}</span>
-                    </button>
-                  )}
-                </div>
 
-                {job.errorMessage && (
-                  <div className="text-[11px] text-red-300/90 bg-red-500/10 border border-red-500/20 rounded-lg px-3 py-2">
-                    {job.errorMessage}
-                  </div>
-                )}
-
-                {job.briefPayload && (
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                    {job.briefPayload.concepts.map((c, idx) => (
-                      <div
-                        key={idx}
-                        className="rounded-lg border border-white/[0.08] bg-[#080808] p-3 space-y-2 flex flex-col justify-between"
-                      >
-                        <div className="space-y-1.5">
-                          <div className="text-xs font-black text-[#F4EFE6]">{c.title}</div>
-                          <p className="text-[11px] text-zinc-400 leading-relaxed">{c.visualHook}</p>
-                          <div className="flex items-center gap-1.5 pt-1">
-                            {c.palette.map((hex, pIdx) => (
-                              <span
-                                key={pIdx}
-                                className="w-4 h-4 rounded-sm border border-white/15"
-                                style={{ backgroundColor: hex }}
-                                title={hex}
-                              />
-                            ))}
-                          </div>
-                          <p className="text-[10px] text-zinc-500">{c.typographyPairing}</p>
-                        </div>
+                  {openRevisionJobId === job.id && (
+                    <div className="rounded-lg border border-sky-500/30 bg-sky-500/[0.06] p-3 space-y-2">
+                      <label className="block text-[11px] font-bold text-sky-200">
+                        Revision notes for KeedoHub Studio
+                      </label>
+                      <textarea
+                        rows={2}
+                        value={revisionNoteByJob[job.id] || ""}
+                        onChange={(e) =>
+                          setRevisionNoteByJob((prev) => ({ ...prev, [job.id]: e.target.value }))
+                        }
+                        placeholder="Describe color, typography, framing, or mood adjustments…"
+                        className="w-full rounded-lg border border-white/[0.12] bg-[#080808] px-3 py-1.5 text-xs text-white"
+                      />
+                      <div className="flex justify-end gap-2">
                         <button
                           type="button"
-                          onClick={() => {
-                            setSelectedPrompt(c.promptPreview);
-                            setDirectionId(c.directionId);
-                            onNotify(`Loaded "${c.title}" into Concept Proof prompt.`, "info");
-                          }}
-                          className="w-full rounded-md border border-white/[0.12] bg-white/[0.03] px-2.5 py-1.5 text-[10px] font-bold text-zinc-200 hover:bg-white/[0.08] cursor-pointer"
+                          onClick={() => setOpenRevisionJobId(null)}
+                          className="rounded-md px-2.5 py-1 text-[11px] text-zinc-400 hover:text-white cursor-pointer"
                         >
-                          Use Concept Prompt
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => void handleRespondToJob(job, "request_revision")}
+                          className="rounded-md bg-sky-600 px-3 py-1 text-[11px] font-bold text-white hover:bg-sky-500 cursor-pointer disabled:opacity-50"
+                        >
+                          Send Revision Request
                         </button>
                       </div>
-                    ))}
-                  </div>
-                )}
+                    </div>
+                  )}
 
-                {job.privateAsset && (
-                  <div className="flex flex-col sm:flex-row items-start gap-4 pt-1">
-                    {privatePreviewUrls[job.id] ? (
-                      <img
-                        src={privatePreviewUrls[job.id]}
-                        alt={job.title}
-                        className="w-36 h-36 rounded-lg object-cover border border-white/[0.12] bg-[#080808]"
-                      />
-                    ) : (
-                      <div className="w-36 h-36 rounded-lg border border-white/[0.1] bg-[#080808] flex items-center justify-center text-[10px] text-zinc-500">
-                        Loading private preview…
-                      </div>
-                    )}
-                    <div className="space-y-1 text-[11px] text-zinc-400">
-                      <div className="font-bold text-zinc-200">
-                        Private asset ({job.privateAsset.width}×{job.privateAsset.height})
-                      </div>
-                      <div>Storage: {job.privateAsset.storageDriver === "s3_compatible" ? "Cloudflare R2 (private)" : "Local private store"}</div>
-                      <div className="text-[10px] text-zinc-500">
-                        Only authenticated members of this workspace can access this proof.
+                  {job.approvalNote && (
+                    <div className="rounded-lg border border-white/[0.07] bg-white/[0.02] px-3 py-2 text-[11px] text-zinc-300">
+                      <span className="font-bold text-zinc-200">Note:</span> {job.approvalNote}
+                    </div>
+                  )}
+
+                  {job.briefPayload && (
+                    <div className="space-y-2">
+                      <p className="text-[11px] text-zinc-300 leading-relaxed">
+                        {job.briefPayload.summary}
+                      </p>
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                        {job.briefPayload.concepts.map((c, idx) => (
+                          <div
+                            key={idx}
+                            className="rounded-lg border border-white/[0.08] bg-[#080808] p-3 space-y-2"
+                          >
+                            <div className="text-xs font-black text-[#F4EFE6]">{c.title}</div>
+                            <p className="text-[11px] text-zinc-400 leading-relaxed">{c.visualHook}</p>
+                            <div className="flex items-center gap-1.5 pt-1">
+                              {c.palette.map((hex, pIdx) => (
+                                <span
+                                  key={pIdx}
+                                  className="w-4 h-4 rounded-sm border border-white/15"
+                                  style={{ backgroundColor: hex }}
+                                  title={hex}
+                                />
+                              ))}
+                            </div>
+                            <p className="text-[10px] text-zinc-500">{c.typographyPairing}</p>
+                          </div>
+                        ))}
                       </div>
                     </div>
-                  </div>
-                )}
-              </div>
-            ))}
+                  )}
+
+                  {job.privateAsset && (
+                    <div className="flex flex-col sm:flex-row items-start gap-4 pt-1">
+                      {privatePreviewUrls[job.id] ? (
+                        <img
+                          src={privatePreviewUrls[job.id]}
+                          alt={job.title}
+                          className="w-36 h-36 rounded-lg object-cover border border-white/[0.12] bg-[#080808]"
+                        />
+                      ) : (
+                        <div className="w-36 h-36 rounded-lg border border-white/[0.1] bg-[#080808] flex items-center justify-center text-[10px] text-zinc-500">
+                          Loading preview…
+                        </div>
+                      )}
+                      <div className="space-y-2.5 flex-1 text-[11px] text-zinc-400">
+                        <div className="font-bold text-zinc-200">
+                          Studio Proof ({job.privateAsset.width}×{job.privateAsset.height})
+                        </div>
+                        <div className="text-[11px] text-zinc-400">
+                          Select this approved artwork to generate and attach a 3000×3000 DSP-ready release cover.
+                        </div>
+                        {overview && overview.releases.length > 0 && (
+                          <div className="flex flex-wrap items-center gap-2 pt-1">
+                            <select
+                              value={selectedRelId}
+                              onChange={(e) =>
+                                setTargetReleaseByJob((prev) => ({
+                                  ...prev,
+                                  [job.id]: e.target.value,
+                                }))
+                              }
+                              className="rounded-lg border border-white/[0.12] bg-[#080808] px-2.5 py-1.5 text-[11px] text-white"
+                            >
+                              {overview.releases.map((r) => (
+                                <option key={r.id} value={r.id}>
+                                  {r.title}
+                                </option>
+                              ))}
+                            </select>
+                            <button
+                              type="button"
+                              disabled={isBusy || job.approvalStatus === "rejected"}
+                              onClick={() => void handleSelectFinalCover(job)}
+                              className="inline-flex items-center gap-1.5 rounded-lg bg-[#FF1E1E] px-3 py-1.5 text-[11px] font-bold text-white hover:bg-[#e01919] disabled:opacity-40 cursor-pointer"
+                            >
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                              <span>Select as Final Release Cover (3000×3000)</span>
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </div>
         )}
       </div>
+
+      {/* Submitted Artist Briefs */}
+      {artistBriefRequests.length > 0 && (
+        <div className="space-y-2.5">
+          <h4 className="text-xs font-black uppercase tracking-wider text-zinc-400">
+            Your Cover Art Brief Requests ({artistBriefRequests.length})
+          </h4>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {artistBriefRequests.map((reqJob) => (
+              <div
+                key={reqJob.id}
+                className="rounded-xl border border-white/[0.08] bg-[#0B0B0B] p-4 flex items-start gap-3"
+              >
+                <div className="w-9 h-9 rounded-lg border border-white/[0.1] bg-white/[0.03] flex items-center justify-center text-[#FF1E1E] shrink-0">
+                  <FileText className="w-4 h-4" />
+                </div>
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-white truncate">{reqJob.title}</span>
+                    <span className="text-[10px] font-mono text-amber-300 shrink-0">
+                      With Studio
+                    </span>
+                  </div>
+                  {reqJob.prompt && (
+                    <p className="text-[11px] text-zinc-400 line-clamp-2">{reqJob.prompt}</p>
+                  )}
+                  <div className="flex items-center gap-3 text-[10px] text-zinc-500">
+                    <span>{new Date(reqJob.createdAt).toLocaleDateString()}</span>
+                    {reqJob.referenceAsset && <span>Consented reference attached</span>}
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Existing Approved Cover Vault */}
+      {availableCoverAssets.length > 0 && (
+        <div className="space-y-2.5">
+          <h4 className="text-xs font-black uppercase tracking-wider text-zinc-400">
+            Approved Cover Vault ({availableCoverAssets.length})
+          </h4>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            {availableCoverAssets.slice(0, 8).map((asset) => (
+              <div
+                key={asset.id}
+                className="rounded-xl border border-white/[0.08] bg-[#0B0B0B] overflow-hidden"
+              >
+                <div className="aspect-square bg-black/40 relative">
+                  <img
+                    src={asset.url}
+                    alt={asset.name}
+                    className="w-full h-full object-cover"
+                  />
+                </div>
+                <div className="p-2.5 flex items-center gap-1.5 text-[11px] text-zinc-200 font-semibold truncate">
+                  <Disc3 className="w-3.5 h-3.5 text-[#FF1E1E] shrink-0" />
+                  <span className="truncate">{asset.name}</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

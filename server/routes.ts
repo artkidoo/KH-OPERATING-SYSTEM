@@ -2,8 +2,8 @@ import crypto from "crypto";
 import fs from "fs";
 import path from "path";
 import { Router, Request, Response, NextFunction } from "express";
-import { db, IdentityType, MemberRole, UserRecord, SessionRecord, AssetCategory, CreativeMemoryCategory, CreativeMemoryScope, ProductionDeliverableRecord } from "./db";
-import type { AdminAuditLogRecord, ContentPlatform, WorkspaceGoalCategory, WorkspaceGoalRecord, WorkspaceGoalStatus } from "./db";
+import { db, sanitizeArtistDnaForClient, IdentityType, MemberRole, UserRecord, SessionRecord, AssetCategory, CreativeMemoryCategory, CreativeMemoryScope, ProductionDeliverableRecord } from "./db";
+import type { AdminAuditLogRecord, ArtistDnaCorrectionRequest, ContentPlatform, WorkspaceGoalCategory, WorkspaceGoalRecord, WorkspaceGoalStatus } from "./db";
 import { getGeminiClient, getGeminiProviderSummary, generateGeminiContent, isGeminiConfigured } from "./ai/geminiClient";
 import {
   PUBLIC_ROUTE_DEFAULTS,
@@ -1784,7 +1784,7 @@ apiRouter.get("/workspaces/:workspaceId/overview", requireAuth, requireWorkspace
     milestones: milestones.slice(0, 5),
     pendingTasks: tasks.filter((t) => !t.completed).slice(0, 8),
     folders: folders.slice(0, 6),
-    artistDna: isArtist ? db.getArtistDNA(workspaceId) : undefined,
+    artistDna: isArtist ? sanitizeArtistDnaForClient(db.getArtistDNA(workspaceId)) : undefined,
   });
 });
 
@@ -6693,11 +6693,30 @@ apiRouter.patch("/workspaces/:workspaceId/brand-core", requireAuth, requireWorks
 
 // --- Artist DNA Routes (Strictly Artist Workspaces) ---
 apiRouter.get("/workspaces/:workspaceId/artist-dna", requireAuth, requireWorkspaceAccess, requireWorkspaceIdentity("artist"), (req: AuthenticatedRequest, res: Response) => {
-  const dna = db.getArtistDNA(req.params.workspaceId);
+  const dna = sanitizeArtistDnaForClient(db.getArtistDNA(req.params.workspaceId));
   res.json({ artistDNA: dna });
 });
 
 function validateArtistDnaPayload(body: Record<string, any>): { ok: true; error?: undefined } | { ok: false; error: string } {
+  const primaryGenreVal = String(body.primaryGenre ?? body.genre ?? "").trim();
+  const rawSecondaryList = Array.isArray(body.secondaryGenres)
+    ? body.secondaryGenres
+    : Array.isArray(body.subgenres)
+    ? body.subgenres
+    : null;
+  if (rawSecondaryList !== null) {
+    const distinctSecondary = Array.from(
+      new Set(
+        rawSecondaryList
+          .map((g: unknown) => String(g || "").trim())
+          .filter((g: string) => Boolean(g) && g.toLowerCase() !== primaryGenreVal.toLowerCase())
+      )
+    );
+    const maxSecondary = primaryGenreVal ? 2 : 3;
+    if (distinctSecondary.length > maxSecondary) {
+      return { ok: false, error: "Select up to 3 music genres maximum (1 primary + up to 2 secondary)." };
+    }
+  }
   const logoCheck = validateAssetUrlField(body.logoUrl, "logoUrl");
   if (!logoCheck.ok) return { ok: false, error: (logoCheck as { ok: false; error: string }).error };
   const pressPhotoCheck = validateAssetUrlField(body.pressPhotoUrl, "pressPhotoUrl");
@@ -6782,7 +6801,32 @@ const handleUpdateArtistDna = (req: AuthenticatedRequest, res: Response) => {
   try {
     const previousDna = db.getArtistDNA(req.params.workspaceId);
     const prevPrimaryGenre = String(previousDna?.primaryGenre || previousDna?.genre || "").trim().toLowerCase();
-    const updated = db.updateArtistDNA(req.params.workspaceId, body);
+
+    // Strip Admin-controlled Creative Identity & internal note fields so artists cannot self-author or leak them
+    const safeArtistPatch: Record<string, any> = { ...body };
+    delete safeArtistPatch.creativeIdentityInternal;
+    delete safeArtistPatch.internalAdminNotes;
+    delete safeArtistPatch.internalRationale;
+    delete safeArtistPatch.draftDirection;
+    delete safeArtistPatch.creativeIdentityStatus;
+    delete safeArtistPatch.proposedVisualIdentity;
+    delete safeArtistPatch.visualIdentity;
+    delete safeArtistPatch.factualCorrectionRequests;
+    if (safeArtistPatch.preferences && typeof safeArtistPatch.preferences === "object") {
+      const pCopy = { ...safeArtistPatch.preferences };
+      delete pCopy.creativeIdentityInternal;
+      delete pCopy.internalAdminNotes;
+      delete pCopy.internalRationale;
+      delete pCopy.draftDirection;
+      delete pCopy.creativeIdentityStatus;
+      delete pCopy.proposedVisualIdentity;
+      delete pCopy.visualIdentity;
+      delete pCopy.factualCorrectionRequests;
+      safeArtistPatch.preferences = pCopy;
+    }
+
+    const updatedRaw = db.updateArtistDNA(req.params.workspaceId, safeArtistPatch);
+    const updated = sanitizeArtistDnaForClient(updatedRaw);
     const nextPrimaryGenre = String(updated?.primaryGenre || updated?.genre || "").trim();
     const nextSecondaryGenres = Array.isArray(updated?.secondaryGenres) ? updated.secondaryGenres : [];
     let syncedReleasesCount = 0;
@@ -6901,85 +6945,205 @@ apiRouter.post(
   requireAuth,
   requireWorkspaceAccess,
   requireWorkspaceIdentity("artist"),
-  aiRateLimit,
-  async (req: AuthenticatedRequest, res: Response) => {
-    const { workspaceId } = req.params;
-    if (!canEditWorkspaceContent(req.user!, workspaceId)) {
-      return res.status(403).json({ error: "Forbidden: Insufficient permissions to generate Visual Identity" });
-    }
-    const body = req.body || {};
-    const evoCheck = validateBoundedString(body.evolutionNotes, "evolutionNotes", { maxLength: 600 });
-    if (!evoCheck.ok) return res.status(400).json({ error: evoCheck.error });
-    const focusCheck = validateBoundedString(body.focusPrompt, "focusPrompt", { maxLength: 400 });
-    if (!focusCheck.ok) return res.status(400).json({ error: focusCheck.error });
-
-    const refs = Array.isArray(body.references)
-      ? body.references.map((r: unknown) => String(r || "").trim()).filter(Boolean).slice(0, 8)
-      : typeof body.references === "string"
-      ? body.references.split(/[\n,;]+/).map((r: string) => r.trim()).filter(Boolean).slice(0, 8)
-      : [];
-
-    try {
-      const existingDna = db.getArtistDNA(workspaceId);
-      const generated = await CreativeBrainService.generateArtistVisualIdentityDirection({
-        workspaceId,
-        references: refs,
-        evolutionNotes: evoCheck.value,
-        focusPrompt: focusCheck.value,
-        seedOffset: Number.isFinite(Number(body.seedOffset)) ? Number(body.seedOffset) : 0,
-        artistDNAOverride: body.artistDNAOverride && typeof body.artistDNAOverride === "object" ? body.artistDNAOverride : undefined,
-      });
-      return res.json({
-        success: true,
-        visualIdentity: generated.visualIdentity,
-        previousApprovedPreserved: Boolean(existingDna?.visualIdentity?.status === "approved"),
-      });
-    } catch (err: any) {
-      console.error("[Visual Identity Generator Error]", err);
-      return res.status(500).json({ error: err?.message || "Failed to generate Visual Identity direction" });
-    }
+  (_req: AuthenticatedRequest, res: Response) => {
+    return res.status(403).json({
+      error: "Creative Identity direction generation is managed by KeedoHub Studio admins. Review proposed directions or request updates in Artist DNA.",
+      code: "ADMIN_ONLY_CREATIVE_PRODUCTION",
+    });
   }
 );
+
+const handleArtistCreativeIdentityResponse = async (req: AuthenticatedRequest, res: Response) => {
+  const { workspaceId } = req.params;
+  if (!canEditWorkspaceContent(req.user!, workspaceId)) {
+    return res.status(403).json({ error: "Forbidden: Insufficient permissions to review Creative Identity" });
+  }
+  const existingDna = db.getArtistDNA(workspaceId);
+  if (!existingDna) {
+    return res.status(404).json({ error: "Artist DNA record not found." });
+  }
+
+  const actionRaw = String(req.body?.action || "approve").trim().toLowerCase();
+  const action: "approve" | "request_changes" | "reject" =
+    actionRaw === "request_changes" || actionRaw === "request_revision"
+      ? "request_changes"
+      : actionRaw === "reject"
+      ? "reject"
+      : "approve";
+  const feedback = String(req.body?.feedback || req.body?.note || "").trim().slice(0, 1000);
+  const now = new Date().toISOString();
+  const actorName = req.user!.fullName || req.user!.email || "Artist";
+
+  if (action === "request_changes" || action === "reject") {
+    if (!existingDna.proposedVisualIdentity && !existingDna.visualIdentity) {
+      return res.status(400).json({
+        error: "No Creative Identity proposal is currently published for review.",
+        code: "NO_PUBLISHED_CREATIVE_IDENTITY_PROPOSAL",
+      });
+    }
+    const updatedRaw = db.updateArtistDNA(workspaceId, {
+      creativeIdentityStatus: "changes_requested",
+      artistIdentityFeedback: feedback || (action === "reject" ? "Artist declined the proposed Creative Identity direction." : "Artist requested revisions to the proposed direction."),
+      artistIdentityRespondedAt: now,
+    });
+    db.logActivity(
+      workspaceId,
+      req.user!.id,
+      req.user!.email,
+      "REQUEST_CREATIVE_IDENTITY_REVISION",
+      "artist_dna",
+      workspaceId,
+      `Artist requested Creative Identity revisions${feedback ? `: ${feedback}` : ""}`
+    );
+    await db.flushPersistence();
+    return res.json({
+      success: true,
+      artistDNA: sanitizeArtistDnaForClient(updatedRaw),
+      visualIdentity: updatedRaw.visualIdentity || null,
+    });
+  }
+
+  const publishedProposal = existingDna.proposedVisualIdentity;
+  if (!publishedProposal || typeof publishedProposal !== "object") {
+    return res.status(403).json({
+      error: "Creative Identity approval requires an Admin-published Creative Identity proposal.",
+      code: "NO_PUBLISHED_CREATIVE_IDENTITY_PROPOSAL",
+    });
+  }
+
+  try {
+    const likenessPatch =
+      typeof req.body?.likenessConsentApproved === "boolean"
+        ? {
+            likenessConsentApproved: req.body.likenessConsentApproved,
+            likenessConsentUpdatedAt: now,
+          }
+        : {};
+    const result = CreativeBrainService.approveArtistVisualIdentityDirection({
+      workspaceId,
+      actorName,
+      spec: publishedProposal,
+    });
+    const finalizedRaw = db.updateArtistDNA(workspaceId, {
+      creativeIdentityStatus: "approved",
+      proposedVisualIdentity: null,
+      artistIdentityFeedback: feedback || "",
+      artistIdentityRespondedAt: now,
+      ...likenessPatch,
+    });
+    db.logActivity(
+      workspaceId,
+      req.user!.id,
+      req.user!.email,
+      "APPROVE_VISUAL_IDENTITY",
+      "artist_dna",
+      workspaceId,
+      `Approved KeedoHub Creative Identity '${result.visualIdentity.directionName}'`
+    );
+    await db.flushPersistence();
+    return res.json({
+      success: true,
+      artistDNA: sanitizeArtistDnaForClient(finalizedRaw),
+      visualIdentity: result.visualIdentity,
+    });
+  } catch (err: any) {
+    console.error("[Visual Identity Approve Error]", err);
+    return res.status(500).json({ error: err?.message || "Failed to approve Creative Identity" });
+  }
+};
 
 apiRouter.post(
   "/workspaces/:workspaceId/artist-dna/visual-identity/approve",
   requireAuth,
   requireWorkspaceAccess,
   requireWorkspaceIdentity("artist"),
+  handleArtistCreativeIdentityResponse
+);
+
+apiRouter.post(
+  "/workspaces/:workspaceId/artist-dna/creative-identity/respond",
+  requireAuth,
+  requireWorkspaceAccess,
+  requireWorkspaceIdentity("artist"),
+  handleArtistCreativeIdentityResponse
+);
+
+apiRouter.post(
+  "/workspaces/:workspaceId/artist-dna/likeness-consent",
+  requireAuth,
+  requireWorkspaceAccess,
+  requireWorkspaceIdentity("artist"),
   async (req: AuthenticatedRequest, res: Response) => {
     const { workspaceId } = req.params;
     if (!canEditWorkspaceContent(req.user!, workspaceId)) {
-      return res.status(403).json({ error: "Forbidden: Insufficient permissions to approve Visual Identity" });
+      return res.status(403).json({ error: "Forbidden: Insufficient permissions to update likeness consent" });
     }
-    const spec = req.body?.visualIdentity;
-    if (!spec || typeof spec !== "object") {
-      return res.status(400).json({ error: "A visualIdentity direction specification object is required." });
+    const approved = Boolean(req.body?.likenessConsentApproved);
+    const updatedRaw = db.updateArtistDNA(workspaceId, {
+      likenessConsentApproved: approved,
+      likenessConsentUpdatedAt: new Date().toISOString(),
+    });
+    db.logActivity(
+      workspaceId,
+      req.user!.id,
+      req.user!.email,
+      "UPDATE_LIKENESS_CONSENT",
+      "artist_dna",
+      workspaceId,
+      `Updated artist photo likeness consent to ${approved ? "granted" : "withdrawn"}`
+    );
+    await db.flushPersistence();
+    return res.json({ success: true, artistDNA: sanitizeArtistDnaForClient(updatedRaw) });
+  }
+);
+
+apiRouter.post(
+  "/workspaces/:workspaceId/artist-dna/correction-requests",
+  requireAuth,
+  requireWorkspaceAccess,
+  requireWorkspaceIdentity("artist"),
+  async (req: AuthenticatedRequest, res: Response) => {
+    const { workspaceId } = req.params;
+    if (!canEditWorkspaceContent(req.user!, workspaceId)) {
+      return res.status(403).json({ error: "Forbidden: Insufficient permissions to submit correction requests" });
     }
-    try {
-      const result = CreativeBrainService.approveArtistVisualIdentityDirection({
-        workspaceId,
-        actorName: req.user!.fullName || req.user!.email || "Artist",
-        spec,
-      });
-      db.logActivity(
-        workspaceId,
-        req.user!.id,
-        req.user!.email,
-        "APPROVE_VISUAL_IDENTITY",
-        "artist_dna",
-        workspaceId,
-        `Approved Creative Brain Visual Identity '${result.visualIdentity.directionName}'`
-      );
-      await db.flushPersistence();
-      return res.json({
-        success: true,
-        artistDNA: result.artistDNA,
-        visualIdentity: result.visualIdentity,
-      });
-    } catch (err: any) {
-      console.error("[Visual Identity Approve Error]", err);
-      return res.status(500).json({ error: err?.message || "Failed to approve Visual Identity" });
-    }
+    const fieldCheck = validateBoundedString(req.body?.field, "field", { required: true, maxLength: 80 });
+    if (!fieldCheck.ok) return res.status(400).json({ error: fieldCheck.error });
+    const valueCheck = validateBoundedString(req.body?.requestedValue, "requestedValue", { required: true, maxLength: 1000 });
+    if (!valueCheck.ok) return res.status(400).json({ error: valueCheck.error });
+    const noteCheck = validateBoundedString(req.body?.note, "note", { maxLength: 600 });
+    if (!noteCheck.ok) return res.status(400).json({ error: noteCheck.error });
+
+    const existing = db.getArtistDNA(workspaceId);
+    const prevList = Array.isArray(existing?.factualCorrectionRequests) ? existing!.factualCorrectionRequests! : [];
+    const reqRecord: ArtistDnaCorrectionRequest = {
+      id: `corr_${crypto.randomUUID().slice(0, 8)}`,
+      field: fieldCheck.value,
+      currentValue: String(req.body?.currentValue || "").trim().slice(0, 400) || undefined,
+      requestedValue: valueCheck.value,
+      note: noteCheck.value || undefined,
+      status: "pending",
+      requestedBy: req.user!.email || req.user!.fullName || req.user!.id,
+      requestedAt: new Date().toISOString(),
+    };
+    const updatedRaw = db.updateArtistDNA(workspaceId, {
+      factualCorrectionRequests: [reqRecord, ...prevList].slice(0, 50),
+    });
+    db.logActivity(
+      workspaceId,
+      req.user!.id,
+      req.user!.email,
+      "SUBMIT_DNA_CORRECTION_REQUEST",
+      "artist_dna",
+      reqRecord.id,
+      `Submitted factual correction request for '${fieldCheck.value}'`
+    );
+    await db.flushPersistence();
+    return res.status(201).json({
+      success: true,
+      correctionRequest: reqRecord,
+      artistDNA: sanitizeArtistDnaForClient(updatedRaw),
+    });
   }
 );
 
@@ -16328,7 +16492,33 @@ apiRouter.get(
         });
       }
       const artistDNA = db.getArtistDNA(ws.id);
-      res.json({ success: true, artistDNA, workspace: { id: ws.id, name: ws.name, identityType: ws.identityType } });
+      const releases = db
+        .getReleases(ws.id)
+        .filter((r) => !r.archived && r.status !== "cancelled")
+        .slice(0, 10)
+        .map((r) => ({
+          id: r.id,
+          title: r.title,
+          releaseType: r.releaseType || "Single",
+          releaseDate: r.releaseDate || "",
+          status: r.status || "planning",
+          coverUrl: r.coverUrl || undefined,
+        }));
+      const approvedPhotos = db
+        .getAssets(ws.id)
+        .filter((a) => String(a.mimeType || "").startsWith("image/") && (a.category === "image" || a.category === "cover" || a.assetKind === "cover"))
+        .slice(0, 10)
+        .map((a) => ({ id: a.id, name: a.name, url: a.url, category: a.category }));
+      res.json({
+        success: true,
+        artistDNA,
+        workspace: { id: ws.id, name: ws.name, identityType: ws.identityType },
+        workspaceContext: {
+          releasesCount: releases.length,
+          releases,
+          approvedPhotos,
+        },
+      });
     } catch (err: any) {
       console.error("[Admin Artist DNA Read Error]", err);
       res.status(500).json({ error: "Failed to retrieve Artist DNA" });
@@ -16391,6 +16581,316 @@ apiRouter.patch(
   requireAuth,
   requireAdmin(["super_admin", "admin"]),
   handleAdminUpdateArtistDna
+);
+
+// 7c. Admin-Managed Creative Identity Studio (Generate AI Proposal, Save Internal Draft + Notes, Publish to Artist, Resolve Corrections)
+apiRouter.post(
+  "/admin/workspaces/:workspaceId/creative-identity/generate",
+  requireAuth,
+  requireAdmin(["super_admin", "admin"]),
+  aiRateLimit,
+  async (req: AuthenticatedRequest, res: Response) => {
+    const ws = db.getWorkspaceById(req.params.workspaceId);
+    if (!ws) return res.status(404).json({ error: "Workspace not found" });
+    if (ws.identityType === "brand") {
+      return res.status(410).json({ error: "Legacy Brand workspace retired", code: "LEGACY_WORKSPACE_RETIRED" });
+    }
+    const body = req.body || {};
+    const evoCheck = validateBoundedString(body.evolutionNotes, "evolutionNotes", { maxLength: 600 });
+    if (!evoCheck.ok) return res.status(400).json({ error: evoCheck.error });
+    const focusCheck = validateBoundedString(body.focusPrompt, "focusPrompt", { maxLength: 400 });
+    if (!focusCheck.ok) return res.status(400).json({ error: focusCheck.error });
+
+    const refs = Array.isArray(body.references)
+      ? body.references.map((r: unknown) => String(r || "").trim()).filter(Boolean).slice(0, 8)
+      : typeof body.references === "string"
+      ? body.references.split(/[\n,;]+/).map((r: string) => r.trim()).filter(Boolean).slice(0, 8)
+      : [];
+
+    try {
+      const existingDna = db.getArtistDNA(ws.id);
+      const generated = await CreativeBrainService.generateArtistVisualIdentityDirection({
+        workspaceId: ws.id,
+        references: refs,
+        evolutionNotes: evoCheck.value,
+        focusPrompt: focusCheck.value,
+        seedOffset: Number.isFinite(Number(body.seedOffset)) ? Number(body.seedOffset) : 0,
+        artistDNAOverride: body.artistDNAOverride && typeof body.artistDNAOverride === "object" ? body.artistDNAOverride : undefined,
+      });
+
+      const nextStatus =
+        existingDna?.creativeIdentityStatus === "approved" || existingDna?.creativeIdentityStatus === "pending_artist_approval"
+          ? existingDna.creativeIdentityStatus
+          : "draft_internal";
+      const updatedDna = db.updateArtistDNA(ws.id, {
+        creativeIdentityStatus: nextStatus,
+        creativeIdentityInternal: {
+          ...(existingDna?.creativeIdentityInternal || {}),
+          draftDirection: generated.visualIdentity,
+          updatedAt: new Date().toISOString(),
+          updatedBy: req.user!.email || req.user!.fullName,
+        },
+      });
+
+      db.createAdminAuditLog({
+        adminUserId: req.user!.id,
+        adminEmail: req.user!.email,
+        adminName: req.user!.fullName,
+        adminRole: req.user!.systemRole || "admin",
+        action: "ADMIN_GENERATE_CREATIVE_IDENTITY",
+        targetType: "workspace",
+        targetId: ws.id,
+        targetName: ws.name,
+        details: { directionName: generated.visualIdentity.directionName, source: generated.visualIdentity.source },
+        ipAddress: req.ip || "127.0.0.1",
+        result: "success",
+      });
+      await db.flushPersistence();
+
+      return res.json({
+        success: true,
+        visualIdentity: generated.visualIdentity,
+        artistDNA: updatedDna,
+        previousApprovedPreserved: Boolean(existingDna?.visualIdentity?.status === "approved"),
+      });
+    } catch (err: any) {
+      console.error("[Admin Creative Identity Generate Error]", err);
+      return res.status(500).json({ error: err?.message || "Failed to generate Creative Identity proposal" });
+    }
+  }
+);
+
+apiRouter.put(
+  "/admin/workspaces/:workspaceId/creative-identity",
+  requireAuth,
+  requireAdmin(["super_admin", "admin"]),
+  async (req: AuthenticatedRequest, res: Response) => {
+    const ws = db.getWorkspaceById(req.params.workspaceId);
+    if (!ws) return res.status(404).json({ error: "Workspace not found" });
+    if (ws.identityType === "brand") {
+      return res.status(410).json({ error: "Legacy Brand workspace retired", code: "LEGACY_WORKSPACE_RETIRED" });
+    }
+    const body = req.body || {};
+    const existingDna = db.getArtistDNA(ws.id);
+    const notesCheck = validateBoundedString(body.internalAdminNotes, "internalAdminNotes", { maxLength: 3000 });
+    if (!notesCheck.ok) return res.status(400).json({ error: notesCheck.error });
+    const rationaleCheck = validateBoundedString(body.internalRationale, "internalRationale", { maxLength: 2000 });
+    if (!rationaleCheck.ok) return res.status(400).json({ error: rationaleCheck.error });
+
+    const nextInternal = {
+      ...(existingDna?.creativeIdentityInternal || {}),
+      ...(body.internalAdminNotes !== undefined ? { internalAdminNotes: notesCheck.value } : {}),
+      ...(body.internalRationale !== undefined ? { internalRationale: rationaleCheck.value } : {}),
+      ...(body.draftDirection && typeof body.draftDirection === "object" ? { draftDirection: body.draftDirection } : {}),
+      updatedAt: new Date().toISOString(),
+      updatedBy: req.user!.email || req.user!.fullName,
+    };
+
+    const nextStatus =
+      existingDna?.creativeIdentityStatus === "approved" || existingDna?.creativeIdentityStatus === "pending_artist_approval"
+        ? existingDna.creativeIdentityStatus
+        : "draft_internal";
+
+    const updated = db.updateArtistDNA(ws.id, {
+      creativeIdentityStatus: nextStatus,
+      creativeIdentityInternal: nextInternal,
+    });
+    db.createAdminAuditLog({
+      adminUserId: req.user!.id,
+      adminEmail: req.user!.email,
+      adminName: req.user!.fullName,
+      adminRole: req.user!.systemRole || "admin",
+      action: "ADMIN_UPDATE_CREATIVE_IDENTITY_DRAFT",
+      targetType: "workspace",
+      targetId: ws.id,
+      targetName: ws.name,
+      details: { hasDraft: Boolean(nextInternal.draftDirection), hasInternalNotes: Boolean(nextInternal.internalAdminNotes) },
+      ipAddress: req.ip || "127.0.0.1",
+      result: "success",
+    });
+    await db.flushPersistence();
+    return res.json({ success: true, artistDNA: updated });
+  }
+);
+
+apiRouter.post(
+  "/admin/workspaces/:workspaceId/creative-identity/publish",
+  requireAuth,
+  requireAdmin(["super_admin", "admin"]),
+  async (req: AuthenticatedRequest, res: Response) => {
+    const ws = db.getWorkspaceById(req.params.workspaceId);
+    if (!ws) return res.status(404).json({ error: "Workspace not found" });
+    if (ws.identityType === "brand") {
+      return res.status(410).json({ error: "Legacy Brand workspace retired", code: "LEGACY_WORKSPACE_RETIRED" });
+    }
+    const existingDna = db.getArtistDNA(ws.id);
+    const body = req.body || {};
+    const rawDir = body.direction || body.visualIdentity || existingDna?.creativeIdentityInternal?.draftDirection;
+    if (!rawDir || typeof rawDir !== "object") {
+      return res.status(400).json({ error: "A Creative Identity direction is required before publishing to the artist." });
+    }
+
+    const normalizeHex = (v: unknown, fallback: string) => {
+      const clean = String(v || "").trim();
+      return /^#[0-9a-fA-F]{6}$/.test(clean) ? clean.toUpperCase() : fallback;
+    };
+    const normalizeList = (v: unknown, max = 8): string[] =>
+      Array.isArray(v)
+        ? v.map((x) => String(x || "").trim()).filter(Boolean).slice(0, max)
+        : typeof v === "string"
+        ? v.split(/[\n,;]+/).map((x) => x.trim()).filter(Boolean).slice(0, max)
+        : [];
+
+    const now = new Date().toISOString();
+    const publishedSpec = {
+      id: String(rawDir.id || `vi_${Date.now().toString(36)}`).slice(0, 80),
+      status: "proposed" as const,
+      directionName: String(rawDir.directionName || `${ws.name} Creative Direction`).trim().slice(0, 120),
+      directionSummary: String(rawDir.directionSummary || rawDir.creativePositioning || "").trim().slice(0, 480),
+      visualMood: String(rawDir.visualMood || "").trim().slice(0, 160),
+      themeMode: rawDir.themeMode === "light" ? ("light" as const) : ("dark" as const),
+      colorPalette: {
+        primary: normalizeHex(rawDir.colorPalette?.primary, "#18181B"),
+        secondary: normalizeHex(rawDir.colorPalette?.secondary, "#27272A"),
+        accent: normalizeHex(rawDir.colorPalette?.accent, "#FF1E1E"),
+        canvas: normalizeHex(rawDir.colorPalette?.canvas, "#09090B"),
+        ink: normalizeHex(rawDir.colorPalette?.ink, "#FAFAFA"),
+      },
+      typographyDirection: {
+        headingFont: String(rawDir.typographyDirection?.headingFont || "Cormorant Garamond").trim().slice(0, 80),
+        bodyFont: String(rawDir.typographyDirection?.bodyFont || "Plus Jakarta Sans").trim().slice(0, 80),
+        mood: String(rawDir.typographyDirection?.mood || "editorial_serif").trim().slice(0, 60),
+        treatmentNotes: String(rawDir.typographyDirection?.treatmentNotes || "").trim().slice(0, 320),
+      },
+      imageryRules: normalizeList(rawDir.imageryRules, 6),
+      compositionRules: normalizeList(rawDir.compositionRules, 6),
+      avoidRules: normalizeList(rawDir.avoidRules, 6),
+      groundedSignalsUsed: normalizeList(rawDir.groundedSignalsUsed, 12),
+      referencesInput: normalizeList(rawDir.referencesInput, 8),
+      ...(rawDir.evolutionNotes ? { evolutionNotes: String(rawDir.evolutionNotes).trim().slice(0, 600) } : {}),
+      source: rawDir.source === "gemini" ? ("gemini" as const) : ("creative_brain_deterministic" as const),
+      generatedAt: String(rawDir.generatedAt || now),
+      publishedAt: now,
+      publishedBy: req.user!.fullName || req.user!.email || "KeedoHub Admin",
+    };
+
+    const nextInternal = {
+      ...(existingDna?.creativeIdentityInternal || {}),
+      ...(body.internalAdminNotes !== undefined
+        ? { internalAdminNotes: String(body.internalAdminNotes || "").trim().slice(0, 3000) }
+        : {}),
+      draftDirection: publishedSpec,
+      updatedAt: now,
+      updatedBy: req.user!.email || req.user!.fullName,
+    };
+
+    const updatedDna = db.updateArtistDNA(ws.id, {
+      creativeIdentityStatus: "pending_artist_approval",
+      proposedVisualIdentity: publishedSpec,
+      creativeIdentityInternal: nextInternal,
+      artistIdentityFeedback: "",
+    });
+
+    db.emitOperationalNotification(ws.id, {
+      eventType: "clarificationAlerts",
+      fingerprint: `creative_identity_proposal:${publishedSpec.id}`,
+      title: "Creative Identity Proposal Ready",
+      message: `KeedoHub Studio published '${publishedSpec.directionName}' for your review and approval in Artist DNA.`,
+      category: "studio",
+      severity: "medium",
+      type: "info",
+      actionTab: "brand-dna",
+      actionLabel: "Review Creative Identity",
+      entityType: "artist_dna",
+      entityId: ws.id,
+      entityTitle: publishedSpec.directionName,
+    });
+
+    db.createAdminAuditLog({
+      adminUserId: req.user!.id,
+      adminEmail: req.user!.email,
+      adminName: req.user!.fullName,
+      adminRole: req.user!.systemRole || "admin",
+      action: "ADMIN_PUBLISH_CREATIVE_IDENTITY",
+      targetType: "workspace",
+      targetId: ws.id,
+      targetName: ws.name,
+      details: { directionName: publishedSpec.directionName, proposalId: publishedSpec.id },
+      ipAddress: req.ip || "127.0.0.1",
+      result: "success",
+    });
+    await db.flushPersistence();
+
+    return res.json({
+      success: true,
+      proposedVisualIdentity: publishedSpec,
+      artistDNA: updatedDna,
+    });
+  }
+);
+
+apiRouter.post(
+  "/admin/workspaces/:workspaceId/creative-identity/corrections/:requestId/resolve",
+  requireAuth,
+  requireAdmin(["super_admin", "admin"]),
+  async (req: AuthenticatedRequest, res: Response) => {
+    const ws = db.getWorkspaceById(req.params.workspaceId);
+    if (!ws) return res.status(404).json({ error: "Workspace not found" });
+    const dna = db.getArtistDNA(ws.id);
+    if (!dna) return res.status(404).json({ error: "Artist DNA not found" });
+
+    const list = Array.isArray(dna.factualCorrectionRequests) ? dna.factualCorrectionRequests : [];
+    const idx = list.findIndex((c) => c.id === req.params.requestId);
+    if (idx === -1) return res.status(404).json({ error: "Correction request not found" });
+
+    const status: "applied" | "dismissed" =
+      req.body?.status === "dismissed" ? "dismissed" : "applied";
+    const resolutionNote = String(req.body?.resolutionNote || "").trim().slice(0, 500);
+    const now = new Date().toISOString();
+
+    const targetItem = list[idx];
+    const nextList = list.map((item, i) =>
+      i === idx
+        ? {
+            ...item,
+            status,
+            resolvedBy: req.user!.email || req.user!.fullName,
+            resolvedAt: now,
+            ...(resolutionNote ? { resolutionNote } : {}),
+          }
+        : item
+    );
+
+    const patch: Record<string, any> = { factualCorrectionRequests: nextList };
+    if (status === "applied" && req.body?.applyValue !== false) {
+      const f = String(targetItem.field || "").toLowerCase();
+      if (f === "stagename" || f === "stage name") patch.stageName = targetItem.requestedValue;
+      else if (f === "artistname" || f === "artist name") patch.artistName = targetItem.requestedValue;
+      else if (f === "location" || f === "country") patch.location = targetItem.requestedValue;
+      else if (f === "bio" || f === "biography") {
+        patch.bio = targetItem.requestedValue;
+        patch.story = targetItem.requestedValue;
+      }
+    }
+
+    const updatedDna = db.updateArtistDNA(ws.id, patch);
+    db.createAdminAuditLog({
+      adminUserId: req.user!.id,
+      adminEmail: req.user!.email,
+      adminName: req.user!.fullName,
+      adminRole: req.user!.systemRole || "admin",
+      action: "ADMIN_RESOLVE_DNA_CORRECTION",
+      targetType: "workspace",
+      targetId: ws.id,
+      targetName: ws.name,
+      details: { requestId: targetItem.id, field: targetItem.field, status },
+      ipAddress: req.ip || "127.0.0.1",
+      result: "success",
+    });
+    await db.flushPersistence();
+
+    return res.json({ success: true, artistDNA: updatedDna });
+  }
 );
 
 // 8. Workspace Status — Active / Archived / Suspended (Admin & Super Admin)

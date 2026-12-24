@@ -1,7 +1,26 @@
-import React, { useEffect, useMemo, useState } from "react";
-import { Edit3, Save, X, Globe, Music2, Palette, Sparkles, Lock, ExternalLink } from "lucide-react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  Check,
+  Edit3,
+  ExternalLink,
+  EyeOff,
+  Globe,
+  Loader2,
+  Lock,
+  Music2,
+  Palette,
+  Save,
+  Send,
+  ShieldCheck,
+  Sparkles,
+  X,
+} from "lucide-react";
 import { api } from "../../services/api";
-import { COMMON_TIMEZONES } from "../../utils/releaseOperations";
+import {
+  ArtistDnaCorrectionRequest,
+  ArtistVisualIdentitySpec,
+  CreativeIdentityStatus,
+} from "../../types";
 
 export interface AdminArtistDnaPanelProps {
   workspaceId: string;
@@ -13,20 +32,25 @@ export interface AdminArtistDnaPanelProps {
   onNotify?: (message: string, type?: "success" | "error") => void;
 }
 
-const CAREER_STAGE_OPTIONS = [
-  "",
-  "Building Foundations",
-  "Emerging & Active",
-  "Growing Fanbase",
-  "Scaling & Professional",
-  "Established Independent",
-];
+const IDENTITY_STATUS_LABEL: Record<CreativeIdentityStatus, string> = {
+  unassigned: "Not Started",
+  draft_internal: "Internal Draft",
+  pending_artist_approval: "Published · Awaiting Artist Approval",
+  changes_requested: "Changes Requested by Artist",
+  approved: "Approved & Active",
+};
 
-const RELEASE_STYLES = [
-  "Single-Driven Rollout",
-  "Conceptual EP / Album",
-  "Rapid Surprise Drop",
-];
+function parseRuleLines(input: string): string[] {
+  return input
+    .split(/\n|;/)
+    .map((line) => line.replace(/^[-•*\s]+/, "").trim())
+    .filter(Boolean)
+    .slice(0, 8);
+}
+
+function joinRuleLines(items?: string[]): string {
+  return Array.isArray(items) ? items.join("\n") : "";
+}
 
 export const AdminArtistDnaPanel: React.FC<AdminArtistDnaPanelProps> = ({
   workspaceId,
@@ -38,101 +62,121 @@ export const AdminArtistDnaPanel: React.FC<AdminArtistDnaPanelProps> = ({
   onNotify,
 }) => {
   const [dna, setDna] = useState<Record<string, any> | null>(artistDna);
+  const [workspaceContext, setWorkspaceContext] = useState<{
+    releasesCount: number;
+    releases: Array<{
+      id: string;
+      title: string;
+      releaseType: string;
+      releaseDate: string;
+      status: string;
+      coverUrl?: string;
+    }>;
+    approvedPhotos: Array<{ id: string; name: string; url: string; category: string }>;
+  } | null>(null);
+
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
-  // Consolidated editable fields matching ArtistProfileView & ArtistDNARecord
+  // Core Artist DNA editable fields
   const [stageName, setStageName] = useState("");
   const [artistName, setArtistName] = useState("");
   const [genre, setGenre] = useState("");
+  const [secondaryGenresText, setSecondaryGenresText] = useState("");
   const [subgenre, setSubgenre] = useState("");
   const [location, setLocation] = useState("");
-  const [timezone, setTimezone] = useState("");
-  const [careerStage, setCareerStage] = useState("");
-  const [audienceDemographics, setAudienceDemographics] = useState("");
   const [goals, setGoals] = useState("");
   const [bio, setBio] = useState("");
-
   const [website, setWebsite] = useState("");
   const [spotify, setSpotify] = useState("");
   const [appleMusic, setAppleMusic] = useState("");
   const [instagram, setInstagram] = useState("");
   const [tiktok, setTiktok] = useState("");
   const [youtube, setYoutube] = useState("");
-
-  const [visualMood, setVisualMood] = useState("");
-  const [typographyCharacter, setTypographyCharacter] = useState("");
-  const [directionNotes, setDirectionNotes] = useState("");
-  const [preferredReleaseStyle, setPreferredReleaseStyle] = useState("Single-Driven Rollout");
-  const [rolloutPace, setRolloutPace] = useState("standard");
-  const [allowPerReleaseVisualOverride, setAllowPerReleaseVisualOverride] = useState(true);
-  const [toneDonts, setToneDonts] = useState("");
-
   const [publicEnabled, setPublicEnabled] = useState(false);
   const [publicSlug, setPublicSlug] = useState("");
-  const [openToCollaborations, setOpenToCollaborations] = useState(false);
-  const [collaborationRoles, setCollaborationRoles] = useState("");
-  const [collaborationNote, setCollaborationNote] = useState("");
+
+  // Admin Creative Identity Studio state
+  const [ciReferences, setCiReferences] = useState("");
+  const [ciFocusPrompt, setCiFocusPrompt] = useState("");
+  const [internalAdminNotes, setInternalAdminNotes] = useState("");
+  const [internalRationale, setInternalRationale] = useState("");
+  const [draftDirection, setDraftDirection] = useState<ArtistVisualIdentitySpec | null>(null);
+  const [ciBusy, setCiBusy] = useState(false);
+  const [resolvingId, setResolvingId] = useState<string | null>(null);
+
+  const loadFullAdminContext = useCallback(async () => {
+    if (!workspaceId) return;
+    try {
+      const res = await api.admin.getWorkspaceArtistDna(workspaceId);
+      if (res.artistDNA) {
+        setDna(res.artistDNA);
+      }
+      if (res.workspaceContext) {
+        setWorkspaceContext(res.workspaceContext);
+      }
+    } catch {
+      // Fall back gracefully to prop artistDna
+    }
+  }, [workspaceId]);
 
   useEffect(() => {
     setDna(artistDna);
   }, [artistDna]);
 
-  const hydrateForm = (source: Record<string, any> | null) => {
+  useEffect(() => {
+    void loadFullAdminContext();
+  }, [loadFullAdminContext]);
+
+  const hydrateCreativeIdentityState = useCallback((source: Record<string, any> | null) => {
     const s = source || {};
-    const cd = (s.creativeDirection && typeof s.creativeDirection === "object" ? s.creativeDirection : {}) as Record<string, any>;
-    const sl = (s.socialLinks && typeof s.socialLinks === "object" ? s.socialLinks : {}) as Record<string, any>;
-    const st = (s.streamingLinks && typeof s.streamingLinks === "object" ? s.streamingLinks : {}) as Record<string, any>;
+    const internal = (s.creativeIdentityInternal || {}) as Record<string, any>;
+    setInternalAdminNotes(internal.internalAdminNotes || "");
+    setInternalRationale(internal.internalRationale || "");
+    const activeDraft =
+      (internal.draftDirection as ArtistVisualIdentitySpec | undefined) ||
+      (s.proposedVisualIdentity as ArtistVisualIdentitySpec | undefined) ||
+      (s.visualIdentity as ArtistVisualIdentitySpec | undefined) ||
+      null;
+    setDraftDirection(activeDraft);
+  }, []);
 
-    setStageName(s.stageName || "");
-    setArtistName(s.artistName || s.artistIdentity || workspaceName || "");
-    setGenre(s.genre || "");
-    setSubgenre(s.subgenre || s.soundDescription || "");
-    setLocation(s.location || "");
-    setTimezone(s.timezone || "");
-    setCareerStage(s.careerStage || s.preferences?.careerStage || "");
-    setAudienceDemographics(s.audienceDemographics || "");
-    setGoals(s.goals || "");
-    setBio(s.bio || s.story || "");
+  const hydrateForm = useCallback(
+    (source: Record<string, any> | null) => {
+      const s = source || {};
+      const sl = (s.socialLinks && typeof s.socialLinks === "object" ? s.socialLinks : {}) as Record<string, any>;
+      const st = (s.streamingLinks && typeof s.streamingLinks === "object" ? s.streamingLinks : {}) as Record<string, any>;
 
-    setWebsite(s.website || "");
-    setSpotify(st.spotify || "");
-    setAppleMusic(st.appleMusic || "");
-    setInstagram(sl.instagram || "");
-    setTiktok(sl.tiktok || "");
-    setYoutube(sl.youtube || "");
-
-    setVisualMood(cd.visualMood || s.visualPersonality || s.visualDirection || "");
-    setTypographyCharacter(cd.typographyCharacter || s.typographyPreferences?.heading || "");
-    setDirectionNotes(cd.directionNotes || cd.preferredImagery || s.preferredVisualDirection || "");
-    setPreferredReleaseStyle(s.preferredReleaseStyle || "Single-Driven Rollout");
-    setRolloutPace(s.rolloutPace || "standard");
-    setAllowPerReleaseVisualOverride(s.allowPerReleaseVisualOverride !== false);
-    const donts = Array.isArray(s.contentTone?.donts)
-      ? s.contentTone.donts
-      : Array.isArray(s.thingsToAvoid)
-      ? s.thingsToAvoid
-      : [];
-    setToneDonts(donts.join(", "));
-
-    setPublicEnabled(Boolean(s.publicEnabled));
-    setPublicSlug(s.publicSlug || "");
-    setOpenToCollaborations(Boolean(s.openToCollaborations));
-    setCollaborationRoles(Array.isArray(s.collaborationRoles) ? s.collaborationRoles.join(", ") : "");
-    setCollaborationNote(s.collaborationNote || "");
-  };
+      setStageName(s.stageName || "");
+      setArtistName(s.artistName || s.artistIdentity || workspaceName || "");
+      setGenre(s.primaryGenre || s.genre || "");
+      const sec = Array.isArray(s.secondaryGenres) ? s.secondaryGenres.slice(0, 2) : [];
+      setSecondaryGenresText(sec.join(", "));
+      setSubgenre(s.subgenre || s.soundDescription || "");
+      setLocation(s.location || "");
+      setGoals(s.goals || "");
+      setBio(s.bio || s.story || "");
+      setWebsite(s.website || "");
+      setSpotify(st.spotify || "");
+      setAppleMusic(st.appleMusic || "");
+      setInstagram(sl.instagram || "");
+      setTiktok(sl.tiktok || "");
+      setYoutube(sl.youtube || "");
+      setPublicEnabled(Boolean(s.publicEnabled));
+      setPublicSlug(s.publicSlug || "");
+    },
+    [workspaceName]
+  );
 
   useEffect(() => {
-    if (!editing) {
-      hydrateForm(dna);
-    }
-  }, [dna, editing, workspaceName]);
+    if (!editing) hydrateForm(dna);
+    hydrateCreativeIdentityState(dna);
+  }, [dna, editing, hydrateForm, hydrateCreativeIdentityState]);
 
   const summary = useMemo(() => {
     const s = dna || {};
-    const cd = (s.creativeDirection && typeof s.creativeDirection === "object" ? s.creativeDirection : {}) as Record<string, any>;
     const sl = (s.socialLinks && typeof s.socialLinks === "object" ? s.socialLinks : {}) as Record<string, any>;
     const st = (s.streamingLinks && typeof s.streamingLinks === "object" ? s.streamingLinks : {}) as Record<string, any>;
     const activeLinks = [
@@ -142,33 +186,40 @@ export const AdminArtistDnaPanel: React.FC<AdminArtistDnaPanelProps> = ({
       sl.instagram ? { label: "Instagram", val: sl.instagram } : null,
       sl.tiktok ? { label: "TikTok", val: sl.tiktok } : null,
       sl.youtube ? { label: "YouTube", val: sl.youtube } : null,
-      st.audiomack ? { label: "Audiomack", val: st.audiomack } : null,
-      st.soundcloud ? { label: "SoundCloud", val: st.soundcloud } : null,
     ].filter(Boolean) as Array<{ label: string; val: string }>;
 
     const populatedCount = [
       s.stageName || s.artistName || s.artistIdentity,
-      s.genre,
+      s.primaryGenre || s.genre,
       s.location,
-      s.careerStage,
+      s.pressPhotoUrl || s.logoUrl,
       s.bio || s.story,
-      s.goals,
-      cd.visualMood || s.visualDirection,
-      activeLinks.length > 0 ? "links" : "",
     ].filter(Boolean).length;
 
-    return { s, cd, activeLinks, completeness: Math.round((populatedCount / 8) * 100) };
+    const ciStatus: CreativeIdentityStatus =
+      s.creativeIdentityStatus ||
+      (s.visualIdentity?.status === "approved"
+        ? "approved"
+        : s.proposedVisualIdentity
+        ? "pending_artist_approval"
+        : s.creativeIdentityInternal?.draftDirection
+        ? "draft_internal"
+        : "unassigned");
+
+    const corrections: ArtistDnaCorrectionRequest[] = Array.isArray(s.factualCorrectionRequests)
+      ? s.factualCorrectionRequests
+      : [];
+
+    return {
+      s,
+      activeLinks,
+      completeness: Math.round((populatedCount / 5) * 100),
+      ciStatus,
+      corrections,
+    };
   }, [dna]);
 
-  const handleStartEdit = () => {
-    if (!canEdit) return;
-    setError(null);
-    setStatusMsg(null);
-    hydrateForm(dna);
-    setEditing(true);
-  };
-
-  const handleSave = async (e: React.FormEvent) => {
+  const handleSaveDna = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!canEdit) return;
     setSaving(true);
@@ -176,26 +227,23 @@ export const AdminArtistDnaPanel: React.FC<AdminArtistDnaPanelProps> = ({
     setStatusMsg(null);
     try {
       const prev = dna || {};
-      const parsedDonts = toneDonts
+      const secGenres = secondaryGenresText
         .split(",")
         .map((v) => v.trim())
-        .filter(Boolean);
-      const parsedRoles = collaborationRoles
-        .split(",")
-        .map((v) => v.trim())
-        .filter(Boolean);
+        .filter(Boolean)
+        .slice(0, 2);
 
       const payload: Record<string, any> = {
         stageName: stageName.trim(),
         artistName: artistName.trim(),
         artistIdentity: artistName.trim() || stageName.trim(),
         genre: genre.trim(),
+        primaryGenre: genre.trim(),
+        secondaryGenres: secGenres,
+        subgenres: secGenres,
         subgenre: subgenre.trim(),
         soundDescription: subgenre.trim(),
         location: location.trim(),
-        timezone: timezone.trim(),
-        careerStage: careerStage.trim(),
-        audienceDemographics: audienceDemographics.trim(),
         goals: goals.trim(),
         bio: bio.trim(),
         story: bio.trim(),
@@ -211,34 +259,15 @@ export const AdminArtistDnaPanel: React.FC<AdminArtistDnaPanelProps> = ({
           spotify: spotify.trim(),
           appleMusic: appleMusic.trim(),
         },
-        creativeDirection: {
-          ...(prev.creativeDirection || {}),
-          visualMood: visualMood.trim(),
-          typographyCharacter: typographyCharacter.trim(),
-          directionNotes: directionNotes.trim(),
-          preferredImagery: directionNotes.trim() || prev.creativeDirection?.preferredImagery || "",
-        },
-        preferredVisualDirection: directionNotes.trim(),
-        preferredReleaseStyle: preferredReleaseStyle.trim(),
-        rolloutPace: rolloutPace.trim() || "standard",
-        allowPerReleaseVisualOverride,
-        contentTone: {
-          ...(prev.contentTone || {}),
-          donts: parsedDonts,
-        },
-        thingsToAvoid: parsedDonts,
         publicEnabled,
         publicSlug: publicSlug.trim(),
-        openToCollaborations,
-        collaborationRoles: parsedRoles,
-        collaborationNote: collaborationNote.trim(),
       };
 
       const res = await api.admin.updateWorkspaceArtistDna(workspaceId, payload);
       const updated = res.artistDNA || payload;
       setDna(updated);
       setEditing(false);
-      setStatusMsg("Artist DNA updated and audited.");
+      setStatusMsg("Artist DNA factual record updated and audited.");
       onUpdated?.(updated);
       onNotify?.("Artist DNA updated across workspace and showcase.", "success");
     } catch (err: any) {
@@ -250,6 +279,115 @@ export const AdminArtistDnaPanel: React.FC<AdminArtistDnaPanelProps> = ({
     }
   };
 
+  const handleGenerateProposal = async () => {
+    if (!canEdit) return;
+    setCiBusy(true);
+    setError(null);
+    try {
+      const res = await api.admin.creativeIdentity.generateProposal(workspaceId, {
+        references: ciReferences.trim() || undefined,
+        focusPrompt: ciFocusPrompt.trim() || undefined,
+      });
+      setDraftDirection(res.visualIdentity);
+      if (res.artistDNA) {
+        setDna(res.artistDNA);
+        onUpdated?.(res.artistDNA);
+      }
+      setStatusMsg(
+        "Generated Creative Identity draft (kept strictly internal until you publish it to the artist)."
+      );
+      onNotify?.("Creative Identity AI proposal drafted internally.", "success");
+    } catch (err: any) {
+      const msg = err?.message || "Could not generate Creative Identity proposal";
+      setError(msg);
+      onNotify?.(msg, "error");
+    } finally {
+      setCiBusy(false);
+    }
+  };
+
+  const handleSaveInternalDraft = async () => {
+    if (!canEdit) return;
+    setCiBusy(true);
+    setError(null);
+    try {
+      const res = await api.admin.creativeIdentity.saveInternalDraft(workspaceId, {
+        internalAdminNotes,
+        internalRationale,
+        draftDirection: draftDirection || undefined,
+      });
+      if (res.artistDNA) {
+        setDna(res.artistDNA);
+        onUpdated?.(res.artistDNA);
+      }
+      setStatusMsg("Saved private Admin notes & internal Creative Identity draft.");
+      onNotify?.("Saved internal Creative Identity draft.", "success");
+    } catch (err: any) {
+      const msg = err?.message || "Failed to save internal draft";
+      setError(msg);
+      onNotify?.(msg, "error");
+    } finally {
+      setCiBusy(false);
+    }
+  };
+
+  const handlePublishToArtist = async () => {
+    if (!canEdit || !draftDirection) {
+      onNotify?.("Draft or generate a Creative Identity direction before publishing.", "error");
+      return;
+    }
+    setCiBusy(true);
+    setError(null);
+    try {
+      const res = await api.admin.creativeIdentity.publishProposal(workspaceId, {
+        direction: draftDirection,
+        internalAdminNotes,
+      });
+      if (res.artistDNA) {
+        setDna(res.artistDNA);
+        onUpdated?.(res.artistDNA);
+      }
+      setStatusMsg(
+        "Creative Identity proposal published to artist for approval (internal notes stripped)."
+      );
+      onNotify?.("Published Creative Identity proposal to artist.", "success");
+    } catch (err: any) {
+      const msg = err?.message || "Failed to publish Creative Identity proposal";
+      setError(msg);
+      onNotify?.(msg, "error");
+    } finally {
+      setCiBusy(false);
+    }
+  };
+
+  const handleResolveCorrection = async (
+    requestId: string,
+    status: "applied" | "dismissed"
+  ) => {
+    if (!canEdit) return;
+    setResolvingId(requestId);
+    try {
+      const res = await api.admin.creativeIdentity.resolveCorrection(workspaceId, requestId, {
+        status,
+        applyValue: status === "applied",
+      });
+      if (res.artistDNA) {
+        setDna(res.artistDNA);
+        onUpdated?.(res.artistDNA);
+      }
+      onNotify?.(
+        status === "applied"
+          ? "Factual correction applied to Artist DNA."
+          : "Correction request dismissed.",
+        "success"
+      );
+    } catch (err: any) {
+      onNotify?.(err?.message || "Failed to resolve correction request", "error");
+    } finally {
+      setResolvingId(null);
+    }
+  };
+
   if (!dna && !editing) {
     return (
       <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)]/30 p-4 space-y-2.5 text-xs">
@@ -257,13 +395,16 @@ export const AdminArtistDnaPanel: React.FC<AdminArtistDnaPanelProps> = ({
           <div>
             <p className="font-semibold text-[var(--bento-text)]">No Artist DNA record saved yet</p>
             <p className="text-[11px] text-[var(--bento-muted)]">
-              This workspace has not completed its Artist DNA identity profile.
+              This workspace has not completed its Artist DNA profile.
             </p>
           </div>
           {canEdit && (
             <button
               type="button"
-              onClick={handleStartEdit}
+              onClick={() => {
+                hydrateForm(null);
+                setEditing(true);
+              }}
               className="px-3 py-1.5 rounded-lg bg-theme-accent text-white text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer"
             >
               <Edit3 className="w-3 h-3" />
@@ -276,12 +417,15 @@ export const AdminArtistDnaPanel: React.FC<AdminArtistDnaPanelProps> = ({
   }
 
   return (
-    <div className="space-y-3 text-xs">
-      {/* Header / Role-Aware Controls */}
+    <div className="space-y-4 text-xs">
+      {/* Header / Role Controls */}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
           <span className="font-mono text-[11px] font-bold tabular-nums text-[var(--accent-pill-text)]">
-            {summary.completeness}% Profile Complete
+            {summary.completeness}% Core Essentials Complete
+          </span>
+          <span className="rounded-md border border-[var(--bento-border)] bg-[var(--bento-card)] px-2 py-0.5 font-mono text-[10px] text-[var(--bento-text)]">
+            Identity: {IDENTITY_STATUS_LABEL[summary.ciStatus] || summary.ciStatus}
           </span>
           {summary.s.publicEnabled && summary.s.publicSlug && (
             <a
@@ -304,11 +448,16 @@ export const AdminArtistDnaPanel: React.FC<AdminArtistDnaPanelProps> = ({
           ) : !editing ? (
             <button
               type="button"
-              onClick={handleStartEdit}
+              onClick={() => {
+                setError(null);
+                setStatusMsg(null);
+                hydrateForm(dna);
+                setEditing(true);
+              }}
               className="px-2.5 py-1 rounded-lg border border-[var(--bento-border)] hover:border-[var(--accent-border)] bg-[var(--bento-card)] text-[11px] font-bold text-[var(--bento-text)] inline-flex items-center gap-1.5 cursor-pointer"
             >
               <Edit3 className="w-3 h-3" />
-              Edit Artist DNA
+              Edit Factual Artist DNA
             </button>
           ) : (
             <button
@@ -336,284 +485,153 @@ export const AdminArtistDnaPanel: React.FC<AdminArtistDnaPanelProps> = ({
         </div>
       )}
 
+      {/* Pending Artist Factual Correction Requests */}
+      {summary.corrections.filter((c) => c.status === "pending").length > 0 && (
+        <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 p-3.5 space-y-2">
+          <div className="text-[11px] font-bold uppercase tracking-wider text-amber-300">
+            Artist Factual Correction Requests
+          </div>
+          {summary.corrections
+            .filter((c) => c.status === "pending")
+            .map((reqItem) => (
+              <div
+                key={reqItem.id}
+                className="rounded-lg border border-amber-500/25 bg-[var(--bento-bg)] p-2.5 flex flex-wrap items-center justify-between gap-2"
+              >
+                <div className="space-y-0.5">
+                  <div className="text-[11px] text-[var(--bento-text)]">
+                    <strong className="font-mono">{reqItem.field}:</strong>{" "}
+                    <span className="text-emerald-400">{reqItem.requestedValue}</span>
+                  </div>
+                  {reqItem.note && (
+                    <div className="text-[10px] text-[var(--bento-muted)]">{reqItem.note}</div>
+                  )}
+                </div>
+                {canEdit && (
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={resolvingId === reqItem.id}
+                      onClick={() => void handleResolveCorrection(reqItem.id, "applied")}
+                      className="rounded-md bg-emerald-600 px-2.5 py-1 text-[10px] font-bold text-white cursor-pointer"
+                    >
+                      Apply to DNA
+                    </button>
+                    <button
+                      type="button"
+                      disabled={resolvingId === reqItem.id}
+                      onClick={() => void handleResolveCorrection(reqItem.id, "dismissed")}
+                      className="rounded-md border border-[var(--bento-border)] px-2.5 py-1 text-[10px] text-[var(--bento-muted)] cursor-pointer"
+                    >
+                      Dismiss
+                    </button>
+                  </div>
+                )}
+              </div>
+            ))}
+        </div>
+      )}
+
+      {/* Factual Artist DNA Summary or Edit Form */}
       {editing ? (
-        <form onSubmit={handleSave} className="space-y-4 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)]/25 p-4">
-          {/* 1. Identity & Career */}
-          <div className="space-y-2.5">
-            <h5 className="text-[11px] font-bold uppercase tracking-wider text-[var(--bento-muted)] flex items-center gap-1.5">
-              <Music2 className="w-3.5 h-3.5 text-[var(--accent-pill-text)]" />
-              Identity &amp; Career Context
-            </h5>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <div>
-                <label className="block text-[10px] font-semibold text-[var(--bento-muted)] mb-1">Stage / Performing Name</label>
-                <input
-                  type="text"
-                  value={stageName}
-                  onChange={(e) => setStageName(e.target.value)}
-                  className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] text-xs text-[var(--bento-text)]"
-                />
-              </div>
-              <div>
-                <label className="block text-[10px] font-semibold text-[var(--bento-muted)] mb-1">Artist / Project Identity</label>
-                <input
-                  type="text"
-                  value={artistName}
-                  onChange={(e) => setArtistName(e.target.value)}
-                  className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] text-xs text-[var(--bento-text)]"
-                />
-              </div>
-              <div>
-                <label className="block text-[10px] font-semibold text-[var(--bento-muted)] mb-1">Primary Genre</label>
-                <input
-                  type="text"
-                  value={genre}
-                  onChange={(e) => setGenre(e.target.value)}
-                  className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] text-xs text-[var(--bento-text)]"
-                />
-              </div>
-              <div>
-                <label className="block text-[10px] font-semibold text-[var(--bento-muted)] mb-1">Subgenre / Sound</label>
-                <input
-                  type="text"
-                  value={subgenre}
-                  onChange={(e) => setSubgenre(e.target.value)}
-                  className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] text-xs text-[var(--bento-text)]"
-                />
-              </div>
-              <div>
-                <label className="block text-[10px] font-semibold text-[var(--bento-muted)] mb-1">Location / City</label>
-                <input
-                  type="text"
-                  value={location}
-                  onChange={(e) => setLocation(e.target.value)}
-                  className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] text-xs text-[var(--bento-text)]"
-                />
-              </div>
-              <div>
-                <label className="block text-[10px] font-semibold text-[var(--bento-muted)] mb-1">Timezone</label>
-                <select
-                  value={timezone}
-                  onChange={(e) => setTimezone(e.target.value)}
-                  className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] text-xs text-[var(--bento-text)]"
-                >
-                  <option value="">Auto / Browser default</option>
-                  {COMMON_TIMEZONES.map((tz) => (
-                    <option key={tz.value} value={tz.value}>{tz.label}</option>
-                  ))}
-                  {timezone && !COMMON_TIMEZONES.some((tz) => tz.value === timezone) && (
-                    <option value={timezone}>{timezone}</option>
-                  )}
-                </select>
-              </div>
-              <div>
-                <label className="block text-[10px] font-semibold text-[var(--bento-muted)] mb-1">Career Stage</label>
-                <select
-                  value={careerStage}
-                  onChange={(e) => setCareerStage(e.target.value)}
-                  className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] text-xs text-[var(--bento-text)]"
-                >
-                  {CAREER_STAGE_OPTIONS.map((opt) => (
-                    <option key={opt || "__empty"} value={opt}>
-                      {opt || "Not specified"}
-                    </option>
-                  ))}
-                  {careerStage && !CAREER_STAGE_OPTIONS.includes(careerStage) && (
-                    <option value={careerStage}>{careerStage}</option>
-                  )}
-                </select>
-              </div>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <div>
-                <label className="block text-[10px] font-semibold text-[var(--bento-muted)] mb-1">Audience &amp; Listeners</label>
-                <input
-                  type="text"
-                  value={audienceDemographics}
-                  onChange={(e) => setAudienceDemographics(e.target.value)}
-                  className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] text-xs text-[var(--bento-text)]"
-                />
-              </div>
-              <div>
-                <label className="block text-[10px] font-semibold text-[var(--bento-muted)] mb-1">Primary Career Goals</label>
-                <input
-                  type="text"
-                  value={goals}
-                  onChange={(e) => setGoals(e.target.value)}
-                  className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] text-xs text-[var(--bento-text)]"
-                />
-              </div>
-            </div>
+        <form
+          onSubmit={handleSaveDna}
+          className="space-y-4 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)]/25 p-4"
+        >
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div>
-              <label className="block text-[10px] font-semibold text-[var(--bento-muted)] mb-1">Artist Bio &amp; Story</label>
-              <textarea
-                rows={2}
-                value={bio}
-                onChange={(e) => setBio(e.target.value)}
-                className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] text-xs text-[var(--bento-text)]"
-              />
-            </div>
-          </div>
-
-          {/* 2. Digital & Streaming Links */}
-          <div className="space-y-2.5 pt-2 border-t border-[var(--bento-border)]">
-            <h5 className="text-[11px] font-bold uppercase tracking-wider text-[var(--bento-muted)] flex items-center gap-1.5">
-              <Globe className="w-3.5 h-3.5 text-[var(--accent-pill-text)]" />
-              Streaming &amp; Social Links
-            </h5>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-              <input type="text" value={website} onChange={(e) => setWebsite(e.target.value)} placeholder="Website URL" className="px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] text-xs text-[var(--bento-text)]" />
-              <input type="text" value={spotify} onChange={(e) => setSpotify(e.target.value)} placeholder="Spotify URL" className="px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] text-xs text-[var(--bento-text)]" />
-              <input type="text" value={appleMusic} onChange={(e) => setAppleMusic(e.target.value)} placeholder="Apple Music URL" className="px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] text-xs text-[var(--bento-text)]" />
-              <input type="text" value={instagram} onChange={(e) => setInstagram(e.target.value)} placeholder="Instagram handle / URL" className="px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] text-xs text-[var(--bento-text)]" />
-              <input type="text" value={tiktok} onChange={(e) => setTiktok(e.target.value)} placeholder="TikTok handle / URL" className="px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] text-xs text-[var(--bento-text)]" />
-              <input type="text" value={youtube} onChange={(e) => setYoutube(e.target.value)} placeholder="YouTube URL" className="px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] text-xs text-[var(--bento-text)]" />
-            </div>
-          </div>
-
-          {/* 3. Creative & Release Direction */}
-          <div className="space-y-2.5 pt-2 border-t border-[var(--bento-border)]">
-            <h5 className="text-[11px] font-bold uppercase tracking-wider text-[var(--bento-muted)] flex items-center gap-1.5">
-              <Palette className="w-3.5 h-3.5 text-[var(--accent-pill-text)]" />
-              Creative &amp; Release Direction
-            </h5>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <div>
-                <label className="block text-[10px] font-semibold text-[var(--bento-muted)] mb-1">Visual Mood</label>
-                <input
-                  type="text"
-                  value={visualMood}
-                  onChange={(e) => setVisualMood(e.target.value)}
-                  className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] text-xs text-[var(--bento-text)]"
-                />
-              </div>
-              <div>
-                <label className="block text-[10px] font-semibold text-[var(--bento-muted)] mb-1">Typography Character</label>
-                <input
-                  type="text"
-                  value={typographyCharacter}
-                  onChange={(e) => setTypographyCharacter(e.target.value)}
-                  className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] text-xs text-[var(--bento-text)]"
-                />
-              </div>
-              <div>
-                <label className="block text-[10px] font-semibold text-[var(--bento-muted)] mb-1">Preferred Release Style</label>
-                <select
-                  value={preferredReleaseStyle}
-                  onChange={(e) => setPreferredReleaseStyle(e.target.value)}
-                  className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] text-xs text-[var(--bento-text)]"
-                >
-                  {RELEASE_STYLES.map((st) => (
-                    <option key={st} value={st}>{st}</option>
-                  ))}
-                  {preferredReleaseStyle && !RELEASE_STYLES.includes(preferredReleaseStyle) && (
-                    <option value={preferredReleaseStyle}>{preferredReleaseStyle}</option>
-                  )}
-                </select>
-              </div>
-              <div>
-                <label className="block text-[10px] font-semibold text-[var(--bento-muted)] mb-1">Rollout Pace</label>
-                <select
-                  value={rolloutPace}
-                  onChange={(e) => setRolloutPace(e.target.value)}
-                  className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] text-xs text-[var(--bento-text)]"
-                >
-                  <option value="measured">Measured</option>
-                  <option value="standard">Standard</option>
-                  <option value="rapid">Rapid</option>
-                </select>
-              </div>
-            </div>
-            <div>
-              <label className="block text-[10px] font-semibold text-[var(--bento-muted)] mb-1">Art Direction Notes</label>
-              <textarea
-                rows={2}
-                value={directionNotes}
-                onChange={(e) => setDirectionNotes(e.target.value)}
-                className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] text-xs text-[var(--bento-text)]"
-              />
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-center">
-              <div>
-                <label className="block text-[10px] font-semibold text-[var(--bento-muted)] mb-1">Guardrails / Things to Avoid (comma-separated)</label>
-                <input
-                  type="text"
-                  value={toneDonts}
-                  onChange={(e) => setToneDonts(e.target.value)}
-                  className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] text-xs text-[var(--bento-text)]"
-                />
-              </div>
-              <label className="flex items-center gap-2 text-xs text-[var(--bento-text)] cursor-pointer pt-4">
-                <input
-                  type="checkbox"
-                  checked={allowPerReleaseVisualOverride}
-                  onChange={(e) => setAllowPerReleaseVisualOverride(e.target.checked)}
-                />
-                <span>Allow per-release visual direction overrides</span>
+              <label className="block text-[10px] font-semibold text-[var(--bento-muted)] mb-1">
+                Artist / Stage Name
               </label>
-            </div>
-          </div>
-
-          {/* 4. Public Showcase & Collaboration */}
-          <div className="space-y-2.5 pt-2 border-t border-[var(--bento-border)]">
-            <h5 className="text-[11px] font-bold uppercase tracking-wider text-[var(--bento-muted)] flex items-center gap-1.5">
-              <Sparkles className="w-3.5 h-3.5 text-[var(--accent-pill-text)]" />
-              Public Showcase &amp; Collaborations
-            </h5>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-center">
-              <label className="flex items-center gap-2 text-xs text-[var(--bento-text)] cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={publicEnabled}
-                  onChange={(e) => setPublicEnabled(e.target.checked)}
-                />
-                <span>Public Showcase Page Enabled</span>
-              </label>
-              <div>
-                <label className="block text-[10px] font-semibold text-[var(--bento-muted)] mb-1">Public Slug</label>
-                <input
-                  type="text"
-                  value={publicSlug}
-                  onChange={(e) => setPublicSlug(e.target.value)}
-                  placeholder="artist-slug"
-                  className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] text-xs font-mono text-[var(--bento-text)]"
-                />
-              </div>
-              <label className="flex items-center gap-2 text-xs text-[var(--bento-text)] cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={openToCollaborations}
-                  onChange={(e) => setOpenToCollaborations(e.target.checked)}
-                />
-                <span>Open to Collaborations</span>
-              </label>
-              <div>
-                <label className="block text-[10px] font-semibold text-[var(--bento-muted)] mb-1">Collaboration Roles (comma-separated)</label>
-                <input
-                  type="text"
-                  value={collaborationRoles}
-                  onChange={(e) => setCollaborationRoles(e.target.value)}
-                  placeholder="Producer, Mixer, Director"
-                  className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] text-xs text-[var(--bento-text)]"
-                />
-              </div>
-            </div>
-            <div>
-              <label className="block text-[10px] font-semibold text-[var(--bento-muted)] mb-1">Collaboration Note</label>
               <input
                 type="text"
-                value={collaborationNote}
-                onChange={(e) => setCollaborationNote(e.target.value)}
+                value={stageName}
+                onChange={(e) => setStageName(e.target.value)}
                 className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] text-xs text-[var(--bento-text)]"
               />
             </div>
+            <div>
+              <label className="block text-[10px] font-semibold text-[var(--bento-muted)] mb-1">
+                Credit / Project Name
+              </label>
+              <input
+                type="text"
+                value={artistName}
+                onChange={(e) => setArtistName(e.target.value)}
+                className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] text-xs text-[var(--bento-text)]"
+              />
+            </div>
+            <div>
+              <label className="block text-[10px] font-semibold text-[var(--bento-muted)] mb-1">
+                Primary Genre
+              </label>
+              <input
+                type="text"
+                value={genre}
+                onChange={(e) => setGenre(e.target.value)}
+                className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] text-xs text-[var(--bento-text)]"
+              />
+            </div>
+            <div>
+              <label className="block text-[10px] font-semibold text-[var(--bento-muted)] mb-1">
+                Secondary Genres (max 2, comma-separated)
+              </label>
+              <input
+                type="text"
+                value={secondaryGenresText}
+                onChange={(e) => setSecondaryGenresText(e.target.value)}
+                className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] text-xs text-[var(--bento-text)]"
+              />
+            </div>
+            <div>
+              <label className="block text-[10px] font-semibold text-[var(--bento-muted)] mb-1">
+                Country / City
+              </label>
+              <input
+                type="text"
+                value={location}
+                onChange={(e) => setLocation(e.target.value)}
+                className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] text-xs text-[var(--bento-text)]"
+              />
+            </div>
+            <div>
+              <label className="block text-[10px] font-semibold text-[var(--bento-muted)] mb-1">
+                Career Goals
+              </label>
+              <input
+                type="text"
+                value={goals}
+                onChange={(e) => setGoals(e.target.value)}
+                className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] text-xs text-[var(--bento-text)]"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-[10px] font-semibold text-[var(--bento-muted)] mb-1">
+              Artist Biography
+            </label>
+            <textarea
+              rows={2}
+              value={bio}
+              onChange={(e) => setBio(e.target.value)}
+              className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] text-xs text-[var(--bento-text)]"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <input type="text" value={spotify} onChange={(e) => setSpotify(e.target.value)} placeholder="Spotify URL" className="px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] text-xs text-[var(--bento-text)]" />
+            <input type="text" value={appleMusic} onChange={(e) => setAppleMusic(e.target.value)} placeholder="Apple Music URL" className="px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] text-xs text-[var(--bento-text)]" />
+            <input type="text" value={website} onChange={(e) => setWebsite(e.target.value)} placeholder="Website URL" className="px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] text-xs text-[var(--bento-text)]" />
+            <input type="text" value={instagram} onChange={(e) => setInstagram(e.target.value)} placeholder="Instagram" className="px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] text-xs text-[var(--bento-text)]" />
+            <input type="text" value={tiktok} onChange={(e) => setTiktok(e.target.value)} placeholder="TikTok" className="px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] text-xs text-[var(--bento-text)]" />
+            <input type="text" value={youtube} onChange={(e) => setYoutube(e.target.value)} placeholder="YouTube URL" className="px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] text-xs text-[var(--bento-text)]" />
           </div>
 
           <div className="flex justify-end gap-2 pt-2 border-t border-[var(--bento-border)]">
             <button
               type="button"
               onClick={() => setEditing(false)}
-              disabled={saving}
               className="px-3 py-1.5 rounded-lg border border-[var(--bento-border)] text-xs font-semibold text-[var(--bento-muted)] cursor-pointer"
             >
               Cancel
@@ -630,34 +648,41 @@ export const AdminArtistDnaPanel: React.FC<AdminArtistDnaPanelProps> = ({
         </form>
       ) : (
         <div className={`grid gap-3 ${compact ? "grid-cols-1" : "grid-cols-1 md:grid-cols-2"}`}>
-          {/* Identity & Sound */}
           <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)]/25 p-3 space-y-2">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--bento-muted)]">
-              Identity &amp; Career
-            </p>
-            <dl className="grid grid-cols-[110px_1fr] gap-y-1.5 gap-x-2 text-[11px]">
-              <dt className="text-[var(--bento-subtle)]">Artist</dt>
-              <dd className="font-semibold text-[var(--bento-text)]">
-                {summary.s.stageName || summary.s.artistName || summary.s.artistIdentity || "—"}
-                {summary.s.stageName && summary.s.artistName && summary.s.stageName !== summary.s.artistName
-                  ? ` (${summary.s.artistName})`
-                  : ""}
-              </dd>
-              <dt className="text-[var(--bento-subtle)]">Genre</dt>
-              <dd className="text-[var(--bento-text)]">
-                {[summary.s.genre, summary.s.subgenre || summary.s.soundDescription].filter(Boolean).join(" · ") || "—"}
-              </dd>
-              <dt className="text-[var(--bento-subtle)]">Location</dt>
-              <dd className="text-[var(--bento-text)]">
-                {[summary.s.location, summary.s.timezone].filter(Boolean).join(" · ") || "—"}
-              </dd>
-              <dt className="text-[var(--bento-subtle)]">Career Stage</dt>
-              <dd className="text-[var(--bento-text)]">{summary.s.careerStage || "—"}</dd>
-              <dt className="text-[var(--bento-subtle)]">Audience</dt>
-              <dd className="text-[var(--bento-text)]">{summary.s.audienceDemographics || "—"}</dd>
-              <dt className="text-[var(--bento-subtle)]">Goals</dt>
-              <dd className="text-[var(--bento-text)]">{summary.s.goals || "—"}</dd>
-            </dl>
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--bento-muted)] flex items-center gap-1.5">
+                <Music2 className="w-3.5 h-3.5 text-[var(--accent-pill-text)]" />
+                Artist Profile &amp; Sound
+              </p>
+              <span className="text-[10px] font-mono text-[var(--bento-subtle)]">
+                Likeness Consent: {summary.s.likenessConsentApproved ? "Granted" : "Not Granted"}
+              </span>
+            </div>
+            <div className="flex items-start gap-3">
+              {(summary.s.pressPhotoUrl || summary.s.logoUrl) && (
+                <img
+                  src={summary.s.pressPhotoUrl || summary.s.logoUrl}
+                  alt="Artist portrait"
+                  className="w-14 h-14 rounded-lg object-cover border border-[var(--bento-border)] shrink-0"
+                />
+              )}
+              <dl className="grid grid-cols-[90px_1fr] gap-y-1 gap-x-2 text-[11px] flex-1">
+                <dt className="text-[var(--bento-subtle)]">Artist</dt>
+                <dd className="font-semibold text-[var(--bento-text)]">
+                  {summary.s.stageName || summary.s.artistName || "—"}
+                </dd>
+                <dt className="text-[var(--bento-subtle)]">Genres</dt>
+                <dd className="text-[var(--bento-text)]">
+                  {[summary.s.primaryGenre || summary.s.genre, ...(summary.s.secondaryGenres || [])]
+                    .filter(Boolean)
+                    .join(" · ") || "—"}
+                </dd>
+                <dt className="text-[var(--bento-subtle)]">Location</dt>
+                <dd className="text-[var(--bento-text)]">{summary.s.location || "—"}</dd>
+                <dt className="text-[var(--bento-subtle)]">Goals</dt>
+                <dd className="text-[var(--bento-text)]">{summary.s.goals || "—"}</dd>
+              </dl>
+            </div>
             {(summary.s.bio || summary.s.story) && (
               <p className="text-[11px] text-[var(--bento-muted)] leading-relaxed pt-1 border-t border-[var(--bento-border)]/60">
                 {summary.s.bio || summary.s.story}
@@ -665,89 +690,294 @@ export const AdminArtistDnaPanel: React.FC<AdminArtistDnaPanelProps> = ({
             )}
           </div>
 
-          {/* Creative Direction */}
+          {/* Workspace Context: Releases, Approved Photos & Links */}
           <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)]/25 p-3 space-y-2">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--bento-muted)]">
-              Creative &amp; Release Direction
+            <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--bento-muted)] flex items-center gap-1.5">
+              <Globe className="w-3.5 h-3.5 text-[var(--accent-pill-text)]" />
+              Studio Context ({workspaceContext?.releasesCount ?? 0} Releases · {workspaceContext?.approvedPhotos?.length ?? 0} Photos)
             </p>
-            <dl className="grid grid-cols-[110px_1fr] gap-y-1.5 gap-x-2 text-[11px]">
-              <dt className="text-[var(--bento-subtle)]">Visual Mood</dt>
-              <dd className="font-semibold text-[var(--bento-text)]">
-                {summary.cd.visualMood || summary.s.visualPersonality || summary.s.visualDirection || "—"}
-              </dd>
-              <dt className="text-[var(--bento-subtle)]">Typography</dt>
-              <dd className="text-[var(--bento-text)]">
-                {summary.cd.typographyCharacter || summary.s.typographyPreferences?.heading || "—"}
-              </dd>
-              <dt className="text-[var(--bento-subtle)]">Release Style</dt>
-              <dd className="text-[var(--bento-text)]">
-                {[summary.s.preferredReleaseStyle, summary.s.rolloutPace].filter(Boolean).join(" · ") || "—"}
-              </dd>
-              <dt className="text-[var(--bento-subtle)]">Per-Release Visual</dt>
-              <dd className="text-[var(--bento-text)]">
-                {summary.s.allowPerReleaseVisualOverride !== false ? "Overrides allowed" : "Locked to Artist DNA"}
-              </dd>
-              <dt className="text-[var(--bento-subtle)]">Avoid / Don&apos;ts</dt>
-              <dd className="text-[var(--bento-text)]">
-                {(summary.s.contentTone?.donts || summary.s.thingsToAvoid || []).join(", ") || "—"}
-              </dd>
-            </dl>
-            {(summary.cd.directionNotes || summary.cd.preferredImagery || summary.s.preferredVisualDirection) && (
-              <p className="text-[11px] text-[var(--bento-muted)] leading-relaxed pt-1 border-t border-[var(--bento-border)]/60">
-                {summary.cd.directionNotes || summary.cd.preferredImagery || summary.s.preferredVisualDirection}
-              </p>
-            )}
-          </div>
-
-          {/* Links & Public Showcase */}
-          <div className={`rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)]/25 p-3 space-y-2 ${compact ? "" : "md:col-span-2"}`}>
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--bento-muted)]">
-                Presence, Showcase &amp; Collaboration
-              </p>
-              <div className="flex flex-wrap items-center gap-3 text-[11px] font-mono text-[var(--bento-muted)]">
-                <span>
-                  Showcase:{" "}
-                  <strong className={summary.s.publicEnabled ? "text-emerald-500" : "text-[var(--bento-text)]"}>
-                    {summary.s.publicEnabled ? "Live" : "Private"}
-                  </strong>
-                </span>
-                <span>
-                  Collabs:{" "}
-                  <strong className="text-[var(--bento-text)]">
-                    {summary.s.openToCollaborations ? "Open" : "Closed"}
-                  </strong>
-                </span>
-                <span>Shows: {Array.isArray(summary.s.upcomingShows) ? summary.s.upcomingShows.length : 0}</span>
+            {workspaceContext && workspaceContext.releases.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {workspaceContext.releases.slice(0, 4).map((r) => (
+                  <span
+                    key={r.id}
+                    className="rounded-md border border-[var(--bento-border)] bg-[var(--bento-bg)] px-2 py-0.5 text-[10px] text-[var(--bento-text)]"
+                  >
+                    {r.title} ({r.releaseType})
+                  </span>
+                ))}
               </div>
-            </div>
-
+            )}
             {summary.activeLinks.length > 0 ? (
-              <div className="flex flex-wrap gap-2">
+              <div className="flex flex-wrap gap-1.5 pt-1">
                 {summary.activeLinks.map((lnk) => (
                   <span
                     key={lnk.label}
-                    className="inline-flex items-center gap-1 rounded-md border border-[var(--bento-border)] bg-[var(--bento-bg)] px-2 py-0.5 text-[11px] text-[var(--bento-text)]"
+                    className="inline-flex items-center gap-1 rounded-md border border-[var(--bento-border)] bg-[var(--bento-bg)] px-2 py-0.5 text-[10px] text-[var(--bento-text)]"
                   >
                     <span className="text-[var(--bento-muted)]">{lnk.label}:</span>
-                    <span className="truncate max-w-[180px] font-mono">{lnk.val}</span>
+                    <span className="truncate max-w-[140px] font-mono">{lnk.val}</span>
                   </span>
                 ))}
               </div>
             ) : (
-              <p className="text-[11px] text-[var(--bento-subtle)]">No streaming or social links recorded yet.</p>
-            )}
-
-            {summary.s.openToCollaborations && (
-              <p className="text-[11px] text-[var(--bento-muted)]">
-                <strong className="text-[var(--bento-text)]">Collab roles:</strong>{" "}
-                {(summary.s.collaborationRoles || []).join(", ") || "General"}
-                {summary.s.collaborationNote ? ` — ${summary.s.collaborationNote}` : ""}
-              </p>
+              <p className="text-[11px] text-[var(--bento-subtle)]">No streaming or social links saved yet.</p>
             )}
           </div>
         </div>
       )}
+
+      {/* ADMIN-CONTROLLED CREATIVE IDENTITY STUDIO */}
+      <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-4 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--bento-border)] pb-3">
+          <div>
+            <div className="flex items-center gap-1.5 text-[10px] font-mono font-bold uppercase tracking-wider text-[var(--accent-pill-text)]">
+              <Palette className="w-3.5 h-3.5" />
+              <span>Admin Creative Identity Studio</span>
+            </div>
+            <p className="text-[11px] text-[var(--bento-muted)]">
+              Craft visual direction, keep private notes strictly internal, and publish a proposal for artist approval.
+            </p>
+          </div>
+          {canEdit && (
+            <button
+              type="button"
+              disabled={ciBusy}
+              onClick={() => void handleGenerateProposal()}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-theme-accent px-3 py-1.5 text-[11px] font-bold text-white cursor-pointer disabled:opacity-50"
+            >
+              {ciBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
+              <span>Generate AI Proposal</span>
+            </button>
+          )}
+        </div>
+
+        {summary.s.artistIdentityFeedback && (
+          <div className="rounded-lg border border-sky-500/35 bg-sky-500/10 px-3 py-2 text-[11px] text-sky-200">
+            <strong>Artist Feedback:</strong> {summary.s.artistIdentityFeedback}
+          </div>
+        )}
+
+        {canEdit && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <input
+              type="text"
+              value={ciReferences}
+              onChange={(e) => setCiReferences(e.target.value)}
+              placeholder="Visual references (comma-separated)..."
+              className="px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] text-xs text-[var(--bento-text)]"
+            />
+            <input
+              type="text"
+              value={ciFocusPrompt}
+              onChange={(e) => setCiFocusPrompt(e.target.value)}
+              placeholder="Creative direction focus notes for AI proposal..."
+              className="px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] text-xs text-[var(--bento-text)]"
+            />
+          </div>
+        )}
+
+        {draftDirection ? (
+          <div className="space-y-3 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div>
+                <label className="block text-[10px] font-semibold text-[var(--bento-muted)] mb-1">
+                  Direction Name
+                </label>
+                <input
+                  type="text"
+                  disabled={!canEdit}
+                  value={draftDirection.directionName}
+                  onChange={(e) =>
+                    setDraftDirection((p) => (p ? { ...p, directionName: e.target.value } : null))
+                  }
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-card)] text-xs text-[var(--bento-text)]"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-semibold text-[var(--bento-muted)] mb-1">
+                  Visual Mood
+                </label>
+                <input
+                  type="text"
+                  disabled={!canEdit}
+                  value={draftDirection.visualMood}
+                  onChange={(e) =>
+                    setDraftDirection((p) => (p ? { ...p, visualMood: e.target.value } : null))
+                  }
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-card)] text-xs text-[var(--bento-text)]"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-[10px] font-semibold text-[var(--bento-muted)] mb-1">
+                Creative Positioning / Direction Summary (Visible to Artist when Published)
+              </label>
+              <textarea
+                rows={2}
+                disabled={!canEdit}
+                value={draftDirection.directionSummary}
+                onChange={(e) =>
+                  setDraftDirection((p) => (p ? { ...p, directionSummary: e.target.value } : null))
+                }
+                className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-card)] text-xs text-[var(--bento-text)]"
+              />
+            </div>
+
+            <div className="grid grid-cols-5 gap-2">
+              {(["primary", "secondary", "accent", "canvas", "ink"] as const).map((k) => (
+                <label
+                  key={k}
+                  className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-card)] p-1.5 flex flex-col items-center gap-1 cursor-pointer"
+                >
+                  <input
+                    type="color"
+                    disabled={!canEdit}
+                    value={draftDirection.colorPalette[k] || "#FF1E1E"}
+                    onChange={(e) =>
+                      setDraftDirection((p) =>
+                        p
+                          ? {
+                              ...p,
+                              colorPalette: { ...p.colorPalette, [k]: e.target.value },
+                            }
+                          : null
+                      )
+                    }
+                    className="w-6 h-6 rounded border-0 bg-transparent p-0"
+                  />
+                  <span className="text-[9px] font-mono uppercase text-[var(--bento-muted)]">{k}</span>
+                </label>
+              ))}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <input
+                type="text"
+                disabled={!canEdit}
+                value={draftDirection.typographyDirection.headingFont}
+                onChange={(e) =>
+                  setDraftDirection((p) =>
+                    p
+                      ? {
+                          ...p,
+                          typographyDirection: {
+                            ...p.typographyDirection,
+                            headingFont: e.target.value,
+                          },
+                        }
+                      : null
+                  )
+                }
+                placeholder="Display font"
+                className="px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-card)] text-xs text-[var(--bento-text)]"
+              />
+              <input
+                type="text"
+                disabled={!canEdit}
+                value={draftDirection.typographyDirection.bodyFont}
+                onChange={(e) =>
+                  setDraftDirection((p) =>
+                    p
+                      ? {
+                          ...p,
+                          typographyDirection: {
+                            ...p.typographyDirection,
+                            bodyFont: e.target.value,
+                          },
+                        }
+                      : null
+                  )
+                }
+                placeholder="Body font"
+                className="px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-card)] text-xs text-[var(--bento-text)]"
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <textarea
+                rows={2}
+                disabled={!canEdit}
+                value={joinRuleLines(draftDirection.imageryRules)}
+                onChange={(e) =>
+                  setDraftDirection((p) =>
+                    p ? { ...p, imageryRules: parseRuleLines(e.target.value) } : null
+                  )
+                }
+                placeholder="Imagery rules (one per line)..."
+                className="px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-card)] text-[11px] text-[var(--bento-text)]"
+              />
+              <textarea
+                rows={2}
+                disabled={!canEdit}
+                value={joinRuleLines(draftDirection.avoidRules)}
+                onChange={(e) =>
+                  setDraftDirection((p) =>
+                    p ? { ...p, avoidRules: parseRuleLines(e.target.value) } : null
+                  )
+                }
+                placeholder="Visual avoid rules (one per line)..."
+                className="px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-card)] text-[11px] text-[var(--bento-text)]"
+              />
+            </div>
+          </div>
+        ) : (
+          <div className="rounded-lg border border-dashed border-[var(--bento-border)] p-4 text-center text-[11px] text-[var(--bento-muted)]">
+            Click <strong>Generate AI Proposal</strong> above to synthesize a draft Creative Identity from this artist&apos;s DNA.
+          </div>
+        )}
+
+        {/* Private Internal Admin Notes (NEVER exposed to Artist or Public routes) */}
+        <div className="rounded-xl border border-amber-500/35 bg-amber-500/[0.06] p-3 space-y-2">
+          <div className="flex items-center justify-between gap-2 text-[10px] font-mono font-bold uppercase tracking-wider text-amber-300">
+            <span className="inline-flex items-center gap-1.5">
+              <EyeOff className="w-3.5 h-3.5" />
+              Internal Admin Notes — Hidden from Artist &amp; Public Views
+            </span>
+            <ShieldCheck className="w-3.5 h-3.5" />
+          </div>
+          <textarea
+            rows={2}
+            disabled={!canEdit}
+            value={internalAdminNotes}
+            onChange={(e) => setInternalAdminNotes(e.target.value)}
+            placeholder="Private editorial notes, studio production guidance, pricing/tier remarks..."
+            className="w-full rounded-lg border border-amber-500/25 bg-[var(--bento-bg)] px-2.5 py-1.5 text-xs text-[var(--bento-text)]"
+          />
+          <input
+            type="text"
+            disabled={!canEdit}
+            value={internalRationale}
+            onChange={(e) => setInternalRationale(e.target.value)}
+            placeholder="Internal art-direction rationale (private)..."
+            className="w-full rounded-lg border border-amber-500/25 bg-[var(--bento-bg)] px-2.5 py-1.5 text-xs text-[var(--bento-text)]"
+          />
+        </div>
+
+        {canEdit && (
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <button
+              type="button"
+              disabled={ciBusy}
+              onClick={() => void handleSaveInternalDraft()}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-3 py-1.5 text-xs font-semibold text-[var(--bento-text)] cursor-pointer disabled:opacity-50"
+            >
+              <Check className="w-3.5 h-3.5" />
+              <span>Save Internal Draft</span>
+            </button>
+            <button
+              type="button"
+              disabled={ciBusy || !draftDirection}
+              onClick={() => void handlePublishToArtist()}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 px-4 py-1.5 text-xs font-bold text-white cursor-pointer disabled:opacity-50"
+            >
+              <Send className="w-3.5 h-3.5" />
+              <span>Publish Proposal to Artist</span>
+            </button>
+          </div>
+        )}
+      </div>
     </div>
   );
 };

@@ -22,6 +22,8 @@ interface GenreSelectorProps {
   primaryLabel?: string;
   secondaryLabel?: string;
   compact?: boolean;
+  /** Total genres allowed including primary + secondary (default: 3 = 1 primary + 2 secondary). */
+  maxTotalGenres?: number;
 }
 
 export function GenreSelector({
@@ -33,7 +35,9 @@ export function GenreSelector({
   primaryLabel = "Primary Genre",
   secondaryLabel = "Secondary Genres",
   compact = false,
+  maxTotalGenres = 3,
 }: GenreSelectorProps) {
+  const maxSecondary = Math.max(0, maxTotalGenres - 1);
   const [customOpen, setCustomOpen] = useState(() => {
     const trimmed = primaryGenre.trim();
     return Boolean(
@@ -48,36 +52,40 @@ export function GenreSelector({
     (g) => g.toLowerCase() === normalizedPrimary.toLowerCase()
   );
 
+  const visibleSecondary = secondaryGenres.slice(0, maxSecondary);
+  const totalSelected = (normalizedPrimary ? 1 : 0) + visibleSecondary.length;
+  const secondaryLimitReached = visibleSecondary.length >= maxSecondary;
+
   const toggleSecondary = (genre: string) => {
     if (!onSecondaryGenresChange) return;
     if (genre.toLowerCase() === normalizedPrimary.toLowerCase()) return;
-    const exists = secondaryGenres.some(
+    const exists = visibleSecondary.some(
       (s) => s.toLowerCase() === genre.toLowerCase()
     );
     if (exists) {
       onSecondaryGenresChange(
-        secondaryGenres.filter((s) => s.toLowerCase() !== genre.toLowerCase())
+        visibleSecondary.filter((s) => s.toLowerCase() !== genre.toLowerCase())
       );
-    } else if (secondaryGenres.length < 6) {
-      onSecondaryGenresChange([...secondaryGenres, genre]);
+    } else if (!secondaryLimitReached) {
+      onSecondaryGenresChange([...visibleSecondary, genre].slice(0, maxSecondary));
     }
   };
 
   const addCustomSecondary = () => {
-    if (!onSecondaryGenresChange) return;
+    if (!onSecondaryGenresChange || secondaryLimitReached) return;
     const val = customSecondaryInput.trim();
     if (!val) return;
     if (val.toLowerCase() === normalizedPrimary.toLowerCase()) {
       setCustomSecondaryInput("");
       return;
     }
-    if (!secondaryGenres.some((s) => s.toLowerCase() === val.toLowerCase())) {
-      onSecondaryGenresChange([...secondaryGenres.slice(0, 5), val]);
+    if (!visibleSecondary.some((s) => s.toLowerCase() === val.toLowerCase())) {
+      onSecondaryGenresChange([...visibleSecondary, val].slice(0, maxSecondary));
     }
     setCustomSecondaryInput("");
   };
 
-  const customSecondaries = secondaryGenres.filter(
+  const customSecondaries = visibleSecondary.filter(
     (s) => !PRESET_GENRES.some((p) => p.toLowerCase() === s.toLowerCase())
   );
 
@@ -88,11 +96,9 @@ export function GenreSelector({
           <label className="block text-xs font-semibold text-[var(--bento-text)]">
             {primaryLabel}
           </label>
-          {normalizedPrimary && (
-            <span className="text-[11px] font-medium text-[var(--accent-pill-text)]">
-              {normalizedPrimary}
-            </span>
-          )}
+          <span className="text-[11px] font-mono text-[var(--bento-subtle)] tabular-nums">
+            {totalSelected}/{maxTotalGenres} selected
+          </span>
         </div>
 
         <div className="flex flex-wrap gap-1.5">
@@ -108,7 +114,7 @@ export function GenreSelector({
                   onPrimaryGenreChange(preset);
                   if (onSecondaryGenresChange) {
                     onSecondaryGenresChange(
-                      secondaryGenres.filter(
+                      visibleSecondary.filter(
                         (s) => s.toLowerCase() !== preset.toLowerCase()
                       )
                     );
@@ -151,20 +157,18 @@ export function GenreSelector({
         )}
       </div>
 
-      {showSecondary && onSecondaryGenresChange && (
+      {showSecondary && onSecondaryGenresChange && maxSecondary > 0 && (
         <div className="space-y-1.5">
           <div className="flex items-center justify-between gap-2">
             <label className="block text-xs font-semibold text-[var(--bento-text)]">
               {secondaryLabel}{" "}
               <span className="font-normal text-[var(--bento-subtle)]">
-                (optional)
+                (optional, up to {maxSecondary})
               </span>
             </label>
-            {secondaryGenres.length > 0 && (
-              <span className="text-[11px] font-mono text-[var(--bento-subtle)] tabular-nums">
-                {secondaryGenres.length}/6 selected
-              </span>
-            )}
+            <span className="text-[11px] font-mono text-[var(--bento-subtle)] tabular-nums">
+              {visibleSecondary.length}/{maxSecondary} secondary
+            </span>
           </div>
 
           <div className="flex flex-wrap gap-1.5">
@@ -172,19 +176,23 @@ export function GenreSelector({
               (preset) =>
                 preset.toLowerCase() !== normalizedPrimary.toLowerCase()
             ).map((preset) => {
-              const selected = secondaryGenres.some(
+              const selected = visibleSecondary.some(
                 (s) => s.toLowerCase() === preset.toLowerCase()
               );
+              const disabled = !selected && secondaryLimitReached;
               return (
                 <button
                   key={`sec-${preset}`}
                   type="button"
+                  disabled={disabled}
                   onClick={() => toggleSecondary(preset)}
                   aria-pressed={selected}
-                  className={`rounded-lg px-2 py-1 text-[11px] transition-colors cursor-pointer border whitespace-nowrap ${
+                  className={`rounded-lg px-2 py-1 text-[11px] transition-colors border whitespace-nowrap ${
                     selected
-                      ? "bg-[var(--accent-light)] text-[var(--accent-pill-text)] border-[var(--accent-border)] font-semibold"
-                      : "bg-[var(--bento-bg)] text-[var(--bento-muted)] border-[var(--bento-border)] hover:text-[var(--bento-text)]"
+                      ? "bg-[var(--accent-light)] text-[var(--accent-pill-text)] border-[var(--accent-border)] font-semibold cursor-pointer"
+                      : disabled
+                      ? "bg-[var(--bento-bg)] text-[var(--bento-subtle)] border-[var(--bento-border)] opacity-45 cursor-not-allowed"
+                      : "bg-[var(--bento-bg)] text-[var(--bento-muted)] border-[var(--bento-border)] hover:text-[var(--bento-text)] cursor-pointer"
                   }`}
                 >
                   {selected ? `✓ ${preset}` : `+ ${preset}`}
@@ -209,6 +217,7 @@ export function GenreSelector({
             <input
               type="text"
               value={customSecondaryInput}
+              disabled={secondaryLimitReached}
               onChange={(e) => setCustomSecondaryInput(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === "Enter") {
@@ -216,13 +225,17 @@ export function GenreSelector({
                   addCustomSecondary();
                 }
               }}
-              placeholder="Add custom secondary genre..."
-              className="flex-1 rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-1.5 text-xs text-[var(--bento-text)] focus:outline-none focus:border-[var(--accent-color)]"
+              placeholder={
+                secondaryLimitReached
+                  ? `Maximum of ${maxTotalGenres} total genres reached`
+                  : "Add custom secondary genre..."
+              }
+              className="flex-1 rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-1.5 text-xs text-[var(--bento-text)] focus:outline-none focus:border-[var(--accent-color)] disabled:opacity-50"
             />
             <button
               type="button"
               onClick={addCustomSecondary}
-              disabled={!customSecondaryInput.trim()}
+              disabled={!customSecondaryInput.trim() || secondaryLimitReached}
               className="inline-flex items-center gap-1 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-3 py-1.5 text-xs font-semibold text-[var(--bento-text)] hover:border-[var(--accent-border)] cursor-pointer disabled:opacity-40 whitespace-nowrap"
             >
               <Plus className="w-3.5 h-3.5" />

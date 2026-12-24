@@ -2,10 +2,11 @@ import { Router, Response, NextFunction } from "express";
 import type { AuthenticatedRequest } from "../routes";
 import { db, type IdentityType, type BrainExecutionRunRecord } from "../db";
 import { validateBoundedString } from "../security/guards";
-import { inspectCoverImageBuffer } from "../audio/imageInspector";
+import { inspectCoverImageBuffer, storeCoverImageDurable } from "../audio/imageInspector";
 import {
   getPrivateArtworkStorageSummary,
   readPrivateArtworkBufferDurable,
+  renderArtworkMasterExport,
   storePrivateArtworkBufferDurable,
 } from "../audio/artworkStudioStorage";
 import {
@@ -24,6 +25,8 @@ import {
   getActiveArtworkProvider,
   resolveArtworkDirections,
 } from "./illustratedArtworkEngine";
+import { isEligibleDroppedMusicCoverAsset } from "../domain/artistReleaseOS";
+import { isSafeAssetUrl } from "../security/guards";
 
 export interface CoverArtConceptBrief {
   title: string;
@@ -59,8 +62,25 @@ function getBriefGenerator(): BriefGeneratorFn {
   return briefGeneratorOverride || ((p) => generateGeminiStructuredJson<CoverArtBrainBriefPayload>(p));
 }
 
+const COVER_REQUEST_SERVICE_ID = "ci_cover_art_request";
 const COVER_BRIEF_SERVICE_ID = "ci_cover_art_brief";
 const COVER_CONCEPT_SERVICE_ID = "ci_cover_art_concept";
+
+function isCoverIntelligenceRun(run: BrainExecutionRunRecord): boolean {
+  return (
+    run.serviceId === COVER_REQUEST_SERVICE_ID ||
+    run.serviceId === COVER_BRIEF_SERVICE_ID ||
+    run.serviceId === COVER_CONCEPT_SERVICE_ID
+  );
+}
+
+function isJobVisibleToArtist(run: BrainExecutionRunRecord): boolean {
+  if (run.serviceId === COVER_REQUEST_SERVICE_ID) return true;
+  const artifact = (run.outputArtifact || {}) as any;
+  if (artifact.publishedToArtist === true) return true;
+  if (artifact.approval?.status === "approved") return true;
+  return false;
+}
 
 const BRIEF_RESPONSE_SCHEMA = {
   type: "object",
@@ -159,36 +179,59 @@ function extractStorageKeyFromRun(run: BrainExecutionRunRecord): string | null {
   return typeof key === "string" && /^[a-zA-Z0-9_-]+\.(png|jpg|webp)$/i.test(key) ? key : null;
 }
 
-function serializeIntelligenceJob(run: BrainExecutionRunRecord) {
+function serializeIntelligenceJob(run: BrainExecutionRunRecord, opts: { includeAdminFields?: boolean } = {}) {
   const artifact = (run.outputArtifact || {}) as any;
+  const assetPathPrefix = opts.includeAdminFields
+    ? `/api/admin/ai-intelligence/assets/${encodeURIComponent(run.workspaceId)}`
+    : `/api/workspaces/${encodeURIComponent(run.workspaceId)}/intelligence/assets`;
+
   const privateAsset = artifact.privateAsset
     ? {
         storageKey: artifact.privateAsset.storageKey,
-        previewUrl: `/api/workspaces/${encodeURIComponent(run.workspaceId)}/intelligence/assets/${encodeURIComponent(artifact.privateAsset.storageKey)}`,
+        previewUrl: `${assetPathPrefix}/${encodeURIComponent(artifact.privateAsset.storageKey)}`,
         mimeType: artifact.privateAsset.mimeType,
         width: artifact.privateAsset.width,
         height: artifact.privateAsset.height,
         storageDriver: artifact.privateAsset.storageDriver,
       }
     : null;
+  const referenceAsset = artifact.referenceAsset
+    ? {
+        storageKey: artifact.referenceAsset.storageKey,
+        previewUrl: `${assetPathPrefix}/${encodeURIComponent(artifact.referenceAsset.storageKey)}`,
+        mimeType: artifact.referenceAsset.mimeType,
+        likenessConsentGranted: Boolean(artifact.referenceAsset.likenessConsentGranted),
+      }
+    : null;
   const approval = artifact.approval || { status: "pending_approval" };
 
   return {
     id: run.id,
+    workspaceId: run.workspaceId,
     serviceId: run.serviceId,
     title: run.title,
+    prompt: opts.includeAdminFields ? run.prompt : artifact.artistBriefNotes || run.prompt || "",
     status: run.status,
     currentStage: run.currentStage,
     errorMessage: run.errorMessage || null,
     costMetrics: run.costMetrics || null,
-    approvalRequired: true,
+    approvalRequired: run.serviceId !== COVER_REQUEST_SERVICE_ID,
+    publishedToArtist: Boolean(artifact.publishedToArtist || run.serviceId === COVER_REQUEST_SERVICE_ID || approval.status === "approved"),
+    publishedAt: artifact.publishedAt || null,
+    publishedBy: opts.includeAdminFields ? artifact.publishedBy || null : null,
     approvalStatus: approval.status || "pending_approval",
     approvedBy: approval.approvedBy || null,
     approvedAt: approval.approvedAt || null,
+    artistFeedback: approval.note || null,
+    respondedAt: approval.respondedAt || null,
     releaseId: artifact.releaseId || null,
     directionId: artifact.directionId || null,
+    sourceRequestId: artifact.sourceRequestId || null,
+    selectedReleaseCoverId: artifact.selectedReleaseCoverId || null,
     briefPayload: artifact.briefPayload || null,
     privateAsset,
+    referenceAsset,
+    ...(opts.includeAdminFields ? { internalAdminNotes: artifact.internalAdminNotes || "" } : {}),
     createdAt: run.createdAt,
     updatedAt: run.updatedAt,
     completedAt: run.completedAt || null,
@@ -267,14 +310,13 @@ export function registerCreativeIntelligenceRoutes(
 
       const recentRuns = db
         .getBrainExecutionRuns(workspaceId)
-        .filter(
-          (r) => r.serviceId === COVER_BRIEF_SERVICE_ID || r.serviceId === COVER_CONCEPT_SERVICE_ID
-        )
-        .slice(0, 15)
-        .map(serializeIntelligenceJob);
+        .filter((r) => isCoverIntelligenceRun(r) && isJobVisibleToArtist(r))
+        .slice(0, 25)
+        .map((r) => serializeIntelligenceJob(r, { includeAdminFields: false }));
 
       const releases = db
         .getReleases(workspaceId)
+        .filter((r) => !r.archived && r.status !== "cancelled")
         .slice(0, 25)
         .map((r) => ({
           id: r.id,
@@ -283,11 +325,27 @@ export function registerCreativeIntelligenceRoutes(
           releaseDate: r.releaseDate || null,
           genre: (r as any).genre || null,
           status: r.status || "draft",
+          coverUrl: r.coverUrl || null,
+          coverAssetId: r.coverAssetId || null,
+        }));
+
+      const availableCoverAssets = db
+        .getAssets(workspaceId)
+        .filter((a) => isEligibleDroppedMusicCoverAsset(a) && isSafeAssetUrl(a.url))
+        .slice(0, 30)
+        .map((a) => ({
+          id: a.id,
+          name: a.name,
+          url: a.url,
+          dimensions: a.dimensions || "3000x3000",
+          createdAt: a.createdAt,
+          source: a.metadata?.source || "cover_vault",
         }));
 
       res.json({
         success: true,
         effectiveTier,
+        adminManagedCoverArt: true,
         quotas: {
           briefs: {
             used: usage.briefsUsedThisCycle,
@@ -321,6 +379,7 @@ export function registerCreativeIntelligenceRoutes(
           estimatedImageConceptCostUsd: 0.04,
           explicitConfirmationRequired: true,
           approvalGateRequired: true,
+          adminOnlyGeneration: true,
         },
         storage,
         directions: directions.slice(0, 8).map((d) => ({
@@ -331,6 +390,7 @@ export function registerCreativeIntelligenceRoutes(
           paletteHint: d.swatchHexes,
         })),
         releases,
+        availableCoverAssets,
         recentJobs: recentRuns,
         products: CREATIVE_INTELLIGENCE_PRODUCTS.map((p) => ({
           id: p.id,
@@ -346,7 +406,7 @@ export function registerCreativeIntelligenceRoutes(
     }
   );
 
-  // 3. List durable workspace intelligence jobs
+  // 3. List durable workspace intelligence jobs (strictly Artist requests + Admin-published/approved concepts)
   router.get(
     "/workspaces/:workspaceId/intelligence/jobs",
     requireAuth,
@@ -356,22 +416,48 @@ export function registerCreativeIntelligenceRoutes(
       const { workspaceId } = req.params;
       const jobs = db
         .getBrainExecutionRuns(workspaceId)
-        .filter(
-          (r) => r.serviceId === COVER_BRIEF_SERVICE_ID || r.serviceId === COVER_CONCEPT_SERVICE_ID
-        )
+        .filter((r) => isCoverIntelligenceRun(r) && isJobVisibleToArtist(r))
         .slice(0, 50)
-        .map(serializeIntelligenceJob);
+        .map((r) => serializeIntelligenceJob(r, { includeAdminFields: false }));
       res.json({ success: true, jobs });
     }
   );
 
-  // 4. Music Cover Art Brain — Generate 3 art-directed cover concepts (structured JSON)
+  // 4. LOCKED: Direct artist Cover Art Brain brief & concept generation is strictly Admin-only
   router.post(
     "/workspaces/:workspaceId/intelligence/cover-art-brain/brief",
     requireAuth,
     requireWorkspaceAccess,
     requireArtist,
-    aiRateLimit,
+    (_req: AuthenticatedRequest, res: Response) => {
+      return res.status(403).json({
+        error:
+          "Music Cover Art Brain generation is managed by KeedoHub Studio admins. Submit a creative brief request instead.",
+        code: "ADMIN_ONLY_CREATIVE_PRODUCTION",
+      });
+    }
+  );
+
+  router.post(
+    "/workspaces/:workspaceId/intelligence/cover-art-brain/generate-concept",
+    requireAuth,
+    requireWorkspaceAccess,
+    requireArtist,
+    (_req: AuthenticatedRequest, res: Response) => {
+      return res.status(403).json({
+        error:
+          "Music Cover Art concept generation is managed by KeedoHub Studio admins. Submit a creative brief request or review published concepts instead.",
+        code: "ADMIN_ONLY_CREATIVE_PRODUCTION",
+      });
+    }
+  );
+
+  // 5. Artist-permitted workflow: Submit a Cover Art Creative Brief & optional reference upload
+  router.post(
+    "/workspaces/:workspaceId/intelligence/cover-art-brain/request",
+    requireAuth,
+    requireWorkspaceAccess,
+    requireArtist,
     async (req: AuthenticatedRequest, res: Response) => {
       const { workspaceId } = req.params;
       if (!canEditWorkspaceContent(req.user!, workspaceId)) {
@@ -384,8 +470,8 @@ export function registerCreativeIntelligenceRoutes(
       });
       if (!titleCheck.ok) return res.status(400).json({ error: titleCheck.error });
 
-      const moodCheck = validateBoundedString(req.body?.moodOrTheme, "moodOrTheme", {
-        maxLength: 600,
+      const moodCheck = validateBoundedString(req.body?.moodOrTheme || req.body?.notes, "moodOrTheme", {
+        maxLength: 1200,
       });
       if (!moodCheck.ok) return res.status(400).json({ error: moodCheck.error });
 
@@ -406,28 +492,604 @@ export function registerCreativeIntelligenceRoutes(
       if (blockedHit) {
         return res.status(400).json({
           code: "CONTENT_POLICY_BLOCKED",
-          error: `Brief contains a restricted term (${blockedHit}). Adjust your direction and retry.`,
+          error: `Brief contains a restricted term (${blockedHit}). Adjust your request and retry.`,
         });
       }
+
+      let storedReferenceMeta: Record<string, any> | null = null;
+      const useLikenessReference = req.body?.useLikenessReference === true;
+      if (req.body?.referenceImageDataUrl) {
+        if (useLikenessReference && req.body?.likenessConsentGranted !== true) {
+          return res.status(400).json({
+            code: "LIKENESS_CONSENT_REQUIRED",
+            error:
+              "Explicit artist likeness consent (likenessConsentGranted: true) is required when uploading a personal reference photo.",
+          });
+        }
+        const parsedImg = sanitizeImageDataUrl(req.body.referenceImageDataUrl);
+        if (parsedImg.ok === false) {
+          const imgFail = parsedImg as { ok: false; error: string };
+          return res.status(400).json({ code: "INVALID_REFERENCE_IMAGE", error: imgFail.error });
+        }
+        const inspected = inspectCoverImageBuffer(parsedImg.buffer, {
+          declaredMime: parsedImg.declaredMime,
+        });
+        if (!inspected.ok || !inspected.mimeType) {
+          return res.status(400).json({
+            code: "INVALID_REFERENCE_IMAGE",
+            error:
+              inspected.technicalErrors[0] ||
+              "Reference image failed security and format validation.",
+          });
+        }
+        const refId = `reqref_${Date.now().toString(36)}`;
+        const ext: ".png" | ".jpg" | ".webp" =
+          inspected.mimeType === "image/jpeg"
+            ? ".jpg"
+            : inspected.mimeType === "image/webp"
+            ? ".webp"
+            : ".png";
+        const stored = await storePrivateArtworkBufferDurable({
+          workspaceId,
+          projectId: refId,
+          kind: "ref",
+          ext,
+          buffer: parsedImg.buffer,
+          contentType: inspected.mimeType,
+        });
+        storedReferenceMeta = {
+          storageKey: stored.storageKey,
+          objectKey: stored.objectKey || null,
+          storageDriver: stored.driver,
+          mimeType: inspected.mimeType,
+          likenessConsentGranted: Boolean(req.body?.likenessConsentGranted),
+        };
+      }
+
+      const now = new Date().toISOString();
+      const run = db.createBrainExecutionRun({
+        workspaceId,
+        userId: req.user!.id,
+        identity: "artist",
+        serviceId: COVER_REQUEST_SERVICE_ID,
+        title: `Cover Art Request — ${titleCheck.value}`,
+        prompt: moodCheck.value || titleCheck.value,
+        executionMode: "ai_image_or_copy",
+        currentStage: "planning",
+        status: "completed",
+        attemptCount: 1,
+        startedAt: now,
+        completedAt: now,
+        stageLogs: [
+          {
+            stage: "context_resolution",
+            status: "completed",
+            summary: `Artist creative brief submitted for "${titleCheck.value}".`,
+            at: now,
+          },
+        ],
+        outputArtifact: {
+          brief: moodCheck.value || `Creative brief for ${titleCheck.value}`,
+          artistBriefNotes: moodCheck.value || "",
+          contextDigest: `${titleCheck.value}${directionCheck.value ? ` · ${directionCheck.value}` : ""}`,
+          compositionFamilyId: directionCheck.value || "editorial_portrait",
+          compositionFamilyName: "Cover Art Creative Request",
+          aspectRatio: "1:1",
+          executionMode: "ai_image_or_copy",
+          checklist: [
+            "Submitted to KeedoHub Studio for cover concept production",
+            "Review proposed concepts & artwork once published by Admin",
+          ],
+          releaseId: linkedRelease?.id || null,
+          directionId: directionCheck.value || null,
+          publishedToArtist: true,
+          referenceAsset: storedReferenceMeta,
+          approval: { status: "requested" },
+        } as any,
+      });
+
+      db.logActivity(
+        workspaceId,
+        req.user!.id,
+        req.user!.email,
+        "SUBMIT_COVER_ART_BRIEF",
+        "brain_execution_run",
+        run.id,
+        `Submitted cover art creative brief for "${titleCheck.value}"`
+      );
+      await db.flushPersistence();
+
+      return res.status(201).json({
+        success: true,
+        job: serializeIntelligenceJob(run, { includeAdminFields: false }),
+      });
+    }
+  );
+
+  // 6. Workspace-scoped private asset streaming (strict tenant ownership + artist visibility check)
+  router.get(
+    "/workspaces/:workspaceId/intelligence/assets/:storageKey",
+    requireAuth,
+    requireWorkspaceAccess,
+    requireArtist,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const { workspaceId, storageKey } = req.params;
+      if (!/^[a-zA-Z0-9_-]+\.(png|jpg|webp)$/i.test(storageKey)) {
+        return res.status(400).json({ error: "Invalid asset key." });
+      }
+
+      const ownerRun = db
+        .getBrainExecutionRuns(workspaceId)
+        .find((r) => {
+          const privKey = extractStorageKeyFromRun(r);
+          const refKey = (r.outputArtifact as any)?.referenceAsset?.storageKey;
+          return privKey === storageKey || refKey === storageKey;
+        });
+
+      if (!ownerRun || !isJobVisibleToArtist(ownerRun)) {
+        return res.status(404).json({ error: "Private artwork asset not found in this workspace." });
+      }
+
+      const buffer = await readPrivateArtworkBufferDurable(storageKey);
+      if (!buffer) {
+        return res.status(404).json({ error: "Artwork file is no longer available in storage." });
+      }
+
+      const mimeType =
+        (ownerRun.outputArtifact as any)?.privateAsset?.mimeType ||
+        (ownerRun.outputArtifact as any)?.referenceAsset?.mimeType ||
+        (storageKey.endsWith(".jpg")
+          ? "image/jpeg"
+          : storageKey.endsWith(".webp")
+          ? "image/webp"
+          : "image/png");
+
+      res.setHeader("Content-Type", mimeType);
+      res.setHeader("Cache-Control", "private, no-store");
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      return res.send(buffer);
+    }
+  );
+
+  // 7. Artist approval / revision request / rejection on Admin-published cover art concepts & proofs
+  const handleArtistIntelligenceJobResponse = async (req: AuthenticatedRequest, res: Response) => {
+    const { workspaceId, jobId } = req.params;
+    if (!canApproveInWorkspace(req.user!, workspaceId)) {
+      return res.status(403).json({
+        error: "Only workspace owners, managers, or editors with approval rights can respond to proposed artwork.",
+      });
+    }
+
+    const run = db.getBrainExecutionRunById(jobId);
+    if (!run || run.workspaceId !== workspaceId || !isJobVisibleToArtist(run)) {
+      return res.status(404).json({ error: "Published artwork concept not found in this workspace." });
+    }
+    if (run.status !== "completed") {
+      return res.status(400).json({ error: "Only completed concepts can be reviewed." });
+    }
+
+    const actionRaw = String(req.body?.action || "approve").trim().toLowerCase();
+    const action: "approve" | "request_revision" | "reject" =
+      actionRaw === "request_revision" || actionRaw === "request_changes"
+        ? "request_revision"
+        : actionRaw === "reject"
+        ? "reject"
+        : "approve";
+
+    const now = new Date().toISOString();
+    const note = String(req.body?.note || req.body?.feedback || "").trim().slice(0, 500);
+    const actor = req.user!.email || req.user!.fullName || req.user!.id;
+
+    const nextApprovalStatus =
+      action === "approve"
+        ? "approved"
+        : action === "request_revision"
+        ? "revision_requested"
+        : "rejected";
+
+    const nextArtifact = {
+      ...(run.outputArtifact || {}),
+      approval: {
+        ...((run.outputArtifact as any)?.approval || {}),
+        status: nextApprovalStatus,
+        ...(action === "approve" ? { approvedBy: actor, approvedAt: now } : {}),
+        respondedBy: actor,
+        respondedAt: now,
+        note: note || undefined,
+      },
+    } as any;
+
+    const updated = db.updateBrainExecutionRun(run.id, {
+      currentStage: action === "approve" ? "delivered" : "review_ready",
+      outputArtifact: nextArtifact,
+      stageLogs: [
+        ...run.stageLogs,
+        {
+          stage: "review_ready",
+          status: action === "reject" ? "failed" : "completed",
+          summary: `Artist ${action.replace(/_/g, " ")} by ${actor}${note ? `: ${note}` : "."}`,
+          at: now,
+        },
+      ],
+    });
+
+    db.logActivity(
+      workspaceId,
+      req.user!.id,
+      req.user!.email,
+      action === "approve"
+        ? "APPROVE_COVER_CONCEPT"
+        : action === "request_revision"
+        ? "REQUEST_COVER_CONCEPT_REVISION"
+        : "REJECT_COVER_CONCEPT",
+      "brain_execution_run",
+      run.id,
+      `Artist ${action.replace(/_/g, " ")} on "${run.title}"${note ? `: ${note}` : ""}`
+    );
+
+    await db.flushPersistence();
+
+    return res.json({
+      success: true,
+      job: serializeIntelligenceJob(updated, { includeAdminFields: false }),
+    });
+  };
+
+  router.post(
+    "/workspaces/:workspaceId/intelligence/jobs/:jobId/approve",
+    requireAuth,
+    requireWorkspaceAccess,
+    requireArtist,
+    handleArtistIntelligenceJobResponse
+  );
+
+  router.post(
+    "/workspaces/:workspaceId/intelligence/jobs/:jobId/respond",
+    requireAuth,
+    requireWorkspaceAccess,
+    requireArtist,
+    handleArtistIntelligenceJobResponse
+  );
+
+  // 7b. Artist selects an approved concept proof as their final Release Cover (3000x3000 durable master)
+  router.post(
+    "/workspaces/:workspaceId/intelligence/jobs/:jobId/select-cover",
+    requireAuth,
+    requireWorkspaceAccess,
+    requireArtist,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const { workspaceId, jobId } = req.params;
+      if (!canApproveInWorkspace(req.user!, workspaceId)) {
+        return res.status(403).json({
+          error: "Only workspace owners, managers, or editors with approval rights can select final release cover artwork.",
+        });
+      }
+
+      const run = db.getBrainExecutionRunById(jobId);
+      if (!run || run.workspaceId !== workspaceId || !isJobVisibleToArtist(run)) {
+        return res.status(404).json({ error: "Published artwork concept not found in this workspace." });
+      }
+      if (run.serviceId !== COVER_CONCEPT_SERVICE_ID) {
+        return res.status(400).json({ error: "Only raster concept artwork jobs can be selected as a final release cover." });
+      }
+      const artifact = (run.outputArtifact || {}) as any;
+      const approvalStatus = artifact.approval?.status;
+      if (approvalStatus !== "approved" && req.body?.confirmApproval !== true) {
+        return res.status(403).json({
+          code: "APPROVAL_REQUIRED",
+          error: "Approve the proposed cover artwork before setting it as your final release cover.",
+        });
+      }
+
+      const targetReleaseId = String(req.body?.releaseId || artifact.releaseId || "").trim();
+      if (!targetReleaseId) {
+        return res.status(400).json({ error: "Select an active release to attach this cover artwork to." });
+      }
+      const release = db.getReleases(workspaceId).find((r) => r.id === targetReleaseId);
+      if (!release) {
+        return res.status(404).json({ error: "Target release not found in this workspace." });
+      }
+      if (release.status === "cancelled") {
+        return res.status(409).json({ error: "Cannot attach cover artwork to a cancelled release." });
+      }
+
+      const storageKey = extractStorageKeyFromRun(run);
+      if (!storageKey) {
+        return res.status(404).json({ error: "Concept artwork file not found." });
+      }
+      const sourceBuffer = await readPrivateArtworkBufferDurable(storageKey);
+      if (!sourceBuffer) {
+        return res.status(404).json({ error: "Concept artwork file is missing from storage." });
+      }
+
+      let rendered: Awaited<ReturnType<typeof renderArtworkMasterExport>>;
+      try {
+        rendered = await renderArtworkMasterExport({
+          sourceBuffer,
+          sourceMimeType: artifact.privateAsset?.mimeType || "image/png",
+          format: "png",
+          targetResolution: "3000x3000",
+          cleanTextFree: true,
+          typography: {
+            enabled: false,
+            cleanTextFree: true,
+            artistName: "",
+            releaseTitle: release.title,
+            explicitAdvisory: false,
+            position: "bottom",
+            alignment: "center",
+            fontStyle: "editorial_bold",
+            titleSizeScale: 1,
+            artistSizeScale: 1,
+            textColor: "#FFFFFF",
+            accentColor: "#FF1E1E",
+            contrastMode: "scrim_dark",
+            uppercase: false,
+          },
+        });
+      } catch (err: any) {
+        return res.status(500).json({
+          code: "ARTWORK_RENDER_FAILED",
+          error: `Render Failed: ${err?.message || "Unable to render 3000x3000 master release cover."}`,
+        });
+      }
+
+      const storedCover = await storeCoverImageDurable({
+        workspaceId,
+        releaseId: targetReleaseId,
+        ext: rendered.ext,
+        buffer: rendered.buffer,
+      });
+
+      const attached = db.attachUploadedReleaseCover(
+        workspaceId,
+        targetReleaseId,
+        {
+          name: `${release.title} — Approved Cover (${rendered.exportedWidth}x${rendered.exportedHeight})`,
+          category: "cover",
+          assetKind: "cover",
+          url: storedCover.publicPath,
+          size: storedCover.sizeBytes,
+          mimeType: rendered.mimeType,
+          dimensions: `${rendered.exportedWidth}x${rendered.exportedHeight}`,
+          fileExtension: rendered.ext,
+          sha256: storedCover.sha256,
+          storageKey: storedCover.storageKey,
+          tags: ["cover-art-brain", "approved-cover", release.title],
+          metadata: {
+            source: "cover_art_brain_approved",
+            artworkPurpose: "cover_artwork",
+            intelligenceJobId: run.id,
+            textFree: true,
+          },
+        },
+        {
+          width: rendered.exportedWidth,
+          height: rendered.exportedHeight,
+          aspectRatio: 1,
+          sizeBytes: storedCover.sizeBytes,
+          format: rendered.mimeType,
+          mimeType: rendered.mimeType,
+          warnings: [],
+          meetsSquareMaster: rendered.exportedWidth === 3000 && rendered.exportedHeight === 3000,
+          source: "commissioned",
+          updatedAt: new Date().toISOString(),
+        }
+      );
+
+      const now = new Date().toISOString();
+      const updatedRun = db.updateBrainExecutionRun(run.id, {
+        currentStage: "delivered",
+        outputArtifact: {
+          ...artifact,
+          releaseId: targetReleaseId,
+          selectedReleaseCoverId: attached.asset?.id || null,
+          approval: {
+            ...(artifact.approval || {}),
+            status: "approved",
+            approvedBy: artifact.approval?.approvedBy || req.user!.email || req.user!.id,
+            approvedAt: artifact.approval?.approvedAt || now,
+          },
+        } as any,
+      });
+
+      db.logActivity(
+        workspaceId,
+        req.user!.id,
+        req.user!.email,
+        "SELECT_FINAL_RELEASE_COVER",
+        "release",
+        targetReleaseId,
+        `Selected approved cover artwork from Cover Art Brain for "${release.title}"`
+      );
+      await db.flushPersistence();
+
+      return res.json({
+        success: true,
+        release: attached.release,
+        asset: attached.asset,
+        job: serializeIntelligenceJob(updatedRun, { includeAdminFields: false }),
+      });
+    }
+  );
+
+  // 8. Admin Cover Art Brain Management — Workspace Overview, Asset Streaming, Brief & Concept Generation, Publish
+  router.get(
+    "/admin/ai-intelligence/workspaces/:workspaceId/overview",
+    requireAuth,
+    requireAdmin(["super_admin", "admin", "support"]),
+    (req: AuthenticatedRequest, res: Response) => {
+      const { workspaceId } = req.params;
+      const ws = db.getWorkspaceById(workspaceId);
+      if (!ws) return res.status(404).json({ error: "Workspace not found" });
 
       const entitlements = db.getWorkspaceEntitlements(workspaceId, true);
       const effectiveTier = entitlements?.effectiveTier || "free";
       const quotaPolicy = resolveIntelligenceQuotaPolicy(effectiveTier);
       const usage = getWorkspaceIntelligenceUsage(workspaceId);
-      if (usage.briefsUsedThisCycle >= quotaPolicy.monthlyBriefLimit) {
-        return res.status(429).json({
-          code: "QUOTA_EXCEEDED",
-          error: `Monthly Cover Art Brain brief limit reached (${quotaPolicy.monthlyBriefLimit} on ${effectiveTier}). Upgrade in Membership for more briefs.`,
+      const gemini = getGeminiProviderSummary();
+      const artworkProvider = getActiveArtworkProvider().getCapabilities();
+      const storage = getPrivateArtworkStorageSummary();
+      const cfg = db.getPlatformSettings()?.artistArtworkConfig;
+      const directions = resolveArtworkDirections((cfg as any)?.directionOverrides || null);
+
+      const runs = db
+        .getBrainExecutionRuns(workspaceId)
+        .filter(isCoverIntelligenceRun)
+        .slice(0, 50)
+        .map((r) => serializeIntelligenceJob(r, { includeAdminFields: true }));
+
+      const releases = db
+        .getReleases(workspaceId)
+        .filter((r) => !r.archived && r.status !== "cancelled")
+        .slice(0, 25)
+        .map((r) => ({
+          id: r.id,
+          title: r.title,
+          releaseType: r.releaseType || "single",
+          releaseDate: r.releaseDate || null,
+          genre: (r as any).genre || null,
+          status: r.status || "draft",
+          coverUrl: r.coverUrl || null,
+        }));
+
+      return res.json({
+        success: true,
+        workspace: { id: ws.id, name: ws.name },
+        effectiveTier,
+        quotas: {
+          briefs: {
+            used: usage.briefsUsedThisCycle,
+            limit: quotaPolicy.monthlyBriefLimit,
+            remaining: Math.max(0, quotaPolicy.monthlyBriefLimit - usage.briefsUsedThisCycle),
+          },
+          imageConcepts: {
+            used: usage.imageConceptsUsedThisCycle,
+            limit: quotaPolicy.monthlyImageConceptLimit,
+            remaining: Math.max(0, quotaPolicy.monthlyImageConceptLimit - usage.imageConceptsUsedThisCycle),
+            dailyUsed: usage.imageConceptsToday,
+            dailyLimit: quotaPolicy.dailyImageConceptThrottle,
+            dailyRemaining: Math.max(0, quotaPolicy.dailyImageConceptThrottle - usage.imageConceptsToday),
+          },
+        },
+        capabilities: {
+          textBriefsConfigured: gemini.configured,
+          activeTextModel: gemini.activeTextModel,
+          imageGenerationConfigured: artworkProvider.configured,
+          activeImageModel: artworkProvider.model,
+        },
+        storage,
+        directions: directions.slice(0, 12).map((d) => ({
+          id: d.id,
+          label: d.name,
+          shortLabel: d.familyLabel,
+          description: d.tagline,
+          paletteHint: d.swatchHexes,
+        })),
+        releases,
+        jobs: runs,
+      });
+    }
+  );
+
+  router.get(
+    "/admin/ai-intelligence/assets/:workspaceId/:storageKey",
+    requireAuth,
+    requireAdmin(["super_admin", "admin", "support"]),
+    async (req: AuthenticatedRequest, res: Response) => {
+      const { workspaceId, storageKey } = req.params;
+      if (!/^[a-zA-Z0-9_-]+\.(png|jpg|webp)$/i.test(storageKey)) {
+        return res.status(400).json({ error: "Invalid asset key." });
+      }
+      const ownerRun = db
+        .getBrainExecutionRuns(workspaceId)
+        .find((r) => {
+          const privKey = extractStorageKeyFromRun(r);
+          const refKey = (r.outputArtifact as any)?.referenceAsset?.storageKey;
+          return privKey === storageKey || refKey === storageKey;
+        });
+      if (!ownerRun) {
+        return res.status(404).json({ error: "Private artwork asset not found." });
+      }
+      const buffer = await readPrivateArtworkBufferDurable(storageKey);
+      if (!buffer) {
+        return res.status(404).json({ error: "Artwork file missing from storage." });
+      }
+      const mimeType =
+        (ownerRun.outputArtifact as any)?.privateAsset?.mimeType ||
+        (ownerRun.outputArtifact as any)?.referenceAsset?.mimeType ||
+        (storageKey.endsWith(".jpg")
+          ? "image/jpeg"
+          : storageKey.endsWith(".webp")
+          ? "image/webp"
+          : "image/png");
+      res.setHeader("Content-Type", mimeType);
+      res.setHeader("Cache-Control", "private, no-store");
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      return res.send(buffer);
+    }
+  );
+
+  // Admin generates 3 art-directed cover concepts for a workspace
+  router.post(
+    "/admin/ai-intelligence/workspaces/:workspaceId/cover-art-brain/brief",
+    requireAuth,
+    requireAdmin(["super_admin", "admin"]),
+    aiRateLimit,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const { workspaceId } = req.params;
+      const ws = db.getWorkspaceById(workspaceId);
+      if (!ws) return res.status(404).json({ error: "Workspace not found" });
+
+      const titleCheck = validateBoundedString(req.body?.releaseTitle, "releaseTitle", {
+        required: true,
+        maxLength: 160,
+      });
+      if (!titleCheck.ok) return res.status(400).json({ error: titleCheck.error });
+
+      const moodCheck = validateBoundedString(req.body?.moodOrTheme, "moodOrTheme", {
+        maxLength: 600,
+      });
+      if (!moodCheck.ok) return res.status(400).json({ error: moodCheck.error });
+
+      const directionCheck = validateBoundedString(req.body?.directionId, "directionId", {
+        maxLength: 80,
+      });
+      if (!directionCheck.ok) return res.status(400).json({ error: directionCheck.error });
+
+      const notesCheck = validateBoundedString(req.body?.internalAdminNotes, "internalAdminNotes", {
+        maxLength: 1200,
+      });
+      if (!notesCheck.ok) return res.status(400).json({ error: notesCheck.error });
+
+      const releaseIdRaw = String(req.body?.releaseId || "").trim();
+      const linkedRelease = releaseIdRaw
+        ? db.getReleases(workspaceId).find((r) => r.id === releaseIdRaw)
+        : undefined;
+      if (releaseIdRaw && !linkedRelease) {
+        return res.status(404).json({ error: "Linked release was not found in this workspace." });
+      }
+
+      const blockedHit = buildBlockedTermMatch(`${titleCheck.value} ${moodCheck.value}`);
+      if (blockedHit) {
+        return res.status(400).json({
+          code: "CONTENT_POLICY_BLOCKED",
+          error: `Brief contains a restricted term (${blockedHit}).`,
         });
       }
 
       const artistDna = db.getArtistDNA(workspaceId);
       const artistName =
-        String(artistDna?.stageName || artistDna?.artistName || "").trim() || "Independent Artist";
+        String(artistDna?.stageName || artistDna?.artistName || ws.name || "").trim() || "Independent Artist";
       const genre =
         String((linkedRelease as any)?.genre || artistDna?.primaryGenre || artistDna?.genre || "").trim() ||
         "Contemporary";
-      const visualIdentity = String(artistDna?.visualIdentity || artistDna?.brandTone || "").trim().slice(0, 300);
+      const visualIdentity = String(
+        artistDna?.visualIdentity?.directionSummary || artistDna?.visualIdentity || ""
+      ).trim().slice(0, 300);
+
+      const publishImmediately = req.body?.publishImmediately === true;
+      const sourceRequestId = String(req.body?.sourceRequestId || "").trim() || null;
 
       const startedAt = new Date().toISOString();
       const run = db.createBrainExecutionRun({
@@ -446,7 +1108,7 @@ export function registerCreativeIntelligenceRoutes(
           {
             stage: "context_resolution",
             status: "completed",
-            summary: `Loaded Artist DNA for ${artistName}${linkedRelease ? ` and release "${linkedRelease.title}"` : ""}.`,
+            summary: `Admin ${req.user!.email} initiated Cover Art Brain brief for ${artistName}.`,
             at: startedAt,
           },
         ],
@@ -483,15 +1145,6 @@ export function registerCreativeIntelligenceRoutes(
           failedStage: "creative_brief",
           errorMessage: fail.error,
           completedAt: new Date().toISOString(),
-          stageLogs: [
-            ...run.stageLogs,
-            {
-              stage: "creative_brief",
-              status: "failed",
-              summary: fail.error,
-              at: new Date().toISOString(),
-            },
-          ],
         });
         db.recordArtistArtworkUsage({
           workspaceId,
@@ -542,7 +1195,7 @@ export function registerCreativeIntelligenceRoutes(
 
       const updated = db.updateBrainExecutionRun(run.id, {
         status: "completed",
-        currentStage: "review_ready",
+        currentStage: publishImmediately ? "review_ready" : "internal_qc",
         completedAt,
         costMetrics: {
           estimatedInputTokens: result.estimatedInputTokens,
@@ -556,7 +1209,7 @@ export function registerCreativeIntelligenceRoutes(
           {
             stage: "creative_brief",
             status: "completed",
-            summary: `Generated ${safeConcepts.length} art-directed cover concept(s) via ${result.model}.`,
+            summary: `Admin generated ${safeConcepts.length} art-directed cover concept(s) via ${result.model}.`,
             at: completedAt,
           },
         ],
@@ -568,41 +1221,53 @@ export function registerCreativeIntelligenceRoutes(
           aspectRatio: "1:1",
           executionMode: "ai_image_or_copy",
           checklist: [
-            "Review all 3 concepts and select one visual direction",
-            "Explicitly confirm credit usage before generating a proof image",
-            "Approve proof before attaching to a release",
+            "Admin review and refine selected concept proof",
+            "Publish approved direction to artist for confirmation",
           ],
           briefPayload,
           releaseId: linkedRelease?.id || null,
           directionId: directionCheck.value || null,
-          approval: { status: "pending_approval" },
+          sourceRequestId,
+          publishedToArtist: publishImmediately,
+          ...(publishImmediately ? { publishedAt: completedAt, publishedBy: req.user!.email } : {}),
+          internalAdminNotes: notesCheck.value || "",
+          approval: { status: publishImmediately ? "pending_approval" : "admin_draft" },
         } as any,
       });
 
+      db.createAdminAuditLog({
+        adminUserId: req.user!.id,
+        adminEmail: req.user!.email,
+        adminName: req.user!.fullName,
+        adminRole: req.user!.systemRole || "admin",
+        action: "ADMIN_COVER_ART_BRIEF_GENERATED",
+        targetType: "workspace",
+        targetId: workspaceId,
+        targetName: ws.name,
+        details: { jobId: run.id, releaseTitle: titleCheck.value, publishImmediately },
+        ipAddress: req.ip || "127.0.0.1",
+        result: "success",
+      });
       await db.flushPersistence();
 
       return res.status(201).json({
         success: true,
-        job: serializeIntelligenceJob(updated),
-        approvalRequired: true,
+        job: serializeIntelligenceJob(updated, { includeAdminFields: true }),
       });
     }
   );
 
-  // 5. Music Cover Art Brain — Controlled raster concept proof generation (explicit confirmation required)
+  // Admin generates controlled raster concept proof for a workspace
   router.post(
-    "/workspaces/:workspaceId/intelligence/cover-art-brain/generate-concept",
+    "/admin/ai-intelligence/workspaces/:workspaceId/cover-art-brain/generate-concept",
     requireAuth,
-    requireWorkspaceAccess,
-    requireArtist,
+    requireAdmin(["super_admin", "admin"]),
     aiRateLimit,
     async (req: AuthenticatedRequest, res: Response) => {
       const { workspaceId } = req.params;
-      if (!canEditWorkspaceContent(req.user!, workspaceId)) {
-        return res.status(403).json({ error: "You do not have edit access in this workspace." });
-      }
+      const ws = db.getWorkspaceById(workspaceId);
+      if (!ws) return res.status(404).json({ error: "Workspace not found" });
 
-      // Hard safety gate: never silently consume paid AI credits
       if (req.body?.confirmCreditUsage !== true) {
         return res.status(400).json({
           code: "CONFIRMATION_REQUIRED",
@@ -628,6 +1293,11 @@ export function registerCreativeIntelligenceRoutes(
       });
       if (!directionCheck.ok) return res.status(400).json({ error: directionCheck.error });
 
+      const notesCheck = validateBoundedString(req.body?.internalAdminNotes, "internalAdminNotes", {
+        maxLength: 1200,
+      });
+      if (!notesCheck.ok) return res.status(400).json({ error: notesCheck.error });
+
       const releaseIdRaw = String(req.body?.releaseId || "").trim();
       const linkedRelease = releaseIdRaw
         ? db.getReleases(workspaceId).find((r) => r.id === releaseIdRaw)
@@ -650,7 +1320,6 @@ export function registerCreativeIntelligenceRoutes(
         });
       }
 
-      // Optional likeness-consented reference image validation
       const referenceImages: Array<{ buffer: Buffer; mimeType: string; purpose: string }> = [];
       const useLikenessReference = req.body?.useLikenessReference === true;
       if (req.body?.referenceImageDataUrl) {
@@ -682,30 +1351,26 @@ export function registerCreativeIntelligenceRoutes(
           mimeType: inspected.mimeType,
           purpose: useLikenessReference ? "artist_likeness" : "style_inspiration",
         });
-      }
-
-      // Membership tier, monthly quota & daily throttle enforcement
-      const entitlements = db.getWorkspaceEntitlements(workspaceId, true);
-      const effectiveTier = entitlements?.effectiveTier || "free";
-      const quotaPolicy = resolveIntelligenceQuotaPolicy(effectiveTier);
-      const usage = getWorkspaceIntelligenceUsage(workspaceId);
-
-      if (usage.imageConceptsUsedThisCycle >= quotaPolicy.monthlyImageConceptLimit) {
-        return res.status(429).json({
-          code: "QUOTA_EXCEEDED",
-          error: `Monthly concept image limit reached (${quotaPolicy.monthlyImageConceptLimit} on ${effectiveTier}). Upgrade in Membership to generate more proofs.`,
-        });
-      }
-      if (usage.imageConceptsToday >= quotaPolicy.dailyImageConceptThrottle) {
-        return res.status(429).json({
-          code: "DAILY_THROTTLE_EXCEEDED",
-          error: `Daily concept generation limit reached (${quotaPolicy.dailyImageConceptThrottle}/day on ${effectiveTier}). Try again tomorrow.`,
-        });
+      } else if (req.body?.sourceRequestId) {
+        const sourceRun = db.getBrainExecutionRunById(String(req.body.sourceRequestId));
+        const refMeta = (sourceRun?.outputArtifact as any)?.referenceAsset;
+        if (sourceRun && sourceRun.workspaceId === workspaceId && refMeta?.storageKey) {
+          if (refMeta.likenessConsentGranted || req.body?.likenessConsentGranted === true) {
+            const refBuf = await readPrivateArtworkBufferDurable(refMeta.storageKey);
+            if (refBuf) {
+              referenceImages.push({
+                buffer: refBuf,
+                mimeType: refMeta.mimeType || "image/png",
+                purpose: "artist_likeness",
+              });
+            }
+          }
+        }
       }
 
       const artistDna = db.getArtistDNA(workspaceId);
       const artistName =
-        String(artistDna?.stageName || artistDna?.artistName || "").trim() || "Independent Artist";
+        String(artistDna?.stageName || artistDna?.artistName || ws.name || "").trim() || "Independent Artist";
       const genre =
         String((linkedRelease as any)?.genre || artistDna?.primaryGenre || "").trim() || "Contemporary";
 
@@ -720,8 +1385,8 @@ export function registerCreativeIntelligenceRoutes(
               artistName,
               genre,
               subgenre: artistDna?.subgenre ? String(artistDna.subgenre) : undefined,
-              visualMood: artistDna?.visualMood ? String(artistDna.visualMood) : undefined,
-              thingsToAvoid: [],
+              visualMood: artistDna?.visualIdentity?.visualMood || artistDna?.visualMood || undefined,
+              thingsToAvoid: Array.isArray(artistDna?.thingsToAvoid) ? artistDna.thingsToAvoid : [],
             },
             releaseContext: linkedRelease
               ? {
@@ -746,6 +1411,9 @@ export function registerCreativeIntelligenceRoutes(
           }).providerPrompt
         : promptCheck.value;
 
+      const publishImmediately = req.body?.publishImmediately === true;
+      const sourceRequestId = String(req.body?.sourceRequestId || "").trim() || null;
+
       const startedAt = new Date().toISOString();
       const run = db.createBrainExecutionRun({
         workspaceId,
@@ -763,7 +1431,7 @@ export function registerCreativeIntelligenceRoutes(
           {
             stage: "context_resolution",
             status: "completed",
-            summary: `Confirmed credit usage on ${effectiveTier} tier (${referenceImages.length} reference image(s)).`,
+            summary: `Admin ${req.user!.email} triggered Cover Art concept generation (${referenceImages.length} ref(s)).`,
             at: startedAt,
           },
         ],
@@ -792,17 +1460,7 @@ export function registerCreativeIntelligenceRoutes(
           failedStage: "asset_execution",
           errorMessage: genFail.error,
           completedAt: new Date().toISOString(),
-          stageLogs: [
-            ...run.stageLogs,
-            {
-              stage: "asset_execution",
-              status: "failed",
-              summary: genFail.error,
-              at: new Date().toISOString(),
-            },
-          ],
         });
-        // Failed calls NEVER deduct quota
         db.recordArtistArtworkUsage({
           workspaceId,
           userId: req.user!.id,
@@ -880,7 +1538,7 @@ export function registerCreativeIntelligenceRoutes(
 
       const updated = db.updateBrainExecutionRun(run.id, {
         status: "completed",
-        currentStage: "review_ready",
+        currentStage: publishImmediately ? "review_ready" : "internal_qc",
         completedAt,
         costMetrics: {
           estimatedInputTokens: Math.ceil(compiledPrompt.length / 4),
@@ -894,23 +1552,28 @@ export function registerCreativeIntelligenceRoutes(
           {
             stage: "asset_execution",
             status: "completed",
-            summary: `Generated ${genResult.width}×${genResult.height} proof and saved privately (${stored.driver}).`,
+            summary: `Generated ${genResult.width}×${genResult.height} proof (${stored.driver}).`,
             at: completedAt,
           },
         ],
         outputArtifact: {
           brief: promptCheck.value,
+          artistBriefNotes: req.body?.artistVisibleSummary ? String(req.body.artistVisibleSummary).slice(0, 400) : promptCheck.value,
           contextDigest: `${artistName} · ${titleCheck.value} · ${aspectRatio}`,
           compositionFamilyId: chosenDirection?.id || "editorial_portrait",
           compositionFamilyName: chosenDirection?.name || "Music Cover Art Brain",
           aspectRatio,
           executionMode: "ai_image_or_copy",
           checklist: [
-            "Inspect private preview for likeness and framing accuracy",
-            "Explicitly approve concept before delivering or applying to release",
+            "Admin QA check for likeness & typography room",
+            "Publish to artist for review and release cover selection",
           ],
           releaseId: linkedRelease?.id || null,
           directionId: chosenDirection?.id || null,
+          sourceRequestId,
+          publishedToArtist: publishImmediately,
+          ...(publishImmediately ? { publishedAt: completedAt, publishedBy: req.user!.email } : {}),
+          internalAdminNotes: notesCheck.value || "",
           privateAsset: {
             storageKey: stored.storageKey,
             objectKey: stored.objectKey || null,
@@ -921,118 +1584,114 @@ export function registerCreativeIntelligenceRoutes(
             sizeBytes: stored.sizeBytes,
             sha256: stored.sha256,
           },
-          approval: { status: "pending_approval" },
+          approval: { status: publishImmediately ? "pending_approval" : "admin_draft" },
         } as any,
       });
 
+      db.createAdminAuditLog({
+        adminUserId: req.user!.id,
+        adminEmail: req.user!.email,
+        adminName: req.user!.fullName,
+        adminRole: req.user!.systemRole || "admin",
+        action: "ADMIN_COVER_ART_CONCEPT_GENERATED",
+        targetType: "workspace",
+        targetId: workspaceId,
+        targetName: ws.name,
+        details: { jobId: run.id, releaseTitle: titleCheck.value, publishImmediately },
+        ipAddress: req.ip || "127.0.0.1",
+        result: "success",
+      });
       await db.flushPersistence();
 
       return res.status(201).json({
         success: true,
-        job: serializeIntelligenceJob(updated),
-        approvalRequired: true,
+        job: serializeIntelligenceJob(updated, { includeAdminFields: true }),
       });
     }
   );
 
-  // 6. Workspace-scoped private asset streaming (strict tenant ownership check via brain_execution_runs)
-  router.get(
-    "/workspaces/:workspaceId/intelligence/assets/:storageKey",
-    requireAuth,
-    requireWorkspaceAccess,
-    requireArtist,
-    async (req: AuthenticatedRequest, res: Response) => {
-      const { workspaceId, storageKey } = req.params;
-      if (!/^[a-zA-Z0-9_-]+\.(png|jpg|webp)$/i.test(storageKey)) {
-        return res.status(400).json({ error: "Invalid asset key." });
-      }
-
-      const ownerRun = db
-        .getBrainExecutionRuns(workspaceId)
-        .find((r) => extractStorageKeyFromRun(r) === storageKey);
-
-      if (!ownerRun) {
-        return res.status(404).json({ error: "Private artwork asset not found in this workspace." });
-      }
-
-      const buffer = await readPrivateArtworkBufferDurable(storageKey);
-      if (!buffer) {
-        return res.status(404).json({ error: "Artwork file is no longer available in storage." });
-      }
-
-      const mimeType =
-        (ownerRun.outputArtifact as any)?.privateAsset?.mimeType ||
-        (storageKey.endsWith(".jpg")
-          ? "image/jpeg"
-          : storageKey.endsWith(".webp")
-          ? "image/webp"
-          : "image/png");
-
-      res.setHeader("Content-Type", mimeType);
-      res.setHeader("Cache-Control", "private, no-store");
-      res.setHeader("X-Content-Type-Options", "nosniff");
-      return res.send(buffer);
-    }
-  );
-
-  // 7. Explicit human approval gate before generated concept/brief is considered approved for delivery
+  // Admin publishes a generated Cover Art brief or proof artwork to the Artist workspace for review/selection
   router.post(
-    "/workspaces/:workspaceId/intelligence/jobs/:jobId/approve",
+    "/admin/ai-intelligence/workspaces/:workspaceId/jobs/:jobId/publish",
     requireAuth,
-    requireWorkspaceAccess,
-    requireArtist,
+    requireAdmin(["super_admin", "admin"]),
     async (req: AuthenticatedRequest, res: Response) => {
       const { workspaceId, jobId } = req.params;
-      if (!canApproveInWorkspace(req.user!, workspaceId)) {
-        return res.status(403).json({
-          error: "Only workspace owners, managers, or editors with approval rights can approve generated work.",
-        });
-      }
-
       const run = db.getBrainExecutionRunById(jobId);
       if (!run || run.workspaceId !== workspaceId) {
         return res.status(404).json({ error: "Intelligence job not found in this workspace." });
       }
       if (run.status !== "completed") {
-        return res.status(400).json({ error: "Only completed jobs can be approved." });
+        return res.status(400).json({ error: "Only completed artwork jobs can be published to the artist." });
       }
 
-      const approvedAt = new Date().toISOString();
-      const note = String(req.body?.note || "").trim().slice(0, 400);
-      const nextArtifact = {
-        ...(run.outputArtifact || {}),
-        approval: {
-          status: "approved",
-          approvedBy: req.user!.email || req.user!.id,
-          approvedAt,
-          note: note || undefined,
-        },
-      } as any;
+      const now = new Date().toISOString();
+      const artifact = (run.outputArtifact || {}) as any;
+      const artistSummary = String(req.body?.artistVisibleNote || artifact.artistBriefNotes || artifact.brief || "").trim().slice(0, 500);
+      const currentApproval = artifact.approval?.status;
 
       const updated = db.updateBrainExecutionRun(run.id, {
-        currentStage: "delivered",
-        outputArtifact: nextArtifact,
+        currentStage: currentApproval === "approved" ? "delivered" : "review_ready",
+        outputArtifact: {
+          ...artifact,
+          artistBriefNotes: artistSummary || artifact.artistBriefNotes || "",
+          publishedToArtist: true,
+          publishedAt: now,
+          publishedBy: req.user!.fullName || req.user!.email || "KeedoHub Admin",
+          approval: {
+            ...(artifact.approval || {}),
+            status: currentApproval === "approved" ? "approved" : "pending_approval",
+          },
+        } as any,
         stageLogs: [
           ...run.stageLogs,
           {
             stage: "review_ready",
             status: "completed",
-            summary: `Approved by ${req.user!.email || req.user!.fullName || req.user!.id}${note ? `: ${note}` : "."}`,
-            at: approvedAt,
+            summary: `Published to artist for review by ${req.user!.email || req.user!.fullName}.`,
+            at: now,
           },
         ],
       });
 
+      db.emitOperationalNotification(workspaceId, {
+        eventType: "clarificationAlerts",
+        fingerprint: `cover_concept_published:${run.id}`,
+        title: "New Cover Artwork Concept Ready",
+        message: `KeedoHub Studio published "${run.title}" for your review in Cover Art Studio.`,
+        category: "studio",
+        severity: "medium",
+        type: "info",
+        actionTab: "creative-department",
+        actionLabel: "Review Cover Concepts",
+        entityType: "brain_execution_run",
+        entityId: run.id,
+        entityTitle: run.title,
+      });
+
+      db.createAdminAuditLog({
+        adminUserId: req.user!.id,
+        adminEmail: req.user!.email,
+        adminName: req.user!.fullName,
+        adminRole: req.user!.systemRole || "admin",
+        action: "ADMIN_PUBLISH_COVER_CONCEPT",
+        targetType: "creative_request",
+        targetId: run.id,
+        targetName: run.title,
+        details: { workspaceId },
+        ipAddress: req.ip || "127.0.0.1",
+        result: "success",
+      });
       await db.flushPersistence();
 
       return res.json({
         success: true,
-        job: serializeIntelligenceJob(updated),
+        job: serializeIntelligenceJob(updated, { includeAdminFields: true }),
       });
     }
   );
 
-  // 8. Admin visibility — AI usage, estimated cost, failures, provider health, and private storage status
+  // 9. Admin visibility — AI usage, estimated cost, failures, provider health, and private storage status
   router.get(
     "/admin/ai-intelligence/overview",
     requireAuth,
@@ -1061,9 +1720,7 @@ export function registerCreativeIntelligenceRoutes(
 
       const allRuns = db
         .getBrainExecutionRuns()
-        .filter(
-          (r) => r.serviceId === COVER_BRIEF_SERVICE_ID || r.serviceId === COVER_CONCEPT_SERVICE_ID
-        );
+        .filter(isCoverIntelligenceRun);
       const recentRuns = allRuns.slice(0, 30);
       const briefCostUsd = allRuns
         .filter((r) => r.serviceId === COVER_BRIEF_SERVICE_ID && r.status === "completed")
@@ -1091,6 +1748,7 @@ export function registerCreativeIntelligenceRoutes(
           serviceId: r.serviceId,
           title: r.title,
           status: r.status,
+          publishedToArtist: Boolean((r.outputArtifact as any)?.publishedToArtist),
           errorMessage: r.errorMessage || null,
           modelUsed: r.costMetrics?.modelUsed || null,
           estimatedCostUsd: r.costMetrics?.estimatedCostUsd || 0,
@@ -1101,7 +1759,7 @@ export function registerCreativeIntelligenceRoutes(
     }
   );
 
-  // 9. Admin provider health summary (safe, never leaks secrets)
+  // 10. Admin provider health summary (safe, never leaks secrets)
   router.get(
     "/admin/ai-intelligence/health",
     requireAuth,

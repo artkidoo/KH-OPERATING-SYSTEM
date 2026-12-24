@@ -151,6 +151,18 @@ async function signupArtist(email: string, name: string) {
   };
 }
 
+async function loginAdmin() {
+  const res = await apiFetch("/api/auth/login", {
+    method: "POST",
+    body: {
+      email: process.env.ADMIN_BOOTSTRAP_EMAIL,
+      password: process.env.ADMIN_BOOTSTRAP_PASSWORD,
+    },
+  });
+  assert.equal(res.status, 200, `Admin login failed: ${res.text}`);
+  return res.json.token as string;
+}
+
 describe("KEEDOHUB — VISUAL IDENTITY CREATIVE BRAIN & MANDATORY RELEASE ASSET GATE", () => {
   before(async () => {
     const persistenceMod = await import("../server/db/persistence");
@@ -178,8 +190,9 @@ describe("KEEDOHUB — VISUAL IDENTITY CREATIVE BRAIN & MANDATORY RELEASE ASSET 
     await resetTestDatabase();
   });
 
-  it("1. Creative Brain Visual Identity generates grounded proposals, preserves prior approved spec until explicit approval, and feeds Creative Memory & Releases", async () => {
+  it("1. Admin Creative Identity generates grounded proposals, preserves prior approved spec until artist approval, strips internal notes, and feeds Creative Memory & Releases", async () => {
     const { token, workspace } = await signupArtist("ziko-visual@keedohub.test", "Ziko Lomoyen");
+    const adminToken = await loginAdmin();
 
     // Seed Artist DNA essentials
     const dnaSave = await apiFetch(`/api/workspaces/${workspace.id}/artist-dna`, {
@@ -189,33 +202,51 @@ describe("KEEDOHUB — VISUAL IDENTITY CREATIVE BRAIN & MANDATORY RELEASE ASSET 
         stageName: "Ziko Lomoyen",
         primaryGenre: "Afro-Fusion",
         secondaryGenres: ["Alté", "Soul"],
-        soundDescription: "Warm analog percussion layered with nocturnal falsetto hooks.",
         bio: "Lagos-born vocalist fusing nocturnal West African percussion with architectural soul.",
+        location: "Lagos, Nigeria",
+        pressPhotoUrl: VALID_PNG_DATA_URL,
         thingsToAvoid: ["Neon cartoon mascot art"],
       },
     });
     assert.equal(dnaSave.status, 200, dnaSave.text);
 
-    // Generate Visual Identity proposal #1
-    const gen1 = await apiFetch(`/api/workspaces/${workspace.id}/artist-dna/visual-identity/generate`, {
+    // Artist direct visual identity generation is forbidden
+    const directBlock = await apiFetch(`/api/workspaces/${workspace.id}/artist-dna/visual-identity/generate`, {
       method: "POST",
       token,
+      body: { references: ["Obsidian vinyl sleeves"] },
+    });
+    assert.equal(directBlock.status, 403);
+    assert.equal(directBlock.json.code, "ADMIN_ONLY_CREATIVE_PRODUCTION");
+
+    // Admin generates internal Creative Identity proposal #1
+    const gen1 = await apiFetch(`/api/admin/workspaces/${workspace.id}/creative-identity/generate`, {
+      method: "POST",
+      token: adminToken,
       body: {
         references: ["Fela shrine bronze", "Obsidian vinyl sleeves"],
         evolutionNotes: "Architectural shadows with crimson brass highlights",
+        internalAdminNotes: "INTERNAL_ADMIN_ONLY_CURATION",
       },
     });
     assert.equal(gen1.status, 200, gen1.text);
-    assert.equal(gen1.json.visualIdentity.status, "proposed");
-    assert.ok(gen1.json.visualIdentity.directionName);
-    assert.ok(gen1.json.visualIdentity.colorPalette?.primary);
-    assert.ok(gen1.json.visualIdentity.typographyDirection?.headingFont);
-    assert.ok(Array.isArray(gen1.json.visualIdentity.groundedSignalsUsed));
+    assert.equal(gen1.json.artistDNA.creativeIdentityStatus, "draft_internal");
+    const draftSpec = gen1.json.visualIdentity;
+    assert.ok(draftSpec.directionName);
+    assert.ok(draftSpec.colorPalette?.primary);
+    assert.ok(draftSpec.typographyDirection?.headingFont);
+    assert.ok(Array.isArray(draftSpec.groundedSignalsUsed));
     assert.equal(gen1.json.previousApprovedPreserved, false);
 
-    // Approve customized Visual Identity #1
+    // Internal notes & unpublished draft never appear in artist GET
+    const prePubCheck = await apiFetch(`/api/workspaces/${workspace.id}/artist-dna`, { token });
+    assert.equal(prePubCheck.status, 200);
+    assert.equal(JSON.stringify(prePubCheck.json).includes("INTERNAL_ADMIN_ONLY_CURATION"), false);
+    assert.equal(prePubCheck.json.artistDNA.creativeIdentityInternal, undefined);
+
+    // Admin publishes customized Creative Identity #1 for artist approval
     const customSpec = {
-      ...gen1.json.visualIdentity,
+      ...draftSpec,
       directionName: "Nocturne Obsidian",
       colorPalette: {
         primary: "#FF1E1E",
@@ -225,10 +256,23 @@ describe("KEEDOHUB — VISUAL IDENTITY CREATIVE BRAIN & MANDATORY RELEASE ASSET 
         ink: "#FFFFFF",
       },
     };
-    const app1 = await apiFetch(`/api/workspaces/${workspace.id}/artist-dna/visual-identity/approve`, {
+    const pub1 = await apiFetch(`/api/admin/workspaces/${workspace.id}/creative-identity/publish`, {
+      method: "POST",
+      token: adminToken,
+      body: {
+        visualIdentity: customSpec,
+        artistSummaryNote: "Custom Nocturne Obsidian visual identity prepared for Ziko.",
+        internalAdminNotes: "INTERNAL_ADMIN_ONLY_CURATION",
+      },
+    });
+    assert.equal(pub1.status, 200, pub1.text);
+    assert.equal(pub1.json.artistDNA.creativeIdentityStatus, "pending_artist_approval");
+
+    // Artist approves published Creative Identity
+    const app1 = await apiFetch(`/api/workspaces/${workspace.id}/artist-dna/creative-identity/respond`, {
       method: "POST",
       token,
-      body: { visualIdentity: customSpec },
+      body: { action: "approve", note: "Approved Nocturne Obsidian." },
     });
     assert.equal(app1.status, 200, app1.text);
     assert.equal(app1.json.visualIdentity.status, "approved");
@@ -242,23 +286,23 @@ describe("KEEDOHUB — VISUAL IDENTITY CREATIVE BRAIN & MANDATORY RELEASE ASSET 
     assert.ok(visualMemItems.length >= 1, "Visual memory item should be recorded");
     assert.ok((mem.brandColors || []).some((c) => c.hex === "#FF1E1E"));
 
-    // Generate proposal #2 — MUST NOT overwrite approved #1 in stored Artist DNA!
-    const gen2 = await apiFetch(`/api/workspaces/${workspace.id}/artist-dna/visual-identity/generate`, {
+    // Admin generates internal proposal #2 — MUST NOT overwrite approved #1 in stored Artist DNA!
+    const gen2 = await apiFetch(`/api/admin/workspaces/${workspace.id}/creative-identity/generate`, {
       method: "POST",
-      token,
+      token: adminToken,
       body: {
         seedOffset: 1,
         evolutionNotes: "Daylight brutalist limestone textures",
       },
     });
     assert.equal(gen2.status, 200, gen2.text);
-    assert.equal(gen2.json.visualIdentity.status, "proposed");
     assert.equal(gen2.json.previousApprovedPreserved, true);
 
     const dnaCheck = await apiFetch(`/api/workspaces/${workspace.id}/artist-dna`, { token });
     assert.equal(dnaCheck.status, 200);
     assert.equal(dnaCheck.json.artistDNA.visualIdentity.status, "approved");
     assert.equal(dnaCheck.json.artistDNA.visualIdentity.directionName, "Nocturne Obsidian");
+    assert.equal(JSON.stringify(dnaCheck.json).includes("INTERNAL_ADMIN_ONLY_CURATION"), false);
   });
 
   it("2. Atomic create-with-assets rejects missing audio, missing cover, and SVG covers with zero partial DB releases, then succeeds atomically with valid PNG + WAV", async () => {
@@ -346,27 +390,28 @@ describe("KEEDOHUB — VISUAL IDENTITY CREATIVE BRAIN & MANDATORY RELEASE ASSET 
     assert.equal(db.getReleases(workspace.id).length, 1);
   });
 
-  it("3. Structural UI invariants enforce rebuilt 6-section Artist DNA, mandatory release creation, 2-column Evergreen mobile grid, and 100% preloader", () => {
+  it("3. Structural UI invariants enforce Simplified Artist DNA, Admin-only visual identity controls, mandatory release creation, 2-column Evergreen mobile grid, and 100% preloader", () => {
     const read = (rel: string) => fs.readFileSync(path.resolve(process.cwd(), rel), "utf8");
 
     const dnaSrc = read("src/components/workspace/ArtistProfileView.tsx");
     for (const heading of [
-      "1. Artist Profile",
-      "2. Sound & Genre",
-      "3. Artist Story",
-      "4. Visual Identity",
-      "5. Public Links",
-      "6. Career Goals",
+      "1. Artist Essentials &amp; Profile Photograph",
+      "2. Music Genre &amp; Sound",
+      "3. Artist Biography",
+      "4. Streaming &amp; Social Links",
+      "5. Creative Identity (Crafted by KeedoHub Studio)",
     ]) {
       assert.ok(dnaSrc.includes(heading), `Artist DNA missing section: ${heading}`);
     }
     assert.equal(dnaSrc.includes("VISUAL_VIBE_PRESETS"), false);
     assert.equal(dnaSrc.includes("TYPOGRAPHY_MOOD_OPTIONS"), false);
     assert.equal(dnaSrc.includes("2. Creative & Release Direction"), false);
+    assert.equal(dnaSrc.includes("generateVisualIdentity"), false);
+    assert.equal(dnaSrc.includes("audienceDemographics"), false);
     assert.ok(dnaSrc.includes("Public Artist Showcase"));
     assert.ok(dnaSrc.includes("GenreSelector"));
-    assert.ok(dnaSrc.includes("generateVisualIdentity"));
-    assert.ok(dnaSrc.includes("approveVisualIdentity"));
+    assert.ok(dnaSrc.includes("respondCreativeIdentity"));
+    assert.ok(dnaSrc.includes("submitCorrectionRequest"));
 
     const releasesSrc = read("src/components/workspace/ReleasesView.tsx");
     assert.ok(releasesSrc.includes("createWithAssets"));
