@@ -228,6 +228,8 @@ import {
   buildPromoPackZipArchive,
   readPromoPackContactSheetBuffer,
   readPromoPackPostPngBuffer,
+  attachSequentialProgressionToPackage,
+  computeSequentialDeliverableProgression,
 } from "./domain/releaseCampaignEngine.js";
 import {
   VALID_AUDIO_SECTIONS,
@@ -5652,10 +5654,10 @@ function projectReleaseCampaignPackage(release: any, userId?: string) {
     (!Array.isArray(sanitized.deliverables) || sanitized.deliverables.length === 0) &&
     Array.isArray((release.campaignPackage as any)?.deliverables) &&
     (release.campaignPackage as any).deliverables.length > 0
-      ? {
+      ? attachSequentialProgressionToPackage({
           ...sanitized,
           deliverables: (release.campaignPackage as any).deliverables,
-        }
+        })
       : sanitized;
   return projectCampaignPackageForAccess(baseForProjection, {
     unlocked: access.unlocked,
@@ -5694,10 +5696,10 @@ apiRouter.get(
       (!Array.isArray(sanitized.deliverables) || sanitized.deliverables.length === 0) &&
       Array.isArray((release.campaignPackage as any)?.deliverables) &&
       (release.campaignPackage as any).deliverables.length > 0
-        ? {
+        ? attachSequentialProgressionToPackage({
             ...sanitized,
             deliverables: (release.campaignPackage as any).deliverables,
-          }
+          })
         : sanitized;
     const projected = projectCampaignPackageForAccess(baseForProjection, {
       unlocked: access.unlocked,
@@ -5810,7 +5812,12 @@ apiRouter.post(
           : updated,
       });
     } catch (err: any) {
-      return res.status(err?.statusCode || 400).json({ error: err?.message || "Failed to update campaign progress" });
+      return res.status(err?.statusCode || 400).json({
+        error: err?.message || "Failed to update campaign progress",
+        ...(err?.code ? { code: err.code } : {}),
+        ...(err?.prerequisiteDeliverableKey ? { prerequisiteDeliverableKey: err.prerequisiteDeliverableKey } : {}),
+        ...(err?.prerequisiteDeliverableTitle ? { prerequisiteDeliverableTitle: err.prerequisiteDeliverableTitle } : {}),
+      });
     }
   }
 );
@@ -5862,15 +5869,21 @@ apiRouter.get(
       }
       const pkg = release.campaignPackage as any;
       const allDeliverables: any[] = Array.isArray(pkg.deliverables) ? pkg.deliverables : [];
-      const unlockedDeliverables =
+      const approvedDeliverables =
         pkg.status === "delivered" || access.unlocked
           ? allDeliverables
           : allDeliverables.filter((d) => d.approvalStatus === "approved");
-      if (unlockedDeliverables.length === 0) {
+      if (approvedDeliverables.length === 0) {
         return res.status(409).json({
           error: "Campaign kit ZIP export becomes available after Founder approval and delivery.",
         });
       }
+
+      // Enforce sequential progression: export only currently unlocked or already-posted deliverables.
+      const progression = computeSequentialDeliverableProgression(approvedDeliverables);
+      const unlockedDeliverables = approvedDeliverables.filter(
+        (d) => progression.byKey.get(d.key)?.sequenceUnlocked
+      );
 
       const stageFilter = typeof req.query.stage === "string" ? req.query.stage.trim().toLowerCase() : "all";
       const filtered = unlockedDeliverables.filter((d) => {
@@ -5892,7 +5905,15 @@ apiRouter.get(
         return true;
       });
       if (filtered.length === 0) {
-        return res.status(404).json({ error: "No campaign deliverables match the selected stage." });
+        const prereq = progression.summary.currentDeliverableTitle;
+        return res.status(409).json({
+          error: prereq
+            ? `No unlocked deliverables in this stage yet. Complete and mark "${prereq}" as posted to unlock the next step.`
+            : "No campaign deliverables match the selected stage.",
+          code: "SEQUENTIAL_UNLOCK_LOCKED",
+          prerequisiteDeliverableKey: progression.summary.currentDeliverableKey,
+          prerequisiteDeliverableTitle: prereq,
+        });
       }
 
       const variantRatio =
@@ -5959,6 +5980,23 @@ apiRouter.get(
       access.reason !== "demo_sandbox"
     ) {
       return res.status(409).json({ error: "Campaign kit deliverables become downloadable after Founder approval and delivery." });
+    }
+
+    // Enforce sequential campaign progression before exporting locked future deliverables.
+    const eligibleForSequence =
+      pkg.status === "delivered" || access.unlocked
+        ? Array.isArray(pkg.deliverables) ? pkg.deliverables : []
+        : (Array.isArray(pkg.deliverables) ? pkg.deliverables : []).filter((d: any) => d.approvalStatus === "approved");
+    const seqProgression = computeSequentialDeliverableProgression(eligibleForSequence);
+    const seqMeta = seqProgression.byKey.get(deliverableKey);
+    if (seqMeta && !seqMeta.sequenceUnlocked) {
+      const prereqTitle = seqMeta.prerequisiteDeliverableTitle || "the previous campaign step";
+      return res.status(409).json({
+        error: `Complete and mark "${prereqTitle}" as posted before exporting "${deliverable.title}".`,
+        code: "SEQUENTIAL_UNLOCK_LOCKED",
+        prerequisiteDeliverableKey: seqMeta.prerequisiteDeliverableKey,
+        prerequisiteDeliverableTitle: seqMeta.prerequisiteDeliverableTitle,
+      });
     }
 
     const safeFilePrefix = `${release.id}_${deliverable.key}`.replace(/[^a-zA-Z0-9_-]/g, "_");

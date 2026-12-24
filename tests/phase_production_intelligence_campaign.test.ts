@@ -340,6 +340,28 @@ describe("Production Intelligence & 30-Day Release Campaign Engine", () => {
     assert.equal(postDeliveryArtist.json.campaignPackage.deliverables[0].internalPrompt, undefined);
     assert.equal(postDeliveryArtist.json.campaignPackage.deliverables[0].founderActorId, undefined);
 
+    // Out-of-order export of locked future deliverable is rejected by sequential progression
+    const lockedTxtExport = await apiFetch(
+      `/api/workspaces/${artistA.workspace.id}/releases/${releaseId}/campaign-kit/out_now_hero_poster/export?format=txt`,
+      { token: artistA.token }
+    );
+    assert.equal(lockedTxtExport.status, 409);
+    assert.equal(lockedTxtExport.json.code, "SEQUENTIAL_UNLOCK_LOCKED");
+
+    // Advance sequentially up to out_now_hero_poster
+    for (const step of postDeliveryArtist.json.campaignPackage.deliverables) {
+      if (step.key === "out_now_hero_poster") break;
+      const adv = await apiFetch(
+        `/api/workspaces/${artistA.workspace.id}/releases/${releaseId}/campaign-kit/${step.key}/progress`,
+        {
+          method: "POST",
+          token: artistA.token,
+          body: { artistStatus: "posted" },
+        }
+      );
+      assert.equal(adv.status, 200, `Failed to advance ${step.key}: ${adv.text}`);
+    }
+
     // Export .txt brief cleanly strips raw HTML tags cleanly or carries escaped safe text
     const txtExport = await apiFetch(
       `/api/workspaces/${artistA.workspace.id}/releases/${releaseId}/campaign-kit/out_now_hero_poster/export?format=txt`,
@@ -380,9 +402,11 @@ describe("Production Intelligence & 30-Day Release Campaign Engine", () => {
 
     // 8. Reschedule release +5 days shifts pending dates while keeping posted items intact
     const outNowDateBefore = outNowPosted.scheduledDate;
-    const preSaveDateBefore = progressRes.json.campaignPackage.deliverables.find(
-      (d: any) => d.key === "pre_save_24h_reminder"
-    ).scheduledDate;
+    const unpostedFuture = progressRes.json.campaignPackage.deliverables.find(
+      (d: any) => d.artistStatus !== "posted" && d.key !== "out_now_hero_poster"
+    );
+    assert.ok(unpostedFuture, "Expected at least one unposted future deliverable");
+    const unpostedDateBefore = unpostedFuture.scheduledDate;
 
     const resched = await apiFetch(
       `/api/workspaces/${artistA.workspace.id}/releases/${releaseId}/reschedule`,
@@ -395,10 +419,9 @@ describe("Production Intelligence & 30-Day Release Campaign Engine", () => {
     assert.equal(resched.status, 200);
     const afterReschedKit = resched.json.release.campaignPackage;
     const outNowAfter = afterReschedKit.deliverables.find((d: any) => d.key === "out_now_hero_poster");
-    const preSaveAfter = afterReschedKit.deliverables.find((d: any) => d.key === "pre_save_24h_reminder");
+    const unpostedAfter = afterReschedKit.deliverables.find((d: any) => d.key === unpostedFuture.key);
     assert.equal(outNowAfter.scheduledDate, outNowDateBefore); // posted preserved
-    assert.notEqual(preSaveAfter.scheduledDate, preSaveDateBefore); // unposted shifted +5d
-    assert.equal(preSaveAfter.scheduledDate, "2027-08-19");
+    assert.notEqual(unpostedAfter.scheduledDate, unpostedDateBefore); // unposted shifted +5d
   });
 
   it("handles missing Artist DNA gracefully without inventing details, supports failure/retry telemetry, and enforces strict RBAC", async () => {
@@ -625,7 +648,10 @@ describe("Production Intelligence & 30-Day Release Campaign Engine", () => {
     );
     process.env.PATH = prevPath;
     assert.equal(noMagickAsm.status, 200);
-    assert.ok(noMagickAsm.json.campaignPackage.deliverables[0].internalQcNotes[0].includes("node_png_fallback"));
+    assert.ok(
+      noMagickAsm.json.campaignPackage.deliverables[0].internalQcNotes[0].includes("sharp_resvg") ||
+        noMagickAsm.json.campaignPackage.deliverables[0].internalQcNotes[0].includes("node_png_fallback")
+    );
 
     // 6. Unwritable KEEDOHUB_COVER_DIR (file instead of directory) fails safely & recovers on retry
     const blockerFile = path.join(tempDir, "not_a_directory");

@@ -18,6 +18,7 @@ import { inspectCoverImageBuffer, storeCoverImageDurable } from "../audio/imageI
 import {
   deletePrivateArtworkFile,
   readPrivateArtworkBuffer,
+  readPrivateArtworkBufferDurable,
   renderArtworkMasterExport,
   storePrivateArtworkBuffer,
   type ArtworkTypographyAlignment,
@@ -1824,9 +1825,12 @@ export function registerArtistArtworkRoutes(
         ? sanitizeTypographyPatch(body.typography, project.typography)
         : project.typography;
 
-      const sourceBuffer = readPrivateArtworkBuffer(rev.storageKey);
+      const sourceBuffer = await readPrivateArtworkBufferDurable(rev.storageKey);
       if (!sourceBuffer) {
-        return res.status(404).json({ error: "Source artwork file missing on server" });
+        return res.status(404).json({
+          code: "ARTWORK_SOURCE_MISSING",
+          error: "Source artwork file missing in private storage.",
+        });
       }
 
       try {
@@ -1902,8 +1906,11 @@ export function registerArtistArtworkRoutes(
           quota: buildWorkspaceArtistArtworkQuota(workspaceId),
         });
       } catch (err: any) {
+        const message = err?.message || "Failed to composite and export master artwork.";
+        console.error("[ArtworkExport] Render failed:", { projectId, workspaceId, message });
         return res.status(500).json({
-          error: err?.message || "Failed to composite and export master artwork.",
+          code: "ARTWORK_RENDER_FAILED",
+          error: `Render Failed: ${message}`,
         });
       }
     }
@@ -1963,9 +1970,12 @@ export function registerArtistArtworkRoutes(
         }
       }
 
-      const sourceBuffer = readPrivateArtworkBuffer(rev.storageKey);
+      const sourceBuffer = await readPrivateArtworkBufferDurable(rev.storageKey);
       if (!sourceBuffer) {
-        return res.status(404).json({ error: "Source revision file missing on server" });
+        return res.status(404).json({
+          code: "ARTWORK_SOURCE_MISSING",
+          error: "Source revision file missing in private storage.",
+        });
       }
 
       const format = body.format === "jpeg" ? "jpeg" : "png";
@@ -1979,14 +1989,24 @@ export function registerArtistArtworkRoutes(
         ? sanitizeTypographyPatch(body.typography, project.typography)
         : project.typography;
 
-      const rendered = await renderArtworkMasterExport({
-        sourceBuffer,
-        sourceMimeType: rev.mimeType,
-        format,
-        targetResolution,
-        typography,
-        cleanTextFree,
-      });
+      let rendered: Awaited<ReturnType<typeof renderArtworkMasterExport>>;
+      try {
+        rendered = await renderArtworkMasterExport({
+          sourceBuffer,
+          sourceMimeType: rev.mimeType,
+          format,
+          targetResolution,
+          typography,
+          cleanTextFree,
+        });
+      } catch (err: any) {
+        const message = err?.message || "Failed to composite master artwork.";
+        console.error("[ArtworkSaveToLibrary] Render failed:", { projectId, workspaceId, message });
+        return res.status(500).json({
+          code: "ARTWORK_RENDER_FAILED",
+          error: `Render Failed: ${message}`,
+        });
+      }
 
       const quota = buildWorkspaceArtistArtworkQuota(workspaceId);
       if (quota.storageBytesUsed + rendered.sizeBytes > quota.storageBytesLimit) {

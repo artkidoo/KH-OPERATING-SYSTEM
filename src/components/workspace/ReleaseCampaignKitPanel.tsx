@@ -902,7 +902,22 @@ export function ReleaseCampaignKitPanel({
         artistStatus,
       });
       setPkg(res.campaignPackage);
-      onNotify(`Marked campaign step as ${artistStatus.replace(/_/g, " ")}.`, "success");
+      setPreviewItem((prev) => {
+        if (!prev || prev.key !== key) return prev;
+        const refreshed = res.campaignPackage?.deliverables?.find((d) => d.key === key);
+        return refreshed || prev;
+      });
+      if (artistStatus === "posted") {
+        const nextTitle = res.campaignPackage?.sequentialProgress?.currentDeliverableTitle;
+        onNotify(
+          nextTitle
+            ? `Marked posted. Next step unlocked: ${nextTitle}.`
+            : "Marked posted. All campaign steps completed!",
+          "success"
+        );
+      } else {
+        onNotify(`Updated step status to ${artistStatus.replace(/_/g, " ")}.`, "success");
+      }
       await onUpdated?.();
     } catch (err: any) {
       onNotify(err?.message || "Failed to update progress", "error");
@@ -1058,6 +1073,9 @@ export function ReleaseCampaignKitPanel({
       (d) => d.artistStatus !== "posted" && matchesStage(d, stageFilter)
     );
     return filtered.sort((a, b) => {
+      const aSeq = typeof a.sequenceIndex === "number" ? a.sequenceIndex : 9999;
+      const bSeq = typeof b.sequenceIndex === "number" ? b.sequenceIndex : 9999;
+      if (aSeq !== bSeq) return aSeq - bSeq;
       const rankDiff = getPriorityRank(a, stageFilter) - getPriorityRank(b, stageFilter);
       if (rankDiff !== 0) return rankDiff;
       const keyDiff = String(a?.key || "").localeCompare(String(b?.key || ""));
@@ -1426,6 +1444,10 @@ export function ReleaseCampaignKitPanel({
   const fullPackageTotal = pkg.qcSummary?.totalDeliverables || totalCount;
   const lockedList = pkg.lockedDeliverables || [];
   const pct = totalCount > 0 ? Math.round((postedCount / totalCount) * 100) : 0;
+  const seqSummary = pkg.sequentialProgress;
+  const hasUnlockedInStage =
+    activeDeliverables.some((d) => d.sequenceState !== "locked") ||
+    postedDeliverables.some((d) => matchesStage(d, stageFilter));
 
   return (
     <div className="bento-card p-3.5 sm:p-5 space-y-4 sm:space-y-5">
@@ -1496,11 +1518,51 @@ export function ReleaseCampaignKitPanel({
               30-Day Campaign &amp; Schedule
             </h4>
             <p className="text-[11px] text-[var(--bento-muted)]">
-              {totalCount - postedCount} ready to publish · {postedCount} posted across pre-release, launch day &amp; post-release. Permanent artist content templates now live in Creative Dept → Artist Content Studio.
+              {totalCount - postedCount} remaining · {postedCount} posted across pre-release, launch day &amp; post-release. Permanent artist content templates live in Creative Dept → Artist Content Studio.
             </p>
           </div>
         </div>
       </div>
+
+      {/* Sequential Rollout Progression (Separate from Campaign Activation) */}
+      {seqSummary && seqSummary.total > 0 && (
+        <div
+          className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3.5 space-y-2.5"
+          aria-label="Sequential campaign progression"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="space-y-0.5 min-w-0">
+              <p className="font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-[var(--accent-pill-text)]">
+                {seqSummary.completedAll
+                  ? "Sequence Complete"
+                  : `Step ${seqSummary.currentStepIndex ?? 1} of ${seqSummary.total} Unlocked`}
+              </p>
+              <p className="text-xs font-bold text-[var(--bento-text)] truncate">
+                {seqSummary.completedAll
+                  ? `All ${seqSummary.total} campaign deliverables marked posted`
+                  : `Current step: ${seqSummary.currentDeliverableTitle || "Next deliverable"}`}
+              </p>
+            </div>
+            <div className="flex items-center gap-3 text-[11px] font-mono tabular-nums shrink-0">
+              <span className="text-emerald-400 font-bold">{seqSummary.postedCount} Posted</span>
+              <span className="text-[var(--accent-pill-text)] font-bold">{seqSummary.unlockedCount} Open</span>
+              <span className="text-[var(--bento-muted)] flex items-center gap-1">
+                <Lock className="w-3 h-3" />
+                {seqSummary.lockedCount} Locked
+              </span>
+            </div>
+          </div>
+          <div className="h-1.5 w-full rounded-full bg-[var(--bento-elevated)] overflow-hidden">
+            <div
+              className="h-full bg-emerald-500 transition-all duration-300"
+              style={{ width: `${Math.round((seqSummary.postedCount / seqSummary.total) * 100)}%` }}
+            />
+          </div>
+          <p className="text-[11px] text-[var(--bento-muted)]">
+            Campaign activation unlocks your kit; deliverables progress sequentially. Publish on your platform and select <strong className="text-[var(--bento-text)]">Mark Posted</strong> to unlock the next step.
+          </p>
+        </div>
+      )}
 
       <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
         <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Campaign rollout stages">
@@ -1557,17 +1619,21 @@ export function ReleaseCampaignKitPanel({
             </button>
             <button
               type="button"
-              disabled={exportingZip || activeDeliverables.length === 0}
+              disabled={exportingZip || !hasUnlockedInStage}
               onClick={() => void handleDownloadZip()}
-              title="Download this stage in 1:1 (1080×1080), 4:5, and 9:16 with briefs as a ZIP pack"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-2.5 py-1 text-[11px] font-bold text-[var(--bento-text)] hover:border-[var(--accent-color)] cursor-pointer disabled:opacity-50 whitespace-nowrap"
+              title={
+                hasUnlockedInStage
+                  ? "Download unlocked deliverables in this stage as a ZIP pack"
+                  : "Complete the previous step to unlock deliverables in this stage"
+              }
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-2.5 py-1 text-[11px] font-bold text-[var(--bento-text)] hover:border-[var(--accent-color)] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
             >
               {exportingZip ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--accent-color)]" />
               ) : (
                 <Archive className="w-3.5 h-3.5 text-[var(--accent-color)]" />
               )}
-              <span>{exportingZip ? "Building ZIP…" : "Export Stage ZIP"}</span>
+              <span>{exportingZip ? "Building ZIP…" : "Export Unlocked ZIP"}</span>
             </button>
           </div>
         </div>
@@ -1613,30 +1679,50 @@ export function ReleaseCampaignKitPanel({
                     : isMotionAsset
                     ? `Motion Loop · ${d.storyboard?.durationSeconds || d.videoDurationSeconds || 8}s · ${primaryVar?.aspectRatio || "9:16"}`
                     : `${primaryVar?.width || d.primaryDimensions?.width || 1080}×${primaryVar?.height || d.primaryDimensions?.height || 1080} · ${primaryVar?.aspectRatio || "1:1"}`;
+                const isSeqLocked = d.sequenceState === "locked";
+                const isSeqUnlocked = d.sequenceState === "unlocked";
+                const stepNum = typeof d.sequenceIndex === "number" ? d.sequenceIndex : idx + 1;
                 const statusText =
                   d.artistStatus === "posted"
                     ? "Posted"
+                    : isSeqLocked
+                    ? "Locked"
                     : d.artistStatus === "in_progress"
                     ? "In Progress"
-                    : "To Do";
+                    : "Unlocked";
                 const statusTextClass =
                   d.artistStatus === "posted"
                     ? "text-emerald-400"
+                    : isSeqLocked
+                    ? "text-[var(--bento-subtle)]"
                     : d.artistStatus === "in_progress"
                     ? "text-amber-400"
-                    : "text-[var(--bento-muted)]";
+                    : "text-[var(--accent-pill-text)]";
 
                 return (
                   <article
                     key={d.key}
-                    className="group h-full rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-bg)] hover:border-[var(--accent-border)] transition-colors p-2 sm:p-3.5 flex flex-col justify-between gap-2 sm:gap-2.5 min-w-0"
+                    className={`group h-full rounded-2xl border p-2 sm:p-3.5 flex flex-col justify-between gap-2 sm:gap-2.5 min-w-0 transition-colors ${
+                      isSeqLocked
+                        ? "border-[var(--bento-border)] bg-[var(--bento-bg)]/60 opacity-75"
+                        : isSeqUnlocked
+                        ? "border-[var(--accent-border)] bg-[var(--bento-bg)] ring-1 ring-[var(--accent-color)]/20"
+                        : "border-[var(--bento-border)] bg-[var(--bento-bg)] hover:border-[var(--accent-border)]"
+                    }`}
                   >
                     <div className="space-y-2 min-w-0">
                       <button
                         type="button"
                         onClick={() => setPreviewItem(d)}
-                        className="relative w-full aspect-square rounded-xl border border-[var(--bento-border)] bg-[#141418] overflow-hidden cursor-pointer block"
-                        title={`Preview ${d.title}`}
+                        disabled={isSeqLocked}
+                        className={`relative w-full aspect-square rounded-xl border border-[var(--bento-border)] bg-[#141418] overflow-hidden block ${
+                          isSeqLocked ? "cursor-not-allowed" : "cursor-pointer"
+                        }`}
+                        title={
+                          isSeqLocked
+                            ? `Locked — complete "${d.prerequisiteDeliverableTitle || "previous step"}" first`
+                            : `Preview ${d.title}`
+                        }
                       >
                         <CampaignAssetImage
                           key={d.visualPreviewUrl || d.key}
@@ -1644,10 +1730,27 @@ export function ReleaseCampaignKitPanel({
                           alt={d.title}
                           fallbackLabel="Preview refreshing"
                           className={`w-full h-full object-contain transition-transform duration-700 ${
-                            isMotionAsset ? "group-hover:scale-105" : ""
+                            isSeqLocked
+                              ? "grayscale opacity-45"
+                              : isMotionAsset
+                              ? "group-hover:scale-105"
+                              : ""
                           }`}
                         />
-                        {isMotionAsset && (
+                        {isSeqLocked && (
+                          <div
+                            aria-hidden="true"
+                            className="absolute inset-0 bg-black/55 flex flex-col items-center justify-center gap-1 p-2 text-center"
+                          >
+                            <span className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-white/20 bg-black/75 text-zinc-200">
+                              <Lock className="w-4 h-4" />
+                            </span>
+                            <span className="font-mono text-[9px] font-bold uppercase tracking-wider text-zinc-200">
+                              Step {stepNum} Locked
+                            </span>
+                          </div>
+                        )}
+                        {!isSeqLocked && isMotionAsset && (
                           <>
                             <span
                               aria-hidden="true"
@@ -1673,15 +1776,16 @@ export function ReleaseCampaignKitPanel({
                         <div className="flex items-center justify-between gap-1 font-mono text-[9px] sm:text-[10px] uppercase tracking-[0.04em]">
                           <span className="text-[var(--accent-pill-text)] font-bold tabular-nums truncate">
                             {hideAfterReleaseDate ? (
-                              <span>P{idx + 1} · {d.offsetLabel}</span>
+                              <span>Step {stepNum} · {d.offsetLabel}</span>
                             ) : (
                               <>
-                                <span className="sm:hidden">P{idx + 1} · {d.offsetLabel || "Scheduled"}{d.scheduledDate ? ` · ${String(d.scheduledDate).slice(5)}` : ""}</span>
-                                <span className="hidden sm:inline">P{idx + 1} · {d.offsetLabel || "Scheduled"}{d.scheduledDate ? ` · ${d.scheduledDate}` : ""}</span>
+                                <span className="sm:hidden">Step {stepNum} · {d.offsetLabel || "Scheduled"}{d.scheduledDate ? ` · ${String(d.scheduledDate).slice(5)}` : ""}</span>
+                                <span className="hidden sm:inline">Step {stepNum} · {d.offsetLabel || "Scheduled"}{d.scheduledDate ? ` · ${d.scheduledDate}` : ""}</span>
                               </>
                             )}
                           </span>
-                          <span className={`font-bold whitespace-nowrap shrink-0 ${statusTextClass}`}>
+                          <span className={`font-bold whitespace-nowrap shrink-0 inline-flex items-center gap-0.5 ${statusTextClass}`}>
+                            {isSeqLocked && <Lock className="w-2.5 h-2.5" />}
                             {statusText}
                           </span>
                         </div>
@@ -1690,20 +1794,55 @@ export function ReleaseCampaignKitPanel({
                           {d.title}
                         </h4>
 
-                        <p className="text-[10px] sm:text-[11px] font-mono text-[var(--bento-muted)] truncate">
-                          {platformLabel} · {formatLabel}
-                        </p>
+                        {isSeqLocked ? (
+                          <p className="text-[10px] sm:text-[11px] text-[var(--bento-muted)] line-clamp-1">
+                            Unlocks after: {d.prerequisiteDeliverableTitle || "previous step"}
+                          </p>
+                        ) : (
+                          <p className="text-[10px] sm:text-[11px] font-mono text-[var(--bento-muted)] truncate">
+                            {platformLabel} · {formatLabel}
+                          </p>
+                        )}
                       </div>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => setPreviewItem(d)}
-                      className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] hover:border-[var(--accent-border)] px-3 py-1.5 min-h-[36px] sm:min-h-[40px] text-[11px] sm:text-xs font-bold text-[var(--bento-text)] cursor-pointer whitespace-nowrap transition-colors"
-                    >
-                      <Eye className="w-3.5 h-3.5 shrink-0" />
-                      <span>Preview</span>
-                    </button>
+                    {isSeqLocked ? (
+                      <button
+                        type="button"
+                        disabled
+                        className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)]/50 px-3 py-1.5 min-h-[36px] sm:min-h-[40px] text-[11px] sm:text-xs font-bold text-[var(--bento-subtle)] cursor-not-allowed whitespace-nowrap"
+                      >
+                        <Lock className="w-3.5 h-3.5 shrink-0" />
+                        <span>Locked</span>
+                      </button>
+                    ) : (
+                      <div className="flex flex-col sm:flex-row gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setPreviewItem(d)}
+                          className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] hover:border-[var(--accent-border)] px-2.5 py-1.5 min-h-[36px] sm:min-h-[40px] text-[11px] sm:text-xs font-bold text-[var(--bento-text)] cursor-pointer whitespace-nowrap transition-colors"
+                        >
+                          <Eye className="w-3.5 h-3.5 shrink-0" />
+                          <span>Preview</span>
+                        </button>
+                        {isSeqUnlocked && (
+                          <button
+                            type="button"
+                            disabled={updatingKey === d.key}
+                            onClick={() => void handleStatusChange(d.key, "posted")}
+                            title="Confirm you published this step on your platform to unlock the next deliverable"
+                            className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 px-2.5 py-1.5 min-h-[36px] sm:min-h-[40px] text-[11px] sm:text-xs font-bold text-white cursor-pointer disabled:opacity-50 whitespace-nowrap transition-colors"
+                          >
+                            {updatingKey === d.key ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                            ) : (
+                              <Check className="w-3.5 h-3.5 shrink-0" />
+                            )}
+                            <span>Mark Posted</span>
+                          </button>
+                        )}
+                      </div>
+                    )}
                   </article>
                 );
               })}
@@ -1775,10 +1914,11 @@ export function ReleaseCampaignKitPanel({
                       <button
                         type="button"
                         disabled={updatingKey === d.key}
-                        onClick={() => void handleStatusChange(d.key, "not_started")}
-                        className="rounded-lg border border-[var(--bento-border)] px-2.5 py-1 text-[11px] font-semibold text-[var(--bento-muted)] cursor-pointer"
+                        onClick={() => void handleStatusChange(d.key, "in_progress")}
+                        title="Undo posted status if you need to correct this step without deleting your notes"
+                        className="rounded-lg border border-[var(--bento-border)] px-2.5 py-1 text-[11px] font-semibold text-[var(--bento-muted)] hover:text-[var(--bento-text)] cursor-pointer disabled:opacity-50"
                       >
-                        Reopen
+                        Undo Posted
                       </button>
                     </div>
                   </div>
@@ -1811,19 +1951,29 @@ export function ReleaseCampaignKitPanel({
               <div className="flex items-center gap-2 shrink-0">
                 <select
                   aria-label="Deliverable status"
-                  disabled={updatingKey === previewItem.key}
+                  disabled={updatingKey === previewItem.key || previewItem.sequenceState === "locked"}
                   value={previewItem.artistStatus}
                   onChange={(e) => {
                     const nextStatus = e.target.value as "not_started" | "in_progress" | "posted";
-                    setPreviewItem((prev) => (prev ? { ...prev, artistStatus: nextStatus } : null));
                     void handleStatusChange(previewItem.key, nextStatus);
                   }}
-                  className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-input)] px-2.5 py-1.5 text-xs font-semibold text-[var(--bento-text)] cursor-pointer"
+                  className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-input)] px-2.5 py-1.5 text-xs font-semibold text-[var(--bento-text)] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   <option value="not_started">To Do</option>
                   <option value="in_progress">In Progress</option>
                   <option value="posted">Posted</option>
                 </select>
+                {previewItem.sequenceState === "unlocked" && (
+                  <button
+                    type="button"
+                    disabled={updatingKey === previewItem.key}
+                    onClick={() => void handleStatusChange(previewItem.key, "posted")}
+                    className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 px-2.5 py-1.5 text-xs font-bold text-white cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                  >
+                    <Check className="w-3.5 h-3.5" />
+                    <span>Mark Posted</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setPreviewItem(null)}
@@ -1834,6 +1984,17 @@ export function ReleaseCampaignKitPanel({
                 </button>
               </div>
             </div>
+
+            {previewItem.sequenceState === "locked" && (
+              <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-200 flex items-center gap-2">
+                <Lock className="w-4 h-4 shrink-0" />
+                <span>
+                  This deliverable is locked in sequence. Complete and mark{" "}
+                  <strong>{previewItem.prerequisiteDeliverableTitle || "the previous step"}</strong>{" "}
+                  as posted to unlock downloads and tracking.
+                </span>
+              </div>
+            )}
 
             <div className="rounded-xl border border-[var(--bento-border)] bg-black p-3 flex flex-col items-center justify-center gap-3">
               {previewItem.videoStatus === "rendered_mp4" && previewItem.videoPreviewUrl ? (
@@ -2648,9 +2809,9 @@ export function ReleaseCampaignKitPanel({
                   previewItem.videoStatus === "rendered_mp4" ? (
                     <button
                       type="button"
-                      disabled={Boolean(downloadingKey)}
+                      disabled={Boolean(downloadingKey) || previewItem.sequenceState === "locked"}
                       onClick={() => void handleDownloadExport(previewItem, "mp4")}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-theme-accent px-3.5 py-2 text-xs font-bold text-white cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-theme-accent px-3.5 py-2 text-xs font-bold text-white cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
                     >
                       <Film className="w-3.5 h-3.5" />
                       <span>Download MP4</span>
@@ -2658,9 +2819,9 @@ export function ReleaseCampaignKitPanel({
                   ) : (
                     <button
                       type="button"
-                      disabled={renderingMotion}
+                      disabled={renderingMotion || previewItem.sequenceState === "locked"}
                       onClick={() => void handleRenderMotionMp4(previewItem)}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-theme-accent px-3.5 py-2 text-xs font-bold text-white cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-theme-accent px-3.5 py-2 text-xs font-bold text-white cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
                     >
                       {renderingMotion ? (
                         <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -2673,7 +2834,7 @@ export function ReleaseCampaignKitPanel({
                 ) : (
                   <button
                     type="button"
-                    disabled={Boolean(downloadingKey)}
+                    disabled={Boolean(downloadingKey) || previewItem.sequenceState === "locked"}
                     onClick={() => {
                       const previewVariants = Array.isArray(previewItem.platformVariants)
                         ? previewItem.platformVariants
@@ -2684,7 +2845,7 @@ export function ReleaseCampaignKitPanel({
                         selectedVariantByKey[previewItem.key] || previewVariants[0]?.id
                       );
                     }}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-theme-accent px-3.5 py-2 text-xs font-bold text-white cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-theme-accent px-3.5 py-2 text-xs font-bold text-white cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
                   >
                     <Download className="w-3.5 h-3.5" />
                     <span>
@@ -2701,9 +2862,9 @@ export function ReleaseCampaignKitPanel({
                 )}
                 <button
                   type="button"
-                  disabled={Boolean(downloadingKey)}
+                  disabled={Boolean(downloadingKey) || previewItem.sequenceState === "locked"}
                   onClick={() => void handleDownloadExport(previewItem, "pdf")}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-3 py-2 text-xs font-bold text-[var(--bento-text)] cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-3 py-2 text-xs font-bold text-[var(--bento-text)] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
                 >
                   <PdfFileIcon className="w-4 h-4 shrink-0" />
                   <span>Brief (.pdf)</span>

@@ -892,6 +892,12 @@ export interface CampaignDeliverableItem {
   artistUpdatedAt?: string;
   unlocked?: boolean;
   lockReason?: string;
+  sequenceIndex?: number;
+  sequenceTotal?: number;
+  sequenceState?: 'posted' | 'unlocked' | 'locked';
+  sequenceUnlocked?: boolean;
+  prerequisiteDeliverableKey?: string;
+  prerequisiteDeliverableTitle?: string;
 }
 
 export type PromoPackPostKey =
@@ -949,7 +955,7 @@ export interface PromoPackPostItem {
   visualPreviewUrl: string;
   visualPreviewSha256: string;
   visualPreviewSizeBytes: number;
-  rendererUsed: 'imagemagick_native' | 'node_png_fallback';
+  rendererUsed: 'sharp_resvg' | 'imagemagick_native' | 'node_png_fallback';
   usedCoverArt: boolean;
   usedArtistPhoto: boolean;
   hasPlaceholders: boolean;
@@ -1101,6 +1107,16 @@ export interface ReleaseCampaignPackage {
     lockReason: string;
   }>;
   lockedPromoCount?: number;
+  sequentialProgress?: {
+    total: number;
+    postedCount: number;
+    unlockedCount: number;
+    lockedCount: number;
+    currentStepIndex: number | null;
+    currentDeliverableKey: string | null;
+    currentDeliverableTitle: string | null;
+    completedAll: boolean;
+  };
   qcSummary: {
     totalDeliverables: number;
     qcPassedCount?: number;

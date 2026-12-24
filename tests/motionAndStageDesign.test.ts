@@ -527,6 +527,27 @@ describe("Stage Artboard Designs, Split-Audio Cuts, and Motion Studio", () => {
       assert.equal(txt.includes(`Scheduled: ${item.scheduledDate}`), false, `${item.key} TXT must omit Scheduled date`);
       assert.equal(txt.includes(release.releaseDate), false, `${item.key} TXT must omit release.releaseDate`);
 
+      // Advance prerequisite deliverables sequentially so this item is unlocked for export
+      const latestKitRes = await apiFetch(
+        `/api/workspaces/${workspaceId}/releases/${releaseId}/campaign-kit`,
+        { token: artistToken }
+      );
+      const orderedItems: any[] = latestKitRes.json.campaignPackage.deliverables || [];
+      for (const candidate of orderedItems) {
+        if (candidate.key === item.key) break;
+        if (candidate.artistStatus !== "posted") {
+          const adv = await apiFetch(
+            `/api/workspaces/${workspaceId}/releases/${releaseId}/campaign-kit/${candidate.key}/progress`,
+            {
+              method: "POST",
+              token: artistToken,
+              body: { artistStatus: "posted" },
+            }
+          );
+          assert.equal(adv.status, 200);
+        }
+      }
+
       const txtExportRes = await apiFetch(
         `/api/workspaces/${workspaceId}/releases/${releaseId}/campaign-kit/${item.key}/export?format=txt`,
         { token: artistToken }

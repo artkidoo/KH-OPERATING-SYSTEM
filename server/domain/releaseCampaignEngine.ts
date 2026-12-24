@@ -207,6 +207,12 @@ export interface CampaignDeliverableRecord {
   artistStatus: ArtistCampaignTaskStatus;
   artistNote?: string;
   artistUpdatedAt?: string;
+  sequenceIndex?: number;
+  sequenceTotal?: number;
+  sequenceState?: "posted" | "unlocked" | "locked";
+  sequenceUnlocked?: boolean;
+  prerequisiteDeliverableKey?: string;
+  prerequisiteDeliverableTitle?: string;
 }
 
 export interface PromoPackPostRecord {
@@ -224,7 +230,7 @@ export interface PromoPackPostRecord {
   visualPreviewUrl: string;
   visualPreviewSha256: string;
   visualPreviewSizeBytes: number;
-  rendererUsed: "imagemagick_native" | "node_png_fallback";
+  rendererUsed: "sharp_resvg" | "imagemagick_native" | "node_png_fallback";
   usedCoverArt: boolean;
   usedArtistPhoto: boolean;
   hasPlaceholders: boolean;
@@ -942,7 +948,7 @@ function renderArtboardPngBuffer(input: ArtboardRenderInput): {
   buffer: Buffer;
   width: number;
   height: number;
-  rendererUsed: "imagemagick_native" | "node_png_fallback";
+  rendererUsed: "sharp_resvg" | "imagemagick_native" | "node_png_fallback";
 } {
   const ctx = buildStageArtboardContext(input);
   try {
@@ -974,7 +980,7 @@ async function renderArtboardPngBufferAsync(input: ArtboardRenderInput): Promise
   buffer: Buffer;
   width: number;
   height: number;
-  rendererUsed: "imagemagick_native" | "node_png_fallback";
+  rendererUsed: "sharp_resvg" | "imagemagick_native" | "node_png_fallback";
 }> {
   const ctx = buildStageArtboardContext(input);
   try {
@@ -1032,7 +1038,7 @@ async function renderCampaignGraphicToPngAsync(params: {
   height: number;
   sha256: string;
   sizeBytes: number;
-  rendererUsed: "imagemagick_native" | "node_png_fallback";
+  rendererUsed: "sharp_resvg" | "imagemagick_native" | "node_png_fallback";
 }> {
   const { width, height } = params.template.primaryDimensions;
   const rendered = await renderArtboardPngBufferAsync({
@@ -1197,7 +1203,7 @@ const variantPreviewCache = new Map<
     width: number;
     height: number;
     variantLabel: string;
-    rendererUsed: "imagemagick_native" | "node_png_fallback";
+    rendererUsed: "sharp_resvg" | "imagemagick_native" | "node_png_fallback";
   }
 >();
 
@@ -1233,7 +1239,7 @@ export async function renderCampaignVariantPngBufferAsync(params: {
   width: number;
   height: number;
   variantLabel: string;
-  rendererUsed: "imagemagick_native" | "node_png_fallback";
+  rendererUsed: "sharp_resvg" | "imagemagick_native" | "node_png_fallback";
 }> {
   const cacheKey = buildVariantCacheKey(params);
   const cached = variantPreviewCache.get(cacheKey);
@@ -1271,7 +1277,7 @@ export function renderCampaignVariantPngBuffer(params: {
   width: number;
   height: number;
   variantLabel: string;
-  rendererUsed: "imagemagick_native" | "node_png_fallback";
+  rendererUsed: "sharp_resvg" | "imagemagick_native" | "node_png_fallback";
 } {
   const cacheKey = buildVariantCacheKey(params);
   const cached = variantPreviewCache.get(cacheKey);
@@ -3996,6 +4002,12 @@ function projectDeliverableForArtist(d: CampaignDeliverableRecord) {
     artistNote: d.artistNote,
     artistUpdatedAt: d.artistUpdatedAt,
     unlocked: true,
+    sequenceIndex: d.sequenceIndex,
+    sequenceTotal: d.sequenceTotal,
+    sequenceState: d.sequenceState,
+    sequenceUnlocked: d.sequenceUnlocked,
+    prerequisiteDeliverableKey: d.prerequisiteDeliverableKey,
+    prerequisiteDeliverableTitle: d.prerequisiteDeliverableTitle,
   };
 }
 
@@ -4159,13 +4171,22 @@ export function sanitizeCampaignPackageForArtist(
 
   const visibleDeliverables = isDelivered ? pkg.deliverables : approvedDeliverables;
   const visiblePromoPosts = isDelivered ? (pkg.promoPack?.posts || []) : approvedPromoPosts;
+  const progression = computeSequentialDeliverableProgression(visibleDeliverables);
+  const sequencedVisibleDeliverables = progression.ordered.map((d) => {
+    const meta = progression.byKey.get(d.key);
+    return {
+      ...d,
+      ...(meta || {}),
+    };
+  });
 
   return {
     ...baseSummary,
+    sequentialProgress: progression.summary,
     statusMessage: isDelivered
-      ? `All ${pkg.deliverables.length} campaign assets, 10-post 1080×1080 Promo Pack, captions, and schedule posts are delivered and ready to execute.`
+      ? `All ${pkg.deliverables.length} campaign assets and 10-post 1080×1080 Promo Pack are activated. Complete each deliverable in order — posting step ${progression.summary.currentStepIndex ?? progression.summary.total} unlocks the next.`
       : `${visibleDeliverables.length} of ${pkg.deliverables.length} campaign assets and ${visiblePromoPosts.length} of ${pkg.promoPack?.posts.length || 0} Promo Pack posters are approved and unlocked. Remaining items unlock automatically as admin approves them.`,
-    deliverables: visibleDeliverables.map(projectDeliverableForArtist),
+    deliverables: sequencedVisibleDeliverables.map(projectDeliverableForArtist),
     promoPack: pkg.promoPack
       ? {
           enabled: true,
@@ -4188,6 +4209,175 @@ export function sanitizeCampaignPackageForArtist(
           updatedAt: pkg.promoPack.updatedAt,
         }
       : undefined,
+  };
+}
+
+export interface CampaignSequentialDeliverableMeta {
+  sequenceIndex: number;
+  sequenceTotal: number;
+  sequenceState: "posted" | "unlocked" | "locked";
+  sequenceUnlocked: boolean;
+  prerequisiteDeliverableKey?: string;
+  prerequisiteDeliverableTitle?: string;
+}
+
+export interface CampaignSequentialProgressSummary {
+  total: number;
+  postedCount: number;
+  unlockedCount: number;
+  lockedCount: number;
+  currentStepIndex: number | null;
+  currentDeliverableKey: string | null;
+  currentDeliverableTitle: string | null;
+  completedAll: boolean;
+}
+
+const CANONICAL_SEQUENCE_PRIORITY_MAP: Record<string, number> = {
+  // Pre-Release / Foundation rollout order
+  presave_smartlink_hero: 1,
+  release_date_announcement: 2,
+  pre_save_24h_reminder: 3,
+  teaser_reel_storyboard_1: 4,
+  countdown_7day_story: 5,
+  dsp_curator_pitch_pack: 6,
+  sound_dna_story_carousel: 7,
+  cover_art_direction: 8,
+  press_onesheet_bio: 9,
+  // Release Day / Launch order
+  out_now_hero_poster: 1,
+  streaming_canvas_banners: 2,
+  youtube_visualizer_thumb: 3,
+  spotify_canvas_vertical_loop: 4,
+  apple_music_motion_artwork: 5,
+  visualizer_short_loop: 6,
+  // Post-Release order
+  fan_thank_you_card: 1,
+  lyric_spotlight_quote: 2,
+  performance_session_storyboard: 3,
+  storytelling_track_breakdown: 4,
+  listener_milestone_reaction: 5,
+  month_one_recap_bridge: 6,
+};
+
+function getCanonicalStageRank(stage?: string): number {
+  const st = String(stage || "").toLowerCase();
+  if (st.includes("pre") || st.includes("foundation")) return 1;
+  if (st.includes("launch") || st.includes("release_day")) return 2;
+  if (st.includes("post")) return 3;
+  return 4;
+}
+
+function getCanonicalPriorityRank(key?: string): number {
+  const baseKey = String(key || "")
+    .toLowerCase()
+    .replace(/_slide_\d+$/, "");
+  return CANONICAL_SEQUENCE_PRIORITY_MAP[baseKey] ?? 99;
+}
+
+export function getCanonicalDeliverableSequence<
+  T extends { key: string; stage?: string; scheduledDate?: string }
+>(deliverables: T[]): T[] {
+  return [...(Array.isArray(deliverables) ? deliverables : [])].sort((a, b) => {
+    const stageDiff = getCanonicalStageRank(a.stage) - getCanonicalStageRank(b.stage);
+    if (stageDiff !== 0) return stageDiff;
+    const priorityDiff = getCanonicalPriorityRank(a.key) - getCanonicalPriorityRank(b.key);
+    if (priorityDiff !== 0) return priorityDiff;
+    const dateDiff = String(a.scheduledDate || "").localeCompare(String(b.scheduledDate || ""));
+    if (dateDiff !== 0) return dateDiff;
+    return String(a.key || "").localeCompare(String(b.key || ""));
+  });
+}
+
+export function computeSequentialDeliverableProgression<
+  T extends { key: string; title: string; stage?: string; scheduledDate?: string; artistStatus?: string }
+>(
+  deliverables: T[]
+): {
+  ordered: T[];
+  byKey: Map<string, CampaignSequentialDeliverableMeta>;
+  summary: CampaignSequentialProgressSummary;
+} {
+  const ordered = getCanonicalDeliverableSequence(deliverables);
+  const total = ordered.length;
+  const byKey = new Map<string, CampaignSequentialDeliverableMeta>();
+
+  let firstUnpostedIndex = -1;
+  let postedCount = 0;
+  for (let i = 0; i < ordered.length; i++) {
+    const d = ordered[i];
+    if (d.artistStatus === "posted") {
+      postedCount += 1;
+    } else if (firstUnpostedIndex === -1) {
+      firstUnpostedIndex = i;
+    }
+  }
+
+  let unlockedCount = 0;
+  let lockedCount = 0;
+  for (let i = 0; i < ordered.length; i++) {
+    const d = ordered[i];
+    const sequenceIndex = i + 1;
+    if (d.artistStatus === "posted") {
+      byKey.set(d.key, {
+        sequenceIndex,
+        sequenceTotal: total,
+        sequenceState: "posted",
+        sequenceUnlocked: true,
+      });
+    } else if (i === firstUnpostedIndex) {
+      unlockedCount += 1;
+      byKey.set(d.key, {
+        sequenceIndex,
+        sequenceTotal: total,
+        sequenceState: "unlocked",
+        sequenceUnlocked: true,
+      });
+    } else {
+      lockedCount += 1;
+      const prereq = firstUnpostedIndex >= 0 ? ordered[firstUnpostedIndex] : undefined;
+      byKey.set(d.key, {
+        sequenceIndex,
+        sequenceTotal: total,
+        sequenceState: "locked",
+        sequenceUnlocked: false,
+        prerequisiteDeliverableKey: prereq?.key,
+        prerequisiteDeliverableTitle: prereq?.title,
+      });
+    }
+  }
+
+  const currentDeliverable = firstUnpostedIndex >= 0 ? ordered[firstUnpostedIndex] : undefined;
+
+  return {
+    ordered,
+    byKey,
+    summary: {
+      total,
+      postedCount,
+      unlockedCount,
+      lockedCount,
+      currentStepIndex: firstUnpostedIndex >= 0 ? firstUnpostedIndex + 1 : null,
+      currentDeliverableKey: currentDeliverable?.key ?? null,
+      currentDeliverableTitle: currentDeliverable?.title ?? null,
+      completedAll: total > 0 && postedCount === total,
+    },
+  };
+}
+
+export function attachSequentialProgressionToPackage<T extends { deliverables?: any[]; sequentialProgress?: any }>(
+  pkg: T
+): T {
+  if (!pkg || !Array.isArray(pkg.deliverables) || pkg.deliverables.length === 0) {
+    return pkg;
+  }
+  const progression = computeSequentialDeliverableProgression(pkg.deliverables);
+  return {
+    ...pkg,
+    sequentialProgress: progression.summary,
+    deliverables: pkg.deliverables.map((d) => ({
+      ...d,
+      ...(progression.byKey.get(d.key) || {}),
+    })),
   };
 }
 
@@ -4217,6 +4407,30 @@ export function updateArtistDeliverableProgress(params: {
   if (pkg.status !== "delivered" && targetRecord.approvalStatus !== "approved") {
     const err: any = new Error("Campaign deliverable is awaiting founder approval before execution tracking.");
     err.statusCode = 409;
+    throw err;
+  }
+
+  // Enforce sequential campaign progression across eligible deliverables.
+  // Legitimate correction (reverting a previously posted item) is always permitted without deleting records.
+  const eligibleDeliverables =
+    pkg.status === "delivered"
+      ? pkg.deliverables
+      : pkg.deliverables.filter((d) => d.approvalStatus === "approved");
+  const progression = computeSequentialDeliverableProgression(eligibleDeliverables);
+  const targetSeq = progression.byKey.get(targetRecord.key);
+  if (
+    targetSeq &&
+    targetSeq.sequenceState === "locked" &&
+    params.artistStatus !== "not_started"
+  ) {
+    const prereqTitle = targetSeq.prerequisiteDeliverableTitle || "the previous campaign step";
+    const err: any = new Error(
+      `Complete and mark "${prereqTitle}" as posted before unlocking "${targetRecord.title}".`
+    );
+    err.statusCode = 409;
+    err.code = "SEQUENTIAL_UNLOCK_LOCKED";
+    err.prerequisiteDeliverableKey = targetSeq.prerequisiteDeliverableKey;
+    err.prerequisiteDeliverableTitle = targetSeq.prerequisiteDeliverableTitle;
     throw err;
   }
 

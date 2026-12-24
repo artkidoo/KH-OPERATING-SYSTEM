@@ -4,6 +4,7 @@ import os from "os";
 import path from "path";
 import { promisify } from "util";
 import type { ArtistStyleSignature } from "./artistStyleEngine.js";
+import { renderCampaignPlanWithSharp } from "../audio/serverlessImageRenderer.js";
 import {
   buildAtmosphericBgArgs,
   buildChromeChainMvg,
@@ -101,7 +102,7 @@ export interface ArtboardRenderResult {
   buffer: Buffer;
   width: number;
   height: number;
-  rendererUsed: "imagemagick_native" | "node_png_fallback";
+  rendererUsed: "sharp_resvg" | "imagemagick_native" | "node_png_fallback";
 }
 
 interface CampaignPosterPlan {
@@ -1743,6 +1744,21 @@ async function renderArtboardInternal(
   asyncMode: boolean
 ): Promise<ArtboardRenderResult> {
   const plan = buildCampaignPosterPlan(ctx);
+  // Primary serverless-compatible renderer: sharp + @resvg/resvg-js + bundled TTF fonts (zero ImageMagick).
+  try {
+    const rendered = await renderCampaignPlanWithSharp(plan);
+    if (isPngBuffer(rendered)) {
+      return {
+        buffer: rendered,
+        width: plan.w,
+        height: plan.h,
+        rendererUsed: "sharp_resvg",
+      };
+    }
+  } catch (err: any) {
+    console.warn("[StageArtboard] sharp/resvg render failed, attempting fallback:", err?.message || err);
+  }
+
   const execConv = asyncMode ? runConvertAsync : (args: string[]) => Promise.resolve(runConvertSync(args));
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "kh-artboard-"));
 

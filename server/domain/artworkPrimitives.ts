@@ -1,7 +1,6 @@
 import fs from "fs";
 import os from "os";
 import path from "path";
-import { spawnSync } from "child_process";
 import zlib from "zlib";
 import type { ArtistStyleSignature } from "./artistStyleEngine.js";
 
@@ -21,32 +20,64 @@ export function ensureFilmGrainTilePath(): string | null {
       cachedGrainTilePath = dest;
       return dest;
     }
-    const res = spawnSync(
-      "convert",
-      [
-        "-size",
-        "256x256",
-        "xc:#808080",
-        "+noise",
-        "Gaussian",
-        "-colorspace",
-        "Gray",
-        "-attenuate",
-        "0.28",
-        "-define",
-        "png:compression-level=1",
-        `PNG24:${dest}`,
-      ],
-      { timeout: 6000 }
-    );
-    if (res.status === 0 && fs.existsSync(dest) && fs.statSync(dest).size > 500) {
-      cachedGrainTilePath = dest;
-      return dest;
+    const size = 256;
+    const stride = size * 3 + 1;
+    const raw = Buffer.alloc(stride * size);
+    let seed = 0x9e3779b9;
+    const nextRand = () => {
+      seed ^= seed << 13;
+      seed ^= seed >>> 17;
+      seed ^= seed << 5;
+      return ((seed >>> 0) % 256) / 255;
+    };
+    for (let y = 0; y < size; y++) {
+      const row = y * stride;
+      raw[row] = 0;
+      for (let x = 0; x < size; x++) {
+        const n = (nextRand() + nextRand() - 1) * 34;
+        const v = Math.max(0, Math.min(255, Math.round(128 + n)));
+        const idx = row + 1 + x * 3;
+        raw[idx] = v;
+        raw[idx + 1] = v;
+        raw[idx + 2] = v;
+      }
     }
+    const ihdr = Buffer.alloc(13);
+    ihdr.writeUInt32BE(size, 0);
+    ihdr.writeUInt32BE(size, 4);
+    ihdr[8] = 8;
+    ihdr[9] = 2;
+    const crcTable = new Uint32Array(256);
+    for (let n = 0; n < 256; n++) {
+      let c = n;
+      for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+      crcTable[n] = c >>> 0;
+    }
+    const crc32 = (buf: Buffer) => {
+      let c = 0xffffffff;
+      for (let i = 0; i < buf.length; i++) c = crcTable[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
+      return (c ^ 0xffffffff) >>> 0;
+    };
+    const chunk = (type: string, data: Buffer) => {
+      const typeBuf = Buffer.from(type, "ascii");
+      const lenBuf = Buffer.alloc(4);
+      lenBuf.writeUInt32BE(data.length, 0);
+      const crcBuf = Buffer.alloc(4);
+      crcBuf.writeUInt32BE(crc32(Buffer.concat([typeBuf, data])), 0);
+      return Buffer.concat([lenBuf, typeBuf, data, crcBuf]);
+    };
+    const png = Buffer.concat([
+      Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+      chunk("IHDR", ihdr),
+      chunk("IDAT", zlib.deflateSync(raw, { level: 3 })),
+      chunk("IEND", Buffer.alloc(0)),
+    ]);
+    fs.writeFileSync(dest, png);
+    cachedGrainTilePath = dest;
+    return dest;
   } catch {
-    /* fall back to clean noise-free background */
+    return null;
   }
-  return null;
 }
 
 // ============================================================================

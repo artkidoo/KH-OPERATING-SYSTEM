@@ -5,7 +5,11 @@ import path from "path";
 import { promisify } from "util";
 import type { PromoPackDetails, PromoPackPostKey, PromoPackPostTemplate } from "./campaignTemplates.js";
 import type { ArtistStyleSignature } from "./artistStyleEngine.js";
-import { ensureFilmGrainTilePath } from "./artworkPrimitives.js";
+import {
+  renderAtmosphericBgWithSharp,
+  renderMagickArgsWithSharp,
+  renderPlateBufferWithSharp,
+} from "../audio/serverlessImageRenderer.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -36,7 +40,7 @@ export interface PromoPackRenderResult {
   buffer: Buffer;
   width: number;
   height: number;
-  rendererUsed: "imagemagick_native" | "node_png_fallback";
+  rendererUsed: "sharp_resvg" | "imagemagick_native" | "node_png_fallback";
   rendererNotes: string[];
   usedCoverArt: boolean;
   usedArtistPhoto: boolean;
@@ -670,8 +674,19 @@ async function preparePlateImageAsync(
   treatment: "monochrome_high_contrast" | "duotone" | "full_color_grade" | "sepia_archival",
   accentHex: string
 ): Promise<boolean> {
-  const args = buildPreparePlateArgs(sourcePath, destPath, width, height, treatment, accentHex);
-  return (await runConvertAsync(args)).ok && fs.existsSync(destPath);
+  try {
+    const buf = await renderPlateBufferWithSharp({
+      sourcePath,
+      width,
+      height,
+      treatment,
+      accentHex,
+    });
+    fs.writeFileSync(destPath, buf);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 // ----------------------------------------------------------------------------
@@ -831,35 +846,21 @@ async function renderPromoPackPosterInternal(
       ...motifMvg,
     ].join("\n");
 
-    const grainTile = ensureFilmGrainTilePath();
-    const bgArgs: string[] = [
-      "-size",
-      "1080x1080",
-      "xc:" + bgHex,
-      "-draw",
-      bgMvg,
-    ];
-    if (grainTile) {
-      bgArgs.push(
-        "(",
-        "-size",
-        "1080x1080",
-        `tile:${grainTile}`,
-        ")",
-        "-compose",
-        "Overlay",
-        "-define",
-        `compose:args=${isLight ? "10" : "15"}`,
-        "-composite",
-        "-compose",
-        "Over"
-      );
-    }
-    bgArgs.push("-define", "png:compression-level=1", "PNG24:" + bgPath);
-    const bgBuild = await execConv(bgArgs);
-
-    if (!bgBuild.ok) {
-      rendererNotes.push(`node_png_fallback: ${bgBuild.stderr || "imagemagick_unavailable"}`);
+    let bgBuffer: Buffer;
+    try {
+      bgBuffer = await renderAtmosphericBgWithSharp({
+        w: width,
+        h: height,
+        bgHex,
+        primaryHex,
+        accentHex,
+        isLight,
+        motif: sig?.motif,
+        seed: Number(input.seedOffset || 1),
+      });
+      fs.writeFileSync(bgPath, bgBuffer);
+    } catch (bgErr: any) {
+      rendererNotes.push(`node_png_fallback: ${bgErr?.message || "bg_render_failed"}`);
       return {
         buffer: buildSolidPromoPngFallback(width, height, bgHex, primaryHex),
         width,
@@ -1292,11 +1293,11 @@ async function renderPromoPackPosterInternal(
     );
 
     compositeArgs.push("-draw", overlayMvg.join("\n"));
-    compositeArgs.push("-strip", "-define", "png:compression-level=3", "PNG24:" + outPath);
-
-    const finalRender = await execConv(compositeArgs);
-    if (!finalRender.ok || !fs.existsSync(outPath)) {
-      rendererNotes.push(`node_png_fallback: ${finalRender.stderr || "composite_failed"}`);
+    let finalBuffer: Buffer;
+    try {
+      finalBuffer = await renderMagickArgsWithSharp(width, height, compositeArgs.slice(1), bgHex, bgBuffer);
+    } catch (finalErr: any) {
+      rendererNotes.push(`node_png_fallback: ${finalErr?.message || "composite_failed"}`);
       return {
         buffer: buildSolidPromoPngFallback(width, height, bgHex, primaryHex),
         width,
@@ -1309,14 +1310,13 @@ async function renderPromoPackPosterInternal(
       };
     }
 
-    const buffer = fs.readFileSync(outPath);
     return {
-      buffer,
+      buffer: finalBuffer,
       width,
       height,
-      rendererUsed: "imagemagick_native",
+      rendererUsed: "sharp_resvg",
       rendererNotes: [
-        `rendered_${postKey}_1080x1080_via_imagemagick`,
+        `rendered_${postKey}_1080x1080_via_sharp_resvg`,
         `composition_${input.postTemplate.compositionFamilyId}`,
         `theme_${sig?.themeMode || "dark"}_${sig?.typographyMood || "brutalist_narrow"}`,
       ],
@@ -1508,12 +1508,18 @@ async function renderPromoPackContactSheetInternal(
         const tileThumbPath = path.join(tmpDir, `thumb_${i}.png`);
         fs.writeFileSync(tileRawPath, item.pngBuffer);
 
-        const resizedOk = (await execConv([
-          tileRawPath,
-          "-resize",
-          `${thumbSize}x${thumbSize}`,
-          "PNG32:" + tileThumbPath,
-        ])).ok;
+        let resizedOk = false;
+        try {
+          const sharpMod = (await import("sharp")).default;
+          const thumbBuf = await sharpMod(item.pngBuffer)
+            .resize(thumbSize, thumbSize, { fit: "cover", position: "centre" })
+            .png()
+            .toBuffer();
+          fs.writeFileSync(tileThumbPath, thumbBuf);
+          resizedOk = true;
+        } catch {
+          resizedOk = false;
+        }
 
         return { item, i, x, y, tileThumbPath, resizedOk };
       })
@@ -1540,12 +1546,11 @@ async function renderPromoPackContactSheetInternal(
     if (textDraw.length > 0) {
       args.push("-draw", textDraw.join("\n"));
     }
-    args.push("PNG32:" + outPath);
-    const res = await execConv(args);
-    if (res.ok && fs.existsSync(outPath)) {
-      return fs.readFileSync(outPath);
+    try {
+      return await renderMagickArgsWithSharp(sheetW, sheetH, args, sheetBg);
+    } catch {
+      return buildSolidPromoPngFallback(sheetW, sheetH, sheetBg, primary);
     }
-    return buildSolidPromoPngFallback(sheetW, sheetH, sheetBg, primary);
   } finally {
     try {
       fs.rmSync(tmpDir, { recursive: true, force: true });

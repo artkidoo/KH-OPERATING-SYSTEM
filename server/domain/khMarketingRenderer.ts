@@ -1,5 +1,3 @@
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
 import fs from "node:fs";
 import path from "node:path";
 import type {
@@ -15,8 +13,7 @@ import {
   mvgText,
   normalizeHex,
 } from "./artworkPrimitives";
-
-const execFileAsync = promisify(execFile);
+import { renderMagickArgsWithSharp } from "../audio/serverlessImageRenderer";
 
 const ARCHIVO_BLACK_TTF = path.resolve(
   process.cwd(),
@@ -1218,12 +1215,8 @@ export async function renderMarketingItemPng(params: {
 }): Promise<{ buffer: Buffer; width: number; height: number; format: MarketingPlatformFormat }> {
   const format = params.format || "fb_feed_1x1";
   const { args, w, h } = buildMagickPosterArgs(params.item, format, Boolean(params.showSafeZones));
-  const { stdout } = await execFileAsync("convert", args, {
-    encoding: "buffer",
-    maxBuffer: 32 * 1024 * 1024,
-    timeout: 25_000,
-  });
-  return { buffer: stdout, width: w, height: h, format };
+  const buffer = await renderMagickArgsWithSharp(w, h, args, "#080808");
+  return { buffer, width: w, height: h, format };
 }
 
 export async function renderMarketingContactSheetPng(
@@ -1290,12 +1283,8 @@ export async function renderMarketingContactSheetPng(
     }
 
     args.push("-strip", "png:-");
-    const { stdout } = await execFileAsync("convert", args, {
-      encoding: "buffer",
-      maxBuffer: 48 * 1024 * 1024,
-      timeout: 45_000,
-    });
-    return { buffer: stdout, count: list.length, cols, rows };
+    const buffer = await renderMagickArgsWithSharp(totalW, totalH, args, "#080808");
+    return { buffer, count: list.length, cols, rows };
   } finally {
     try {
       fs.rmSync(tmpDir, { recursive: true, force: true });

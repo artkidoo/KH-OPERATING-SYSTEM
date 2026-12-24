@@ -1,8 +1,14 @@
-import { execFile } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { promisify } from "node:util";
+import sharp from "sharp";
+import {
+  adaptSquareArtworkWithSharp,
+  escapeXml,
+  getBundledFontFamilyForStyle,
+  getFilmGrainBuffer,
+  renderSvgToPngBuffer,
+} from "../audio/serverlessImageRenderer.js";
 import type {
   ArtistContentStudioAspectRatio,
   ArtistContentStudioCollectionId,
@@ -21,14 +27,11 @@ import {
 } from "./promoPackRenderer.js";
 import {
   contrastInkOnHex,
-  ensureFilmGrainTilePath,
   isHexLight,
   mvgText,
   normalizeHex,
   shiftHex,
 } from "./artworkPrimitives.js";
-
-const execFileAsync = promisify(execFile);
 
 export const ARTIST_CONTENT_STUDIO_COLLECTIONS: ArtistContentStudioCollectionMeta[] = [
   {
@@ -454,46 +457,17 @@ async function adaptSquarePosterToRatio(params: {
   }
   const { width: w, height: h } = ASPECT_DIMENSIONS[params.aspectRatio];
   const isTall = params.aspectRatio === "9:16";
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "kh-acs-adapt-"));
-  try {
-    const srcPath = path.join(tmpDir, "src.png");
-    const outPath = path.join(tmpDir, "out.png");
-    fs.writeFileSync(srcPath, params.squarePng);
-
-    const frameW = isTall ? 980 : 1020;
-    const frameX = Math.round((w - frameW) / 2);
-    const frameY = isTall ? 410 : 152;
-    const barColor = normalizeHex(params.accentHex, "#FF1E1E");
-    const bgColor = normalizeHex(params.bgHex, "#08080A");
-    const inkColor = normalizeHex(params.inkHex, "#F4EFE6");
-    const safeArtist = mvgText(params.artistName).toUpperCase().slice(0, 32);
-    const safeLabel = mvgText(params.label).toUpperCase().slice(0, 36);
-
-    const args: string[] = [
-      "-size", `${w}x${h}`, `xc:${bgColor}`,
-      // Top & bottom brand editorial rails
-      "-fill", barColor, "-draw", `rectangle 0,0 ${w},10`,
-      "-fill", "none", "-stroke", barColor, "-strokewidth", "2",
-      "-draw", `rectangle ${frameX - 4},${frameY - 4} ${frameX + frameW + 4},${frameY + frameW + 4}`,
-      "-stroke", "none",
-      "-fill", inkColor, "-font", FONT_MONO, "-pointsize", "16",
-      "-gravity", "NorthWest",
-      "-draw", `text 50,${isTall ? 210 : 62} '${safeArtist}'`,
-      "-gravity", "NorthEast",
-      "-draw", `text 50,${isTall ? 210 : 62} '${safeLabel}'`,
-      "-gravity", "SouthWest",
-      "-draw", `text 50,${isTall ? 225 : 44} 'KEEDOHUB  ·  ARTIST CONTENT STUDIO'`,
-      // Composite crisp 1080×1080 master artwork centered without distortion
-      "(", srcPath, "-resize", `${frameW}x${frameW}`, ")",
-      "-gravity", "NorthWest", "-geometry", `+${frameX}+${frameY}`, "-composite",
-      "-strip", outPath,
-    ];
-
-    await execFileAsync("convert", args, { timeout: 20_000, maxBuffer: 25 * 1024 * 1024 });
-    return { buffer: fs.readFileSync(outPath), width: w, height: h };
-  } finally {
-    fs.rmSync(tmpDir, { recursive: true, force: true });
-  }
+  return adaptSquareArtworkWithSharp({
+    squarePng: params.squarePng,
+    width: w,
+    height: h,
+    isTall,
+    artistName: params.artistName,
+    label: params.label,
+    bgHex: normalizeHex(params.bgHex, "#08080A"),
+    accentHex: normalizeHex(params.accentHex, "#FF1E1E"),
+    inkHex: normalizeHex(params.inkHex, "#F4EFE6"),
+  });
 }
 
 async function renderEditorialStudioTemplate(params: {
@@ -534,24 +508,37 @@ async function renderEditorialStudioTemplate(params: {
   const safeTop = isTall ? 210 : 72;
   const safeBottom = isTall ? 240 : 72;
 
-  const args: string[] = ["-size", `${w}x${h}`, `xc:${pal.bg}`];
+  const svgEls: string[] = [`<rect width="${w}" height="${h}" fill="${pal.bg}"/>`];
   const drawRect = (x0: number, y0: number, x1: number, y1: number, fill: string, stroke?: string, sw = 1.5, radius = 0) => {
-    args.push("-fill", fill);
-    if (stroke) args.push("-stroke", stroke, "-strokewidth", String(sw));
-    else args.push("-stroke", "none");
-    if (radius > 0) args.push("-draw", `roundrectangle ${x0},${y0} ${x1},${y1} ${radius},${radius}`);
-    else args.push("-draw", `rectangle ${x0},${y0} ${x1},${y1}`);
+    const x = Math.min(x0, x1);
+    const y = Math.min(y0, y1);
+    const rw = Math.abs(x1 - x0);
+    const rh = Math.abs(y1 - y0);
+    const rAttr = radius > 0 ? ` rx="${radius}" ry="${radius}"` : "";
+    const sAttr = stroke ? ` stroke="${stroke}" stroke-width="${sw}"` : ` stroke="none"`;
+    svgEls.push(`<rect x="${x}" y="${y}" width="${rw}" height="${rh}"${rAttr} fill="${fill}"${sAttr}/>`);
   };
   const drawLine = (x0: number, y0: number, x1: number, y1: number, stroke: string, sw = 1.5) => {
-    args.push("-fill", "none", "-stroke", stroke, "-strokewidth", String(sw), "-draw", `line ${x0},${y0} ${x1},${y1}`);
+    svgEls.push(`<line x1="${x0}" y1="${y0}" x2="${x1}" y2="${y1}" stroke="${stroke}" stroke-width="${sw}" fill="none"/>`);
   };
   const drawPoly = (pts: Array<[number, number]>, fill: string) => {
-    args.push("-fill", fill, "-stroke", "none", "-draw", `polygon ${pts.map(([x, y]) => `${x},${y}`).join(" ")}`);
+    svgEls.push(`<polygon points="${pts.map(([x, y]) => `${x},${y}`).join(" ")}" fill="${fill}" stroke="none"/>`);
+  };
+  const drawCircle = (cx: number, cy: number, r: number, fill: string, stroke?: string, sw = 2) => {
+    const sAttr = stroke ? ` stroke="${stroke}" stroke-width="${sw}"` : ` stroke="none"`;
+    svgEls.push(`<circle cx="${cx}" cy="${cy}" r="${r}" fill="${fill}"${sAttr}/>`);
   };
   const drawText = (x: number, y: number, txt: string, font: string, size: number, fill: string, grav = "NorthWest") => {
     const t = mvgText(txt);
     if (!t) return;
-    args.push("-gravity", grav, "-fill", fill, "-stroke", "none", "-font", font, "-pointsize", String(size), "-draw", `text ${x},${y} '${t}'`);
+    const fam = getBundledFontFamilyForStyle(font);
+    const wt = fam.includes("Archivo") ? "400" : "700";
+    const isRight = grav === "NorthEast" || grav === "SouthEast";
+    const tx = isRight ? w - x : x;
+    const anchor = isRight ? "end" : "start";
+    svgEls.push(
+      `<text x="${tx}" y="${y + Math.round(size * 0.85)}" font-family="${escapeXml(fam)}" font-size="${size}" font-weight="${wt}" fill="${fill}" text-anchor="${anchor}">${escapeXml(t)}</text>`
+    );
   };
   const drawLines = (x: number, y: number, lines: string[], font: string, size: number, lineH: number, fill: string) => {
     let cy = y;
@@ -567,16 +554,6 @@ async function renderEditorialStudioTemplate(params: {
     drawText(padX + 26, y + 20, cta, FONT_MONO, 17, ink);
     drawText(padX + barW - 36, y + 18, ">", FONT_MONO, 20, ink);
   };
-
-  // Subtle film grain on obsidian / dark surfaces
-  try {
-    const grain = ensureFilmGrainTilePath();
-    if (grain && !isHexLight(pal.bg)) {
-      args.push("(", grain, "-resize", `${w}x${h}^`, "-extent", `${w}x${h}`, ")", "-compose", "Overlay", "-composite", "-compose", "Over");
-    }
-  } catch {
-    // non-fatal
-  }
 
   const key = params.template.key;
 
@@ -665,15 +642,14 @@ async function renderEditorialStudioTemplate(params: {
     drawRect(splitX, 0, w, h, pal.obsidian);
     drawRect(splitX - 3, 0, splitX + 3, h, pal.accent);
 
-    // Vinyl disc silhouette & grooves inside right pane
     const cx = Math.round(splitX + (w - splitX) / 2);
     const cy = Math.round(h * 0.5);
     const outerR = Math.min(280, Math.round((w - splitX) * 0.72));
     for (let r = outerR; r > outerR * 0.36; r -= 18) {
-      args.push("-fill", r === outerR ? "#151519" : "none", "-stroke", "#25252D", "-strokewidth", "2", "-draw", `circle ${cx},${cy} ${cx + r},${cy}`);
+      drawCircle(cx, cy, r, r === outerR ? "#151519" : "none", "#25252D", 2);
     }
-    args.push("-fill", pal.accent, "-stroke", "none", "-draw", `circle ${cx},${cy} ${cx + Math.round(outerR * 0.34)},${cy}`);
-    args.push("-fill", pal.obsidian, "-draw", `circle ${cx},${cy} ${cx + 22},${cy}`);
+    drawCircle(cx, cy, Math.round(outerR * 0.34), pal.accent);
+    drawCircle(cx, cy, 22, pal.obsidian);
 
     drawText(padX - 10, safeTop, "TRACK ANATOMY", FONT_MONO, 14, pal.accent);
     const headSize = isSquare ? 48 : 56;
@@ -681,7 +657,6 @@ async function renderEditorialStudioTemplate(params: {
     drawLines(padX - 10, afterH + 34, wrapText(subline, 24, 5), FONT_BODY, 23, 34, "#4A453D");
     drawCta(h - safeBottom - 68, pal.accent, pal.accentInk);
   } else {
-    // cs_fan_broadcast_prompt — Diagonal Disruption Card
     drawRect(0, 0, w, h, pal.obsidian);
     drawPoly([[0, 0], [Math.round(w * 0.74), 0], [Math.round(w * 0.24), h], [0, h]], pal.accent);
     drawRect(w - 28, 0, w, h, pal.paper);
@@ -701,21 +676,17 @@ async function renderEditorialStudioTemplate(params: {
     drawCta(h - safeBottom - 70, pal.paper, pal.obsidian);
   }
 
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "kh-acs-ed-"));
-  try {
-    const outPath = path.join(tmpDir, "editorial.png");
-    args.push("-strip", outPath);
-    await execFileAsync("convert", args, { timeout: 20_000, maxBuffer: 25 * 1024 * 1024 });
-    return { buffer: fs.readFileSync(outPath), width: w, height: h };
-  } catch {
-    return {
-      buffer: buildSolidPromoPngFallback(w, h, pal.bg, pal.accent),
-      width: w,
-      height: h,
-    };
-  } finally {
-    fs.rmSync(tmpDir, { recursive: true, force: true });
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${svgEls.join("")}</svg>`;
+  const basePng = renderSvgToPngBuffer(svg, w);
+  let outBuf = basePng;
+  if (!isHexLight(pal.bg)) {
+    const grain = await getFilmGrainBuffer(256);
+    outBuf = await sharp(basePng)
+      .composite([{ input: grain, tile: true, blend: "overlay" }])
+      .png({ compressionLevel: 6 })
+      .toBuffer();
   }
+  return { buffer: outBuf, width: w, height: h };
 }
 
 export async function renderArtistContentStudioTemplatePng(params: {
