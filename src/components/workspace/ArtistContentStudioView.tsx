@@ -29,6 +29,7 @@ import type {
 } from "../../types";
 import { BrandLogoPreloader } from "../skeletons/ModuleSkeletons";
 import { AttentionBeacon } from "./AttentionBeacon";
+import { CoverArtBrainPanel } from "./CoverArtBrainPanel";
 
 type StudioTemplateItem = ArtistContentStudioTemplate & {
   unlocked: boolean;
@@ -36,7 +37,7 @@ type StudioTemplateItem = ArtistContentStudioTemplate & {
   accessReason: string;
 };
 
-type StudioMode = "collections" | "saved" | "captions";
+type StudioMode = "collections" | "saved" | "captions" | "cover-brain";
 
 const RATIO_OPTIONS: Array<{
   id: ArtistContentStudioAspectRatio;
@@ -578,6 +579,7 @@ export function ArtistContentStudioView({
             { id: "collections" as const, label: "Collections Library", count: templates.length },
             { id: "saved" as const, label: "Saved Creations", count: savedItems.length },
             { id: "captions" as const, label: "Caption Vault", count: captionVaultItems.length },
+            { id: "cover-brain" as const, label: "Cover Art Brain", count: 1 },
           ].map((tab) => (
             <button
               key={tab.id}
@@ -595,7 +597,7 @@ export function ArtistContentStudioView({
                   mode === tab.id ? "text-white/85" : "text-zinc-500"
                 }`}
               >
-                {tab.count}
+                {tab.id === "cover-brain" ? "NEW" : tab.count}
               </span>
             </button>
           ))}
@@ -883,6 +885,11 @@ export function ArtistContentStudioView({
             })}
           </div>
         </div>
+      )}
+
+      {/* ==================== MODE 4: MUSIC COVER ART BRAIN ==================== */}
+      {mode === "cover-brain" && workspaceId && (
+        <CoverArtBrainPanel workspaceId={workspaceId} onNotify={onNotify} />
       )}
 
       {/* ==================== INTERACTIVE STUDIO CANVAS MODAL ==================== */}

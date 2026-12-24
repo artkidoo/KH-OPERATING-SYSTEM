@@ -4,6 +4,50 @@ import fs from "node:fs";
 import path from "node:path";
 import { inspectCoverImageBuffer, type SupportedCoverImageExtension } from "./imageInspector";
 import { resolveWritableStorageDir } from "../config/runtime";
+import {
+  deleteObject,
+  getObjectBuffer,
+  getObjectStorageSummary,
+  isObjectStorageConfigured,
+  putObject,
+} from "./objectStorageClient";
+
+export const PRIVATE_ARTWORK_R2_PREFIX = "artist_artwork_private/";
+
+function mimeForExt(ext: string): string {
+  const clean = ext.toLowerCase();
+  if (clean === ".jpg" || clean === ".jpeg") return "image/jpeg";
+  if (clean === ".webp") return "image/webp";
+  return "image/png";
+}
+
+function isValidPrivateArtworkKey(storageKey: string): boolean {
+  return Boolean(
+    storageKey &&
+      typeof storageKey === "string" &&
+      /^[a-zA-Z0-9_-]+\.(png|jpg|webp)$/i.test(storageKey)
+  );
+}
+
+export function buildPrivateArtworkObjectKey(storageKey: string): string | null {
+  if (!isValidPrivateArtworkKey(storageKey)) return null;
+  return `${PRIVATE_ARTWORK_R2_PREFIX}${storageKey}`;
+}
+
+export function getPrivateArtworkStorageSummary(): {
+  mode: "r2_private_with_local_cache" | "local_posix_only";
+  objectStorageConfigured: boolean;
+  provider: "cloudflare_r2" | "s3_compatible" | "local_posix";
+  prefix: string;
+} {
+  const obj = getObjectStorageSummary();
+  return {
+    mode: obj.configured ? "r2_private_with_local_cache" : "local_posix_only",
+    objectStorageConfigured: obj.configured,
+    provider: obj.provider,
+    prefix: PRIVATE_ARTWORK_R2_PREFIX,
+  };
+}
 
 function runMagickConvert(args: string[], inputBuffer: Buffer, timeoutMs = 30_000): Promise<Buffer> {
   return new Promise((resolve, reject) => {
@@ -108,8 +152,7 @@ export function ensurePrivateArtworkStorageDir(): string {
 }
 
 export function resolvePrivateArtworkPath(storageKey: string): string | null {
-  if (!storageKey || typeof storageKey !== "string") return null;
-  if (!/^[a-zA-Z0-9_-]+\.(png|jpg|webp)$/i.test(storageKey)) return null;
+  if (!isValidPrivateArtworkKey(storageKey)) return null;
   const dir = ensurePrivateArtworkStorageDir();
   const resolved = path.resolve(dir, storageKey);
   if (!resolved.startsWith(dir + path.sep)) return null;
@@ -156,11 +199,97 @@ export function storePrivateArtworkBuffer(params: {
   };
 }
 
+/**
+ * Durable private storage write: persists directly to Cloudflare R2 (when configured)
+ * under the private `artist_artwork_private/` prefix, with local disk fallback for dev/test.
+ */
+export async function storePrivateArtworkBufferDurable(params: {
+  workspaceId: string;
+  projectId: string;
+  kind: "ref" | "rev";
+  ext: SupportedCoverImageExtension;
+  buffer: Buffer;
+  contentType?: string;
+}): Promise<{
+  storageKey: string;
+  sizeBytes: number;
+  sha256: string;
+  driver: "s3_compatible" | "posix";
+  objectKey?: string;
+}> {
+  const safeWs = String(params.workspaceId || "ws").replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 32);
+  const safeProj = String(params.projectId || "proj").replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 32);
+  const rand = crypto.randomBytes(12).toString("hex");
+  const storageKey = `${params.kind}_${safeWs}_${safeProj}_${rand}${params.ext}`;
+  const sha256 = crypto.createHash("sha256").update(params.buffer).digest("hex");
+
+  if (isObjectStorageConfigured()) {
+    const objectKey = buildPrivateArtworkObjectKey(storageKey);
+    if (!objectKey) {
+      throw new Error("Invalid private artwork object storage key");
+    }
+    await putObject({
+      key: objectKey,
+      buffer: params.buffer,
+      contentType: params.contentType || mimeForExt(params.ext),
+      cacheControl: "private, no-store",
+    });
+    return {
+      storageKey,
+      sizeBytes: params.buffer.length,
+      sha256,
+      driver: "s3_compatible",
+      objectKey,
+    };
+  }
+
+  const dir = ensurePrivateArtworkStorageDir();
+  const fullPath = path.resolve(dir, storageKey);
+  if (!fullPath.startsWith(dir + path.sep)) {
+    throw new Error("Invalid private artwork storage path");
+  }
+  const tmpPath = path.resolve(dir, `.${storageKey}.${process.pid}.${Date.now()}.tmp`);
+  try {
+    fs.writeFileSync(tmpPath, params.buffer);
+    fs.renameSync(tmpPath, fullPath);
+  } catch (err) {
+    try {
+      if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
+    } catch {
+      /* ignore cleanup error */
+    }
+    throw err;
+  }
+
+  return {
+    storageKey,
+    sizeBytes: params.buffer.length,
+    sha256,
+    driver: "posix",
+  };
+}
+
 export function readPrivateArtworkBuffer(storageKey?: string | null): Buffer | null {
   if (!storageKey) return null;
   const resolved = resolvePrivateArtworkPath(storageKey);
   if (!resolved || !fs.existsSync(resolved)) return null;
   return fs.readFileSync(resolved);
+}
+
+export async function readPrivateArtworkBufferDurable(
+  storageKey?: string | null
+): Promise<Buffer | null> {
+  if (!storageKey || !isValidPrivateArtworkKey(storageKey)) return null;
+  if (isObjectStorageConfigured()) {
+    const objectKey = buildPrivateArtworkObjectKey(storageKey);
+    if (objectKey) {
+      const obj = await getObjectBuffer({ key: objectKey });
+      if (obj.ok && obj.buffer.length > 0) {
+        return obj.buffer;
+      }
+    }
+  }
+  return readPrivateArtworkBuffer(storageKey);
 }
 
 export function deletePrivateArtworkFile(storageKey?: string | null): boolean {
@@ -176,6 +305,20 @@ export function deletePrivateArtworkFile(storageKey?: string | null): boolean {
     return false;
   }
   return false;
+}
+
+export async function deletePrivateArtworkFileDurable(storageKey?: string | null): Promise<boolean> {
+  if (!storageKey || !isValidPrivateArtworkKey(storageKey)) return false;
+  let deleted = false;
+  if (isObjectStorageConfigured()) {
+    const objectKey = buildPrivateArtworkObjectKey(storageKey);
+    if (objectKey) {
+      const res = await deleteObject({ key: objectKey });
+      deleted = deleted || res.ok;
+    }
+  }
+  const localDeleted = deletePrivateArtworkFile(storageKey);
+  return deleted || localDeleted;
 }
 
 function sanitizeHexColor(input: string | undefined, fallback: string): string {

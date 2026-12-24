@@ -551,7 +551,7 @@ describe("KeedoHub Phase 5 — Creative Intelligence & Art Direction", () => {
 
   it("5. End-to-End Integration: centralized model config, client sanitization, delivery asset tags, memory outcome capture, Cover-First non-regression & migration v5", async () => {
     // 5a. Centralized Gemini model config override & gemini-4 parameter sanitization
-    assert.equal(getGeminiTextModel(), "gemini-2.5-flash");
+    assert.equal(getGeminiTextModel(), "gemini-helium");
     process.env.GEMINI_TEXT_MODEL = "gemini-4-custom-preview";
     assert.equal(getGeminiTextModel(), "gemini-4-custom-preview");
     assert.equal(getGeminiProviderSummary().activeTextModel, "gemini-4-custom-preview");

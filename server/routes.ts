@@ -72,6 +72,7 @@ import { registerBillingRoutes } from "./billing/billingRoutes";
 import { registerCultureRoutes } from "./routes/cultureRoutes";
 import { registerLifecycleRoutes } from "./routes/lifecycleRoutes";
 import { registerArtistArtworkRoutes } from "./ai/artistArtworkRoutes";
+import { registerCreativeIntelligenceRoutes } from "./ai/creativeIntelligenceRoutes";
 import { registerGrowthEngineRoutes, sanitizeContentPerformancePayload } from "./routes/growthEngineRoutes";
 import { registerKhSessionsRoutes } from "./routes/khSessionsRoutes";
 import { registerKhMarketingRoutes } from "./routes/khMarketingRoutes";
@@ -22133,6 +22134,16 @@ registerArtistContentStudioRoutes(apiRouter, {
   requireWorkspaceAccess,
   requireWorkspaceIdentity,
   canEditWorkspaceContent,
+});
+
+registerCreativeIntelligenceRoutes(apiRouter, {
+  requireAuth,
+  requireWorkspaceAccess,
+  requireWorkspaceIdentity,
+  requireAdmin,
+  aiRateLimit,
+  canEditWorkspaceContent,
+  canApproveInWorkspace,
 });
 
 

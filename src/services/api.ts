@@ -8611,6 +8611,166 @@ export const api = {
       );
     },
   },
+
+  creativeIntelligence: {
+    getOverview: async (workspaceId: string) => {
+      return request<{
+        success: boolean;
+        effectiveTier: "free" | "pro" | "premier";
+        quotas: {
+          briefs: { used: number; limit: number; remaining: number };
+          imageConcepts: {
+            used: number;
+            limit: number;
+            remaining: number;
+            dailyUsed: number;
+            dailyLimit: number;
+            dailyRemaining: number;
+          };
+        };
+        capabilities: {
+          textBriefsConfigured: boolean;
+          activeTextModel: string;
+          activeReasoningModel: string;
+          imageGenerationConfigured: boolean;
+          activeImageModel: string;
+          supportsReferenceImages: boolean;
+          maxReferenceImages: number;
+          estimatedBriefCostUsd: number;
+          estimatedImageConceptCostUsd: number;
+          explicitConfirmationRequired: boolean;
+          approvalGateRequired: boolean;
+        };
+        storage: {
+          mode: string;
+          objectStorageConfigured: boolean;
+          provider: string;
+          prefix: string;
+        };
+        directions: Array<{
+          id: string;
+          label: string;
+          shortLabel: string;
+          description: string;
+          paletteHint: string[];
+        }>;
+        releases: Array<{
+          id: string;
+          title: string;
+          releaseType: string;
+          releaseDate: string | null;
+          genre: string | null;
+          status: string;
+        }>;
+        recentJobs: Array<{
+          id: string;
+          serviceId: string;
+          title: string;
+          status: string;
+          currentStage: string;
+          errorMessage: string | null;
+          costMetrics: {
+            estimatedCostUsd: number;
+            modelUsed: string;
+          } | null;
+          approvalRequired: boolean;
+          approvalStatus: "pending_approval" | "approved";
+          approvedBy: string | null;
+          approvedAt: string | null;
+          releaseId: string | null;
+          directionId: string | null;
+          briefPayload: {
+            summary: string;
+            eraPositioning: string;
+            concepts: Array<{
+              title: string;
+              directionId: string;
+              visualHook: string;
+              composition: string;
+              palette: string[];
+              typographyPairing: string;
+              photoshootGuidance: string;
+              dspSpecNote: string;
+              promptPreview: string;
+            }>;
+          } | null;
+          privateAsset: {
+            storageKey: string;
+            previewUrl: string;
+            mimeType: string;
+            width: number;
+            height: number;
+            storageDriver: string;
+          } | null;
+          createdAt: string;
+          updatedAt: string;
+          completedAt: string | null;
+        }>;
+        products: Array<{
+          id: string;
+          name: string;
+          shortLabel: string;
+          destination: string;
+          destinationLabel: string;
+          hostSurface: string;
+          status: string;
+          minimumTier: string;
+        }>;
+      }>(`/api/workspaces/${encodeURIComponent(workspaceId)}/intelligence/overview`);
+    },
+
+    createCoverBrief: async (
+      workspaceId: string,
+      payload: {
+        releaseId?: string;
+        releaseTitle: string;
+        moodOrTheme?: string;
+        directionId?: string;
+      }
+    ) => {
+      return request<{ success: boolean; job: any; approvalRequired: boolean }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/intelligence/cover-art-brain/brief`,
+        { method: "POST", body: JSON.stringify(payload) }
+      );
+    },
+
+    generateCoverConcept: async (
+      workspaceId: string,
+      payload: {
+        releaseId?: string;
+        releaseTitle: string;
+        prompt: string;
+        directionId?: string;
+        aspectRatio?: "1:1" | "4:5" | "16:9" | "9:16";
+        confirmCreditUsage: boolean;
+        referenceImageDataUrl?: string;
+        useLikenessReference?: boolean;
+        likenessConsentGranted?: boolean;
+      }
+    ) => {
+      return request<{ success: boolean; job: any; approvalRequired: boolean }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/intelligence/cover-art-brain/generate-concept`,
+        { method: "POST", body: JSON.stringify(payload) }
+      );
+    },
+
+    approveJob: async (workspaceId: string, jobId: string, note?: string) => {
+      return request<{ success: boolean; job: any }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/intelligence/jobs/${encodeURIComponent(jobId)}/approve`,
+        { method: "POST", body: JSON.stringify({ note }) }
+      );
+    },
+
+    fetchPrivateAssetBlobUrl: async (fileUrl: string): Promise<string> => {
+      const token = getStoredToken();
+      const headers: Record<string, string> = {};
+      if (token) headers["Authorization"] = `Bearer ${token}`;
+      const res = await fetch(fileUrl, { headers, credentials: "same-origin" });
+      if (!res.ok) throw new Error(`Unable to load private concept proof (${res.status})`);
+      const blob = await res.blob();
+      return URL.createObjectURL(blob);
+    },
+  },
 };
 
 

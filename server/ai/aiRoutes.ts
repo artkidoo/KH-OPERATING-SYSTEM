@@ -1,8 +1,33 @@
 import { Router, Response, NextFunction } from "express";
 import type { AuthenticatedRequest } from "../routes";
 import { validateBoundedString } from "../security/guards";
-import { generateGeminiContent, getGeminiClient } from "./geminiClient";
-import type { IdentityType } from "../db";
+import { generateGeminiContent, getGeminiClient, getGeminiTextModel } from "./geminiClient";
+import { db, type IdentityType } from "../db";
+
+function recordLegacyAiUsage(
+  req: AuthenticatedRequest,
+  kind: "generation" | "failure",
+  error?: unknown
+) {
+  const wsId = String(req.body?.workspaceId || req.query?.workspaceId || "").trim();
+  if (!wsId || !req.user?.id) return;
+  try {
+    db.recordArtistArtworkUsage({
+      workspaceId: wsId,
+      userId: req.user.id,
+      kind,
+      providerId: "google_gemini",
+      model: getGeminiTextModel(),
+      count: 1,
+      estimatedCostUsd: kind === "generation" ? 0.002 : 0,
+      ...(kind === "failure"
+        ? { errorCode: "PROVIDER_ERROR", errorMessage: String((error as any)?.message || "AI call failed").slice(0, 200) }
+        : {}),
+    });
+  } catch {
+    // Non-blocking telemetry write
+  }
+}
 
 export function registerDomainAiRoutes(
   router: Router,
@@ -86,8 +111,10 @@ ${JSON.stringify({
         });
 
         const parsed = JSON.parse(response.text || "{}");
+        recordLegacyAiUsage(req, "generation");
         return res.json({ source: "gemini-ai", data: parsed });
       } catch (err: any) {
+        recordLegacyAiUsage(req, "failure", err);
         console.warn("[AI Artist Rollout] Falling back to algorithmic engine:", err?.name || "AIError");
         return res.json({
           source: "fallback-algorithmic",
@@ -168,8 +195,10 @@ ${JSON.stringify({
           config: { systemInstruction, responseMimeType: "application/json" },
         });
 
+        recordLegacyAiUsage(req, "generation");
         return res.json({ source: "gemini-ai", data: JSON.parse(response.text || "{}") });
       } catch (err: any) {
+        recordLegacyAiUsage(req, "failure", err);
         console.warn("[AI EPK Bio] Falling back:", err?.name || "AIError");
         return res.json({ source: "fallback", data: fallbackPayload });
       }
@@ -231,8 +260,10 @@ ${JSON.stringify({
           config: { systemInstruction, responseMimeType: "application/json", temperature: 0.8 },
         });
 
+        recordLegacyAiUsage(req, "generation");
         return res.json({ source: "gemini-ai", data: JSON.parse(response.text || "{}") });
       } catch (err: any) {
+        recordLegacyAiUsage(req, "failure", err);
         console.warn("[AI Lyrics] Falling back:", err?.name || "AIError");
         return res.json({
           source: "fallback",
@@ -303,8 +334,10 @@ ${JSON.stringify({
           config: { systemInstruction, responseMimeType: "application/json", temperature: 0.7 },
         });
 
+        recordLegacyAiUsage(req, "generation");
         return res.json({ source: "gemini-ai", data: JSON.parse(response.text || "{}") });
       } catch (err: any) {
+        recordLegacyAiUsage(req, "failure", err);
         console.warn("[AI DSP Pitch] Falling back:", err?.name || "AIError");
         return res.json({
           source: "fallback",
@@ -361,8 +394,10 @@ ${JSON.stringify({
           config: { systemInstruction, responseMimeType: "application/json", temperature: 0.6 },
         });
 
+        recordLegacyAiUsage(req, "generation");
         return res.json({ source: "gemini-ai", data: JSON.parse(response.text || "{}") });
       } catch (err: any) {
+        recordLegacyAiUsage(req, "failure", err);
         console.warn("[AI Audio Critique] Falling back:", err?.name || "AIError");
         return res.json({
           source: "fallback",
