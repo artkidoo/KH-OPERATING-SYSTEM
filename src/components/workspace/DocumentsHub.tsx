@@ -674,7 +674,6 @@ export function DocumentsHub({
           </div>
           <h1
             className="text-3xl sm:text-4xl font-semibold text-[var(--bento-text)] tracking-tight leading-none"
-            style={{ fontFamily: "'Cormorant Garamond', Georgia, serif" }}
           >
             Artist Identity &amp; Release Press Kits
           </h1>
@@ -750,7 +749,6 @@ export function DocumentsHub({
                 </div>
                 <h2
                   className="text-base sm:text-2xl font-semibold text-[#F5F2EB] leading-tight tracking-tight"
-                  style={{ fontFamily: "'Cormorant Garamond', Georgia, serif" }}
                 >
                   {dest.label}
                 </h2>
@@ -777,11 +775,10 @@ export function DocumentsHub({
             <div className="grid grid-cols-1 md:grid-cols-[1.15fr_0.85fr] gap-6 p-4 sm:p-7 items-center">
               <div className="space-y-3 min-w-0">
                 <div className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#FF1E1E] font-bold">
-                  Flagship Publication · 8 Editorial Pages
+                  Flagship Publication · 5 Editorial Pages
                 </div>
                 <h2
                   className="text-2xl sm:text-4xl font-semibold text-[#F5F2EB] leading-[1.02] tracking-tight"
-                  style={{ fontFamily: "'Cormorant Garamond', Georgia, serif" }}
                 >
                   {identityContext?.displayName || activeWorkspace?.name} — Official Artist EPK
                 </h2>
@@ -1161,7 +1158,6 @@ export function DocumentsHub({
                 </div>
                 <h2
                   className="text-lg sm:text-2xl font-semibold text-[#F5F2EB] leading-tight truncate"
-                  style={{ fontFamily: "'Cormorant Garamond', Georgia, serif" }}
                 >
                   {studioDoc.title}
                 </h2>

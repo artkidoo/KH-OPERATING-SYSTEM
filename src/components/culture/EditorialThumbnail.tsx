@@ -174,7 +174,7 @@ export const EditorialThumbnail: React.FC<EditorialThumbnailProps> = ({
     const franchiseLabel = rawFranchise.length > 26 ? `${rawFranchise.slice(0, 24).trim()}...` : rawFranchise;
     const titleLayout = buildAdaptiveTitleLayout(article.title);
 
-    // Obsidian, Deep Black, Charcoal, and Warm Ivory editorial monograph palettes
+    // Obsidian, Deep Black, Charcoal, and Midnight Slate editorial monograph palettes (all dark)
     const palettes = [
       {
         bg: "#080808",
@@ -201,12 +201,12 @@ export const EditorialThumbnail: React.FC<EditorialThumbnailProps> = ({
         accent: "#FF1E1E",
       },
       {
-        bg: "#F1EEE7",
-        surface: "#E4DFD4",
-        ink: "#080808",
-        muted: "#52525A",
-        rule: "#CFC8BA",
-        accent: "#D91616",
+        bg: "#111215",
+        surface: "#1D1F24",
+        ink: "#F5F2EB",
+        muted: "#9CA3AF",
+        rule: "#2D3039",
+        accent: "#FF1E1E",
       },
     ];
     const palette = palettes[seed % palettes.length];
