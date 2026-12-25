@@ -6,6 +6,11 @@ import { buildBrandCreativePlan } from "../domain/brandCreativeOS.js";
 import { generateGeminiContent, getGeminiClient } from "./geminiClient.js";
 import { analyzeAntiRepetition, selectCompositionDirections } from "../domain/creativeIntelligence.js";
 import { deriveArtistStyleSignature, type ArtistStyleSignature, type StyleTypographyMood } from "../domain/artistStyleEngine.js";
+import {
+  buildRevisionHistoryEvent,
+  computeNextCreativeIdentityVersionNumber,
+  normalizeCreativeIdentitySpec,
+} from "../domain/creativeIdentityGovernance.js";
 
 // --- Readiness Calculators (Server-Side Source of Truth) ---
 
@@ -2758,56 +2763,88 @@ CORE DIRECTIVES:
     workspaceId: string;
     actorName: string;
     spec: Record<string, any>;
+    feedback?: string;
   }) {
     const existing = (db.getArtistDNA(params.workspaceId) || {}) as Record<string, any>;
     const raw = params.spec || {};
-    const normalizeHex = (v: unknown, fallback: string) => {
-      const clean = String(v || "").trim();
-      return /^#[0-9a-fA-F]{6}$/.test(clean) ? clean.toUpperCase() : fallback;
-    };
-    const normalizeList = (v: unknown, max = 6): string[] =>
-      Array.isArray(v)
-        ? v.map((x) => String(x || "").trim()).filter(Boolean).slice(0, max)
-        : typeof v === "string"
-        ? v.split("\n").map((x) => x.trim()).filter(Boolean).slice(0, max)
-        : [];
-
     const now = new Date().toISOString();
-    const prevPalette = existing.visualIdentity?.colorPalette || existing.preferredColours || {};
+    const prevApproved =
+      existing.visualIdentity &&
+      typeof existing.visualIdentity === "object" &&
+      existing.visualIdentity.status === "approved"
+        ? existing.visualIdentity
+        : null;
+    const prevPalette = prevApproved?.colorPalette || existing.preferredColours || {};
+
+    const assignedVersionNumber =
+      Number.isFinite(Number(raw.versionNumber)) && Number(raw.versionNumber) >= 1
+        ? Math.floor(Number(raw.versionNumber))
+        : computeNextCreativeIdentityVersionNumber(existing);
+
     const approvedSpec = {
-      id: String(raw.id || `vi_${Date.now().toString(36)}`).slice(0, 80),
+      ...normalizeCreativeIdentitySpec(raw, {
+        status: "approved",
+        fallbackName: "Approved Visual Direction",
+        fallbackPalette: prevPalette,
+        versionNumber: assignedVersionNumber,
+        nowIso: now,
+        preserveTimestamps: true,
+      }),
       status: "approved" as const,
-      directionName: String(raw.directionName || "Approved Visual Direction").trim().slice(0, 120),
-      directionSummary: String(raw.directionSummary || "").trim().slice(0, 480),
-      visualMood: String(raw.visualMood || "").trim().slice(0, 160),
-      themeMode: raw.themeMode === "light" ? ("light" as const) : ("dark" as const),
-      colorPalette: {
-        primary: normalizeHex(raw.colorPalette?.primary, prevPalette.primary || "#18181B"),
-        secondary: normalizeHex(raw.colorPalette?.secondary, prevPalette.secondary || "#27272A"),
-        accent: normalizeHex(raw.colorPalette?.accent, prevPalette.accent || "#FF1E1E"),
-        canvas: normalizeHex(raw.colorPalette?.canvas, prevPalette.canvas || "#09090B"),
-        ink: normalizeHex(raw.colorPalette?.ink, "#FAFAFA"),
-      },
-      typographyDirection: {
-        headingFont: String(raw.typographyDirection?.headingFont || "Cormorant Garamond").trim().slice(0, 80),
-        bodyFont: String(raw.typographyDirection?.bodyFont || "Plus Jakarta Sans").trim().slice(0, 80),
-        mood: String(raw.typographyDirection?.mood || "editorial_serif").trim().slice(0, 60),
-        treatmentNotes: String(raw.typographyDirection?.treatmentNotes || "").trim().slice(0, 320),
-      },
-      imageryRules: normalizeList(raw.imageryRules, 6),
-      compositionRules: normalizeList(raw.compositionRules, 6),
-      avoidRules: normalizeList(raw.avoidRules, 6),
-      groundedSignalsUsed: normalizeList(raw.groundedSignalsUsed, 12),
-      referencesInput: normalizeList(raw.referencesInput, 8),
-      ...(raw.evolutionNotes ? { evolutionNotes: String(raw.evolutionNotes).trim().slice(0, 600) } : {}),
-      source: raw.source === "gemini" ? ("gemini" as const) : ("creative_brain_deterministic" as const),
-      generatedAt: String(raw.generatedAt || now),
+      versionNumber: assignedVersionNumber,
       approvedAt: now,
       approvedBy: params.actorName,
     };
 
+    const existingHistory = Array.isArray(existing.creativeIdentityHistory)
+      ? [...existing.creativeIdentityHistory]
+      : [];
+    const existingRevEvents = Array.isArray(existing.creativeIdentityRevisionHistory)
+      ? [...existing.creativeIdentityRevisionHistory]
+      : [];
+
+    const newRevEvents = [...existingRevEvents];
+    if (prevApproved && prevApproved.id !== approvedSpec.id) {
+      const archivedPrev = {
+        ...prevApproved,
+        status: "superseded" as const,
+        versionNumber:
+          Number.isFinite(Number(prevApproved.versionNumber)) && Number(prevApproved.versionNumber) >= 1
+            ? Math.floor(Number(prevApproved.versionNumber))
+            : Math.max(1, assignedVersionNumber - 1),
+        supersededAt: now,
+        supersededByVersionId: approvedSpec.id,
+      };
+      existingHistory.unshift(archivedPrev);
+      newRevEvents.unshift(
+        buildRevisionHistoryEvent({
+          versionId: archivedPrev.id,
+          versionNumber: archivedPrev.versionNumber,
+          event: "superseded",
+          actorName: params.actorName,
+          actorRole: "artist",
+          note: `Superseded by v${approvedSpec.versionNumber} (${approvedSpec.directionName})`,
+          at: now,
+        })
+      );
+    }
+
+    newRevEvents.unshift(
+      buildRevisionHistoryEvent({
+        versionId: approvedSpec.id,
+        versionNumber: approvedSpec.versionNumber,
+        event: "approved",
+        actorName: params.actorName,
+        actorRole: "artist",
+        note: params.feedback || undefined,
+        at: now,
+      })
+    );
+
     const updatedDna = db.updateArtistDNA(params.workspaceId, {
       visualIdentity: approvedSpec,
+      creativeIdentityHistory: existingHistory.slice(0, 40),
+      creativeIdentityRevisionHistory: newRevEvents.slice(0, 100),
     });
 
     // Store structured visual identity memory in Creative Brain Memory
@@ -2817,7 +2854,7 @@ CORE DIRECTIVES:
       entityType: "identity",
       entityId: params.workspaceId,
       entityName: existing.stageName || existing.artistName || "Artist Visual Identity",
-      title: `Approved Visual Identity: ${approvedSpec.directionName}`,
+      title: `Approved Visual Identity v${approvedSpec.versionNumber}: ${approvedSpec.directionName}`,
       content: `${approvedSpec.directionSummary} Palette: ${approvedSpec.colorPalette.primary} / ${approvedSpec.colorPalette.secondary} / ${approvedSpec.colorPalette.accent}. Typography: ${approvedSpec.typographyDirection.headingFont} + ${approvedSpec.typographyDirection.bodyFont}. Imagery: ${approvedSpec.imageryRules.join("; ")}. Avoid: ${approvedSpec.avoidRules.join("; ")}.`,
       tags: ["visual-identity", "visual", "approved", approvedSpec.typographyDirection.mood],
       source: "user_explicit",

@@ -4231,6 +4231,37 @@ export const api = {
     },
 
     creativeIdentity: {
+      getOverview: async () => {
+        return request<{
+          success: boolean;
+          counts: {
+            unassigned: number;
+            draft_internal: number;
+            internal_review: number;
+            pending_artist_approval: number;
+            changes_requested: number;
+            approved: number;
+            totalArtists: number;
+          };
+          items: Array<{
+            workspaceId: string;
+            workspaceName: string;
+            artistName: string;
+            primaryGenre: string;
+            status: string;
+            statusLabel: string;
+            hasActiveApprovedVersion: boolean;
+            activeVersionNumber: number | null;
+            activeDirectionName: string | null;
+            pendingVersionNumber: number | null;
+            versionsCount: number;
+            artistFeedback: string;
+            pendingCorrectionsCount: number;
+            updatedAt: string;
+            hasInternalNotes?: boolean;
+          }>;
+        }>(`/api/admin/creative-identities/overview`);
+      },
       generateProposal: async (
         workspaceId: string,
         payload: { references?: string[] | string; evolutionNotes?: string; focusPrompt?: string; seedOffset?: number }
@@ -4247,7 +4278,12 @@ export const api = {
       },
       saveInternalDraft: async (
         workspaceId: string,
-        payload: { internalAdminNotes?: string; internalRationale?: string; draftDirection?: Record<string, any> }
+        payload: {
+          internalAdminNotes?: string;
+          internalRationale?: string;
+          draftDirection?: Record<string, any>;
+          status?: "draft_internal" | "internal_review";
+        }
       ) => {
         return request<{ success: boolean; artistDNA: any }>(
           `/api/admin/workspaces/${encodeURIComponent(workspaceId)}/creative-identity`,
@@ -8664,6 +8700,562 @@ export const api = {
         `/api/workspaces/${encodeURIComponent(workspaceId)}/content-studio/products/${encodeURIComponent(productId)}/open`,
         { method: "POST" }
       );
+    },
+
+    planner: {
+      getFoundation: async (workspaceId: string) => {
+        return request<{
+          success: boolean;
+          pillars: import("../types").ContentStudioPillarMeta[];
+          visualFamilies: import("../types").ContentStudioVisualFamilyMeta[];
+          platforms: import("../types").ContentStudioPlatformMeta[];
+          goals: Array<{ id: import("../types").ContentStudioGoal; label: string }>;
+          approvedPhotos?: Array<{ id: string; title: string; category: string; source: string }>;
+          readiness?: {
+            aiCapabilities?: {
+              configured: boolean;
+              captionGenerationLive: boolean;
+              imageGenerationLive: boolean;
+            };
+          };
+          counts: Record<string, number>;
+        }>(`/api/workspaces/${encodeURIComponent(workspaceId)}/content-studio/v2/foundation`);
+      },
+
+      getContext: async (workspaceId: string) => {
+        return request<{
+          success: boolean;
+          context: {
+            artistName: string;
+            primaryGenre: string;
+            hasExplicitGenre: boolean;
+            subgenres: string[];
+            location: string;
+            hasBio: boolean;
+            moodKeywords: string[];
+            approvedPhotosCount: number;
+            catalogTitles: string[];
+            savedStudioCount: number;
+            missingFields: Array<{ field: string; label: string; suggestion: string }>;
+          };
+          formatOptions: Array<{ id: import("../types").ContentStudioFormat; label: string }>;
+          currentWeekStart: string;
+        }>(`/api/workspaces/${encodeURIComponent(workspaceId)}/content-studio/v2/planner/context`);
+      },
+
+      listPlans: async (workspaceId: string) => {
+        return request<{
+          success: boolean;
+          plans: import("../types").ArtistContentPlanPublicDTO[];
+        }>(`/api/workspaces/${encodeURIComponent(workspaceId)}/content-studio/v2/plans`);
+      },
+
+      generateWeeklyPlan: async (
+        workspaceId: string,
+        payload: {
+          weekStartDate?: string;
+          focusGoal?: import("../types").ContentStudioGoal;
+          daysPerWeek?: 3 | 4 | 5;
+          replaceExisting?: boolean;
+        }
+      ) => {
+        return request<{
+          success: boolean;
+          reused: boolean;
+          plan: import("../types").ArtistContentPlanPublicDTO;
+        }>(`/api/workspaces/${encodeURIComponent(workspaceId)}/content-studio/v2/plans/generate`, {
+          method: "POST",
+          body: JSON.stringify(payload),
+        });
+      },
+
+      updateSlot: async (
+        workspaceId: string,
+        planId: string,
+        slotId: string,
+        payload: Partial<{
+          title: string;
+          conceptSummary: string;
+          pillarId: import("../types").ContentStudioPillarId;
+          objective: import("../types").ContentStudioGoal;
+          contentFormat: import("../types").ContentStudioFormat;
+          formatHint: import("../types").ArtistContentStudioAspectRatio;
+          targetPlatforms: import("../types").ContentStudioPlatform[];
+          recommendedDate: string;
+          decision: "pending" | "accepted" | "rejected";
+          createRequest: boolean;
+        }>
+      ) => {
+        return request<{
+          success: boolean;
+          plan: import("../types").ArtistContentPlanPublicDTO;
+          request?: import("../types").ArtistContentRequestPublicDTO;
+        }>(
+          `/api/workspaces/${encodeURIComponent(workspaceId)}/content-studio/v2/plans/${encodeURIComponent(planId)}/slots/${encodeURIComponent(slotId)}`,
+          { method: "PATCH", body: JSON.stringify(payload) }
+        );
+      },
+
+      regenerateSlot: async (workspaceId: string, planId: string, slotId: string) => {
+        return request<{
+          success: boolean;
+          plan: import("../types").ArtistContentPlanPublicDTO;
+          slot: import("../types").ArtistContentPlanSlot;
+        }>(
+          `/api/workspaces/${encodeURIComponent(workspaceId)}/content-studio/v2/plans/${encodeURIComponent(planId)}/slots/${encodeURIComponent(slotId)}/regenerate`,
+          { method: "POST" }
+        );
+      },
+    },
+
+    producer: {
+      listRequests: async (workspaceId: string) => {
+        return request<{
+          success: boolean;
+          requests: import("../types").ArtistContentRequestPublicDTO[];
+        }>(`/api/workspaces/${encodeURIComponent(workspaceId)}/content-studio/v2/requests`);
+      },
+
+      createRequest: async (
+        workspaceId: string,
+        payload: {
+          title?: string;
+          artistPrompt: string;
+          goal?: import("../types").ContentStudioGoal;
+          pillarId?: import("../types").ContentStudioPillarId;
+          visualFamilyPreference?: import("../types").ContentStudioVisualFamily;
+          targetPlatforms?: import("../types").ContentStudioPlatform[];
+          preferredAspectRatios?: import("../types").ArtistContentStudioAspectRatio[];
+          desiredPublishDate?: string;
+          toneNotes?: string;
+          likenessConsentGranted?: boolean;
+          approvedPhotoAssetIds?: string[];
+          artistMaterialsSummary?: string;
+          clientRequestId?: string;
+        }
+      ) => {
+        return request<{
+          success: boolean;
+          reused?: boolean;
+          request: import("../types").ArtistContentRequestPublicDTO;
+        }>(`/api/workspaces/${encodeURIComponent(workspaceId)}/content-studio/v2/requests`, {
+          method: "POST",
+          body: JSON.stringify(payload),
+        });
+      },
+
+      regenerateBrief: async (
+        workspaceId: string,
+        requestId: string,
+        payload?: {
+          additionalContext?: string;
+          likenessConsentGranted?: boolean;
+          artistMaterialsSummary?: string;
+        }
+      ) => {
+        return request<{
+          success: boolean;
+          request: import("../types").ArtistContentRequestPublicDTO;
+        }>(
+          `/api/workspaces/${encodeURIComponent(workspaceId)}/content-studio/v2/requests/${encodeURIComponent(requestId)}/brief/regenerate`,
+          { method: "POST", body: JSON.stringify(payload || {}) }
+        );
+      },
+
+      listItems: async (
+        workspaceId: string,
+        filters?: {
+          q?: string;
+          pillarId?: import("../types").ContentStudioPillarId | "";
+          platform?: import("../types").ContentStudioPlatform | "";
+          status?: import("../types").ContentStudioItemStatus | "";
+          dateFrom?: string;
+          dateTo?: string;
+          sort?: "updated_desc" | "updated_asc" | "scheduled_asc" | "title_asc";
+        }
+      ) => {
+        const params = new URLSearchParams();
+        if (filters?.q) params.set("q", filters.q);
+        if (filters?.pillarId) params.set("pillarId", filters.pillarId);
+        if (filters?.platform) params.set("platform", filters.platform);
+        if (filters?.status) params.set("status", filters.status);
+        if (filters?.dateFrom) params.set("dateFrom", filters.dateFrom);
+        if (filters?.dateTo) params.set("dateTo", filters.dateTo);
+        if (filters?.sort) params.set("sort", filters.sort);
+        const qs = params.toString();
+        return request<{
+          success: boolean;
+          items: import("../types").ContentStudioEnrichedContentItemDTO[];
+          totalItemsCount: number;
+          filteredCount: number;
+          insights: import("../types").ContentStudioWorkflowInsights;
+          publishingReadiness: import("../types").ContentStudioSocialConnectorReadiness;
+        }>(`/api/workspaces/${encodeURIComponent(workspaceId)}/content-studio/v2/items${qs ? `?${qs}` : ""}`);
+      },
+
+      getItemDetail: async (workspaceId: string, itemId: string) => {
+        return request<{
+          success: boolean;
+          item: import("../types").ContentStudioEnrichedContentItemDTO;
+        }>(`/api/workspaces/${encodeURIComponent(workspaceId)}/content-studio/v2/items/${encodeURIComponent(itemId)}`);
+      },
+
+      createIdeaItem: async (
+        workspaceId: string,
+        payload: {
+          title: string;
+          conceptSummary?: string;
+          pillarId?: import("../types").ContentStudioPillarId;
+          visualFamily?: import("../types").ContentStudioVisualFamily;
+          targetPlatforms?: import("../types").ContentStudioPlatform[];
+          aspectRatios?: import("../types").ArtistContentStudioAspectRatio[];
+          captionDraft?: string;
+          ctaText?: string;
+          scheduledPublishDate?: string;
+        }
+      ) => {
+        return request<{
+          success: boolean;
+          item: import("../types").ContentStudioEnrichedContentItemDTO;
+          insights: import("../types").ContentStudioWorkflowInsights;
+        }>(`/api/workspaces/${encodeURIComponent(workspaceId)}/content-studio/v2/items`, {
+          method: "POST",
+          body: JSON.stringify(payload),
+        });
+      },
+
+      updateItemStatus: async (
+        workspaceId: string,
+        itemId: string,
+        status: import("../types").ContentStudioItemStatus
+      ) => {
+        return request<{
+          success: boolean;
+          item: import("../types").ContentStudioEnrichedContentItemDTO;
+          insights: import("../types").ContentStudioWorkflowInsights;
+        }>(`/api/workspaces/${encodeURIComponent(workspaceId)}/content-studio/v2/items/${encodeURIComponent(itemId)}/status`, {
+          method: "PATCH",
+          body: JSON.stringify({ status }),
+        });
+      },
+
+      validatePlatform: async (
+        workspaceId: string,
+        itemId: string,
+        platform: import("../types").ContentStudioPlatform
+      ) => {
+        return request<{
+          success: boolean;
+          validation: {
+            ready: boolean;
+            warnings: string[];
+            errors: string[];
+            package: import("../types").ContentStudioPlatformPackage;
+          };
+        }>(
+          `/api/workspaces/${encodeURIComponent(workspaceId)}/content-studio/v2/items/${encodeURIComponent(itemId)}/validate-platform`,
+          { method: "POST", body: JSON.stringify({ platform }) }
+        );
+      },
+
+      getInsights: async (workspaceId: string) => {
+        return request<{
+          success: boolean;
+          insights: import("../types").ContentStudioWorkflowInsights;
+          publishingReadiness: import("../types").ContentStudioSocialConnectorReadiness;
+        }>(`/api/workspaces/${encodeURIComponent(workspaceId)}/content-studio/v2/insights`);
+      },
+
+      reviewItem: async (
+        workspaceId: string,
+        itemId: string,
+        payload: {
+          decision: "approved" | "revision_requested" | "rejected";
+          note?: string;
+          readyToPublish?: boolean;
+        }
+      ) => {
+        return request<{
+          success: boolean;
+          item: import("../types").ArtistContentItemPublicDTO;
+          approval: import("../types").ArtistContentApprovalRecord;
+          revision?: import("../types").ArtistContentRevisionRecord;
+        }>(
+          `/api/workspaces/${encodeURIComponent(workspaceId)}/content-studio/v2/items/${encodeURIComponent(itemId)}/review`,
+          { method: "POST", body: JSON.stringify(payload) }
+        );
+      },
+
+      markPublished: async (
+        workspaceId: string,
+        itemId: string,
+        payload?: {
+          platform?: import("../types").ContentStudioPlatform;
+          publishedDate?: string;
+          publishedAt?: string;
+          assetId?: string;
+          aspectRatio?: import("../types").ArtistContentStudioAspectRatio;
+          postUrl?: string;
+          notes?: string;
+        }
+      ) => {
+        return request<{
+          success: boolean;
+          publication: import("../types").ArtistContentPublicationRecord;
+          item: import("../types").ContentStudioEnrichedContentItemDTO;
+          insights: import("../types").ContentStudioWorkflowInsights;
+        }>(
+          `/api/workspaces/${encodeURIComponent(workspaceId)}/content-studio/v2/items/${encodeURIComponent(itemId)}/mark-published`,
+          { method: "POST", body: JSON.stringify(payload || {}) }
+        );
+      },
+
+      fetchPrivateAssetBlob: async (workspaceId: string, assetId: string, download = false): Promise<Blob> => {
+        const token = getStoredToken();
+        const url = `/api/workspaces/${encodeURIComponent(workspaceId)}/content-studio/v2/assets/${encodeURIComponent(assetId)}/file${download ? "?download=1" : ""}`;
+        const res = await fetch(url, {
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
+          credentials: "same-origin",
+        });
+        if (!res.ok) {
+          throw new Error(`Could not load Studio deliverable (${res.status}).`);
+        }
+        return res.blob();
+      },
+    },
+
+    adminV2: {
+      getOverview: async () => {
+        return request<{
+          success: boolean;
+          readiness?: {
+            aiCapabilities?: {
+              configured: boolean;
+              captionGenerationLive: boolean;
+              imageGenerationLive: boolean;
+              textModel: string;
+              imageModel: string;
+            };
+          };
+          totals: {
+            requests: number;
+            submittedRequests: number;
+            plans: number;
+            items: number;
+            ideas: number;
+            inProduction: number;
+            awaitingArtistReview: number;
+            revisionRequested: number;
+            approved: number;
+            readyToPublish: number;
+            published: number;
+            archived: number;
+            openRevisions: number;
+            totalPublications: number;
+            usageRecords: number;
+            totalEstimatedCostUsd: number;
+          };
+          recentRequests: import("../types").ArtistContentRequestRecord[];
+          recentPublications: import("../types").ArtistContentPublicationRecord[];
+          recentApprovals: import("../types").ArtistContentApprovalRecord[];
+        }>(`/api/admin/content-studio/v2/overview`);
+      },
+
+      getWorkspace: async (workspaceId: string) => {
+        return request<{
+          success: boolean;
+          workspace: { id: string; name: string; identityType: string };
+          artistDna?: {
+            artistName: string;
+            primaryGenre: string;
+            subgenres: string[];
+            location: string;
+            hasBio: boolean;
+            bioPreview: string;
+            moodKeywords: string[];
+            catalogTitles: string[];
+          };
+          approvedPhotos?: Array<{
+            id: string;
+            title: string;
+            category: string;
+            source: string;
+            hasLocalBuffer: boolean;
+          }>;
+          aiUsageSummary?: {
+            dateUtc: string;
+            usedRunsToday: number;
+            dailyRunLimit: number;
+            remainingRunsToday: number;
+            estimatedCostTodayUsd: number;
+            dailyCostCapUsd: number;
+            totalEstimatedCostUsd: number;
+            failureCountTotal: number;
+          };
+          workflowInsights?: import("../types").ContentStudioWorkflowInsights;
+          legacyTemplates?: Array<{ key: string; title: string; collectionId: string }>;
+          requests: import("../types").ArtistContentRequestRecord[];
+          plans: import("../types").ArtistContentPlanRecord[];
+          items: import("../types").ArtistContentItemRecord[];
+          assets: import("../types").ArtistContentAssetRecord[];
+          revisions: import("../types").ArtistContentRevisionRecord[];
+          approvals: import("../types").ArtistContentApprovalRecord[];
+          publications: import("../types").ArtistContentPublicationRecord[];
+          usage: import("../types").ArtistContentGenerationUsageRecord[];
+          legacySavedCreationsCount: number;
+        }>(`/api/admin/content-studio/v2/workspaces/${encodeURIComponent(workspaceId)}`);
+      },
+
+      updatePlanNotes: async (workspaceId: string, planId: string, internalAdminNotes: string) => {
+        return request<{
+          success: boolean;
+          plan: import("../types").ArtistContentPlanRecord;
+        }>(
+          `/api/admin/content-studio/v2/workspaces/${encodeURIComponent(workspaceId)}/plans/${encodeURIComponent(planId)}/notes`,
+          { method: "POST", body: JSON.stringify({ internalAdminNotes }) }
+        );
+      },
+
+      startProduction: async (
+        workspaceId: string,
+        requestId: string,
+        payload?: {
+          productionMethod?: import("../types").ContentStudioProductionMethod;
+          visualFamily?: import("../types").ContentStudioVisualFamily;
+          internalAdminNotes?: string;
+          internalProductionRationale?: string;
+        }
+      ) => {
+        return request<{
+          success: boolean;
+          reused?: boolean;
+          request: import("../types").ArtistContentRequestRecord;
+          item: import("../types").ArtistContentItemRecord;
+        }>(
+          `/api/admin/content-studio/v2/workspaces/${encodeURIComponent(workspaceId)}/requests/${encodeURIComponent(requestId)}/start-production`,
+          { method: "POST", body: JSON.stringify(payload || {}) }
+        );
+      },
+
+      updateItem: async (
+        workspaceId: string,
+        itemId: string,
+        payload: Partial<{
+          title: string;
+          conceptSummary: string;
+          pillarId: import("../types").ContentStudioPillarId;
+          visualFamily: import("../types").ContentStudioVisualFamily;
+          productionMethod: import("../types").ContentStudioProductionMethod;
+          captionDraft: string;
+          captionAlternatives: string[];
+          ctaText: string;
+          hashtags: string[];
+          targetPlatforms: import("../types").ContentStudioPlatform[];
+          aspectRatios: import("../types").ArtistContentStudioAspectRatio[];
+          scheduledPublishDate: string;
+          visualDirectionNote: string;
+          missingContextNote: string;
+          internalAdminNotes: string;
+          internalProductionRationale: string;
+          markRevisionAddressedId: string;
+        }>
+      ) => {
+        return request<{
+          success: boolean;
+          item: import("../types").ArtistContentItemRecord;
+        }>(
+          `/api/admin/content-studio/v2/workspaces/${encodeURIComponent(workspaceId)}/items/${encodeURIComponent(itemId)}`,
+          { method: "PATCH", body: JSON.stringify(payload) }
+        );
+      },
+
+      produceItem: async (
+        workspaceId: string,
+        itemId: string,
+        payload: {
+          productionMethod?: import("../types").ContentStudioProductionMethod;
+          mode: "smart_direction" | "secondary_template" | "ai_copy" | "ai_image";
+          visualFamily?: import("../types").ContentStudioVisualFamily;
+          aspectRatio?: import("../types").ArtistContentStudioAspectRatio;
+          templateKey?: string;
+          customHeadline?: string;
+          customSubline?: string;
+          customCta?: string;
+          artDirectionPrompt?: string;
+          revisionNote?: string;
+          useApprovedPhoto?: boolean;
+          idempotencyKey?: string;
+        }
+      ) => {
+        return request<{
+          success: boolean;
+          reused?: boolean;
+          item: import("../types").ArtistContentItemRecord;
+          asset?: import("../types").ArtistContentAssetRecord;
+          job: import("../types").ContentStudioProductionJobRecord;
+        }>(
+          `/api/admin/content-studio/v2/workspaces/${encodeURIComponent(workspaceId)}/items/${encodeURIComponent(itemId)}/produce`,
+          { method: "POST", body: JSON.stringify(payload) }
+        );
+      },
+
+      uploadItemAsset: async (
+        workspaceId: string,
+        itemId: string,
+        payload: {
+          dataUri: string;
+          aspectRatio: import("../types").ArtistContentStudioAspectRatio;
+          notes?: string;
+          artistVisible?: boolean;
+        }
+      ) => {
+        return request<{
+          success: boolean;
+          asset: import("../types").ArtistContentAssetRecord;
+          item: import("../types").ArtistContentItemRecord;
+          job: import("../types").ContentStudioProductionJobRecord;
+        }>(
+          `/api/admin/content-studio/v2/workspaces/${encodeURIComponent(workspaceId)}/items/${encodeURIComponent(itemId)}/assets/upload`,
+          { method: "POST", body: JSON.stringify(payload) }
+        );
+      },
+
+      deliverItem: async (
+        workspaceId: string,
+        itemId: string,
+        payload?: {
+          assetIds?: string[];
+          title?: string;
+          conceptSummary?: string;
+          captionDraft?: string;
+          ctaText?: string;
+        }
+      ) => {
+        return request<{
+          success: boolean;
+          item: import("../types").ArtistContentItemRecord;
+          assets: import("../types").ArtistContentAssetRecord[];
+          addressedRevisionsCount: number;
+        }>(
+          `/api/admin/content-studio/v2/workspaces/${encodeURIComponent(workspaceId)}/items/${encodeURIComponent(itemId)}/deliver`,
+          { method: "POST", body: JSON.stringify(payload || {}) }
+        );
+      },
+
+      fetchAdminAssetBlob: async (workspaceId: string, assetId: string): Promise<Blob> => {
+        const token = getStoredToken();
+        const res = await fetch(
+          `/api/admin/content-studio/v2/workspaces/${encodeURIComponent(workspaceId)}/assets/${encodeURIComponent(assetId)}/file`,
+          {
+            headers: token ? { Authorization: `Bearer ${token}` } : {},
+            credentials: "same-origin",
+          }
+        );
+        if (!res.ok) {
+          throw new Error(`Could not load private preview (${res.status}).`);
+        }
+        return res.blob();
+      },
     },
   },
 

@@ -562,7 +562,15 @@ describe("KeedoHub Production Integrity, Security & Tenant Isolation", () => {
           },
           release: () => undefined,
         }),
-        query: async () => ({ rows: [{ ok: 1 }] }),
+        query: async (sql: string) => {
+          if (
+            sql.includes("SELECT id, workspace_id, payload FROM") ||
+            sql.includes('SELECT collection, version FROM "kh_sync_state"')
+          ) {
+            return { rows: [] };
+          }
+          return { rows: [{ ok: 1 }] };
+        },
         end: async () => {
           poolEnded = true;
         },

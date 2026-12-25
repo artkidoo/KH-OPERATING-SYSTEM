@@ -83,6 +83,7 @@ import {
   deriveArtistStyleSignature,
 } from "./artistStyleEngine.js";
 import { promoteCampaignMediaRetention } from "../audio/campaignObjectStorage.js";
+import { getApprovedCreativeIdentity } from "./creativeIdentityGovernance.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -296,6 +297,9 @@ export interface ReleaseCampaignPackageRecord {
   earliestScheduledDate: string;
   latestScheduledDate: string;
   coverAnchored: boolean;
+  creativeIdentityVersionId?: string;
+  creativeIdentityVersionNumber?: number;
+  creativeIdentityDirectionName?: string;
   dnaCompletenessScore: number;
   missingDnaFields: string[];
   honestReadinessNotes: string[];
@@ -305,6 +309,9 @@ export interface ReleaseCampaignPackageRecord {
     visualPalette: string[];
     compositionDirection: string;
     memorySignalsUsed: string[];
+    creativeIdentityVersionId?: string;
+    creativeIdentityVersionNumber?: number;
+    creativeIdentityDirectionName?: string;
     styleArchetypeId?: string;
     styleArchetypeName?: string;
     styleSeedTag?: string;
@@ -1465,7 +1472,8 @@ function evaluateDnaReadiness(
   release: ReleaseRecord,
   artistDNA: (ArtistDNARecord & Record<string, any>) | null,
   verifiedCoverPath?: string | null,
-  remixSeed?: number
+  remixSeed?: number,
+  pinnedCreativeIdentityVersionId?: string | null
 ): {
   dnaCompletenessScore: number;
   missingDnaFields: string[];
@@ -1476,15 +1484,13 @@ function evaluateDnaReadiness(
   bgHex: string;
   styleSignature: ArtistStyleSignature;
   avoidTerms: string[];
+  appliedCreativeIdentity: Record<string, any> | null;
 } {
   const missingDnaFields: string[] = [];
   const honestReadinessNotes: string[] = [];
   const prefs = artistDNA?.preferences || {};
-  const vi = (artistDNA?.visualIdentity && typeof artistDNA.visualIdentity === "object"
-    ? artistDNA.visualIdentity
-    : prefs?.visualIdentity && typeof prefs.visualIdentity === "object"
-    ? prefs.visualIdentity
-    : null) as Record<string, any> | null;
+  // Strictly resolve ONLY an explicitly approved (or campaign-pinned historical) Creative Identity.
+  const vi = getApprovedCreativeIdentity(artistDNA, pinnedCreativeIdentityVersionId);
 
   if (!artistDNA?.genre && !release.genre) missingDnaFields.push("genre");
   if (!artistDNA?.visualDirection && !prefs?.preferredVisualDirection && !vi?.directionSummary) missingDnaFields.push("visualDirection");
@@ -1495,6 +1501,11 @@ function evaluateDnaReadiness(
   const completedChecks = 5 - missingDnaFields.length;
   const dnaCompletenessScore = Math.max(20, Math.round((completedChecks / 5) * 100));
 
+  if (!vi) {
+    honestReadinessNotes.push(
+      "Approved Creative Identity is pending; release campaign uses a neutral genre-matched visual reference until the artist approves a Creative Identity."
+    );
+  }
   if (!artistDNA) {
     honestReadinessNotes.push(
       "Artist DNA profile has not been configured yet; campaign pack generated a unique genre-matched visual identity without inventing aesthetic claims."
@@ -1593,6 +1604,7 @@ function evaluateDnaReadiness(
     bgHex: styleSignature.bgHex,
     styleSignature,
     avoidTerms: avoidRaw,
+    appliedCreativeIdentity: vi,
   };
 }
 
@@ -2599,7 +2611,8 @@ export async function assembleReleaseCampaignPackage(params: {
       release,
       artistDNA,
       verifiedCoverPath,
-      params.remixSeed
+      params.remixSeed,
+      existingPkg?.creativeIdentityVersionId || existingPkg?.contextBrief?.creativeIdentityVersionId || null
     );
     const artDirection = evaluateBriefDirection(release.workspaceId, {
       title: release.title,
@@ -3189,6 +3202,18 @@ export async function assembleReleaseCampaignPackage(params: {
       earliestScheduledDate: sortedDates[0] || release.releaseDate,
       latestScheduledDate: sortedDates[sortedDates.length - 1] || release.releaseDate,
       coverAnchored: Boolean(verifiedCoverPath),
+      creativeIdentityVersionId:
+        existingPkg?.creativeIdentityVersionId ||
+        dnaReadiness.appliedCreativeIdentity?.id ||
+        undefined,
+      creativeIdentityVersionNumber:
+        existingPkg?.creativeIdentityVersionNumber ||
+        dnaReadiness.appliedCreativeIdentity?.versionNumber ||
+        (dnaReadiness.appliedCreativeIdentity ? 1 : undefined),
+      creativeIdentityDirectionName:
+        existingPkg?.creativeIdentityDirectionName ||
+        dnaReadiness.appliedCreativeIdentity?.directionName ||
+        undefined,
       dnaCompletenessScore: dnaReadiness.dnaCompletenessScore,
       missingDnaFields: dnaReadiness.missingDnaFields,
       honestReadinessNotes: dnaReadiness.honestReadinessNotes,
@@ -3203,6 +3228,18 @@ export async function assembleReleaseCampaignPackage(params: {
         ],
         compositionDirection: recommendedCompositionName,
         memorySignalsUsed: retrieval.memories.slice(0, 5).map((m) => m.title || m.content.slice(0, 48)),
+        creativeIdentityVersionId:
+          existingPkg?.creativeIdentityVersionId ||
+          dnaReadiness.appliedCreativeIdentity?.id ||
+          undefined,
+        creativeIdentityVersionNumber:
+          existingPkg?.creativeIdentityVersionNumber ||
+          dnaReadiness.appliedCreativeIdentity?.versionNumber ||
+          (dnaReadiness.appliedCreativeIdentity ? 1 : undefined),
+        creativeIdentityDirectionName:
+          existingPkg?.creativeIdentityDirectionName ||
+          dnaReadiness.appliedCreativeIdentity?.directionName ||
+          undefined,
         styleArchetypeId: dnaReadiness.styleSignature.archetypeId,
         styleArchetypeName: dnaReadiness.styleSignature.archetypeName,
         styleSeedTag: dnaReadiness.styleSignature.seedTag,
@@ -3386,7 +3423,13 @@ export async function reviewCampaignDeliverable(params: {
     }
     const artistDNA = db.getArtistDNA(release.workspaceId);
     const verifiedCoverPath = resolveVerifiedCoverPath(release.coverUrl, release);
-    const dnaReadiness = evaluateDnaReadiness(release, artistDNA, verifiedCoverPath);
+    const dnaReadiness = evaluateDnaReadiness(
+      release,
+      artistDNA,
+      verifiedCoverPath,
+      undefined,
+      pkg.creativeIdentityVersionId || pkg.contextBrief?.creativeIdentityVersionId || null
+    );
     const nextVersion = (target.versionNumber || 1) + 1;
     const guidance = (params.directionOverride || params.note || target.adjustmentReason || "").trim();
     const lyricExcerpt = extractRealLyricExcerpt(release);
@@ -4707,7 +4750,13 @@ export async function updatePromoPackDetails(params: {
   const artistDNA = db.getArtistDNA(release.workspaceId);
   const verifiedCoverPath = resolveVerifiedCoverPath(release.coverUrl, release);
   const verifiedArtistPhotoPath = resolveVerifiedArtistPhotoPath(release.workspaceId, artistDNA, release);
-  const dnaReadiness = evaluateDnaReadiness(release, artistDNA, verifiedCoverPath);
+  const dnaReadiness = evaluateDnaReadiness(
+    release,
+    artistDNA,
+    verifiedCoverPath,
+    undefined,
+    pkg.creativeIdentityVersionId || pkg.contextBrief?.creativeIdentityVersionId || null
+  );
   const genre = release.genre || artistDNA?.genre || "Contemporary";
 
   const existingDetails = pkg.promoPack?.promoDetails || {};
@@ -4813,7 +4862,13 @@ export async function reviewPromoPackPost(params: {
     const artistDNA = db.getArtistDNA(release.workspaceId);
     const verifiedCoverPath = resolveVerifiedCoverPath(release.coverUrl, release);
     const verifiedArtistPhotoPath = resolveVerifiedArtistPhotoPath(release.workspaceId, artistDNA, release);
-    const dnaReadiness = evaluateDnaReadiness(release, artistDNA, verifiedCoverPath);
+    const dnaReadiness = evaluateDnaReadiness(
+      release,
+      artistDNA,
+      verifiedCoverPath,
+      undefined,
+      pkg.creativeIdentityVersionId || pkg.contextBrief?.creativeIdentityVersionId || null
+    );
     const genre = release.genre || artistDNA?.genre || "Contemporary";
 
     const mergedDetails = extractPromoDetailsFromContext(release.workspaceId, release, artistDNA, {

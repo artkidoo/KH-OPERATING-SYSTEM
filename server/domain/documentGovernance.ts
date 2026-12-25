@@ -1,4 +1,5 @@
 import crypto from "crypto";
+import { getApprovedCreativeIdentity } from "./creativeIdentityGovernance";
 import {
   BusinessDocumentTemplate,
   defaultBusinessDocumentTemplates,
@@ -306,10 +307,17 @@ export function resolveWorkspaceDocumentIdentity(input: {
   ).trim();
   const address = String(bCore.location || bCore.address || bDna.location || aPrefs.location || aDna.location || "").trim();
 
-  const artistPrimary = aPrefs.preferredColours?.primary;
-  const artistSecondary = aPrefs.preferredColours?.accent || aPrefs.preferredColours?.secondary;
+  const approvedArtistVi = isArtist ? getApprovedCreativeIdentity(aDna) : null;
+  const artistPrimary = approvedArtistVi?.colorPalette?.primary || aPrefs.preferredColours?.primary;
+  const artistSecondary =
+    approvedArtistVi?.colorPalette?.accent ||
+    approvedArtistVi?.colorPalette?.secondary ||
+    aPrefs.preferredColours?.accent ||
+    aPrefs.preferredColours?.secondary;
   const primaryColor = String(
-    (isArtist ? artistPrimary : bCore.primaryColor || bDna.primaryColor || bDna.colors?.[0]) || "#FF1E1E"
+    (isArtist
+      ? artistPrimary || "#27272A"
+      : bCore.primaryColor || bDna.primaryColor || bDna.colors?.[0]) || "#FF1E1E"
   ).trim();
   const secondaryColor = String(
     (isArtist ? artistSecondary : bCore.secondaryColor || bDna.secondaryColor || bDna.colors?.[1]) || "#0B0B0B"
@@ -318,12 +326,17 @@ export function resolveWorkspaceDocumentIdentity(input: {
   const headingFont =
     String(
       (isArtist
-        ? aPrefs.typographyPreferences?.heading || aDna.creativeDirection?.typographyCharacter
+        ? approvedArtistVi?.typographyDirection?.headingFont ||
+          aPrefs.typographyPreferences?.heading ||
+          aDna.creativeDirection?.typographyCharacter
         : bCore.headingFont || bDna.headingFont) || ""
     ).trim() || undefined;
   const bodyFont =
-    String((isArtist ? aPrefs.typographyPreferences?.body : bCore.bodyFont || bDna.bodyFont) || "").trim() ||
-    undefined;
+    String(
+      (isArtist
+        ? approvedArtistVi?.typographyDirection?.bodyFont || aPrefs.typographyPreferences?.body
+        : bCore.bodyFont || bDna.bodyFont) || ""
+    ).trim() || undefined;
   const logoUrlRaw = String(
     (isArtist
       ? aDna.pressPhotoUrl || aPrefs.pressPhotoUrl || aPrefs.portraitUrl || aPrefs.logoUrl

@@ -282,13 +282,14 @@ describe("PHASE 2 — EXPANDED ROLLOUT PACKS, NON-BLOCKING UNLOCK, DSP LINKS & S
     assert.equal(partialPromoDeliv.json.promoPacks.length, 1);
     assert.equal(partialPromoDeliv.json.promoPacks[0].posts.length, 1);
 
-    // Approved exports succeed 200 (unlocked via legacy_delivered); unapproved remain 409
+    // With legacy_delivered in test mode, sequential unlock progression still blocks exporting
+    // a later deliverable out of sequence (409 SEQUENTIAL_UNLOCK_LOCKED); unapproved remain 409.
     const unlockedDelivPng = await apiFetch(
       `/api/workspaces/${wsId}/releases/${releaseId}/campaign-kit/spotify_canvas_vertical_loop/export?format=png`,
       { token: artist.token }
     );
-    assert.equal(unlockedDelivPng.status, 200);
-    assert.deepEqual(unlockedDelivPng.buf.subarray(0, 4), Buffer.from([137, 80, 78, 71]));
+    assert.equal(unlockedDelivPng.status, 409);
+    assert.equal(unlockedDelivPng.json?.code, "SEQUENTIAL_UNLOCK_LOCKED");
 
     const lockedDelivPng = await apiFetch(
       `/api/workspaces/${wsId}/releases/${releaseId}/campaign-kit/out_now_hero_poster/export?format=png`,

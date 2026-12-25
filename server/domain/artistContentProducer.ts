@@ -1,0 +1,1100 @@
+import fs from "node:fs";
+import path from "node:path";
+import crypto from "node:crypto";
+import { db } from "../db";
+import { getApprovedCreativeIdentity, buildCreativeIdentityGuidanceSummary } from "./creativeIdentityGovernance";
+import {
+  generateGeminiCoverArtwork,
+  generateGeminiStructuredJson,
+  getGeminiImageModel,
+  getGeminiProviderSummary,
+  getGeminiTextModel,
+} from "../ai/geminiClient";
+import { inspectCoverImageBuffer } from "../audio/imageInspector";
+import { getObjectBuffer, isObjectStorageConfigured } from "../audio/objectStorageClient";
+import { collectArtistPlannerContext, type ArtistPlannerContext } from "./artistContentPlanner";
+import {
+  CONTENT_STUDIO_GOALS,
+  CONTENT_STUDIO_PILLARS,
+  CONTENT_STUDIO_PLATFORMS,
+  CONTENT_STUDIO_VISUAL_FAMILIES,
+  VALID_CONTENT_RATIOS,
+  VALID_GOALS,
+  VALID_PILLAR_IDS,
+  VALID_PLATFORMS,
+  VALID_VISUAL_FAMILIES,
+} from "./artistContentStudioV2";
+import type {
+  ArtistContentRequestRecord,
+  ArtistContentStructuredBrief,
+  ArtistContentStudioAspectRatio,
+  ContentStudioFormat,
+  ContentStudioGoal,
+  ContentStudioPillarId,
+  ContentStudioPlatform,
+  ContentStudioProductionMethod,
+  ContentStudioVisualFamily,
+} from "../../src/types";
+
+export const DAILY_AI_RUN_LIMIT_PER_WORKSPACE = 30;
+export const DAILY_AI_COST_CAP_USD = 2.5;
+export const AI_IMAGE_ESTIMATED_COST_USD = 0.04;
+
+export interface ApprovedNonReleasePhoto {
+  id: string;
+  title: string;
+  category: string;
+  source: "artist_dna_avatar" | "workspace_asset";
+  localPath?: string;
+  objectKey?: string;
+}
+
+type TextGenHook = (params: {
+  systemInstruction: string;
+  input: string;
+  schema: Record<string, any>;
+  useReasoningModel?: boolean;
+}) => Promise<
+  | {
+      ok: true;
+      data: Record<string, any>;
+      model: string;
+      attempts: number;
+      estimatedInputTokens: number;
+      estimatedOutputTokens: number;
+    }
+  | {
+      ok: false;
+      configured: boolean;
+      code: "PROVIDER_UNCONFIGURED" | "PROVIDER_TIMEOUT" | "PROVIDER_ERROR" | "INVALID_OUTPUT";
+      error: string;
+      status: number;
+      attempts: number;
+    }
+>;
+
+type ImageGenHook = (params: {
+  prompt: string;
+  aspectRatio?: "1:1" | "4:5" | "16:9" | "9:16";
+}) => Promise<
+  | { ok: true; mimeType: string; buffer: Buffer; model: string; textNote?: string }
+  | { ok: false; configured: boolean; error: string }
+>;
+
+let textGenHookForTesting: TextGenHook | null = null;
+let imageGenHookForTesting: ImageGenHook | null = null;
+
+export function setContentProducerTextGeneratorForTesting(hook: TextGenHook | null): void {
+  textGenHookForTesting = hook;
+}
+
+export function setContentProducerImageGeneratorForTesting(hook: ImageGenHook | null): void {
+  imageGenHookForTesting = hook;
+}
+
+function cleanText(raw: unknown, max = 400): string {
+  return String(raw ?? "")
+    .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, max);
+}
+
+export function estimateBriefCostUsd(inputTokens: number, outputTokens: number): number {
+  const raw = Math.max(0, Number(inputTokens || 0)) * 0.00000035 + Math.max(0, Number(outputTokens || 0)) * 0.00000105;
+  return Number(Math.max(0.0002, raw).toFixed(5));
+}
+
+function resolveSafeUploadPath(urlOrKey: string): string | null {
+  const clean = String(urlOrKey || "").split("?")[0].trim();
+  if (!clean.startsWith("/uploads/")) return null;
+  const uploadsRoot = path.resolve(process.cwd(), "uploads");
+  const candidate = path.resolve(process.cwd(), "." + clean);
+  if (!candidate.startsWith(uploadsRoot + path.sep)) return null;
+  return fs.existsSync(candidate) ? candidate : null;
+}
+
+/**
+ * Lists approved non-release artist photos safely for Content Studio 2.0.
+ * Release-owned artwork or assets with a `releaseId` are strictly excluded.
+ */
+export function getWorkspaceApprovedNonReleasePhotos(workspaceId: string): ApprovedNonReleasePhoto[] {
+  const results: ApprovedNonReleasePhoto[] = [];
+  const dna = (db.getArtistDNA(workspaceId) || {}) as Record<string, any>;
+  if (typeof dna.avatarUrl === "string" && dna.avatarUrl.trim()) {
+    const localPath = resolveSafeUploadPath(dna.avatarUrl);
+    results.push({
+      id: "dna_avatar",
+      title: `${cleanText(dna.stageName || dna.artistName || "Artist", 60)} Profile Photo`,
+      category: "avatar",
+      source: "artist_dna_avatar",
+      ...(localPath ? { localPath } : {}),
+    });
+  }
+
+  for (const a of (db.getAssets(workspaceId) || []) as any[]) {
+    if (!a || a.ownership === "release" || a.releaseId) continue;
+    const mime = String(a.mimeType || "").toLowerCase();
+    const cat = String(a.category || "").toLowerCase();
+    const isImage = mime.startsWith("image/") || cat === "photo" || cat === "photography" || cat === "image";
+    const approved = a.status === "approved" || a.approved === true || cat === "photo";
+    if (!isImage || !approved) continue;
+
+    const url = String(a.fileUrl || a.url || a.storageUrl || "").trim();
+    const localPath = url ? resolveSafeUploadPath(url) || undefined : undefined;
+    const objectKey = typeof a.objectKey === "string" && a.objectKey.trim() ? a.objectKey.trim() : undefined;
+
+    results.push({
+      id: String(a.id),
+      title: cleanText(a.title || a.name || "Approved Artist Photo", 80),
+      category: cleanText(a.category || "photo", 32),
+      source: "workspace_asset",
+      ...(localPath ? { localPath } : {}),
+      ...(objectKey ? { objectKey } : {}),
+    });
+  }
+
+  return results;
+}
+
+export async function resolveApprovedPhotoBuffer(params: {
+  workspaceId: string;
+  likenessConsentGranted?: boolean;
+  preferredPhotoIds?: string[];
+}): Promise<{ buffer: Buffer; photoId: string; title: string } | null> {
+  if (!params.likenessConsentGranted) return null;
+  const photos = getWorkspaceApprovedNonReleasePhotos(params.workspaceId);
+  if (photos.length === 0) return null;
+
+  const preferredSet = new Set((params.preferredPhotoIds || []).map((v) => String(v)));
+  const ordered =
+    preferredSet.size > 0
+      ? [...photos.filter((p) => preferredSet.has(p.id)), ...photos.filter((p) => !preferredSet.has(p.id))]
+      : photos;
+
+  for (const p of ordered) {
+    try {
+      if (p.localPath && fs.existsSync(p.localPath)) {
+        const buf = fs.readFileSync(p.localPath);
+        const check = inspectCoverImageBuffer(buf);
+        if (check.ok) {
+          return { buffer: buf, photoId: p.id, title: p.title };
+        }
+      }
+      if (p.objectKey && isObjectStorageConfigured()) {
+        const obj = await getObjectBuffer({ key: p.objectKey });
+        if (obj.ok && obj.buffer.length > 0) {
+          const check = inspectCoverImageBuffer(obj.buffer);
+          if (check.ok) {
+            return { buffer: obj.buffer, photoId: p.id, title: p.title };
+          }
+        }
+      }
+    } catch {
+      /* continue to next photo */
+    }
+  }
+  return null;
+}
+
+export function getWorkspaceDailyAiUsageSummary(workspaceId: string): {
+  dateUtc: string;
+  usedRunsToday: number;
+  dailyRunLimit: number;
+  remainingRunsToday: number;
+  estimatedCostTodayUsd: number;
+  dailyCostCapUsd: number;
+  totalEstimatedCostUsd: number;
+  failureCountTotal: number;
+} {
+  const dateUtc = new Date().toISOString().slice(0, 10);
+  const all = db.getArtistContentGenerationUsage(workspaceId);
+  const validToday = all.filter(
+    (u) =>
+      u.kind !== "failure" &&
+      u.providerId === "google_gemini" &&
+      String(u.createdAt || "").slice(0, 10) === dateUtc
+  );
+  const estimatedCostTodayUsd = Number(
+    validToday.reduce((sum, u) => sum + Number(u.estimatedCostUsd || 0), 0).toFixed(4)
+  );
+  const totalEstimatedCostUsd = Number(
+    all
+      .filter((u) => u.kind !== "failure")
+      .reduce((sum, u) => sum + Number(u.estimatedCostUsd || 0), 0)
+      .toFixed(4)
+  );
+  const usedRunsToday = validToday.length;
+  return {
+    dateUtc,
+    usedRunsToday,
+    dailyRunLimit: DAILY_AI_RUN_LIMIT_PER_WORKSPACE,
+    remainingRunsToday: Math.max(0, DAILY_AI_RUN_LIMIT_PER_WORKSPACE - usedRunsToday),
+    estimatedCostTodayUsd,
+    dailyCostCapUsd: DAILY_AI_COST_CAP_USD,
+    totalEstimatedCostUsd,
+    failureCountTotal: all.filter((u) => u.kind === "failure").length,
+  };
+}
+
+function checkWorkspaceAiQuota(workspaceId: string): { ok: true } | { ok: false; error: string } {
+  const summary = getWorkspaceDailyAiUsageSummary(workspaceId);
+  if (summary.usedRunsToday >= summary.dailyRunLimit) {
+    return {
+      ok: false,
+      error: `Daily AI generation quota reached (${summary.usedRunsToday}/${summary.dailyRunLimit}). Template and designer uploads remain available.`,
+    };
+  }
+  if (summary.estimatedCostTodayUsd >= summary.dailyCostCapUsd) {
+    return {
+      ok: false,
+      error: `Daily AI spend safeguard reached ($${summary.estimatedCostTodayUsd.toFixed(2)}/$${summary.dailyCostCapUsd.toFixed(2)}).`,
+    };
+  }
+  return { ok: true };
+}
+
+function inferGoalAndPillarFromPrompt(
+  prompt: string,
+  explicitGoal?: ContentStudioGoal,
+  explicitPillar?: ContentStudioPillarId
+): { goal: ContentStudioGoal; pillarId: ContentStudioPillarId } {
+  const lower = prompt.toLowerCase();
+
+  let goal: ContentStudioGoal = explicitGoal && VALID_GOALS.has(explicitGoal) ? explicitGoal : "stay_visible";
+  if (!explicitGoal || explicitGoal === "other" || explicitGoal === "stay_visible") {
+    if (/introduce|new listener|who i am|bio|manifesto/.test(lower)) goal = "introduce_myself";
+    else if (/older song|back catalog|catalog|archive|older track|revisit/.test(lower)) goal = "spotlight_catalog";
+    else if (/story|journey|chapter|studio|wrote|behind/.test(lower)) goal = "share_story";
+    else if (/reconnect|fan|comment|question|audience|poll/.test(lower)) goal = "grow_engagement";
+    else if (/show|gig|live|appear|booking|concert/.test(lower)) goal = "promote_show_or_appearance";
+    else if (/community|scene|collaborat|lagos|culture/.test(lower)) goal = "build_community";
+  }
+
+  let pillarId: ContentStudioPillarId =
+    explicitPillar && VALID_PILLAR_IDS.has(explicitPillar) ? explicitPillar : "identity_story";
+  if (!explicitPillar) {
+    if (goal === "introduce_myself" || /identity|recognisable|recognizable|brand/.test(lower)) {
+      pillarId = "identity_story";
+    } else if (goal === "spotlight_catalog" || /older song|catalog|revisit|past release/.test(lower)) {
+      pillarId = "catalog_discovery";
+    } else if (goal === "grow_engagement" || /reconnect|question|conversation|reply/.test(lower)) {
+      pillarId = "fan_engagement";
+    } else if (/studio|writing|producer|session|beat|recording/.test(lower)) {
+      pillarId = "behind_the_music";
+    } else if (/throwback|first show|memory|milestone|anniversary/.test(lower)) {
+      pillarId = "throwbacks_memories";
+    } else if (goal === "promote_show_or_appearance" || /gig|stage|live/.test(lower)) {
+      pillarId = "performance_career";
+    } else if (goal === "build_community") {
+      pillarId = "community_culture";
+    } else if (/tip|craft|vocal|lesson|education/.test(lower)) {
+      pillarId = "music_education";
+    } else if (goal === "share_story") {
+      pillarId = "behind_the_music";
+    }
+  }
+
+  return { goal, pillarId };
+}
+
+function chooseVisualFamilyAntiRepetition(params: {
+  workspaceId: string;
+  pillarId: ContentStudioPillarId;
+  requestedFamily?: ContentStudioVisualFamily;
+  primaryGenre: string;
+}): ContentStudioVisualFamily {
+  if (params.requestedFamily && VALID_VISUAL_FAMILIES.has(params.requestedFamily)) {
+    return params.requestedFamily;
+  }
+
+  const recentCounts: Record<string, number> = {};
+  for (const item of db.getArtistContentItems(params.workspaceId).slice(0, 8)) {
+    if (item.visualFamily) {
+      recentCounts[item.visualFamily] = (recentCounts[item.visualFamily] || 0) + 1;
+    }
+  }
+  for (const req of db.getArtistContentRequests(params.workspaceId).slice(0, 8)) {
+    const f = req.structuredBrief?.visualFamily;
+    if (f) recentCounts[f] = (recentCounts[f] || 0) + 1;
+  }
+
+  const pillarCandidates: Record<ContentStudioPillarId, ContentStudioVisualFamily[]> = {
+    identity_story: ["editorial_luxury", "cinematic_portrait", "african_music_culture"],
+    catalog_discovery: ["minimalist_music", "creative_collage", "editorial_luxury"],
+    fan_engagement: ["brutalist_typography", "creative_collage", "minimalist_music"],
+    artist_lifestyle: ["cinematic_portrait", "editorial_luxury", "african_music_culture"],
+    behind_the_music: ["creative_collage", "minimalist_music", "cinematic_portrait"],
+    music_education: ["editorial_luxury", "minimalist_music", "brutalist_typography"],
+    throwbacks_memories: ["creative_collage", "cinematic_portrait", "editorial_luxury"],
+    community_culture: ["african_music_culture", "brutalist_typography", "creative_collage"],
+    performance_career: ["brutalist_typography", "cinematic_portrait", "african_music_culture"],
+  };
+
+  const candidates = pillarCandidates[params.pillarId] || ["editorial_luxury", "cinematic_portrait", "minimalist_music"];
+  if (/afro|amapiano|highlife|alté|alte|african/i.test(params.primaryGenre) && !recentCounts["african_music_culture"]) {
+    return "african_music_culture";
+  }
+
+  return [...candidates].sort((a, b) => (recentCounts[a] || 0) - (recentCounts[b] || 0))[0];
+}
+
+function getGoalLabel(goal: ContentStudioGoal): string {
+  return CONTENT_STUDIO_GOALS.find((g) => g.id === goal)?.label || "Stay consistently visible";
+}
+
+function getPillarLabel(pillarId: ContentStudioPillarId): string {
+  return CONTENT_STUDIO_PILLARS.find((p) => p.id === pillarId)?.label || "Identity & Story";
+}
+
+function getApproachLabel(approach: ContentStudioProductionMethod): string {
+  if (approach === "ADMIN_DESIGNED") return "Custom Designer Artwork";
+  if (approach === "AI_ASSISTED") return "AI Concept & Direction Assist";
+  return "Smart Studio Composition";
+}
+
+function buildDeterministicBrief(params: {
+  context: ArtistPlannerContext;
+  title: string;
+  artistPrompt: string;
+  goal?: ContentStudioGoal;
+  pillarId?: ContentStudioPillarId;
+  visualFamilyPreference?: ContentStudioVisualFamily;
+  targetPlatforms: ContentStudioPlatform[];
+  preferredAspectRatios: ArtistContentStudioAspectRatio[];
+  approvedPhotos: ApprovedNonReleasePhoto[];
+  likenessConsentGranted?: boolean;
+  toneNotes?: string;
+}): ArtistContentStructuredBrief {
+  const { goal, pillarId } = inferGoalAndPillarFromPrompt(
+    `${params.title} ${params.artistPrompt}`,
+    params.goal,
+    params.pillarId
+  );
+
+  const visualFamily = chooseVisualFamilyAntiRepetition({
+    workspaceId: params.context.workspaceId,
+    pillarId,
+    requestedFamily: params.visualFamilyPreference,
+    primaryGenre: params.context.primaryGenre,
+  });
+
+  const visualMeta = CONTENT_STUDIO_VISUAL_FAMILIES.find((v) => v.id === visualFamily)!;
+  const hasPhoto = params.approvedPhotos.length > 0 && Boolean(params.likenessConsentGranted);
+  const catalogTitle = params.context.catalogTitles[0];
+
+  const ratio: ArtistContentStudioAspectRatio =
+    params.preferredAspectRatios.find((r) => VALID_CONTENT_RATIOS.has(r)) ||
+    (params.targetPlatforms.includes("whatsapp_status") || params.targetPlatforms.includes("tiktok") ? "9:16" : "4:5");
+
+  const recommendedFormat: ContentStudioFormat =
+    hasPhoto
+      ? /series|story|journey|5|five|breakdown/i.test(params.artistPrompt)
+        ? "carousel"
+        : "photo_post"
+      : /story|whatsapp|status/i.test(params.artistPrompt)
+      ? "story_or_status"
+      : /series|5|five/i.test(params.artistPrompt)
+      ? "carousel"
+      : "graphic_card";
+
+  let proposedHeadline = cleanText(params.title, 70);
+  if (proposedHeadline.length < 6) {
+    proposedHeadline = `${params.context.artistName} · ${getPillarLabel(pillarId)}`;
+  }
+
+  let creativeConcept = "";
+  let captionDraft = "";
+  let ctaText = "Reply with your thoughts";
+
+  if (pillarId === "catalog_discovery") {
+    const songNote = catalogTitle
+      ? `Center the story around "${catalogTitle}" — why it still reflects your ${params.context.primaryGenre} roots.`
+      : "Highlight one previously released song by title once confirmed, sharing the feeling behind writing it.";
+    creativeConcept = `${songNote} Present it through a ${visualMeta.label} composition framed for new and returning listeners without treating it as a new release rollout.`;
+    captionDraft = catalogTitle
+      ? `Before what comes next, spend two minutes with "${catalogTitle}". Some songs change meaning the longer you live with them. Which line still hits you first?`
+      : `Revisiting an earlier chapter of my catalog as ${params.context.artistName}. Every song leaves a timestamp on where I was creatively—tell me which track introduced you to my sound.`;
+    ctaText = "Drop the track that found you first";
+  } else if (pillarId === "identity_story") {
+    const origin = params.context.location ? ` from ${params.context.location}` : "";
+    creativeConcept = `Establish a unmistakable visual signature for ${params.context.artistName}${origin} in ${params.context.primaryGenre}. Use disciplined ${visualMeta.label} hierarchy rather than noisy promotional clutter.`;
+    captionDraft = params.context.hasBio
+      ? `I make ${params.context.primaryGenre} music built to stay with you after the room goes quiet. If you are new to ${params.context.artistName}, start here and tell me where you are listening from.`
+      : `New listeners ask where ${params.context.artistName} starts: honest ${params.context.primaryGenre} records shaped by real life${origin}. Glad you found your way here.`;
+    ctaText = "Say hello & share your city";
+  } else if (pillarId === "behind_the_music") {
+    creativeConcept = `Document real songwriting and production craft notes from ${params.context.artistName} using a ${visualMeta.label} layout. Keep every detail strictly grounded in verified studio workflow.`;
+    captionDraft = `Working through chords, voice notes, and the small decisions that never make the credits. This week I wanted to open the notebook for listeners who care how ${params.context.primaryGenre} records actually get built.`;
+    ctaText = "Ask a studio craft question";
+  } else if (pillarId === "fan_engagement") {
+    creativeConcept = `Turn "${cleanText(params.artistPrompt, 120)}" into a sharp, conversational prompt card using ${visualMeta.label} contrast so listeners pause and reply directly.`;
+    captionDraft = `Honest check-in with everyone listening to ${params.context.artistName} right now: what mood are you carrying into this week, and what kind of record do you need most right now?`;
+    ctaText = "Reply in the comments";
+  } else {
+    creativeConcept = `Translate "${cleanText(params.artistPrompt, 140)}" into a focused ${visualMeta.label} post series rooted in ${params.context.artistName}'s ${params.context.primaryGenre} identity.`;
+    captionDraft = `${params.context.artistName} · ${cleanText(params.artistPrompt, 160)}. Staying present between drops means sharing the real creative path, not waiting only for release week.`;
+    ctaText = "Stay connected";
+  }
+
+  if (params.toneNotes) {
+    creativeConcept = `${creativeConcept} Tone preference: ${cleanText(params.toneNotes, 120)}.`;
+  }
+
+  const requiredArtistMaterials: string[] = [];
+  const missingPrompts: string[] = [];
+  if (params.approvedPhotos.length === 0) {
+    requiredArtistMaterials.push("Approved artist portrait or studio photo (optional for typographic layout)");
+    missingPrompts.push("No approved artist photo is on file yet—we can design bold typography now or wait if you want to upload a portrait.");
+  } else if (!params.likenessConsentGranted) {
+    requiredArtistMaterials.push("Likeness consent confirmation if you want your portrait composited on artwork");
+    missingPrompts.push("Confirm likeness consent if you want your approved photo included in this visual.");
+  }
+  if (pillarId === "catalog_discovery" && params.context.catalogTitles.length === 0) {
+    requiredArtistMaterials.push("Specific older song title and writing memory");
+    missingPrompts.push("Tell us which older song title you want spotlighted so nothing is guessed.");
+  }
+  if (!params.context.hasBio) {
+    requiredArtistMaterials.push("Short 2-sentence artist story or background note");
+  }
+  if (requiredArtistMaterials.length === 0) {
+    requiredArtistMaterials.push("No extra assets blocked — verified Artist DNA is ready for production");
+  }
+
+  const platformSuitability = params.targetPlatforms.map((platId) => {
+    const meta = CONTENT_STUDIO_PLATFORMS.find((p) => p.id === platId);
+    const label = meta?.label || platId;
+    const suitabilityNote =
+      platId === "instagram"
+        ? "4:5 portrait maximizes feed height; pair with clean conversational caption."
+        : platId === "whatsapp_status" || platId === "tiktok"
+        ? "Export in 9:16 vertical framing with top/bottom safe margins."
+        : "Use 1:1 or 4:5 high-contrast card with clear hook in line one.";
+    return { platform: platId, label, suitabilityNote };
+  });
+
+  const approach: ContentStudioProductionMethod = hasPhoto ? "SMART_TEMPLATE" : "SMART_TEMPLATE";
+
+  const hashGenre = params.context.primaryGenre.toLowerCase().replace(/[^a-z0-9]/g, "") || "independentmusic";
+  const hashName = params.context.artistName.toLowerCase().replace(/[^a-z0-9]/g, "") || "artist";
+
+  return {
+    objective: goal,
+    objectiveLabel: getGoalLabel(goal),
+    pillarId,
+    pillarLabel: getPillarLabel(pillarId),
+    creativeConcept,
+    proposedHeadline,
+    captionDraft,
+    captionAlternatives: [
+      `${proposedHeadline} — ${ctaText}.`,
+      `${params.context.artistName} (${params.context.primaryGenre}): ${cleanText(params.artistPrompt, 120)}`,
+    ],
+    ctaText,
+    hashtags: [`#${hashName}`, `#${hashGenre}`, "#ArtistStudio", "#NewMusicCommunity"],
+    visualDirection: `${visualMeta.label}: ${visualMeta.description}`,
+    visualFamily,
+    recommendedFormat,
+    targetAspectRatio: ratio,
+    platformSuitability,
+    requiredArtistMaterials,
+    missingMaterialsPrompt: missingPrompts.length > 0 ? missingPrompts.join(" ") : null,
+    recommendedProductionApproach: approach,
+    recommendedProductionApproachLabel: getApproachLabel(approach),
+    generatedAt: new Date().toISOString(),
+  };
+}
+
+const BRIEF_JSON_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  required: [
+    "objective",
+    "pillarId",
+    "creativeConcept",
+    "proposedHeadline",
+    "captionDraft",
+    "captionAlternatives",
+    "ctaText",
+    "hashtags",
+    "visualDirection",
+    "visualFamily",
+    "recommendedFormat",
+    "targetAspectRatio",
+    "platformSuitabilityNotes",
+    "requiredArtistMaterials",
+    "missingMaterialsPrompt",
+    "recommendedProductionApproach",
+  ],
+  properties: {
+    objective: { type: "string" },
+    pillarId: { type: "string" },
+    creativeConcept: { type: "string" },
+    proposedHeadline: { type: "string" },
+    captionDraft: { type: "string" },
+    captionAlternatives: { type: "array", items: { type: "string" } },
+    ctaText: { type: "string" },
+    hashtags: { type: "array", items: { type: "string" } },
+    visualDirection: { type: "string" },
+    visualFamily: { type: "string" },
+    recommendedFormat: { type: "string" },
+    targetAspectRatio: { type: "string" },
+    platformSuitabilityNotes: {
+      type: "array",
+      items: {
+        type: "object",
+        required: ["platform", "suitabilityNote"],
+        properties: {
+          platform: { type: "string" },
+          suitabilityNote: { type: "string" },
+        },
+      },
+    },
+    requiredArtistMaterials: { type: "array", items: { type: "string" } },
+    missingMaterialsPrompt: { type: "string" },
+    recommendedProductionApproach: { type: "string" },
+  },
+};
+
+export interface BriefGenerationOutcome {
+  ok: true;
+  brief: ArtistContentStructuredBrief;
+  source: "ai_gemini" | "deterministic_fallback";
+  modelUsed: string;
+  inputTokens: number;
+  outputTokens: number;
+  estimatedCostUsd: number;
+  fallbackReason?: string;
+}
+
+export interface BriefGenerationFailure {
+  ok: false;
+  status: number;
+  code: string;
+  error: string;
+}
+
+export async function generateStructuredContentBrief(params: {
+  workspaceId: string;
+  userId: string;
+  title: string;
+  artistPrompt: string;
+  goal?: ContentStudioGoal;
+  pillarId?: ContentStudioPillarId;
+  visualFamilyPreference?: ContentStudioVisualFamily;
+  targetPlatforms: ContentStudioPlatform[];
+  preferredAspectRatios: ArtistContentStudioAspectRatio[];
+  likenessConsentGranted?: boolean;
+  toneNotes?: string;
+  requireLiveAi?: boolean;
+  requestId?: string;
+}): Promise<BriefGenerationOutcome | BriefGenerationFailure> {
+  const context = collectArtistPlannerContext(params.workspaceId);
+  const approvedPhotos = getWorkspaceApprovedNonReleasePhotos(params.workspaceId);
+  const fallbackBrief = buildDeterministicBrief({
+    context,
+    title: params.title,
+    artistPrompt: params.artistPrompt,
+    goal: params.goal,
+    pillarId: params.pillarId,
+    visualFamilyPreference: params.visualFamilyPreference,
+    targetPlatforms: params.targetPlatforms,
+    preferredAspectRatios: params.preferredAspectRatios,
+    approvedPhotos,
+    likenessConsentGranted: params.likenessConsentGranted,
+    toneNotes: params.toneNotes,
+  });
+
+  const quota = checkWorkspaceAiQuota(params.workspaceId);
+  const geminiSummary = getGeminiProviderSummary();
+  const canTryAi = Boolean(textGenHookForTesting || geminiSummary.configured);
+
+  if (!canTryAi || !quota.ok) {
+    const quotaError = !quota.ok ? (quota as { ok: false; error: string }).error : "";
+    if (params.requireLiveAi) {
+      const errMsg = !quota.ok
+        ? quotaError
+        : "AI brief generation is unavailable because GEMINI_API_KEY is not configured on the server.";
+      db.createArtistContentGenerationUsage({
+        workspaceId: params.workspaceId,
+        userId: params.userId,
+        requestId: params.requestId,
+        kind: "failure",
+        providerId: "google_gemini",
+        model: getGeminiTextModel(),
+        estimatedCostUsd: 0,
+        errorCode: !quota.ok ? "QUOTA_EXCEEDED" : "PROVIDER_UNCONFIGURED",
+        errorMessage: errMsg,
+      });
+      return {
+        ok: false,
+        status: !quota.ok ? 429 : 503,
+        code: !quota.ok ? "QUOTA_EXCEEDED" : "PROVIDER_UNCONFIGURED",
+        error: errMsg,
+      };
+    }
+    return {
+      ok: true,
+      brief: fallbackBrief,
+      source: "deterministic_fallback",
+      modelUsed: "keedohub_deterministic_brief_v1",
+      inputTokens: 0,
+      outputTokens: 0,
+      estimatedCostUsd: 0,
+      fallbackReason: !quota.ok ? quotaError : "GEMINI_API_KEY_NOT_CONFIGURED",
+    };
+  }
+
+  const systemInstruction = [
+    "You are KeedoHub's coordinated Content Production Team (Creative Director, Content Strategist, Content Producer, and Artwork Assistant) supporting independent music artists BETWEEN music releases.",
+    "STRICT TRUTH & ZERO-FABRICATION RULES:",
+    "- NEVER invent concerts, tours, awards, stream counts, chart positions, press quotes, collaborations, or fake personal stories.",
+    "- Ground every concept strictly in the verified Artist DNA and artist prompt provided.",
+    "- If information (like an older song title or personal story detail) is needed and missing, explicitly ask for it in `missingMaterialsPrompt` instead of guessing.",
+    "- Keep Release Campaign Kits completely separate; do NOT frame this as a new release drop campaign.",
+    `- Choose pillarId from: ${Array.from(VALID_PILLAR_IDS).join(", ")}.`,
+    `- Choose objective from: ${Array.from(VALID_GOALS).join(", ")}.`,
+    `- Choose visualFamily from: ${Array.from(VALID_VISUAL_FAMILIES).join(", ")}.`,
+    `- Choose recommendedFormat from: photo_post, carousel, short_video_script, story_or_status, text_prompt, graphic_card.`,
+    `- Choose targetAspectRatio from: 1:1, 4:5, 9:16.`,
+    `- Choose recommendedProductionApproach from: ADMIN_DESIGNED, AI_ASSISTED, SMART_TEMPLATE.`,
+  ].join("\n");
+
+  const inputPayload = JSON.stringify({
+    artistDna: {
+      artistName: context.artistName,
+      primaryGenre: context.primaryGenre,
+      subgenres: context.subgenres,
+      location: context.location || null,
+      hasBio: context.hasBio,
+      bioPreview: context.bioPreview || null,
+      moodKeywords: context.moodKeywords,
+      catalogTitlesReadOnly: context.catalogTitles,
+      approvedPhotosCount: approvedPhotos.length,
+      likenessConsentGranted: Boolean(params.likenessConsentGranted),
+    },
+    request: {
+      title: params.title,
+      artistPrompt: params.artistPrompt,
+      preferredGoal: params.goal || null,
+      preferredPillar: params.pillarId || null,
+      visualFamilyPreference: params.visualFamilyPreference || null,
+      targetPlatforms: params.targetPlatforms,
+      preferredAspectRatios: params.preferredAspectRatios,
+      toneNotes: params.toneNotes || null,
+    },
+    antiRepetitionRecentPillars: context.recentPillarCounts,
+    suggestedVisualFamily: fallbackBrief.visualFamily,
+  });
+
+  const aiRes = textGenHookForTesting
+    ? await textGenHookForTesting({
+        systemInstruction,
+        input: inputPayload,
+        schema: BRIEF_JSON_SCHEMA,
+      })
+    : await generateGeminiStructuredJson<Record<string, any>>({
+        systemInstruction,
+        input: inputPayload,
+        schema: BRIEF_JSON_SCHEMA,
+        timeoutMs: 25_000,
+        maxRetries: 1,
+      });
+
+  if (!aiRes.ok) {
+    const aiFail = aiRes as { ok: false; code: string; error: string; status: number };
+    db.createArtistContentGenerationUsage({
+      workspaceId: params.workspaceId,
+      userId: params.userId,
+      requestId: params.requestId,
+      kind: "failure",
+      providerId: "google_gemini",
+      model: getGeminiTextModel(),
+      estimatedCostUsd: 0,
+      errorCode: aiFail.code,
+      errorMessage: aiFail.error,
+    });
+    if (params.requireLiveAi) {
+      return {
+        ok: false,
+        status: aiFail.status || 502,
+        code: aiFail.code,
+        error: aiFail.error,
+      };
+    }
+    return {
+      ok: true,
+      brief: fallbackBrief,
+      source: "deterministic_fallback",
+      modelUsed: "keedohub_deterministic_brief_v1",
+      inputTokens: 0,
+      outputTokens: 0,
+      estimatedCostUsd: 0,
+      fallbackReason: aiFail.error,
+    };
+  }
+
+  const d = aiRes.data || {};
+  const pillarId = VALID_PILLAR_IDS.has(d.pillarId) ? (d.pillarId as ContentStudioPillarId) : fallbackBrief.pillarId;
+  const objective = VALID_GOALS.has(d.objective) ? (d.objective as ContentStudioGoal) : fallbackBrief.objective;
+  const visualFamily = VALID_VISUAL_FAMILIES.has(d.visualFamily)
+    ? (d.visualFamily as ContentStudioVisualFamily)
+    : fallbackBrief.visualFamily;
+  const targetAspectRatio = VALID_CONTENT_RATIOS.has(d.targetAspectRatio)
+    ? (d.targetAspectRatio as ArtistContentStudioAspectRatio)
+    : fallbackBrief.targetAspectRatio;
+  const recommendedApproach: ContentStudioProductionMethod =
+    d.recommendedProductionApproach === "ADMIN_DESIGNED" ||
+    d.recommendedProductionApproach === "AI_ASSISTED" ||
+    d.recommendedProductionApproach === "SMART_TEMPLATE"
+      ? d.recommendedProductionApproach
+      : fallbackBrief.recommendedProductionApproach;
+  const recommendedFormat: ContentStudioFormat =
+    d.recommendedFormat === "photo_post" ||
+    d.recommendedFormat === "carousel" ||
+    d.recommendedFormat === "short_video_script" ||
+    d.recommendedFormat === "story_or_status" ||
+    d.recommendedFormat === "text_prompt" ||
+    d.recommendedFormat === "graphic_card"
+      ? d.recommendedFormat
+      : fallbackBrief.recommendedFormat;
+
+  const noteMap = new Map<string, string>();
+  if (Array.isArray(d.platformSuitabilityNotes)) {
+    for (const row of d.platformSuitabilityNotes) {
+      if (row?.platform && row?.suitabilityNote) {
+        noteMap.set(String(row.platform), cleanText(row.suitabilityNote, 180));
+      }
+    }
+  }
+
+  const mergedBrief: ArtistContentStructuredBrief = {
+    objective,
+    objectiveLabel: getGoalLabel(objective),
+    pillarId,
+    pillarLabel: getPillarLabel(pillarId),
+    creativeConcept: cleanText(d.creativeConcept, 700) || fallbackBrief.creativeConcept,
+    proposedHeadline: cleanText(d.proposedHeadline, 90) || fallbackBrief.proposedHeadline,
+    captionDraft: cleanText(d.captionDraft, 1200) || fallbackBrief.captionDraft,
+    captionAlternatives: Array.isArray(d.captionAlternatives)
+      ? d.captionAlternatives.map((x: unknown) => cleanText(x, 600)).filter(Boolean).slice(0, 3)
+      : fallbackBrief.captionAlternatives,
+    ctaText: cleanText(d.ctaText, 90) || fallbackBrief.ctaText,
+    hashtags: Array.isArray(d.hashtags)
+      ? d.hashtags.map((h: unknown) => cleanText(h, 40)).filter(Boolean).slice(0, 8)
+      : fallbackBrief.hashtags,
+    visualDirection: cleanText(d.visualDirection, 320) || fallbackBrief.visualDirection,
+    visualFamily,
+    recommendedFormat,
+    targetAspectRatio,
+    platformSuitability: params.targetPlatforms.map((platId) => {
+      const meta = CONTENT_STUDIO_PLATFORMS.find((p) => p.id === platId);
+      const fallbackRow = fallbackBrief.platformSuitability.find((p) => p.platform === platId);
+      return {
+        platform: platId,
+        label: meta?.label || platId,
+        suitabilityNote: noteMap.get(platId) || fallbackRow?.suitabilityNote || "Adapt framing cleanly for channel.",
+      };
+    }),
+    requiredArtistMaterials: Array.isArray(d.requiredArtistMaterials) && d.requiredArtistMaterials.length > 0
+      ? d.requiredArtistMaterials.map((m: unknown) => cleanText(m, 140)).filter(Boolean).slice(0, 6)
+      : fallbackBrief.requiredArtistMaterials,
+    missingMaterialsPrompt: cleanText(d.missingMaterialsPrompt, 260) || fallbackBrief.missingMaterialsPrompt || null,
+    recommendedProductionApproach: recommendedApproach,
+    recommendedProductionApproachLabel: getApproachLabel(recommendedApproach),
+    generatedAt: new Date().toISOString(),
+  };
+
+  const estimatedCostUsd = estimateBriefCostUsd(aiRes.estimatedInputTokens, aiRes.estimatedOutputTokens);
+
+  return {
+    ok: true,
+    brief: mergedBrief,
+    source: "ai_gemini",
+    modelUsed: aiRes.model,
+    inputTokens: aiRes.estimatedInputTokens,
+    outputTokens: aiRes.estimatedOutputTokens,
+    estimatedCostUsd,
+  };
+}
+
+export async function generateAiCopyForItem(params: {
+  workspaceId: string;
+  userId: string;
+  contentItemId: string;
+  title: string;
+  conceptSummary: string;
+  pillarId: ContentStudioPillarId;
+  visualFamily: ContentStudioVisualFamily;
+  targetPlatforms: ContentStudioPlatform[];
+  revisionNote?: string;
+}): Promise<
+  | {
+      ok: true;
+      headline: string;
+      conceptSummary: string;
+      captionDraft: string;
+      captionAlternatives: string[];
+      ctaText: string;
+      hashtags: string[];
+      visualDirectionNote: string;
+      modelUsed: string;
+      inputTokens: number;
+      outputTokens: number;
+      estimatedCostUsd: number;
+    }
+  | { ok: false; status: number; code: string; error: string }
+> {
+  const quota = checkWorkspaceAiQuota(params.workspaceId);
+  if (!quota.ok) {
+    const quotaFail = quota as { ok: false; error: string };
+    db.createArtistContentGenerationUsage({
+      workspaceId: params.workspaceId,
+      userId: params.userId,
+      contentItemId: params.contentItemId,
+      kind: "failure",
+      providerId: "google_gemini",
+      model: getGeminiTextModel(),
+      estimatedCostUsd: 0,
+      errorCode: "QUOTA_EXCEEDED",
+      errorMessage: quotaFail.error,
+    });
+    return { ok: false, status: 429, code: "QUOTA_EXCEEDED", error: quotaFail.error };
+  }
+
+  const context = collectArtistPlannerContext(params.workspaceId);
+  const schema = {
+    type: "object",
+    additionalProperties: false,
+    required: [
+      "headline",
+      "conceptSummary",
+      "captionDraft",
+      "captionAlternatives",
+      "ctaText",
+      "hashtags",
+      "visualDirectionNote",
+    ],
+    properties: {
+      headline: { type: "string" },
+      conceptSummary: { type: "string" },
+      captionDraft: { type: "string" },
+      captionAlternatives: { type: "array", items: { type: "string" } },
+      ctaText: { type: "string" },
+      hashtags: { type: "array", items: { type: "string" } },
+      visualDirectionNote: { type: "string" },
+    },
+  };
+
+  const systemInstruction = [
+    "You are KeedoHub's Artist Content Producer refining a non-release artist post.",
+    "ZERO FABRICATION: never invent tour dates, streaming stats, awards, press quotes, or fake memories.",
+    "Write concise, human artist captions that encourage genuine audience dialogue.",
+  ].join("\n");
+
+  const input = JSON.stringify({
+    artistName: context.artistName,
+    primaryGenre: context.primaryGenre,
+    location: context.location || null,
+    bioPreview: context.bioPreview || null,
+    catalogTitlesReadOnly: context.catalogTitles,
+    item: {
+      title: params.title,
+      conceptSummary: params.conceptSummary,
+      pillarId: params.pillarId,
+      visualFamily: params.visualFamily,
+      targetPlatforms: params.targetPlatforms,
+      revisionNote: params.revisionNote || null,
+    },
+  });
+
+  const aiRes = textGenHookForTesting
+    ? await textGenHookForTesting({ systemInstruction, input, schema })
+    : await generateGeminiStructuredJson<Record<string, any>>({
+        systemInstruction,
+        input,
+        schema,
+        timeoutMs: 25_000,
+        maxRetries: 1,
+      });
+
+  if (!aiRes.ok) {
+    const aiFail = aiRes as { ok: false; code: string; error: string; status: number };
+    db.createArtistContentGenerationUsage({
+      workspaceId: params.workspaceId,
+      userId: params.userId,
+      contentItemId: params.contentItemId,
+      kind: "failure",
+      providerId: "google_gemini",
+      model: getGeminiTextModel(),
+      estimatedCostUsd: 0,
+      errorCode: aiFail.code,
+      errorMessage: aiFail.error,
+    });
+    return {
+      ok: false,
+      status: aiFail.status || 502,
+      code: aiFail.code,
+      error: aiFail.error,
+    };
+  }
+
+  const d = aiRes.data || {};
+  const estimatedCostUsd = estimateBriefCostUsd(aiRes.estimatedInputTokens, aiRes.estimatedOutputTokens);
+  return {
+    ok: true,
+    headline: cleanText(d.headline, 90) || params.title,
+    conceptSummary: cleanText(d.conceptSummary, 700) || params.conceptSummary,
+    captionDraft: cleanText(d.captionDraft, 1200) || params.conceptSummary,
+    captionAlternatives: Array.isArray(d.captionAlternatives)
+      ? d.captionAlternatives.map((x: unknown) => cleanText(x, 600)).filter(Boolean).slice(0, 3)
+      : [],
+    ctaText: cleanText(d.ctaText, 90) || "Reply below",
+    hashtags: Array.isArray(d.hashtags)
+      ? d.hashtags.map((h: unknown) => cleanText(h, 40)).filter(Boolean).slice(0, 8)
+      : [],
+    visualDirectionNote: cleanText(d.visualDirectionNote, 280) || "",
+    modelUsed: aiRes.model,
+    inputTokens: aiRes.estimatedInputTokens,
+    outputTokens: aiRes.estimatedOutputTokens,
+    estimatedCostUsd,
+  };
+}
+
+export async function generateAiContentImageForItem(params: {
+  workspaceId: string;
+  userId: string;
+  contentItemId: string;
+  title: string;
+  conceptSummary: string;
+  visualFamily: ContentStudioVisualFamily;
+  aspectRatio: ArtistContentStudioAspectRatio;
+  likenessConsentGranted?: boolean;
+  customArtDirectionPrompt?: string;
+}): Promise<
+  | {
+      ok: true;
+      buffer: Buffer;
+      mimeType: "image/png" | "image/jpeg" | "image/webp";
+      ext: ".png" | ".jpg" | ".webp";
+      width: number;
+      height: number;
+      sha256: string;
+      modelUsed: string;
+      estimatedCostUsd: number;
+    }
+  | { ok: false; status: number; code: string; error: string }
+> {
+  const quota = checkWorkspaceAiQuota(params.workspaceId);
+  if (!quota.ok) {
+    const quotaFail = quota as { ok: false; error: string };
+    db.createArtistContentGenerationUsage({
+      workspaceId: params.workspaceId,
+      userId: params.userId,
+      contentItemId: params.contentItemId,
+      kind: "failure",
+      providerId: "google_gemini",
+      model: getGeminiImageModel(),
+      estimatedCostUsd: 0,
+      errorCode: "QUOTA_EXCEEDED",
+      errorMessage: quotaFail.error,
+    });
+    return { ok: false, status: 429, code: "QUOTA_EXCEEDED", error: quotaFail.error };
+  }
+
+  const context = collectArtistPlannerContext(params.workspaceId);
+  const dna = (db.getArtistDNA(params.workspaceId) || {}) as Record<string, any>;
+  const approvedVi = getApprovedCreativeIdentity(dna);
+  const palette = approvedVi?.colorPalette || {};
+  const visualMeta = CONTENT_STUDIO_VISUAL_FAMILIES.find((v) => v.id === params.visualFamily);
+
+  const likenessRule = params.likenessConsentGranted
+    ? "Do not fabricate fake live stage crowds or fictional celebrity collaborations."
+    : "STRICT LIKENESS SAFETY: Do NOT generate a human face, portrait likeness, or deceptive concert photograph. Create editorial still-life, studio atmosphere, architectural texture, or symbolic typography-ready artwork.";
+
+  const identityLine = approvedVi
+    ? buildCreativeIdentityGuidanceSummary(approvedVi)
+    : "Creative Identity approval is pending — derive color palette and visual direction organically from the artist's genre and concept without imposing KeedoHub corporate branding.";
+  const colorLine = approvedVi?.colorPalette
+    ? `Color mood: primary ${palette.primary || "#27272A"}, background ${palette.canvas || palette.background || "#0B0B0E"}, accent ${palette.accent || "#F4EFE6"}.`
+    : "";
+  const prompt = [
+    `Create contemporary editorial music visual art for independent artist "${context.artistName}" (${context.primaryGenre}).`,
+    `Visual Direction: ${visualMeta?.label || params.visualFamily} — ${visualMeta?.description || ""}`,
+    identityLine,
+    `Subject & Concept: ${cleanText(params.customArtDirectionPrompt || params.conceptSummary || params.title, 420)}.`,
+    colorLine,
+    `Format aspect ratio: ${params.aspectRatio}.`,
+    likenessRule,
+    "Clean gallery-grade execution, no distorted text, no watermarks.",
+  ]
+    .filter(Boolean)
+    .join("\n");
+
+  const imgRes = imageGenHookForTesting
+    ? await imageGenHookForTesting({ prompt, aspectRatio: params.aspectRatio })
+    : await generateGeminiCoverArtwork({ prompt, aspectRatio: params.aspectRatio });
+
+  if (!imgRes.ok) {
+    const imgFail = imgRes as { ok: false; configured: boolean; error: string };
+    const code = imgFail.configured ? "IMAGE_GENERATION_FAILED" : "PROVIDER_UNCONFIGURED";
+    db.createArtistContentGenerationUsage({
+      workspaceId: params.workspaceId,
+      userId: params.userId,
+      contentItemId: params.contentItemId,
+      kind: "failure",
+      providerId: "google_gemini",
+      model: getGeminiImageModel(),
+      estimatedCostUsd: 0,
+      errorCode: code,
+      errorMessage: imgFail.error,
+    });
+    return {
+      ok: false,
+      status: imgFail.configured ? 502 : 503,
+      code,
+      error: imgFail.error,
+    };
+  }
+
+  const inspected = inspectCoverImageBuffer(imgRes.buffer, { declaredMime: imgRes.mimeType });
+  if (!inspected.ok || !inspected.width || !inspected.height || !inspected.ext || !inspected.mimeType) {
+    const err = inspected.technicalErrors[0] || "Generated image buffer failed safety and dimension inspection.";
+    db.createArtistContentGenerationUsage({
+      workspaceId: params.workspaceId,
+      userId: params.userId,
+      contentItemId: params.contentItemId,
+      kind: "failure",
+      providerId: "google_gemini",
+      model: imgRes.model,
+      estimatedCostUsd: 0,
+      errorCode: "INVALID_GENERATED_IMAGE",
+      errorMessage: err,
+    });
+    return {
+      ok: false,
+      status: 502,
+      code: "INVALID_GENERATED_IMAGE",
+      error: err,
+    };
+  }
+
+  return {
+    ok: true,
+    buffer: imgRes.buffer,
+    mimeType: inspected.mimeType,
+    ext: inspected.ext,
+    width: inspected.width,
+    height: inspected.height,
+    sha256: inspected.sha256 || crypto.createHash("sha256").update(imgRes.buffer).digest("hex"),
+    modelUsed: imgRes.model,
+    estimatedCostUsd: AI_IMAGE_ESTIMATED_COST_USD,
+  };
+}
+
+export function applyBriefToNewRequestDefaults(request: ArtistContentRequestRecord, brief: ArtistContentStructuredBrief) {
+  return {
+    pillarId: request.pillarId || brief.pillarId,
+    visualFamilyPreference: request.visualFamilyPreference || brief.visualFamily,
+  };
+}

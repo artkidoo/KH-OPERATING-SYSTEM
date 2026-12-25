@@ -120,6 +120,14 @@ const ARRAY_COLLECTIONS = [
   "marketing_kits",
   "marketing_content_items",
   "artist_content_studio_items",
+  "artist_content_requests",
+  "artist_content_plans",
+  "artist_content_items",
+  "artist_content_assets",
+  "artist_content_revisions",
+  "artist_content_approvals",
+  "artist_content_publications",
+  "artist_content_generation_usage",
   "pending_audio_uploads",
   "storage_delete_queue",
 ] as const;
@@ -231,6 +239,14 @@ export function createEmptyDatabase(): DatabaseSchema {
     marketing_kits: [],
     marketing_content_items: [],
     artist_content_studio_items: [],
+    artist_content_requests: [],
+    artist_content_plans: [],
+    artist_content_items: [],
+    artist_content_assets: [],
+    artist_content_revisions: [],
+    artist_content_approvals: [],
+    artist_content_publications: [],
+    artist_content_generation_usage: [],
     pending_audio_uploads: [],
     storage_delete_queue: [],
     platform_settings: {
@@ -537,7 +553,7 @@ export class JsonStore implements DatabaseStore {
 const PG_ADVISORY_LOCK_SCHEMA = 78421001;
 const PG_ADVISORY_LOCK_COMMIT = 78421002;
 const UNNEST_BATCH_SIZE = 2000;
-export const KH_SCHEMA_VERSION = 1;
+export const KH_SCHEMA_VERSION = 2;
 export const SCHEMA_VERSION_KEY = "__kh_schema_version__";
 
 export function buildPgPoolConfig(

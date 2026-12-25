@@ -9,6 +9,7 @@ import type {
   ProductionJobRecord,
 } from "../db";
 import { validateAssetUrlField } from "../security/guards";
+import { getApprovedCreativeIdentity } from "./creativeIdentityGovernance";
 
 export type CompositionAspect = "1:1" | "4:5" | "9:16" | "16:9" | "print_a4";
 
@@ -619,8 +620,9 @@ export function extractPreservedIdentityConstants(params: {
       );
     }
   } else {
-    const vi = params.artistDNA?.visualIdentity || params.artistDNA?.preferences?.visualIdentity;
+    const vi = getApprovedCreativeIdentity(params.artistDNA);
     if (vi && typeof vi === "object") {
+      const versionTag = vi.versionNumber ? ` v${vi.versionNumber}` : "";
       const viPalette = [
         vi.colorPalette?.primary,
         vi.colorPalette?.secondary,
@@ -628,15 +630,21 @@ export function extractPreservedIdentityConstants(params: {
         vi.colorPalette?.canvas,
       ].filter(Boolean);
       if (viPalette.length > 0) {
-        constants.push(`Visual Identity Palette (${vi.directionName || vi.status || "active"}): ${viPalette.join(", ")}`);
+        constants.push(`Approved Visual Identity Palette (${vi.directionName || "active"}${versionTag}): ${viPalette.join(", ")}`);
       }
       if (vi.typographyDirection?.headingFont || vi.typographyDirection?.bodyFont) {
         constants.push(
-          `Visual Identity Typography: ${[vi.typographyDirection.headingFont, vi.typographyDirection.bodyFont].filter(Boolean).join(" / ")}`
+          `Approved Visual Identity Typography: ${[vi.typographyDirection.headingFont, vi.typographyDirection.bodyFont].filter(Boolean).join(" / ")}`
         );
+      }
+      if (vi.photographyTreatment) {
+        constants.push(`Photography Treatment: ${String(vi.photographyTreatment).slice(0, 140)}`);
       }
       if (Array.isArray(vi.imageryRules) && vi.imageryRules.length > 0) {
         constants.push(`Visual Identity Imagery: ${vi.imageryRules.slice(0, 2).join("; ")}`);
+      }
+      if (Array.isArray(vi.consistencyRules) && vi.consistencyRules.length > 0) {
+        constants.push(`Consistency Reference (non-rigid): ${vi.consistencyRules.slice(0, 2).join("; ")}`);
       }
     }
     const pal = params.artistDNA?.preferredColours || params.artistDNA?.colorPalette;

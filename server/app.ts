@@ -100,6 +100,7 @@ const LARGE_MEDIA_ROUTES: RegExp[] = [
   /^\/api\/workspaces\/[^/]+\/revisions\/?$/,
   /^\/api\/admin\/production\/jobs\/[^/]+\/deliverables\/[^/]+\/versions\/?$/,
   /^\/api\/admin\/production\/requests\/[^/]+\/deliver\/?$/,
+  /^\/api\/admin\/content-studio\/v2\/workspaces\/[^/]+\/items\/[^/]+\/assets\/upload\/?$/,
 ];
 
 export interface CreateApiAppOptions {

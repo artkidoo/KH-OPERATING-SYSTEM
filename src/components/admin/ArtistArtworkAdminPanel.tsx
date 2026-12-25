@@ -32,6 +32,7 @@ import {
 import { hasFullAdminAccess } from "../../utils/adminAccess";
 import { AdminTableSkeleton } from "../skeletons/ModuleSkeletons";
 import { DirectionArtworkPreview } from "../workspace/artworkCatalog";
+import { ContentStudioV2AdminSection } from "./ContentStudioV2AdminSection";
 
 function AdminRevisionThumbnail({
   fileUrl,
@@ -1736,6 +1737,16 @@ export const ArtistArtworkAdminPanel: React.FC<{
       {/* 3. INTERNAL CONTENT ENGINE TOOLING */}
       {subTab === "content-engine" && (
         <div className="space-y-4">
+          {canMutate && (
+            <ContentStudioV2AdminSection
+              selectedWorkspaceId={selectedWorkspaceId}
+              selectedWorkspaceName={
+                workspaces.find((w) => w.id === selectedWorkspaceId)?.artistName ||
+                workspaces.find((w) => w.id === selectedWorkspaceId)?.name
+              }
+              onNotice={setNotice}
+            />
+          )}
           {!selectedWorkspaceId ? (
             <div className="rounded-2xl border border-theme-main bg-theme-card p-6 text-xs text-theme-muted">
               Select an artist workspace above to manage promotional deliverables &amp; content scheduling.

@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import type { NextFunction, Request, Response, Router } from "express";
+import { getApprovedCreativeIdentity } from "../domain/creativeIdentityGovernance";
 import {
   db,
   type AdminArtworkStudioConfigRecord,
@@ -219,15 +220,19 @@ function buildArtistContextFromDna(workspaceId: string) {
   ).trim();
 
   const cd = dna?.preferences?.creativeDirection || {};
-  const vi = dna?.visualIdentity || dna?.preferences?.visualIdentity || null;
+  const vi = getApprovedCreativeIdentity(dna);
   const imageryParts = [
     cd.preferredImagery || dna?.visualDirection || "",
     vi?.directionSummary || "",
+    vi?.photographyTreatment ? `Photography: ${vi.photographyTreatment}` : "",
     ...(Array.isArray(vi?.imageryRules) ? vi.imageryRules : []),
+    ...(Array.isArray(vi?.graphicElements) ? vi.graphicElements : []),
     ...(Array.isArray(vi?.compositionRules) ? vi.compositionRules : []),
+    ...(Array.isArray(vi?.consistencyRules) ? vi.consistencyRules : []),
     vi?.colorPalette
       ? `Palette primary ${vi.colorPalette.primary}, accent ${vi.colorPalette.accent}, canvas ${vi.colorPalette.canvas}`
       : "",
+    vi ? "Use as a flexible creative reference — preserve identity coherence while designing release-specific artwork." : "",
   ]
     .map((x) => String(x || "").trim())
     .filter(Boolean);

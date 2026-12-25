@@ -54,6 +54,10 @@ import { deleteStoredCoverFile, setCoverDeleteQueueHook } from "./audio/imageIns
 import { setCampaignMediaDeleteQueueHook } from "./audio/campaignObjectStorage";
 import { deleteObject, isObjectStorageConfigured } from "./audio/objectStorageClient";
 import { getGeminiTextModel } from "./ai/geminiClient";
+import {
+  sanitizeVisualIdentityForArtist,
+  type CreativeIdentityRevisionEvent,
+} from "./domain/creativeIdentityGovernance";
 import type {
   BrandRoomAsset,
   BrandRoomBrandKit,
@@ -73,6 +77,14 @@ import type {
   MarketingContentItemRecord,
   MarketingKitRecord,
   ArtistContentStudioSavedItem,
+  ArtistContentRequestRecord,
+  ArtistContentPlanRecord,
+  ArtistContentItemRecord,
+  ArtistContentAssetRecord,
+  ArtistContentRevisionRecord,
+  ArtistContentApprovalRecord,
+  ArtistContentPublicationRecord,
+  ArtistContentGenerationUsageRecord,
   KhSessionHostConfig,
   HomepageExperienceState,
   HomepageVariantConfig,
@@ -2298,9 +2310,11 @@ export interface WorkspaceGoalRecord {
 export type CreativeIdentityStatus =
   | "unassigned"
   | "draft_internal"
+  | "internal_review"
   | "pending_artist_approval"
   | "approved"
-  | "changes_requested";
+  | "changes_requested"
+  | "superseded";
 
 export interface ArtistDnaCorrectionRequest {
   id: string;
@@ -2339,6 +2353,8 @@ export interface ArtistDNARecord {
   visualIdentity?: Record<string, any> | null;
   creativeIdentityStatus?: CreativeIdentityStatus;
   proposedVisualIdentity?: Record<string, any> | null;
+  creativeIdentityHistory?: Array<Record<string, any>>;
+  creativeIdentityRevisionHistory?: CreativeIdentityRevisionEvent[];
   creativeIdentityInternal?: ArtistCreativeIdentityInternal | null;
   artistIdentityFeedback?: string;
   artistIdentityRespondedAt?: string;
@@ -3143,6 +3159,14 @@ export interface DatabaseSchema {
   marketing_kits: MarketingKitRecord[];
   marketing_content_items: MarketingContentItemRecord[];
   artist_content_studio_items: ArtistContentStudioSavedItem[];
+  artist_content_requests: ArtistContentRequestRecord[];
+  artist_content_plans: ArtistContentPlanRecord[];
+  artist_content_items: ArtistContentItemRecord[];
+  artist_content_assets: ArtistContentAssetRecord[];
+  artist_content_revisions: ArtistContentRevisionRecord[];
+  artist_content_approvals: ArtistContentApprovalRecord[];
+  artist_content_publications: ArtistContentPublicationRecord[];
+  artist_content_generation_usage: ArtistContentGenerationUsageRecord[];
   pending_audio_uploads: PendingAudioUploadRecord[];
   storage_delete_queue: StorageDeleteQueueRecord[];
   platform_settings: PlatformSettingsRecord;
@@ -14375,6 +14399,380 @@ export class Database {
     return true;
   }
 
+  // ---- Artist Content Studio 2.0 (Phase 1 Foundation) ----
+  // Strictly isolated to ownership: "content_studio" and workspaceId boundaries.
+
+  public getArtistContentRequests(workspaceId?: string): ArtistContentRequestRecord[] {
+    if (!Array.isArray(this.data.artist_content_requests)) return [];
+    return this.data.artist_content_requests
+      .filter((r) => r.ownership === "content_studio" && (!workspaceId || r.workspaceId === workspaceId))
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  }
+
+  public getArtistContentRequestById(workspaceId: string, id: string): ArtistContentRequestRecord | undefined {
+    if (!Array.isArray(this.data.artist_content_requests)) return undefined;
+    return this.data.artist_content_requests.find(
+      (r) => r.id === id && r.workspaceId === workspaceId && r.ownership === "content_studio"
+    );
+  }
+
+  public createArtistContentRequest(
+    input: Omit<ArtistContentRequestRecord, "id" | "ownership" | "createdAt" | "updatedAt">
+  ): ArtistContentRequestRecord {
+    if (!Array.isArray(this.data.artist_content_requests)) {
+      this.data.artist_content_requests = [];
+    }
+    const now = new Date().toISOString();
+    const record: ArtistContentRequestRecord = {
+      ...input,
+      id: "creq_" + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4),
+      ownership: "content_studio",
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.data.artist_content_requests.unshift(record);
+    this.persist();
+    return record;
+  }
+
+  public updateArtistContentRequest(
+    workspaceId: string,
+    id: string,
+    patch: Partial<Omit<ArtistContentRequestRecord, "id" | "workspaceId" | "ownership" | "createdAt">>
+  ): ArtistContentRequestRecord | null {
+    if (!Array.isArray(this.data.artist_content_requests)) return null;
+    const idx = this.data.artist_content_requests.findIndex(
+      (r) => r.id === id && r.workspaceId === workspaceId && r.ownership === "content_studio"
+    );
+    if (idx === -1) return null;
+    const current = this.data.artist_content_requests[idx];
+    const updated: ArtistContentRequestRecord = {
+      ...current,
+      ...patch,
+      id: current.id,
+      workspaceId: current.workspaceId,
+      ownership: "content_studio",
+      createdAt: current.createdAt,
+      updatedAt: new Date().toISOString(),
+    };
+    this.data.artist_content_requests[idx] = updated;
+    this.persist();
+    return updated;
+  }
+
+  public getArtistContentPlans(workspaceId?: string): ArtistContentPlanRecord[] {
+    if (!Array.isArray(this.data.artist_content_plans)) return [];
+    return this.data.artist_content_plans
+      .filter((p) => p.ownership === "content_studio" && (!workspaceId || p.workspaceId === workspaceId))
+      .sort((a, b) => b.weekStartDate.localeCompare(a.weekStartDate));
+  }
+
+  public createArtistContentPlan(
+    input: Omit<ArtistContentPlanRecord, "id" | "ownership" | "createdAt" | "updatedAt">
+  ): ArtistContentPlanRecord {
+    if (!Array.isArray(this.data.artist_content_plans)) {
+      this.data.artist_content_plans = [];
+    }
+    const now = new Date().toISOString();
+    const record: ArtistContentPlanRecord = {
+      ...input,
+      id: "cplan_" + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4),
+      ownership: "content_studio",
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.data.artist_content_plans.unshift(record);
+    this.persist();
+    return record;
+  }
+
+  public getArtistContentPlanById(workspaceId: string, id: string): ArtistContentPlanRecord | undefined {
+    if (!Array.isArray(this.data.artist_content_plans)) return undefined;
+    return this.data.artist_content_plans.find(
+      (p) => p.id === id && p.workspaceId === workspaceId && p.ownership === "content_studio"
+    );
+  }
+
+  public updateArtistContentPlan(
+    workspaceId: string,
+    id: string,
+    patch: Partial<Omit<ArtistContentPlanRecord, "id" | "workspaceId" | "ownership" | "createdAt">>
+  ): ArtistContentPlanRecord | null {
+    if (!Array.isArray(this.data.artist_content_plans)) return null;
+    const idx = this.data.artist_content_plans.findIndex(
+      (p) => p.id === id && p.workspaceId === workspaceId && p.ownership === "content_studio"
+    );
+    if (idx === -1) return null;
+    const current = this.data.artist_content_plans[idx];
+    const updated: ArtistContentPlanRecord = {
+      ...current,
+      ...patch,
+      id: current.id,
+      workspaceId: current.workspaceId,
+      ownership: "content_studio",
+      createdAt: current.createdAt,
+      updatedAt: new Date().toISOString(),
+    };
+    this.data.artist_content_plans[idx] = updated;
+    this.persist();
+    return updated;
+  }
+
+  public getArtistContentItems(workspaceId?: string): ArtistContentItemRecord[] {
+    if (!Array.isArray(this.data.artist_content_items)) return [];
+    return this.data.artist_content_items
+      .filter((i) => i.ownership === "content_studio" && (!workspaceId || i.workspaceId === workspaceId))
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  }
+
+  public getArtistContentItemById(workspaceId: string, id: string): ArtistContentItemRecord | undefined {
+    if (!Array.isArray(this.data.artist_content_items)) return undefined;
+    return this.data.artist_content_items.find(
+      (i) => i.id === id && i.workspaceId === workspaceId && i.ownership === "content_studio"
+    );
+  }
+
+  public createArtistContentItem(
+    input: Omit<ArtistContentItemRecord, "id" | "ownership" | "createdAt" | "updatedAt">
+  ): ArtistContentItemRecord {
+    if (!Array.isArray(this.data.artist_content_items)) {
+      this.data.artist_content_items = [];
+    }
+    const now = new Date().toISOString();
+    const record: ArtistContentItemRecord = {
+      ...input,
+      id: "citem_" + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4),
+      ownership: "content_studio",
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.data.artist_content_items.unshift(record);
+    this.persist();
+    return record;
+  }
+
+  public updateArtistContentItem(
+    workspaceId: string,
+    id: string,
+    patch: Partial<Omit<ArtistContentItemRecord, "id" | "workspaceId" | "ownership" | "createdAt">>
+  ): ArtistContentItemRecord | null {
+    if (!Array.isArray(this.data.artist_content_items)) return null;
+    const idx = this.data.artist_content_items.findIndex(
+      (i) => i.id === id && i.workspaceId === workspaceId && i.ownership === "content_studio"
+    );
+    if (idx === -1) return null;
+    const current = this.data.artist_content_items[idx];
+    const updated: ArtistContentItemRecord = {
+      ...current,
+      ...patch,
+      id: current.id,
+      workspaceId: current.workspaceId,
+      ownership: "content_studio",
+      createdAt: current.createdAt,
+      updatedAt: new Date().toISOString(),
+    };
+    this.data.artist_content_items[idx] = updated;
+    this.persist();
+    return updated;
+  }
+
+  public getArtistContentAssets(workspaceId: string, contentItemId?: string): ArtistContentAssetRecord[] {
+    if (!Array.isArray(this.data.artist_content_assets)) return [];
+    return this.data.artist_content_assets
+      .filter(
+        (a) =>
+          a.workspaceId === workspaceId &&
+          a.ownership === "content_studio" &&
+          (!contentItemId || a.contentItemId === contentItemId)
+      )
+      .sort((a, b) => b.version - a.version || b.createdAt.localeCompare(a.createdAt));
+  }
+
+  public getArtistContentAssetById(workspaceId: string, id: string): ArtistContentAssetRecord | undefined {
+    if (!Array.isArray(this.data.artist_content_assets)) return undefined;
+    return this.data.artist_content_assets.find(
+      (a) => a.id === id && a.workspaceId === workspaceId && a.ownership === "content_studio"
+    );
+  }
+
+  public createArtistContentAsset(
+    input: Omit<ArtistContentAssetRecord, "id" | "ownership" | "createdAt">
+  ): ArtistContentAssetRecord {
+    if (!Array.isArray(this.data.artist_content_assets)) {
+      this.data.artist_content_assets = [];
+    }
+    const record: ArtistContentAssetRecord = {
+      ...input,
+      id: "casset_" + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4),
+      ownership: "content_studio",
+      createdAt: new Date().toISOString(),
+    };
+    this.data.artist_content_assets.unshift(record);
+    this.persist();
+    return record;
+  }
+
+  public updateArtistContentAsset(
+    workspaceId: string,
+    id: string,
+    patch: Partial<Omit<ArtistContentAssetRecord, "id" | "workspaceId" | "ownership" | "createdAt">>
+  ): ArtistContentAssetRecord | null {
+    if (!Array.isArray(this.data.artist_content_assets)) return null;
+    const idx = this.data.artist_content_assets.findIndex(
+      (a) => a.id === id && a.workspaceId === workspaceId && a.ownership === "content_studio"
+    );
+    if (idx === -1) return null;
+    const current = this.data.artist_content_assets[idx];
+    const updated: ArtistContentAssetRecord = {
+      ...current,
+      ...patch,
+      id: current.id,
+      workspaceId: current.workspaceId,
+      ownership: "content_studio",
+      createdAt: current.createdAt,
+    };
+    this.data.artist_content_assets[idx] = updated;
+    this.persist();
+    return updated;
+  }
+
+  public getArtistContentRevisions(workspaceId?: string, contentItemId?: string): ArtistContentRevisionRecord[] {
+    if (!Array.isArray(this.data.artist_content_revisions)) return [];
+    return this.data.artist_content_revisions
+      .filter(
+        (r) =>
+          (!workspaceId || r.workspaceId === workspaceId) &&
+          r.ownership === "content_studio" &&
+          (!contentItemId || r.contentItemId === contentItemId)
+      )
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }
+
+  public createArtistContentRevision(
+    input: Omit<ArtistContentRevisionRecord, "id" | "ownership" | "createdAt" | "updatedAt">
+  ): ArtistContentRevisionRecord {
+    if (!Array.isArray(this.data.artist_content_revisions)) {
+      this.data.artist_content_revisions = [];
+    }
+    const now = new Date().toISOString();
+    const record: ArtistContentRevisionRecord = {
+      ...input,
+      id: "crev_" + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4),
+      ownership: "content_studio",
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.data.artist_content_revisions.unshift(record);
+    this.persist();
+    return record;
+  }
+
+  public updateArtistContentRevision(
+    workspaceId: string,
+    id: string,
+    patch: Partial<Omit<ArtistContentRevisionRecord, "id" | "workspaceId" | "ownership" | "createdAt">>
+  ): ArtistContentRevisionRecord | null {
+    if (!Array.isArray(this.data.artist_content_revisions)) return null;
+    const idx = this.data.artist_content_revisions.findIndex(
+      (r) => r.id === id && r.workspaceId === workspaceId && r.ownership === "content_studio"
+    );
+    if (idx === -1) return null;
+    const current = this.data.artist_content_revisions[idx];
+    const updated: ArtistContentRevisionRecord = {
+      ...current,
+      ...patch,
+      id: current.id,
+      workspaceId: current.workspaceId,
+      ownership: "content_studio",
+      createdAt: current.createdAt,
+      updatedAt: new Date().toISOString(),
+    };
+    this.data.artist_content_revisions[idx] = updated;
+    this.persist();
+    return updated;
+  }
+
+  public getArtistContentApprovals(workspaceId?: string, contentItemId?: string): ArtistContentApprovalRecord[] {
+    if (!Array.isArray(this.data.artist_content_approvals)) return [];
+    return this.data.artist_content_approvals
+      .filter(
+        (a) =>
+          (!workspaceId || a.workspaceId === workspaceId) &&
+          a.ownership === "content_studio" &&
+          (!contentItemId || a.contentItemId === contentItemId)
+      )
+      .sort((a, b) => b.decidedAt.localeCompare(a.decidedAt));
+  }
+
+  public createArtistContentApproval(
+    input: Omit<ArtistContentApprovalRecord, "id" | "ownership">
+  ): ArtistContentApprovalRecord {
+    if (!Array.isArray(this.data.artist_content_approvals)) {
+      this.data.artist_content_approvals = [];
+    }
+    const record: ArtistContentApprovalRecord = {
+      ...input,
+      id: "cappr_" + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4),
+      ownership: "content_studio",
+    };
+    this.data.artist_content_approvals.unshift(record);
+    this.persist();
+    return record;
+  }
+
+  public getArtistContentPublications(workspaceId?: string, contentItemId?: string): ArtistContentPublicationRecord[] {
+    if (!Array.isArray(this.data.artist_content_publications)) return [];
+    return this.data.artist_content_publications
+      .filter(
+        (p) =>
+          (!workspaceId || p.workspaceId === workspaceId) &&
+          p.ownership === "content_studio" &&
+          (!contentItemId || p.contentItemId === contentItemId)
+      )
+      .sort((a, b) => b.publishedAt.localeCompare(a.publishedAt));
+  }
+
+  public createArtistContentPublication(
+    input: Omit<ArtistContentPublicationRecord, "id" | "ownership" | "createdAt">
+  ): ArtistContentPublicationRecord {
+    if (!Array.isArray(this.data.artist_content_publications)) {
+      this.data.artist_content_publications = [];
+    }
+    const record: ArtistContentPublicationRecord = {
+      ...input,
+      id: "cpub_" + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4),
+      ownership: "content_studio",
+      createdAt: new Date().toISOString(),
+    };
+    this.data.artist_content_publications.unshift(record);
+    this.persist();
+    return record;
+  }
+
+  public getArtistContentGenerationUsage(workspaceId?: string): ArtistContentGenerationUsageRecord[] {
+    if (!Array.isArray(this.data.artist_content_generation_usage)) return [];
+    return this.data.artist_content_generation_usage
+      .filter((u) => u.ownership === "content_studio" && (!workspaceId || u.workspaceId === workspaceId))
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }
+
+  public createArtistContentGenerationUsage(
+    input: Omit<ArtistContentGenerationUsageRecord, "id" | "ownership" | "createdAt">
+  ): ArtistContentGenerationUsageRecord {
+    if (!Array.isArray(this.data.artist_content_generation_usage)) {
+      this.data.artist_content_generation_usage = [];
+    }
+    const record: ArtistContentGenerationUsageRecord = {
+      ...input,
+      id: "cuse_" + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4),
+      ownership: "content_studio",
+      createdAt: new Date().toISOString(),
+    };
+    this.data.artist_content_generation_usage.unshift(record);
+    this.persist();
+    return record;
+  }
+
   public getModerationReports(status?: ModerationReportRecord["status"]): ModerationReportRecord[] {
     return (this.data.moderation_reports || [])
       .filter((r) => (!status ? true : r.status === status))
@@ -18281,6 +18679,14 @@ function applyArtistDnaProfilePatch(dna: ArtistDNARecord, patch: Record<string, 
       prefs.proposedVisualIdentity = patch.proposedVisualIdentity;
     }
   }
+  if (Array.isArray(patch.creativeIdentityHistory)) {
+    dna.creativeIdentityHistory = patch.creativeIdentityHistory.slice(0, 40);
+    prefs.creativeIdentityHistory = dna.creativeIdentityHistory;
+  }
+  if (Array.isArray(patch.creativeIdentityRevisionHistory)) {
+    dna.creativeIdentityRevisionHistory = patch.creativeIdentityRevisionHistory.slice(0, 100);
+    prefs.creativeIdentityRevisionHistory = dna.creativeIdentityRevisionHistory;
+  }
   if (patch.creativeIdentityInternal !== undefined) {
     if (patch.creativeIdentityInternal === null) {
       dna.creativeIdentityInternal = null;
@@ -18435,6 +18841,16 @@ function normalizeArtistDnaRecord(dna: ArtistDNARecord, ws?: WorkspaceRecord): A
         ? "draft_internal"
         : "unassigned"),
     proposedVisualIdentity: dna.proposedVisualIdentity ?? prefs.proposedVisualIdentity ?? null,
+    creativeIdentityHistory: Array.isArray(dna.creativeIdentityHistory)
+      ? dna.creativeIdentityHistory
+      : Array.isArray(prefs.creativeIdentityHistory)
+      ? prefs.creativeIdentityHistory
+      : [],
+    creativeIdentityRevisionHistory: Array.isArray(dna.creativeIdentityRevisionHistory)
+      ? dna.creativeIdentityRevisionHistory
+      : Array.isArray(prefs.creativeIdentityRevisionHistory)
+      ? prefs.creativeIdentityRevisionHistory
+      : [],
     creativeIdentityInternal: dna.creativeIdentityInternal ?? prefs.creativeIdentityInternal ?? null,
     artistIdentityFeedback: dna.artistIdentityFeedback ?? prefs.artistIdentityFeedback ?? "",
     artistIdentityRespondedAt: dna.artistIdentityRespondedAt ?? prefs.artistIdentityRespondedAt ?? undefined,
@@ -18471,9 +18887,33 @@ export function sanitizeArtistDnaForClient<T extends Record<string, any> | null 
   delete clone.internalAdminNotes;
   delete clone.internalRationale;
   delete clone.draftDirection;
-  if (clone.creativeIdentityStatus === "draft_internal") {
+  // Hide internal development/review states from artists
+  if (clone.creativeIdentityStatus === "draft_internal" || clone.creativeIdentityStatus === "internal_review") {
     clone.creativeIdentityStatus =
       clone.visualIdentity?.status === "approved" ? "approved" : "unassigned";
+  }
+  // Only expose an artist-approved active identity (never expose draft/internal specs)
+  if (clone.visualIdentity && typeof clone.visualIdentity === "object") {
+    clone.visualIdentity =
+      clone.visualIdentity.status === "approved"
+        ? sanitizeVisualIdentityForArtist(clone.visualIdentity)
+        : null;
+  }
+  // Strip provider, model, cost, and internal notes from published proposal
+  if (clone.proposedVisualIdentity && typeof clone.proposedVisualIdentity === "object") {
+    clone.proposedVisualIdentity = sanitizeVisualIdentityForArtist(clone.proposedVisualIdentity);
+  }
+  // Strip internal fields from historical approved versions
+  if (Array.isArray(clone.creativeIdentityHistory)) {
+    clone.creativeIdentityHistory = clone.creativeIdentityHistory
+      .filter((h: any) => h && typeof h === "object" && (h.status === "approved" || h.status === "superseded"))
+      .map((h: any) => sanitizeVisualIdentityForArtist(h));
+  }
+  // Strip internal admin-only review events from artist-visible revision log
+  if (Array.isArray(clone.creativeIdentityRevisionHistory)) {
+    clone.creativeIdentityRevisionHistory = clone.creativeIdentityRevisionHistory.filter(
+      (ev: any) => ev && typeof ev === "object" && ev.event !== "submitted_internal_review" && ev.event !== "created"
+    );
   }
   if (clone.preferences && typeof clone.preferences === "object") {
     const cleanPrefs = { ...clone.preferences };
@@ -18481,8 +18921,23 @@ export function sanitizeArtistDnaForClient<T extends Record<string, any> | null 
     delete cleanPrefs.internalAdminNotes;
     delete cleanPrefs.internalRationale;
     delete cleanPrefs.draftDirection;
-    if (cleanPrefs.creativeIdentityStatus === "draft_internal") {
+    if (cleanPrefs.creativeIdentityStatus === "draft_internal" || cleanPrefs.creativeIdentityStatus === "internal_review") {
       cleanPrefs.creativeIdentityStatus = clone.creativeIdentityStatus;
+    }
+    if (cleanPrefs.visualIdentity && typeof cleanPrefs.visualIdentity === "object") {
+      cleanPrefs.visualIdentity =
+        cleanPrefs.visualIdentity.status === "approved"
+          ? sanitizeVisualIdentityForArtist(cleanPrefs.visualIdentity)
+          : null;
+    }
+    if (cleanPrefs.proposedVisualIdentity && typeof cleanPrefs.proposedVisualIdentity === "object") {
+      cleanPrefs.proposedVisualIdentity = sanitizeVisualIdentityForArtist(cleanPrefs.proposedVisualIdentity);
+    }
+    if (Array.isArray(cleanPrefs.creativeIdentityHistory)) {
+      cleanPrefs.creativeIdentityHistory = clone.creativeIdentityHistory;
+    }
+    if (Array.isArray(cleanPrefs.creativeIdentityRevisionHistory)) {
+      cleanPrefs.creativeIdentityRevisionHistory = clone.creativeIdentityRevisionHistory;
     }
     clone.preferences = cleanPrefs;
   }

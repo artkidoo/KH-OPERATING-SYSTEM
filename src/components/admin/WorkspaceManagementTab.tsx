@@ -23,6 +23,7 @@ import {
   BrainCircuit,
   Radio,
   Crown,
+  Palette,
 } from "lucide-react";
 import { api } from "../../services/api";
 import { IdentityType, SystemAdminRole } from "../../types";
@@ -98,6 +99,49 @@ export const WorkspaceManagementTab: React.FC<WorkspaceManagementTabProps> = ({
 
   const [notification, setNotification] = useState<{ type: "success" | "error"; message: string } | null>(null);
 
+  // Creative Identity Governance Pipeline state (compact inline Admin HQ overview)
+  const [ciOverview, setCiOverview] = useState<{
+    counts: {
+      unassigned: number;
+      draft_internal: number;
+      internal_review: number;
+      pending_artist_approval: number;
+      changes_requested: number;
+      approved: number;
+      totalArtists: number;
+    };
+    items: Array<{
+      workspaceId: string;
+      workspaceName: string;
+      artistName: string;
+      primaryGenre: string;
+      status: string;
+      statusLabel: string;
+      hasActiveApprovedVersion: boolean;
+      activeVersionNumber: number | null;
+      activeDirectionName: string | null;
+      pendingVersionNumber: number | null;
+      versionsCount: number;
+      artistFeedback: string;
+      pendingCorrectionsCount: number;
+      updatedAt: string;
+      hasInternalNotes?: boolean;
+    }>;
+  } | null>(null);
+  const [ciStageFilter, setCiStageFilter] = useState<string>("attention");
+  const [ciExpanded, setCiExpanded] = useState(false);
+
+  const fetchCreativeIdentityOverview = async () => {
+    try {
+      const res = await api.admin.creativeIdentity.getOverview();
+      if (res?.counts && Array.isArray(res.items)) {
+        setCiOverview({ counts: res.counts, items: res.items });
+      }
+    } catch {
+      // Non-blocking overview load
+    }
+  };
+
   const fetchWorkspaces = async (overrideSearch?: string) => {
     setLoading(true);
     try {
@@ -133,6 +177,7 @@ export const WorkspaceManagementTab: React.FC<WorkspaceManagementTabProps> = ({
 
   useEffect(() => {
     void fetchWorkspaces();
+    void fetchCreativeIdentityOverview();
   }, [identityFilter, statusFilter]);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
@@ -140,8 +185,11 @@ export const WorkspaceManagementTab: React.FC<WorkspaceManagementTabProps> = ({
     void fetchWorkspaces();
   };
 
-  const handleInspectWorkspace = async (ws: any) => {
-    setInspectTab("overview");
+  const handleInspectWorkspace = async (
+    ws: any,
+    initialTab: "overview" | "artist-dna" | "releases" = "overview"
+  ) => {
+    setInspectTab(initialTab);
     setInspectLoading(true);
     setInspectModalOpen(true);
     try {
@@ -369,6 +417,170 @@ export const WorkspaceManagementTab: React.FC<WorkspaceManagementTabProps> = ({
         </form>
       </div>
 
+      {/* Creative Identity Pipeline Overview (compact inline governance queue) */}
+      {ciOverview && (
+        <section className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 border-b border-[var(--bento-border)]">
+            <div className="flex items-center gap-2">
+              <Palette className="w-4 h-4 text-[var(--accent-pill-text)]" />
+              <span className="text-xs font-bold text-[var(--bento-text)]">
+                Creative Identity Pipeline
+              </span>
+              <span className="text-[11px] font-mono text-[var(--bento-subtle)] tabular-nums">
+                {ciOverview.counts.totalArtists} artists
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setCiExpanded((v) => !v)}
+              className="text-[11px] font-semibold text-[var(--accent-pill-text)] hover:underline cursor-pointer"
+            >
+              {ciExpanded ? "Hide queue" : "Review queue"}
+            </button>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 divide-y sm:divide-y-0 sm:divide-x divide-[var(--bento-border)]">
+            {(
+              [
+                { key: "unassigned", label: "Not Started", count: ciOverview.counts.unassigned },
+                { key: "draft_internal", label: "In Development", count: ciOverview.counts.draft_internal },
+                { key: "internal_review", label: "Internal Review", count: ciOverview.counts.internal_review },
+                {
+                  key: "pending_artist_approval",
+                  label: "Awaiting Approval",
+                  count: ciOverview.counts.pending_artist_approval,
+                },
+                {
+                  key: "changes_requested",
+                  label: "Revision Requested",
+                  count: ciOverview.counts.changes_requested,
+                },
+                { key: "approved", label: "Approved", count: ciOverview.counts.approved },
+              ] as const
+            ).map((stage) => {
+              const isSelected = ciExpanded && ciStageFilter === stage.key;
+              return (
+                <button
+                  key={stage.key}
+                  type="button"
+                  onClick={() => {
+                    setCiStageFilter(stage.key);
+                    setCiExpanded(true);
+                  }}
+                  className={`px-3.5 py-2.5 text-left transition-colors cursor-pointer ${
+                    isSelected
+                      ? "bg-[var(--accent-light)]/60"
+                      : "hover:bg-[var(--bento-elevated)]/40"
+                  }`}
+                >
+                  <div className="text-base font-bold font-mono tabular-nums text-[var(--bento-text)]">
+                    {stage.count}
+                  </div>
+                  <div className="text-[10px] text-[var(--bento-muted)]">{stage.label}</div>
+                </button>
+              );
+            })}
+          </div>
+
+          {ciExpanded && (
+            <div className="border-t border-[var(--bento-border)]">
+              <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 bg-[var(--bento-bg)]/50 border-b border-[var(--bento-border)]/70">
+                <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                  {[
+                    { key: "attention", label: "Needs Action" },
+                    { key: "all", label: "All Artists" },
+                    { key: "changes_requested", label: "Revision Requested" },
+                    { key: "internal_review", label: "Internal Review" },
+                    { key: "pending_artist_approval", label: "Awaiting Approval" },
+                    { key: "draft_internal", label: "In Development" },
+                    { key: "unassigned", label: "Not Started" },
+                    { key: "approved", label: "Approved" },
+                  ].map((f) => (
+                    <button
+                      key={f.key}
+                      type="button"
+                      onClick={() => setCiStageFilter(f.key)}
+                      className={`px-2 py-0.5 text-[10px] font-semibold border-b-2 transition-colors cursor-pointer ${
+                        ciStageFilter === f.key
+                          ? "border-[var(--accent-color)] text-[var(--bento-text)]"
+                          : "border-transparent text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="divide-y divide-[var(--bento-border)] max-h-60 overflow-y-auto">
+                {ciOverview.items
+                  .filter((item) => {
+                    if (ciStageFilter === "all") return true;
+                    if (ciStageFilter === "attention") {
+                      return item.status !== "approved";
+                    }
+                    return item.status === ciStageFilter;
+                  })
+                  .slice(0, 20)
+                  .map((item) => (
+                    <div
+                      key={item.workspaceId}
+                      className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs hover:bg-[var(--bento-elevated)]/30"
+                    >
+                      <div className="min-w-0">
+                        <div className="font-semibold text-[var(--bento-text)] truncate">
+                          {item.artistName}
+                          {item.primaryGenre ? (
+                            <span className="ml-2 font-normal text-[11px] text-[var(--bento-muted)]">
+                              {item.primaryGenre}
+                            </span>
+                          ) : null}
+                        </div>
+                        <div className="text-[11px] text-[var(--bento-muted)] tabular-nums">
+                          {item.statusLabel}
+                          {item.activeVersionNumber
+                            ? ` · Active v${item.activeVersionNumber}`
+                            : ""}
+                          {item.pendingVersionNumber &&
+                          item.status === "pending_artist_approval"
+                            ? ` · Proposal v${item.pendingVersionNumber}`
+                            : ""}
+                          {item.pendingCorrectionsCount > 0
+                            ? ` · ${item.pendingCorrectionsCount} correction req`
+                            : ""}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void handleInspectWorkspace(
+                            { id: item.workspaceId, name: item.workspaceName },
+                            "artist-dna"
+                          )
+                        }
+                        className="px-2.5 py-1 border border-[var(--bento-border)] hover:border-[var(--accent-border)] text-[11px] font-semibold text-[var(--bento-text)] cursor-pointer shrink-0"
+                      >
+                        Open Identity
+                      </button>
+                    </div>
+                  ))}
+                {ciOverview.items.filter((item) =>
+                  ciStageFilter === "all"
+                    ? true
+                    : ciStageFilter === "attention"
+                    ? item.status !== "approved"
+                    : item.status === ciStageFilter
+                ).length === 0 && (
+                  <div className="px-4 py-5 text-center text-[11px] text-[var(--bento-muted)]">
+                    No artists in this Creative Identity stage.
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+        </section>
+      )}
+
       {/* Workspaces Table */}
       <div className="workspace-os-glass overflow-hidden shadow-sm">
         <div className="overflow-x-auto">
@@ -584,6 +796,7 @@ export const WorkspaceManagementTab: React.FC<WorkspaceManagementTabProps> = ({
                   canEdit={canModifyWorkspaces}
                   onUpdated={(updatedDna) => {
                     setSelectedWs((prev: any) => (prev ? { ...prev, artistDNA: updatedDna } : prev));
+                    void fetchCreativeIdentityOverview();
                     onRefreshStats();
                   }}
                   onNotify={(message, type) => setNotification({ type: type || "success", message })}

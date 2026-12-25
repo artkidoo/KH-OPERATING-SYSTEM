@@ -592,6 +592,12 @@ test("KeedoHub Phase 9 — Final Safety Audit Checks (SQL Batching, Worker Recov
       connect: async () => mockClient,
       query: async (sql: string) => {
         executedQueries.push({ sql });
+        if (
+          sql.includes("SELECT id, workspace_id, payload FROM") ||
+          sql.includes('SELECT collection, version FROM "kh_sync_state"')
+        ) {
+          return { rows: [] };
+        }
         return { rows: [{ "?column?": 1 }] };
       },
       end: async () => undefined,
@@ -671,13 +677,23 @@ test("KeedoHub Phase 9 — Final Safety Audit Checks (SQL Batching, Worker Recov
     assert.equal(assetInserts[0].params?.[0].length, 2000);
     assert.equal(assetInserts[1].params?.[0].length, 500);
 
-    // Empty collections issue DELETE without empty INSERT
-    assert.ok(executedQueries.some((q) => q.sql === 'DELETE FROM "kh_releases"'));
+    // Unchanged empty collections issue neither full-table DELETE nor empty INSERT
+    assert.equal(executedQueries.some((q) => q.sql === 'DELETE FROM "kh_releases"'), false);
     assert.equal(executedQueries.some((q) => q.sql.includes('INSERT INTO "kh_releases"')), false);
 
-    // Query error triggers ROLLBACK
+    // Query error on a dirty row insert triggers ROLLBACK
     executedQueries.length = 0;
     failOnInsert = true;
+    snap.assets.push({
+      id: "ast_rollback_probe",
+      workspaceId: "ws_sql_1",
+      name: "Rollback Probe",
+      category: "image",
+      url: "/api/placeholder/rollback.png",
+      size: 100,
+      mimeType: "image/png",
+      createdAt: new Date().toISOString(),
+    });
     await assert.rejects(() => (pgStore as any).commitSnapshot(JSON.stringify(snap)), /Simulated SQL constraint failure/);
     assert.ok(executedQueries.some((q) => q.sql === "ROLLBACK"));
     await pgStore.shutdown();

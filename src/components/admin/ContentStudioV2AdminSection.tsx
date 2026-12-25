@@ -1,0 +1,2397 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  AlertCircle,
+  CalendarDays,
+  CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  Cpu,
+  ExternalLink,
+  Image as ImageIcon,
+  Play,
+  RefreshCw,
+  Save,
+  Send,
+  Sparkles,
+  Upload,
+  Wand2,
+} from "lucide-react";
+import { api } from "../../services/api";
+import type {
+  ArtistContentApprovalRecord,
+  ArtistContentAssetRecord,
+  ArtistContentGenerationUsageRecord,
+  ArtistContentItemRecord,
+  ArtistContentPlanRecord,
+  ArtistContentPublicationRecord,
+  ArtistContentRequestRecord,
+  ArtistContentRevisionRecord,
+  ArtistContentStudioAspectRatio,
+  ContentStudioProductionMethod,
+  ContentStudioVisualFamily,
+  ContentStudioWorkflowInsights,
+} from "../../types";
+
+interface StudioV2Totals {
+  requests: number;
+  submittedRequests: number;
+  plans: number;
+  items: number;
+  ideas: number;
+  inProduction: number;
+  awaitingArtistReview: number;
+  revisionRequested: number;
+  approved: number;
+  readyToPublish: number;
+  published: number;
+  archived: number;
+  openRevisions: number;
+  totalPublications: number;
+  usageRecords: number;
+  totalEstimatedCostUsd: number;
+}
+
+type PrimaryTab = "queue" | "delivery" | "performance";
+type QueueFilter = "all" | "requests" | "in_production" | "revisions" | "review" | "ideas";
+type DeliveryFilter = "all" | "review" | "approved" | "published" | "archived";
+
+type QueueEntry =
+  | { kind: "request"; id: string; priority: number; request: ArtistContentRequestRecord }
+  | { kind: "item"; id: string; priority: number; item: ArtistContentItemRecord; openRevisions: number };
+
+const VISUAL_FAMILY_OPTIONS: Array<{ id: ContentStudioVisualFamily; label: string }> = [
+  { id: "editorial_luxury", label: "Editorial Luxury" },
+  { id: "cinematic_portrait", label: "Cinematic Portrait" },
+  { id: "brutalist_typography", label: "Brutalist Typography" },
+  { id: "creative_collage", label: "Creative Collage" },
+  { id: "minimalist_music", label: "Minimalist Music" },
+  { id: "african_music_culture", label: "African Music Culture" },
+];
+
+const PRODUCTION_METHODS: Array<{ id: ContentStudioProductionMethod; label: string }> = [
+  { id: "SMART_TEMPLATE", label: "Smart Direction Render" },
+  { id: "AI_ASSISTED", label: "AI Assisted Production" },
+  { id: "ADMIN_DESIGNED", label: "Admin Custom Artwork" },
+];
+
+const ASPECT_OPTIONS: ArtistContentStudioAspectRatio[] = ["4:5", "1:1", "9:16"];
+
+const STATUS_LABELS: Record<string, string> = {
+  submitted: "New Request",
+  in_review: "In Review",
+  pending_brief: "Pending Brief",
+  accepted: "Accepted",
+  idea: "Pending Brief",
+  in_production: "In Production",
+  awaiting_artist_review: "Awaiting Review",
+  revision_requested: "Revision Requested",
+  approved: "Approved",
+  ready_to_publish: "Ready to Publish",
+  published: "Published",
+  archived: "Archived",
+  completed: "Completed",
+  rejected: "Rejected",
+  delivered: "Delivered",
+};
+
+const METHOD_LABELS: Record<string, string> = {
+  SMART_TEMPLATE: "Smart Direction",
+  AI_ASSISTED: "AI Assisted",
+  ADMIN_DESIGNED: "Custom Artwork",
+};
+
+function formatStatus(status: string): string {
+  return STATUS_LABELS[status] || status.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+function formatMethod(method?: string): string {
+  if (!method) return "Smart Direction";
+  return METHOD_LABELS[method] || method.replace(/_/g, " ");
+}
+
+function formatDateShort(iso?: string): string {
+  if (!iso) return "—";
+  return iso.slice(0, 10);
+}
+
+function formatDateTime(iso?: string): string {
+  if (!iso) return "—";
+  return iso.slice(0, 16).replace("T", " ");
+}
+
+function formatTurnaround(hours: number | null): string {
+  if (hours === null || !Number.isFinite(hours)) return "—";
+  if (hours < 1) return `${Math.max(1, Math.round(hours * 60))}m`;
+  if (hours < 48) return `${hours.toFixed(1)}h`;
+  return `${(hours / 24).toFixed(1)}d`;
+}
+
+function statusToneClass(status: string): string {
+  switch (status) {
+    case "revision_requested":
+      return "text-amber-300";
+    case "submitted":
+      return "text-[#FF6B6B]";
+    case "in_production":
+      return "text-sky-300";
+    case "awaiting_artist_review":
+    case "in_review":
+      return "text-indigo-300";
+    case "approved":
+    case "ready_to_publish":
+    case "published":
+    case "delivered":
+      return "text-emerald-400";
+    case "rejected":
+    case "cancelled":
+      return "text-red-400";
+    default:
+      return "text-white/50";
+  }
+}
+
+function itemQueuePriority(item: ArtistContentItemRecord, openRevisions: number): number {
+  if (item.status === "revision_requested" || openRevisions > 0) return 0;
+  if (item.status === "in_production") return 2;
+  if (item.status === "awaiting_artist_review") return 3;
+  if (item.status === "idea") return 4;
+  return 5;
+}
+
+function CollapsibleSection({
+  title,
+  meta,
+  open,
+  onToggle,
+  children,
+}: {
+  title: string;
+  meta?: string;
+  open: boolean;
+  onToggle: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="border-t border-white/[0.08]">
+      <button
+        type="button"
+        onClick={onToggle}
+        className="w-full py-3 flex items-center justify-between gap-2 text-left text-xs font-medium text-white/80 hover:text-white transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white/30"
+      >
+        <span className="inline-flex items-center gap-2 min-w-0">
+          {open ? (
+            <ChevronDown className="w-3.5 h-3.5 text-white/45 shrink-0" />
+          ) : (
+            <ChevronRight className="w-3.5 h-3.5 text-white/45 shrink-0" />
+          )}
+          <span className="truncate">{title}</span>
+        </span>
+        {meta && <span className="text-[11px] text-white/40 tabular-nums shrink-0">{meta}</span>}
+      </button>
+      {open && <div className="pb-4">{children}</div>}
+    </div>
+  );
+}
+
+const inputBaseClass =
+  "w-full rounded-lg border border-white/[0.1] bg-[#111115] px-3 py-2 text-xs text-white placeholder:text-white/30 focus:outline-none focus:border-white/30 focus-visible:ring-1 focus-visible:ring-white/25 transition-colors";
+
+const secondaryBtnClass =
+  "inline-flex items-center justify-center gap-1.5 rounded-lg border border-white/[0.12] bg-[#111115] px-3 py-1.5 text-xs font-medium text-white/85 hover:text-white hover:border-white/25 transition-colors cursor-pointer disabled:opacity-45 whitespace-nowrap focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white/30";
+
+const primaryBtnClass =
+  "inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#FF1E1E] hover:bg-[#e51a1a] px-3.5 py-2 text-xs font-semibold text-white transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF1E1E]/50";
+
+export function ContentStudioV2AdminSection({
+  selectedWorkspaceId,
+  selectedWorkspaceName,
+  onNotice,
+}: {
+  selectedWorkspaceId: string;
+  selectedWorkspaceName?: string;
+  onNotice?: (notice: { type: "success" | "error"; text: string }) => void;
+}) {
+  const [activeTab, setActiveTab] = useState<PrimaryTab>("queue");
+  const [queueFilter, setQueueFilter] = useState<QueueFilter>("all");
+  const [deliveryFilter, setDeliveryFilter] = useState<DeliveryFilter>("all");
+
+  const [overviewLoading, setOverviewLoading] = useState(true);
+  const [totals, setTotals] = useState<StudioV2Totals | null>(null);
+  const [recentPublications, setRecentPublications] = useState<ArtistContentPublicationRecord[]>([]);
+  const [recentApprovals, setRecentApprovals] = useState<ArtistContentApprovalRecord[]>([]);
+  const [aiConfigured, setAiConfigured] = useState<boolean>(false);
+
+  const [workspaceLoading, setWorkspaceLoading] = useState(false);
+  const [workspaceError, setWorkspaceError] = useState<string | null>(null);
+
+  const [artistDna, setArtistDna] = useState<{
+    artistName: string;
+    primaryGenre: string;
+    subgenres: string[];
+    location: string;
+    hasBio: boolean;
+    bioPreview: string;
+    moodKeywords: string[];
+    catalogTitles: string[];
+  } | null>(null);
+  const [approvedPhotosCount, setApprovedPhotosCount] = useState(0);
+  const [aiUsageSummary, setAiUsageSummary] = useState<{
+    usedRunsToday: number;
+    dailyRunLimit: number;
+    estimatedCostTodayUsd: number;
+    dailyCostCapUsd: number;
+    totalEstimatedCostUsd: number;
+    failureCountTotal: number;
+  } | null>(null);
+  const [workflowInsights, setWorkflowInsights] = useState<ContentStudioWorkflowInsights | null>(null);
+  const [legacyTemplates, setLegacyTemplates] = useState<Array<{ key: string; title: string; collectionId: string }>>([]);
+
+  const [plans, setPlans] = useState<ArtistContentPlanRecord[]>([]);
+  const [requests, setRequests] = useState<ArtistContentRequestRecord[]>([]);
+  const [items, setItems] = useState<ArtistContentItemRecord[]>([]);
+  const [assets, setAssets] = useState<ArtistContentAssetRecord[]>([]);
+  const [revisions, setRevisions] = useState<ArtistContentRevisionRecord[]>([]);
+  const [approvals, setApprovals] = useState<ArtistContentApprovalRecord[]>([]);
+  const [publications, setPublications] = useState<ArtistContentPublicationRecord[]>([]);
+  const [usage, setUsage] = useState<ArtistContentGenerationUsageRecord[]>([]);
+
+  const [noteDrafts, setNoteDrafts] = useState<Record<string, string>>({});
+  const [savingPlanId, setSavingPlanId] = useState<string | null>(null);
+  const [savedPlanId, setSavedPlanId] = useState<string | null>(null);
+
+  // Selection state
+  const [selectedRequestId, setSelectedRequestId] = useState<string | null>(null);
+  const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
+
+  // Action states
+  const [startingReqId, setStartingReqId] = useState<string | null>(null);
+  const [savingItem, setSavingItem] = useState(false);
+  const [producingMode, setProducingMode] = useState<string | null>(null);
+  const [uploadingAsset, setUploadingAsset] = useState(false);
+  const [deliveringItem, setDeliveringItem] = useState(false);
+
+  // Collapsible secondary sections
+  const [openBrief, setOpenBrief] = useState(false);
+  const [openProductionTools, setOpenProductionTools] = useState(false);
+  const [openInternalNotes, setOpenInternalNotes] = useState(false);
+  const [openHistory, setOpenHistory] = useState(false);
+  const [openJobs, setOpenJobs] = useState(false);
+  const [openPlans, setOpenPlans] = useState(false);
+
+  // Item form fields
+  const [editTitle, setEditTitle] = useState("");
+  const [editConcept, setEditConcept] = useState("");
+  const [editCaption, setEditCaption] = useState("");
+  const [editCta, setEditCta] = useState("");
+  const [editMethod, setEditMethod] = useState<ContentStudioProductionMethod>("SMART_TEMPLATE");
+  const [editFamily, setEditFamily] = useState<ContentStudioVisualFamily>("editorial_luxury");
+  const [editRatio, setEditRatio] = useState<ArtistContentStudioAspectRatio>("4:5");
+  const [editTemplateKey, setEditTemplateKey] = useState("");
+  const [editInternalNotes, setEditInternalNotes] = useState("");
+  const [editRationale, setEditRationale] = useState("");
+  const [artDirectionPrompt, setArtDirectionPrompt] = useState("");
+
+  // Private admin asset blob preview cache
+  const [adminAssetUrls, setAdminAssetUrls] = useState<Record<string, string>>({});
+  const adminAssetUrlsRef = useRef<Record<string, string>>({});
+  const adminAssetReqRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    return () => {
+      Object.values(adminAssetUrlsRef.current).forEach((u) => URL.revokeObjectURL(u));
+      adminAssetUrlsRef.current = {};
+    };
+  }, []);
+
+  const loadOverview = useCallback(async () => {
+    setOverviewLoading(true);
+    try {
+      const res = await api.contentStudio.adminV2.getOverview();
+      setTotals(res.totals);
+      setRecentPublications(res.recentPublications || []);
+      setRecentApprovals(res.recentApprovals || []);
+      setAiConfigured(Boolean(res.readiness?.aiCapabilities?.configured));
+    } catch (err: any) {
+      onNotice?.({ type: "error", text: err?.message || "Failed to load Content Studio overview." });
+    } finally {
+      setOverviewLoading(false);
+    }
+  }, [onNotice]);
+
+  const loadWorkspace = useCallback(async () => {
+    if (!selectedWorkspaceId) {
+      setArtistDna(null);
+      setApprovedPhotosCount(0);
+      setAiUsageSummary(null);
+      setWorkflowInsights(null);
+      setLegacyTemplates([]);
+      setPlans([]);
+      setRequests([]);
+      setItems([]);
+      setAssets([]);
+      setRevisions([]);
+      setApprovals([]);
+      setPublications([]);
+      setUsage([]);
+      setNoteDrafts({});
+      setSelectedRequestId(null);
+      setSelectedItemId(null);
+      return;
+    }
+    setWorkspaceLoading(true);
+    setWorkspaceError(null);
+    try {
+      const res = await api.contentStudio.adminV2.getWorkspace(selectedWorkspaceId);
+      const sortedPlans = [...(res.plans || [])].sort((a, b) =>
+        (b.weekStartDate || "").localeCompare(a.weekStartDate || "")
+      );
+      const loadedRequests = res.requests || [];
+      const loadedItems = res.items || [];
+      setArtistDna(res.artistDna || null);
+      setApprovedPhotosCount((res.approvedPhotos || []).length);
+      setAiUsageSummary(res.aiUsageSummary || null);
+      setWorkflowInsights(res.workflowInsights || null);
+      setLegacyTemplates(res.legacyTemplates || []);
+      setPlans(sortedPlans);
+      setRequests(loadedRequests);
+      setItems(loadedItems);
+      setAssets(res.assets || []);
+      setRevisions(res.revisions || []);
+      setApprovals(res.approvals || []);
+      setPublications(res.publications || []);
+      setUsage(res.usage || []);
+
+      // Keep selection stable if possible; otherwise default to highest-priority active item or unstarted request
+      setSelectedItemId((prev) => {
+        if (prev && loadedItems.some((i) => i.id === prev)) return prev;
+        return null;
+      });
+      setSelectedRequestId((prev) => {
+        if (prev && loadedRequests.some((r) => r.id === prev)) return prev;
+        return null;
+      });
+
+      const drafts: Record<string, string> = {};
+      for (const p of sortedPlans) {
+        drafts[p.id] = p.internalAdminNotes || "";
+      }
+      setNoteDrafts(drafts);
+    } catch (err: any) {
+      const msg = err?.message || "Failed to load workspace production state.";
+      setWorkspaceError(msg);
+      onNotice?.({ type: "error", text: msg });
+    } finally {
+      setWorkspaceLoading(false);
+    }
+  }, [selectedWorkspaceId, onNotice]);
+
+  useEffect(() => {
+    void loadOverview();
+  }, [loadOverview]);
+
+  useEffect(() => {
+    Object.values(adminAssetUrlsRef.current).forEach((u) => URL.revokeObjectURL(u));
+    adminAssetUrlsRef.current = {};
+    adminAssetReqRef.current.clear();
+    setAdminAssetUrls({});
+    void loadWorkspace();
+  }, [loadWorkspace]);
+
+  const openRevisionsByItemId = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const r of revisions) {
+      if (r.status === "open") {
+        map.set(r.contentItemId, (map.get(r.contentItemId) || 0) + 1);
+      }
+    }
+    return map;
+  }, [revisions]);
+
+  const unstartedRequests = useMemo(
+    () => requests.filter((r) => !r.linkedContentItemId && r.status !== "archived" && r.status !== "completed"),
+    [requests]
+  );
+
+  const activeQueueItems = useMemo(
+    () =>
+      items.filter(
+        (i) =>
+          i.status === "revision_requested" ||
+          i.status === "in_production" ||
+          i.status === "awaiting_artist_review" ||
+          i.status === "idea"
+      ),
+    [items]
+  );
+
+  const deliveryItems = useMemo(
+    () =>
+      items.filter(
+        (i) =>
+          i.status === "awaiting_artist_review" ||
+          i.status === "approved" ||
+          i.status === "ready_to_publish" ||
+          i.status === "published" ||
+          i.status === "archived"
+      ),
+    [items]
+  );
+
+  const queueEntries = useMemo<QueueEntry[]>(() => {
+    const entries: QueueEntry[] = [];
+    if (queueFilter === "requests") {
+      for (const req of requests) {
+        entries.push({ kind: "request", id: req.id, priority: req.linkedContentItemId ? 6 : 1, request: req });
+      }
+      return entries.sort((a, b) => a.priority - b.priority);
+    }
+
+    if (queueFilter === "all") {
+      for (const req of unstartedRequests) {
+        entries.push({ kind: "request", id: req.id, priority: 1, request: req });
+      }
+      for (const item of activeQueueItems) {
+        const openRev = openRevisionsByItemId.get(item.id) || 0;
+        entries.push({ kind: "item", id: item.id, priority: itemQueuePriority(item, openRev), item, openRevisions: openRev });
+      }
+    } else if (queueFilter === "in_production") {
+      for (const item of items.filter((i) => i.status === "in_production")) {
+        const openRev = openRevisionsByItemId.get(item.id) || 0;
+        entries.push({ kind: "item", id: item.id, priority: 2, item, openRevisions: openRev });
+      }
+    } else if (queueFilter === "revisions") {
+      for (const item of items.filter(
+        (i) => i.status === "revision_requested" || (openRevisionsByItemId.get(i.id) || 0) > 0
+      )) {
+        const openRev = openRevisionsByItemId.get(item.id) || 0;
+        entries.push({ kind: "item", id: item.id, priority: 0, item, openRevisions: openRev });
+      }
+    } else if (queueFilter === "review") {
+      for (const item of items.filter((i) => i.status === "awaiting_artist_review")) {
+        const openRev = openRevisionsByItemId.get(item.id) || 0;
+        entries.push({ kind: "item", id: item.id, priority: 3, item, openRevisions: openRev });
+      }
+    } else if (queueFilter === "ideas") {
+      for (const item of items.filter((i) => i.status === "idea")) {
+        const openRev = openRevisionsByItemId.get(item.id) || 0;
+        entries.push({ kind: "item", id: item.id, priority: 4, item, openRevisions: openRev });
+      }
+    }
+
+    return entries.sort((a, b) => {
+      if (a.priority !== b.priority) return a.priority - b.priority;
+      const aDate = a.kind === "request" ? a.request.updatedAt : a.item.updatedAt;
+      const bDate = b.kind === "request" ? b.request.updatedAt : b.item.updatedAt;
+      return (bDate || "").localeCompare(aDate || "");
+    });
+  }, [queueFilter, requests, unstartedRequests, activeQueueItems, items, openRevisionsByItemId]);
+
+  const filteredDeliveryItems = useMemo(() => {
+    const base = deliveryFilter === "all"
+      ? deliveryItems
+      : deliveryFilter === "review"
+      ? deliveryItems.filter((i) => i.status === "awaiting_artist_review")
+      : deliveryFilter === "approved"
+      ? deliveryItems.filter((i) => i.status === "approved" || i.status === "ready_to_publish")
+      : deliveryFilter === "published"
+      ? deliveryItems.filter((i) => i.status === "published")
+      : deliveryItems.filter((i) => i.status === "archived");
+
+    return [...base].sort((a, b) => (b.updatedAt || "").localeCompare(a.updatedAt || ""));
+  }, [deliveryItems, deliveryFilter]);
+
+  // Auto-select sensible item when switching tabs or loading workspace
+  useEffect(() => {
+    if (!selectedWorkspaceId) return;
+    if (activeTab === "queue") {
+      if (selectedRequestId && requests.some((r) => r.id === selectedRequestId)) return;
+      if (selectedItemId && items.some((i) => i.id === selectedItemId)) return;
+      const first = queueEntries[0];
+      if (!first) return;
+      if (first.kind === "request") {
+        setSelectedRequestId(first.id);
+        setSelectedItemId(null);
+      } else {
+        setSelectedItemId(first.id);
+        setSelectedRequestId(null);
+      }
+    } else if (activeTab === "delivery") {
+      if (selectedItemId && filteredDeliveryItems.some((i) => i.id === selectedItemId)) return;
+      if (filteredDeliveryItems[0]) {
+        setSelectedItemId(filteredDeliveryItems[0].id);
+        setSelectedRequestId(null);
+      }
+    }
+  }, [activeTab, selectedWorkspaceId, queueEntries, filteredDeliveryItems, requests, items, selectedRequestId, selectedItemId]);
+
+  const selectedRequest = useMemo(
+    () => (selectedRequestId ? requests.find((r) => r.id === selectedRequestId) || null : null),
+    [requests, selectedRequestId]
+  );
+
+  const selectedItem = useMemo(
+    () => (selectedItemId ? items.find((i) => i.id === selectedItemId) || null : null),
+    [items, selectedItemId]
+  );
+
+  const linkedRequestForSelectedItem = useMemo(() => {
+    if (!selectedItem?.requestId) return null;
+    return requests.find((r) => r.id === selectedItem.requestId) || null;
+  }, [requests, selectedItem]);
+
+  useEffect(() => {
+    if (!selectedItem) return;
+    setEditTitle(selectedItem.title || "");
+    setEditConcept(selectedItem.conceptSummary || "");
+    setEditCaption(selectedItem.captionDraft || "");
+    setEditCta(selectedItem.ctaText || "");
+    setEditMethod(selectedItem.productionMethod || "SMART_TEMPLATE");
+    setEditFamily(selectedItem.visualFamily || "editorial_luxury");
+    setEditRatio(selectedItem.aspectRatios?.[0] || "4:5");
+    setEditInternalNotes(selectedItem.internalAdminNotes || "");
+    setEditRationale(selectedItem.internalProductionRationale || "");
+  }, [selectedItem]);
+
+  const selectedItemAssets = useMemo(
+    () => (selectedItem ? assets.filter((a) => a.contentItemId === selectedItem.id) : []),
+    [assets, selectedItem]
+  );
+
+  const selectedItemRevisions = useMemo(
+    () => (selectedItem ? revisions.filter((r) => r.contentItemId === selectedItem.id) : []),
+    [revisions, selectedItem]
+  );
+
+  const selectedItemOpenRevisions = useMemo(
+    () => selectedItemRevisions.filter((r) => r.status === "open"),
+    [selectedItemRevisions]
+  );
+
+  const selectedItemApprovals = useMemo(
+    () => (selectedItem ? approvals.filter((a) => a.contentItemId === selectedItem.id) : []),
+    [approvals, selectedItem]
+  );
+
+  const selectedItemPublications = useMemo(
+    () => (selectedItem ? publications.filter((p) => p.contentItemId === selectedItem.id) : []),
+    [publications, selectedItem]
+  );
+
+  const itemTitleById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const i of items) map.set(i.id, i.title);
+    return map;
+  }, [items]);
+
+  const assetCountByItemId = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const a of assets) map.set(a.contentItemId, (map.get(a.contentItemId) || 0) + 1);
+    return map;
+  }, [assets]);
+
+  const pubCountByItemId = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const p of publications) map.set(p.contentItemId, (map.get(p.contentItemId) || 0) + 1);
+    return map;
+  }, [publications]);
+
+  // Real timestamp-derived turnaround indicators (no fabricated values)
+  const turnaroundStats = useMemo(() => {
+    const approveDiffs: number[] = [];
+    const publishDiffs: number[] = [];
+    for (const item of items) {
+      if (item.createdAt && item.approvedAt) {
+        const diffHrs = (new Date(item.approvedAt).getTime() - new Date(item.createdAt).getTime()) / 3_600_000;
+        if (Number.isFinite(diffHrs) && diffHrs >= 0) approveDiffs.push(diffHrs);
+      }
+      if (item.approvedAt && item.publishedAt) {
+        const diffHrs = (new Date(item.publishedAt).getTime() - new Date(item.approvedAt).getTime()) / 3_600_000;
+        if (Number.isFinite(diffHrs) && diffHrs >= 0) publishDiffs.push(diffHrs);
+      }
+    }
+    return {
+      avgApproveHours: approveDiffs.length > 0 ? approveDiffs.reduce((s, v) => s + v, 0) / approveDiffs.length : null,
+      approveSampleCount: approveDiffs.length,
+      avgPublishHours: publishDiffs.length > 0 ? publishDiffs.reduce((s, v) => s + v, 0) / publishDiffs.length : null,
+      publishSampleCount: publishDiffs.length,
+    };
+  }, [items]);
+
+  // Fetch private Admin previews for selected item's assets
+  useEffect(() => {
+    if (!selectedWorkspaceId || selectedItemAssets.length === 0) return;
+    let cancelled = false;
+    const missing = selectedItemAssets.filter(
+      (a) => !adminAssetReqRef.current.has(a.id) && !adminAssetUrlsRef.current[a.id]
+    );
+    if (missing.length === 0) return;
+
+    missing.forEach((a) => adminAssetReqRef.current.add(a.id));
+    void Promise.all(
+      missing.map(async (a) => {
+        try {
+          const blob = await api.contentStudio.adminV2.fetchAdminAssetBlob(selectedWorkspaceId, a.id);
+          if (cancelled) return;
+          const url = URL.createObjectURL(blob);
+          adminAssetUrlsRef.current[a.id] = url;
+          setAdminAssetUrls((prev) => ({ ...prev, [a.id]: url }));
+        } catch {
+          /* ignore preview error */
+        }
+      })
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedWorkspaceId, selectedItemAssets]);
+
+  const handleSaveNotes = async (planId: string) => {
+    if (!selectedWorkspaceId) return;
+    setSavingPlanId(planId);
+    setSavedPlanId(null);
+    try {
+      const notes = noteDrafts[planId] ?? "";
+      const res = await api.contentStudio.adminV2.updatePlanNotes(selectedWorkspaceId, planId, notes);
+      setPlans((prev) => prev.map((p) => (p.id === planId ? res.plan : p)));
+      setSavedPlanId(planId);
+      setTimeout(() => setSavedPlanId((cur) => (cur === planId ? null : cur)), 2200);
+      onNotice?.({ type: "success", text: "Saved private internal production notes." });
+    } catch (err: any) {
+      onNotice?.({ type: "error", text: err?.message || "Failed to save internal notes." });
+    } finally {
+      setSavingPlanId(null);
+    }
+  };
+
+  const handleStartProduction = async (requestId: string) => {
+    if (!selectedWorkspaceId) return;
+    setStartingReqId(requestId);
+    try {
+      const res = await api.contentStudio.adminV2.startProduction(selectedWorkspaceId, requestId);
+      await Promise.all([loadWorkspace(), loadOverview()]);
+      setSelectedRequestId(null);
+      setSelectedItemId(res.item.id);
+      setActiveTab("queue");
+      onNotice?.({
+        type: "success",
+        text: res.reused ? "Opened linked production item." : "Moved request into active production.",
+      });
+    } catch (err: any) {
+      onNotice?.({ type: "error", text: err?.message || "Could not start production." });
+    } finally {
+      setStartingReqId(null);
+    }
+  };
+
+  const handleSaveItemEdits = async () => {
+    if (!selectedWorkspaceId || !selectedItem) return;
+    setSavingItem(true);
+    try {
+      const res = await api.contentStudio.adminV2.updateItem(selectedWorkspaceId, selectedItem.id, {
+        title: editTitle.trim(),
+        conceptSummary: editConcept.trim(),
+        captionDraft: editCaption.trim(),
+        ctaText: editCta.trim(),
+        productionMethod: editMethod,
+        visualFamily: editFamily,
+        aspectRatios: [editRatio],
+        internalAdminNotes: editInternalNotes,
+        internalProductionRationale: editRationale,
+      });
+      setItems((prev) => prev.map((i) => (i.id === res.item.id ? res.item : i)));
+      onNotice?.({ type: "success", text: "Saved production item changes." });
+    } catch (err: any) {
+      onNotice?.({ type: "error", text: err?.message || "Failed to save item updates." });
+    } finally {
+      setSavingItem(false);
+    }
+  };
+
+  const handleProduce = async (mode: "smart_direction" | "secondary_template" | "ai_copy" | "ai_image") => {
+    if (!selectedWorkspaceId || !selectedItem) return;
+    setProducingMode(mode);
+    try {
+      const res = await api.contentStudio.adminV2.produceItem(selectedWorkspaceId, selectedItem.id, {
+        productionMethod: mode === "ai_copy" || mode === "ai_image" ? "AI_ASSISTED" : "SMART_TEMPLATE",
+        mode,
+        visualFamily: editFamily,
+        aspectRatio: editRatio,
+        templateKey: mode === "secondary_template" ? editTemplateKey || undefined : undefined,
+        customHeadline: editTitle.trim(),
+        customSubline: editConcept.trim(),
+        customCta: editCta.trim(),
+        artDirectionPrompt: artDirectionPrompt.trim() || undefined,
+        revisionNote: selectedItemOpenRevisions[0]?.message,
+      });
+      await Promise.all([loadWorkspace(), loadOverview()]);
+      onNotice?.({
+        type: "success",
+        text:
+          mode === "ai_copy"
+            ? "AI copy and concept updated."
+            : mode === "ai_image"
+            ? `Generated AI artwork draft (v${res.asset?.version || 1}).`
+            : `Rendered ${editFamily.replace(/_/g, " ")} artwork (${editRatio}).`,
+      });
+    } catch (err: any) {
+      await loadWorkspace();
+      onNotice?.({ type: "error", text: err?.message || "Production run failed." });
+    } finally {
+      setProducingMode(null);
+    }
+  };
+
+  const handleUploadDesignerArtwork = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file || !selectedWorkspaceId || !selectedItem) return;
+    setUploadingAsset(true);
+    try {
+      const dataUri = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ""));
+        reader.onerror = () => reject(new Error("Could not read selected file."));
+        reader.readAsDataURL(file);
+      });
+      const res = await api.contentStudio.adminV2.uploadItemAsset(selectedWorkspaceId, selectedItem.id, {
+        dataUri,
+        aspectRatio: editRatio,
+        notes: `Uploaded ${file.name}`,
+      });
+      await Promise.all([loadWorkspace(), loadOverview()]);
+      onNotice?.({
+        type: "success",
+        text: `Uploaded designer artwork v${res.asset.version} (${res.asset.width}×${res.asset.height}).`,
+      });
+    } catch (err: any) {
+      onNotice?.({ type: "error", text: err?.message || "Designer artwork upload failed." });
+    } finally {
+      setUploadingAsset(false);
+    }
+  };
+
+  const handleDeliverItem = async () => {
+    if (!selectedWorkspaceId || !selectedItem) return;
+    setDeliveringItem(true);
+    try {
+      await api.contentStudio.adminV2.deliverItem(selectedWorkspaceId, selectedItem.id, {
+        title: editTitle.trim() || undefined,
+        conceptSummary: editConcept.trim() || undefined,
+        captionDraft: editCaption.trim() || undefined,
+        ctaText: editCta.trim() || undefined,
+      });
+      await Promise.all([loadWorkspace(), loadOverview()]);
+      onNotice?.({ type: "success", text: "Delivered draft to artist for review." });
+    } catch (err: any) {
+      onNotice?.({ type: "error", text: err?.message || "Could not deliver draft to artist." });
+    } finally {
+      setDeliveringItem(false);
+    }
+  };
+
+  const queueTabCount = selectedWorkspaceId
+    ? unstartedRequests.length + activeQueueItems.length
+    : totals
+    ? totals.submittedRequests + totals.inProduction + totals.revisionRequested + totals.awaitingArtistReview + totals.ideas
+    : 0;
+
+  const deliveryTabCount = selectedWorkspaceId
+    ? deliveryItems.length
+    : totals
+    ? totals.awaitingArtistReview + totals.approved + totals.readyToPublish + totals.published + totals.archived
+    : 0;
+
+  const renderAssetPreviews = (itemAssets: ArtistContentAssetRecord[]) => {
+    if (itemAssets.length === 0) return null;
+    return (
+      <div className="space-y-2.5 pt-2">
+        <div className="text-xs font-medium text-white/60 tabular-nums">
+          Produced formats ({itemAssets.length})
+        </div>
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+          {itemAssets.map((a) => (
+            <div key={a.id} className="rounded-lg border border-white/[0.08] bg-[#111115] overflow-hidden">
+              <div className="aspect-square bg-black/50 flex items-center justify-center">
+                {adminAssetUrls[a.id] ? (
+                  <img
+                    src={adminAssetUrls[a.id]}
+                    alt={`Asset v${a.version}`}
+                    className="w-full h-full object-contain"
+                  />
+                ) : (
+                  <ImageIcon className="w-5 h-5 text-white/25" />
+                )}
+              </div>
+              <div className="px-2.5 py-2 space-y-0.5 border-t border-white/[0.06]">
+                <div className="text-[11px] font-medium text-white/85 tabular-nums truncate">
+                  v{a.version} · {a.aspectRatio}
+                  {a.width && a.height ? ` · ${a.width}×${a.height}` : ""}
+                </div>
+                <div className="text-[11px] text-white/45 truncate">
+                  {a.source.replace(/_/g, " ")} · {a.artistVisible ? "Delivered" : "Private draft"}
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  };
+
+  const renderPrimaryItemAction = (item: ArtistContentItemRecord, context: "queue" | "delivery") => {
+    if (item.status === "revision_requested") {
+      return (
+        <button
+          type="button"
+          disabled={deliveringItem}
+          onClick={() => void handleDeliverItem()}
+          className={primaryBtnClass}
+        >
+          <Send className="w-3.5 h-3.5" />
+          <span>{deliveringItem ? "Delivering…" : "Deliver Revision"}</span>
+        </button>
+      );
+    }
+    if (item.status === "in_production" || item.status === "idea") {
+      return (
+        <button
+          type="button"
+          disabled={deliveringItem}
+          onClick={() => void handleDeliverItem()}
+          className={primaryBtnClass}
+        >
+          <Send className="w-3.5 h-3.5" />
+          <span>{deliveringItem ? "Delivering…" : "Deliver Draft to Artist"}</span>
+        </button>
+      );
+    }
+    if (item.status === "awaiting_artist_review") {
+      return (
+        <button
+          type="button"
+          disabled={deliveringItem}
+          onClick={() => void handleDeliverItem()}
+          className={secondaryBtnClass}
+        >
+          <Send className="w-3.5 h-3.5" />
+          <span>{deliveringItem ? "Delivering…" : "Re-deliver Draft"}</span>
+        </button>
+      );
+    }
+    if (context === "queue") {
+      return (
+        <button
+          type="button"
+          onClick={() => {
+            setSelectedItemId(item.id);
+            setActiveTab("delivery");
+          }}
+          className={secondaryBtnClass}
+        >
+          <span>Open in Content &amp; Delivery</span>
+        </button>
+      );
+    }
+    return (
+      <div className="flex flex-wrap items-center gap-2">
+        {(item.status === "approved" || item.status === "ready_to_publish") && (
+          <button
+            type="button"
+            disabled={deliveringItem}
+            onClick={() => void handleDeliverItem()}
+            className={secondaryBtnClass}
+          >
+            <Send className="w-3.5 h-3.5" />
+            <span>{deliveringItem ? "Delivering…" : "Re-deliver Update"}</span>
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={() => {
+            setSelectedItemId(item.id);
+            setSelectedRequestId(null);
+            setActiveTab("queue");
+          }}
+          className={secondaryBtnClass}
+        >
+          <span>Edit in Queue</span>
+        </button>
+      </div>
+    );
+  };
+
+  return (
+    <section
+      aria-label="Content Studio Production"
+      className="rounded-xl border border-white/[0.08] bg-[#0B0B0E] text-white overflow-hidden"
+    >
+      {/* Minimal Header */}
+      <div className="px-5 py-4 border-b border-white/[0.08] flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0 space-y-0.5">
+          <h3 className="text-[15px] font-semibold tracking-tight text-white">
+            Content Studio Production
+          </h3>
+          <p className="text-xs text-white/50 truncate tabular-nums">
+            {selectedWorkspaceId && artistDna
+              ? `${artistDna.artistName}${artistDna.primaryGenre ? ` · ${artistDna.primaryGenre}` : ""} · ${approvedPhotosCount} approved photo${approvedPhotosCount === 1 ? "" : "s"} · ${artistDna.catalogTitles.length} catalog title${artistDna.catalogTitles.length === 1 ? "" : "s"}`
+              : selectedWorkspaceId
+              ? selectedWorkspaceName || selectedWorkspaceId
+              : totals
+              ? `All workspaces · ${totals.submittedRequests} new request${totals.submittedRequests === 1 ? "" : "s"} · ${totals.inProduction} in production · ${totals.openRevisions} open revision${totals.openRevisions === 1 ? "" : "s"}`
+              : "All workspaces"}
+          </p>
+        </div>
+
+        <div className="flex items-center gap-3 shrink-0">
+          <span className="text-xs text-white/40 hidden sm:inline">
+            {aiConfigured ? "AI live" : "AI fallback active"}
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              void loadOverview();
+              void loadWorkspace();
+            }}
+            disabled={overviewLoading || workspaceLoading}
+            className={secondaryBtnClass}
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${overviewLoading || workspaceLoading ? "animate-spin" : ""}`} />
+            <span>Refresh</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Exactly Three Primary Navigation Sections */}
+      <nav
+        aria-label="Content Studio Production sections"
+        className="px-5 border-b border-white/[0.08] flex items-center gap-6 overflow-x-auto"
+      >
+        {(
+          [
+            { id: "queue", label: "Production Queue", count: queueTabCount },
+            { id: "delivery", label: "Content & Delivery", count: deliveryTabCount },
+            { id: "performance", label: "Performance & Usage" },
+          ] as Array<{ id: PrimaryTab; label: string; count?: number }>
+        ).map((tab) => {
+          const isActive = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setActiveTab(tab.id)}
+              aria-current={isActive ? "page" : undefined}
+              className={`py-3 text-sm font-medium border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white/30 inline-flex items-center gap-2 ${
+                isActive
+                  ? "border-[#FF1E1E] text-white"
+                  : "border-transparent text-white/50 hover:text-white/85"
+              }`}
+            >
+              <span>{tab.label}</span>
+              {typeof tab.count === "number" && (
+                <span className={`text-xs tabular-nums ${isActive ? "text-white/75" : "text-white/35"}`}>
+                  {tab.count}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </nav>
+
+      {/* Error / Loading States */}
+      {selectedWorkspaceId && workspaceError ? (
+        <div className="m-5 rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-3 text-xs text-red-200 flex items-center gap-2.5">
+          <AlertCircle className="w-4 h-4 shrink-0 text-red-400" />
+          <span>{workspaceError}</span>
+        </div>
+      ) : selectedWorkspaceId && workspaceLoading ? (
+        <div className="px-5 py-10 text-xs text-white/50">Loading workspace production queue…</div>
+      ) : (
+        <>
+          {/* SECTION A: PRODUCTION QUEUE */}
+          {activeTab === "queue" && (
+            <>
+              {!selectedWorkspaceId ? (
+                <div className="px-5 py-6 space-y-5">
+                  <p className="text-sm text-white/60">
+                    Select an artist workspace above to triage incoming requests, manage briefs, produce artwork, and review weekly plans.
+                  </p>
+                  {totals && (
+                    <div className="grid grid-cols-2 sm:grid-cols-5 border-y border-white/[0.08] divide-y sm:divide-y-0 sm:divide-x divide-white/[0.06]">
+                      {[
+                        { label: "New Requests", value: totals.submittedRequests },
+                        { label: "In Production", value: totals.inProduction },
+                        { label: "Open Revisions", value: totals.openRevisions },
+                        { label: "Awaiting Review", value: totals.awaitingArtistReview },
+                        { label: "Pending Briefs", value: totals.ideas },
+                      ].map((row) => (
+                        <div key={row.label} className="px-4 py-3.5 first:pl-0 sm:first:pl-0">
+                          <div className="text-xs text-white/45">{row.label}</div>
+                          <div className="text-xl font-semibold text-white tabular-nums mt-0.5">{row.value}</div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div>
+                  <div className="grid grid-cols-1 lg:grid-cols-12 lg:divide-x divide-white/[0.08]">
+                    {/* Left Queue List */}
+                    <div className="lg:col-span-4 flex flex-col border-b lg:border-b-0 border-white/[0.08]">
+                      {/* Compact Queue Filters */}
+                      <div className="px-4 py-2.5 border-b border-white/[0.06] flex items-center gap-3 overflow-x-auto">
+                        {(
+                          [
+                            { id: "all", label: "All" },
+                            { id: "requests", label: "Requests" },
+                            { id: "revisions", label: "Revisions" },
+                            { id: "in_production", label: "In Production" },
+                            { id: "review", label: "Review" },
+                            { id: "ideas", label: "Briefs" },
+                          ] as Array<{ id: QueueFilter; label: string }>
+                        ).map((f) => (
+                          <button
+                            key={f.id}
+                            type="button"
+                            onClick={() => setQueueFilter(f.id)}
+                            className={`text-xs whitespace-nowrap pb-1 border-b transition-colors cursor-pointer shrink-0 ${
+                              queueFilter === f.id
+                                ? "text-white font-medium border-white"
+                                : "text-white/45 hover:text-white/80 border-transparent"
+                            }`}
+                          >
+                            {f.label}
+                          </button>
+                        ))}
+                      </div>
+
+                      {/* Scannable Unified List */}
+                      {queueEntries.length === 0 ? (
+                        <div className="px-5 py-8 text-xs text-white/45">
+                          No items match this queue view.
+                        </div>
+                      ) : (
+                        <div className="divide-y divide-white/[0.06] max-h-[640px] overflow-y-auto">
+                          {queueEntries.map((entry) => {
+                            const isSelected =
+                              entry.kind === "request"
+                                ? selectedRequestId === entry.id && !selectedItemId
+                                : selectedItemId === entry.id;
+
+                            if (entry.kind === "request") {
+                              const req = entry.request;
+                              return (
+                                <button
+                                  key={`req-${req.id}`}
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedRequestId(req.id);
+                                    setSelectedItemId(null);
+                                  }}
+                                  className={`w-full text-left px-4 py-3.5 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-white/30 ${
+                                    isSelected ? "bg-white/[0.06]" : "hover:bg-white/[0.03]"
+                                  }`}
+                                >
+                                  <div className="flex items-start justify-between gap-2">
+                                    <span className="text-[13px] font-medium text-white truncate">
+                                      {req.title}
+                                    </span>
+                                    <span className="text-[11px] text-white/35 tabular-nums shrink-0">
+                                      {formatDateShort(req.updatedAt)}
+                                    </span>
+                                  </div>
+                                  <div className="mt-1 flex items-center gap-2 text-xs text-white/45">
+                                    <span className={statusToneClass(req.status)}>
+                                      {req.linkedContentItemId ? "Started" : formatStatus(req.status)}
+                                    </span>
+                                    <span>·</span>
+                                    <span className="truncate">
+                                      {req.likenessConsentGranted ? "Photo consent" : "No photo"}
+                                    </span>
+                                  </div>
+                                </button>
+                              );
+                            }
+
+                            const { item, openRevisions } = entry;
+                            return (
+                              <button
+                                key={`item-${item.id}`}
+                                type="button"
+                                onClick={() => {
+                                  setSelectedItemId(item.id);
+                                  setSelectedRequestId(null);
+                                }}
+                                className={`w-full text-left px-4 py-3.5 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-white/30 ${
+                                  isSelected ? "bg-white/[0.06]" : "hover:bg-white/[0.03]"
+                                }`}
+                              >
+                                <div className="flex items-start justify-between gap-2">
+                                  <span className="text-[13px] font-medium text-white truncate">
+                                    {item.title}
+                                  </span>
+                                  <span className="text-[11px] text-white/35 tabular-nums shrink-0">
+                                    {formatDateShort(item.updatedAt)}
+                                  </span>
+                                </div>
+                                <div className="mt-1 flex items-center gap-2 text-xs text-white/45">
+                                  <span className={statusToneClass(item.status)}>{formatStatus(item.status)}</span>
+                                  <span>·</span>
+                                  <span className="truncate">{formatMethod(item.productionMethod)}</span>
+                                  {openRevisions > 0 && (
+                                    <>
+                                      <span>·</span>
+                                      <span className="text-amber-300 tabular-nums shrink-0">
+                                        {openRevisions} open rev
+                                      </span>
+                                    </>
+                                  )}
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Right Selected Workspace Detail */}
+                    <div className="lg:col-span-8 p-5">
+                      {selectedRequest && !selectedItem ? (
+                        <div className="space-y-5">
+                          <div className="flex flex-wrap items-start justify-between gap-4 pb-4 border-b border-white/[0.08]">
+                            <div className="space-y-1 min-w-0">
+                              <div className={`text-xs font-medium ${statusToneClass(selectedRequest.status)}`}>
+                                {formatStatus(selectedRequest.status)}
+                                <span className="text-white/40 font-normal">
+                                  {" "}· {selectedRequest.likenessConsentGranted ? "Photo consent granted" : "Typographic / No photo"}
+                                </span>
+                              </div>
+                              <h4 className="text-base font-semibold text-white">{selectedRequest.title}</h4>
+                              <div className="text-xs text-white/45 tabular-nums">
+                                Submitted {formatDateTime(selectedRequest.createdAt)}
+                                {selectedRequest.desiredPublishDate ? ` · Target ${selectedRequest.desiredPublishDate}` : ""}
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              disabled={startingReqId === selectedRequest.id}
+                              onClick={() => void handleStartProduction(selectedRequest.id)}
+                              className={primaryBtnClass}
+                            >
+                              <Play className="w-3.5 h-3.5" />
+                              <span>
+                                {selectedRequest.linkedContentItemId
+                                  ? "Open Draft"
+                                  : startingReqId === selectedRequest.id
+                                  ? "Starting…"
+                                  : "Start Production"}
+                              </span>
+                            </button>
+                          </div>
+
+                          <div className="space-y-1.5">
+                            <div className="text-xs font-medium text-white/55">Artist Prompt</div>
+                            <p className="text-sm text-white/90 leading-relaxed whitespace-pre-wrap">
+                              {selectedRequest.artistPrompt}
+                            </p>
+                          </div>
+
+                          {selectedRequest.structuredBrief && (
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-3 border-t border-white/[0.08] text-xs">
+                              <div>
+                                <div className="text-white/45 mb-1">Objective &amp; Pillar</div>
+                                <div className="text-white/90">
+                                  {selectedRequest.structuredBrief.objectiveLabel} · {selectedRequest.structuredBrief.pillarLabel}
+                                </div>
+                              </div>
+                              <div>
+                                <div className="text-white/45 mb-1">Visual Direction &amp; Format</div>
+                                <div className="text-white/90">
+                                  {selectedRequest.structuredBrief.visualFamily.replace(/_/g, " ")} ·{" "}
+                                  {selectedRequest.structuredBrief.targetAspectRatio}
+                                </div>
+                              </div>
+                              <div className="sm:col-span-2">
+                                <div className="text-white/45 mb-1">Creative Concept</div>
+                                <p className="text-white/85 leading-relaxed">
+                                  {selectedRequest.structuredBrief.creativeConcept}
+                                </p>
+                              </div>
+                              {selectedRequest.structuredBrief.captionDraft && (
+                                <div className="sm:col-span-2">
+                                  <div className="text-white/45 mb-1">Initial Caption Direction</div>
+                                  <p className="text-white/80 leading-relaxed whitespace-pre-wrap">
+                                    {selectedRequest.structuredBrief.captionDraft}
+                                  </p>
+                                </div>
+                              )}
+                              {selectedRequest.structuredBrief.requiredArtistMaterials.length > 0 && (
+                                <div className="sm:col-span-2">
+                                  <div className="text-white/45 mb-1">Required Materials</div>
+                                  <p className="text-white/75">
+                                    {selectedRequest.structuredBrief.requiredArtistMaterials.join(" · ")}
+                                  </p>
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      ) : !selectedItem ? (
+                        <div className="py-10 text-sm text-white/45">
+                          Select a request or item from the queue to view its brief, edit copy, produce artwork, or deliver to the artist.
+                        </div>
+                      ) : (
+                        <div className="space-y-5">
+                          {/* Item Header & Context-Sensitive Primary Action */}
+                          <div className="flex flex-wrap items-start justify-between gap-4 pb-4 border-b border-white/[0.08]">
+                            <div className="space-y-1 min-w-0">
+                              <div className="flex flex-wrap items-center gap-2 text-xs">
+                                <span className={`font-medium ${statusToneClass(selectedItem.status)}`}>
+                                  {formatStatus(selectedItem.status)}
+                                </span>
+                                <span className="text-white/30">·</span>
+                                <span className="text-white/50">
+                                  {selectedItem.artistVisible ? "Visible to artist" : "Private in production"}
+                                </span>
+                                {selectedItem.scheduledPublishDate && (
+                                  <>
+                                    <span className="text-white/30">·</span>
+                                    <span className="text-white/50 tabular-nums">
+                                      Target {selectedItem.scheduledPublishDate}
+                                    </span>
+                                  </>
+                                )}
+                              </div>
+                              <h4 className="text-base font-semibold text-white">{selectedItem.title}</h4>
+                            </div>
+                            {renderPrimaryItemAction(selectedItem, "queue")}
+                          </div>
+
+                          {/* Open Artist Revision Feedback */}
+                          {selectedItemOpenRevisions.length > 0 && (
+                            <div className="rounded-lg border border-amber-500/30 bg-amber-500/[0.07] px-4 py-3 space-y-1.5">
+                              <div className="text-xs font-medium text-amber-300">
+                                Open artist feedback ({selectedItemOpenRevisions.length})
+                              </div>
+                              {selectedItemOpenRevisions.map((r) => (
+                                <p key={r.id} className="text-xs text-amber-100/90 leading-relaxed">
+                                  {r.message}
+                                </p>
+                              ))}
+                            </div>
+                          )}
+
+                          {/* Core Production Controls */}
+                          <div className="space-y-4">
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                              <div>
+                                <label className="text-xs text-white/50 block mb-1.5">Production Method</label>
+                                <select
+                                  value={editMethod}
+                                  onChange={(e) => setEditMethod(e.target.value as ContentStudioProductionMethod)}
+                                  className={inputBaseClass}
+                                >
+                                  {PRODUCTION_METHODS.map((m) => (
+                                    <option key={m.id} value={m.id}>
+                                      {m.label}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+                              <div>
+                                <label className="text-xs text-white/50 block mb-1.5">Visual Direction</label>
+                                <select
+                                  value={editFamily}
+                                  onChange={(e) => setEditFamily(e.target.value as ContentStudioVisualFamily)}
+                                  className={inputBaseClass}
+                                >
+                                  {VISUAL_FAMILY_OPTIONS.map((v) => (
+                                    <option key={v.id} value={v.id}>
+                                      {v.label}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+                              <div>
+                                <label className="text-xs text-white/50 block mb-1.5">Aspect Ratio</label>
+                                <select
+                                  value={editRatio}
+                                  onChange={(e) => setEditRatio(e.target.value as ArtistContentStudioAspectRatio)}
+                                  className={inputBaseClass}
+                                >
+                                  {ASPECT_OPTIONS.map((r) => (
+                                    <option key={r} value={r}>
+                                      {r}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+                            </div>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                              <div>
+                                <label className="text-xs text-white/50 block mb-1.5">Headline / Title</label>
+                                <input
+                                  type="text"
+                                  value={editTitle}
+                                  onChange={(e) => setEditTitle(e.target.value)}
+                                  className={inputBaseClass}
+                                />
+                              </div>
+                              <div>
+                                <label className="text-xs text-white/50 block mb-1.5">Call to Action</label>
+                                <input
+                                  type="text"
+                                  value={editCta}
+                                  onChange={(e) => setEditCta(e.target.value)}
+                                  className={inputBaseClass}
+                                />
+                              </div>
+                            </div>
+
+                            <div>
+                              <label className="text-xs text-white/50 block mb-1.5">Creative Concept</label>
+                              <textarea
+                                rows={2}
+                                value={editConcept}
+                                onChange={(e) => setEditConcept(e.target.value)}
+                                className={inputBaseClass}
+                              />
+                            </div>
+
+                            <div>
+                              <div className="flex items-center justify-between mb-1.5">
+                                <label className="text-xs text-white/50">Caption Draft</label>
+                                <span className="text-[11px] text-white/35 tabular-nums">
+                                  {editCaption.length} chars
+                                </span>
+                              </div>
+                              <textarea
+                                rows={3}
+                                value={editCaption}
+                                onChange={(e) => setEditCaption(e.target.value)}
+                                className={inputBaseClass}
+                              />
+                            </div>
+
+                            <div className="flex justify-end">
+                              <button
+                                type="button"
+                                disabled={savingItem}
+                                onClick={() => void handleSaveItemEdits()}
+                                className={secondaryBtnClass}
+                              >
+                                <Save className="w-3.5 h-3.5" />
+                                <span>{savingItem ? "Saving…" : "Save Changes"}</span>
+                              </button>
+                            </div>
+                          </div>
+
+                          {/* Produced Artwork Previews */}
+                          {renderAssetPreviews(selectedItemAssets)}
+
+                          {/* Collapsible Secondary Sections */}
+                          <div className="pt-2">
+                            <CollapsibleSection
+                              title="Artwork & Copy Generation Tools"
+                              meta={selectedItemAssets.length > 0 ? `${selectedItemAssets.length} asset${selectedItemAssets.length === 1 ? "" : "s"}` : "Generate or upload"}
+                              open={openProductionTools}
+                              onToggle={() => setOpenProductionTools((v) => !v)}
+                            >
+                              <div className="space-y-3">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <button
+                                    type="button"
+                                    disabled={Boolean(producingMode)}
+                                    onClick={() => void handleProduce("smart_direction")}
+                                    className={secondaryBtnClass}
+                                  >
+                                    <Wand2 className="w-3.5 h-3.5 text-[#FF1E1E]" />
+                                    <span>
+                                      {producingMode === "smart_direction"
+                                        ? "Rendering…"
+                                        : `Render ${VISUAL_FAMILY_OPTIONS.find((v) => v.id === editFamily)?.label || "Smart"}`}
+                                    </span>
+                                  </button>
+
+                                  <button
+                                    type="button"
+                                    disabled={Boolean(producingMode)}
+                                    onClick={() => void handleProduce("ai_copy")}
+                                    className={secondaryBtnClass}
+                                  >
+                                    <Sparkles className="w-3.5 h-3.5" />
+                                    <span>{producingMode === "ai_copy" ? "Generating…" : "AI Refine Copy"}</span>
+                                  </button>
+
+                                  <button
+                                    type="button"
+                                    disabled={Boolean(producingMode)}
+                                    onClick={() => void handleProduce("ai_image")}
+                                    className={secondaryBtnClass}
+                                  >
+                                    <Cpu className="w-3.5 h-3.5" />
+                                    <span>{producingMode === "ai_image" ? "Generating…" : "AI Generate Visual"}</span>
+                                  </button>
+
+                                  <label className={secondaryBtnClass}>
+                                    <Upload className="w-3.5 h-3.5" />
+                                    <span>{uploadingAsset ? "Uploading…" : "Upload PNG/JPG"}</span>
+                                    <input
+                                      type="file"
+                                      accept="image/png,image/jpeg,image/webp"
+                                      className="hidden"
+                                      disabled={uploadingAsset}
+                                      onChange={(e) => void handleUploadDesignerArtwork(e)}
+                                    />
+                                  </label>
+                                </div>
+
+                                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                                  <input
+                                    type="text"
+                                    value={artDirectionPrompt}
+                                    onChange={(e) => setArtDirectionPrompt(e.target.value)}
+                                    placeholder="Optional custom art-direction prompt…"
+                                    className={`sm:col-span-7 ${inputBaseClass}`}
+                                  />
+                                  <div className="sm:col-span-5 flex gap-2">
+                                    <select
+                                      value={editTemplateKey}
+                                      onChange={(e) => setEditTemplateKey(e.target.value)}
+                                      className={`flex-1 ${inputBaseClass}`}
+                                    >
+                                      <option value="">Secondary template…</option>
+                                      {legacyTemplates.map((t) => (
+                                        <option key={t.key} value={t.key}>
+                                          {t.title}
+                                        </option>
+                                      ))}
+                                    </select>
+                                    <button
+                                      type="button"
+                                      disabled={!editTemplateKey || Boolean(producingMode)}
+                                      onClick={() => void handleProduce("secondary_template")}
+                                      className={secondaryBtnClass}
+                                    >
+                                      Render
+                                    </button>
+                                  </div>
+                                </div>
+                              </div>
+                            </CollapsibleSection>
+
+                            {linkedRequestForSelectedItem && (
+                              <CollapsibleSection
+                                title="Creative Brief & Artist Request"
+                                meta={formatDateShort(linkedRequestForSelectedItem.createdAt)}
+                                open={openBrief}
+                                onToggle={() => setOpenBrief((v) => !v)}
+                              >
+                                <div className="space-y-3 text-xs">
+                                  <div>
+                                    <div className="text-white/45 mb-1">Original Prompt</div>
+                                    <p className="text-white/85 leading-relaxed whitespace-pre-wrap">
+                                      {linkedRequestForSelectedItem.artistPrompt}
+                                    </p>
+                                  </div>
+                                  {linkedRequestForSelectedItem.structuredBrief && (
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-white/[0.06]">
+                                      <div>
+                                        <div className="text-white/45 mb-0.5">Objective</div>
+                                        <div className="text-white/85">
+                                          {linkedRequestForSelectedItem.structuredBrief.objectiveLabel}
+                                        </div>
+                                      </div>
+                                      <div>
+                                        <div className="text-white/45 mb-0.5">Photo Consent</div>
+                                        <div className="text-white/85">
+                                          {linkedRequestForSelectedItem.likenessConsentGranted ? "Granted" : "No photo"}
+                                        </div>
+                                      </div>
+                                      <div className="sm:col-span-2">
+                                        <div className="text-white/45 mb-0.5">Visual Direction</div>
+                                        <div className="text-white/80">
+                                          {linkedRequestForSelectedItem.structuredBrief.visualDirection}
+                                        </div>
+                                      </div>
+                                    </div>
+                                  )}
+                                </div>
+                              </CollapsibleSection>
+                            )}
+
+                            <CollapsibleSection
+                              title="Private Internal Notes & Rationale"
+                              meta="Admin only"
+                              open={openInternalNotes}
+                              onToggle={() => setOpenInternalNotes((v) => !v)}
+                            >
+                              <div className="space-y-3">
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                  <div>
+                                    <label className="text-xs text-white/50 block mb-1.5">
+                                      Internal Notes (never shown to artist)
+                                    </label>
+                                    <textarea
+                                      rows={2}
+                                      value={editInternalNotes}
+                                      onChange={(e) => setEditInternalNotes(e.target.value)}
+                                      placeholder="Private staffing or scheduling notes…"
+                                      className={inputBaseClass}
+                                    />
+                                  </div>
+                                  <div>
+                                    <label className="text-xs text-white/50 block mb-1.5">
+                                      Production Rationale (private)
+                                    </label>
+                                    <textarea
+                                      rows={2}
+                                      value={editRationale}
+                                      onChange={(e) => setEditRationale(e.target.value)}
+                                      placeholder="Why this direction/method was selected…"
+                                      className={inputBaseClass}
+                                    />
+                                  </div>
+                                </div>
+                                <div className="flex justify-end">
+                                  <button
+                                    type="button"
+                                    disabled={savingItem}
+                                    onClick={() => void handleSaveItemEdits()}
+                                    className={secondaryBtnClass}
+                                  >
+                                    <Save className="w-3.5 h-3.5" />
+                                    <span>{savingItem ? "Saving…" : "Save Private Notes"}</span>
+                                  </button>
+                                </div>
+                              </div>
+                            </CollapsibleSection>
+
+                            <CollapsibleSection
+                              title="Revision & Lifecycle History"
+                              meta={`${selectedItemRevisions.length} rev · ${selectedItemApprovals.length} approval${selectedItemApprovals.length === 1 ? "" : "s"}`}
+                              open={openHistory}
+                              onToggle={() => setOpenHistory((v) => !v)}
+                            >
+                              <div className="space-y-3 text-xs">
+                                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-white/60 tabular-nums">
+                                  <div>
+                                    <div className="text-white/40">Created</div>
+                                    <div className="text-white/85">{formatDateTime(selectedItem.createdAt)}</div>
+                                  </div>
+                                  <div>
+                                    <div className="text-white/40">Updated</div>
+                                    <div className="text-white/85">{formatDateTime(selectedItem.updatedAt)}</div>
+                                  </div>
+                                  <div>
+                                    <div className="text-white/40">Approved</div>
+                                    <div className="text-white/85">{formatDateTime(selectedItem.approvedAt)}</div>
+                                  </div>
+                                  <div>
+                                    <div className="text-white/40">Published</div>
+                                    <div className="text-white/85">{formatDateTime(selectedItem.publishedAt)}</div>
+                                  </div>
+                                </div>
+
+                                {(selectedItemApprovals.length > 0 || selectedItemRevisions.length > 0) && (
+                                  <div className="divide-y divide-white/[0.06] border-t border-white/[0.06]">
+                                    {selectedItemApprovals.map((a) => (
+                                      <div key={a.id} className="py-2 flex items-start justify-between gap-2">
+                                        <div>
+                                          <span className="font-medium text-emerald-400">
+                                            {formatStatus(a.decision)}
+                                          </span>
+                                          {a.note && <p className="text-white/65 mt-0.5">{a.note}</p>}
+                                        </div>
+                                        <span className="text-[11px] text-white/40 tabular-nums shrink-0">
+                                          {formatDateTime(a.decidedAt)}
+                                        </span>
+                                      </div>
+                                    ))}
+                                    {selectedItemRevisions.map((r) => (
+                                      <div key={r.id} className="py-2 flex items-start justify-between gap-2">
+                                        <div>
+                                          <span className={r.status === "open" ? "text-amber-300 font-medium" : "text-white/60"}>
+                                            Revision ({r.status})
+                                          </span>
+                                          <p className="text-white/75 mt-0.5">{r.message}</p>
+                                        </div>
+                                        <span className="text-[11px] text-white/40 tabular-nums shrink-0">
+                                          {formatDateShort(r.createdAt)}
+                                        </span>
+                                      </div>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                            </CollapsibleSection>
+
+                            {(selectedItem.productionJobs || []).length > 0 && (
+                              <CollapsibleSection
+                                title="Production Jobs"
+                                meta={`${selectedItem.productionJobs!.length} run${selectedItem.productionJobs!.length === 1 ? "" : "s"}`}
+                                open={openJobs}
+                                onToggle={() => setOpenJobs((v) => !v)}
+                              >
+                                <div className="divide-y divide-white/[0.06]">
+                                  {selectedItem.productionJobs!.slice(0, 8).map((j) => (
+                                    <div
+                                      key={j.id}
+                                      className="py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-white/65"
+                                    >
+                                      <span>
+                                        #{j.attempts} · {formatMethod(j.productionMethod)} · {j.stage}
+                                        {j.errorMessage ? ` — ${j.errorMessage}` : ""}
+                                      </span>
+                                      <span className="tabular-nums text-white/50">
+                                        ${Number(j.estimatedCostUsd || 0).toFixed(4)}
+                                      </span>
+                                    </div>
+                                  ))}
+                                </div>
+                              </CollapsibleSection>
+                            )}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Consolidated Weekly Plans Drawer (Preserves Full Functionality Without a 4th Tab) */}
+                  <div className="px-5 border-t border-white/[0.08]">
+                    <CollapsibleSection
+                      title="Artist Weekly Plans"
+                      meta={`${plans.length} plan${plans.length === 1 ? "" : "s"}`}
+                      open={openPlans}
+                      onToggle={() => setOpenPlans((v) => !v)}
+                    >
+                      {plans.length === 0 ? (
+                        <p className="text-xs text-white/45">
+                          This artist has not generated a weekly content plan yet.
+                        </p>
+                      ) : (
+                        <div className="divide-y divide-white/[0.08]">
+                          {plans.map((plan) => {
+                            const acceptedCount = plan.slots.filter((s) => s.decision === "accepted").length;
+                            const requestedCount = plan.slots.filter(
+                              (s) => Boolean(s.linkedRequestId) || s.status === "requested"
+                            ).length;
+                            const skippedCount = plan.slots.filter(
+                              (s) => s.decision === "rejected" || s.status === "skipped"
+                            ).length;
+                            const editedCount = plan.slots.filter((s) => Boolean(s.artistEditedAt)).length;
+
+                            return (
+                              <div key={plan.id} className="py-4 first:pt-1 space-y-3">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <div>
+                                    <div className="text-sm font-medium text-white flex items-center gap-2">
+                                      <CalendarDays className="w-3.5 h-3.5 text-white/45" />
+                                      <span>{plan.title}</span>
+                                    </div>
+                                    <div className="text-xs text-white/45 tabular-nums mt-0.5">
+                                      {plan.weekStartDate} – {plan.weekEndDate} · {plan.slots.length} slots ·{" "}
+                                      {acceptedCount} accepted · {requestedCount} requested · {editedCount} edited · {skippedCount} skipped
+                                    </div>
+                                  </div>
+                                  <span className="text-xs text-white/40">
+                                    {(plan.generationSource || "planner").replace(/_/g, " ")}
+                                  </span>
+                                </div>
+
+                                <div className="divide-y divide-white/[0.06] border-y border-white/[0.06]">
+                                  {plan.slots.map((slot) => (
+                                    <div
+                                      key={slot.id}
+                                      className="py-2 flex flex-wrap items-baseline justify-between gap-2 text-xs"
+                                    >
+                                      <div className="min-w-0">
+                                        <span className="text-white/40 mr-2 tabular-nums">
+                                          {slot.recommendedDate || `Day ${slot.dayOfWeek}`}
+                                        </span>
+                                        <span className="text-white/90">{slot.title}</span>
+                                      </div>
+                                      <span className="text-[11px] text-white/45 shrink-0">
+                                        {formatStatus(slot.linkedRequestId ? "requested" : slot.decision || slot.status)}
+                                      </span>
+                                    </div>
+                                  ))}
+                                </div>
+
+                                <div className="space-y-2">
+                                  <label className="text-xs text-white/50 block">
+                                    Internal Production Notes (Admin only)
+                                  </label>
+                                  <textarea
+                                    rows={2}
+                                    value={noteDrafts[plan.id] ?? ""}
+                                    onChange={(e) =>
+                                      setNoteDrafts((prev) => ({ ...prev, [plan.id]: e.target.value }))
+                                    }
+                                    placeholder="Private scheduling, staffing, or creative notes…"
+                                    className={inputBaseClass}
+                                  />
+                                  <div className="flex items-center justify-end gap-3">
+                                    {savedPlanId === plan.id && (
+                                      <span className="inline-flex items-center gap-1 text-xs text-emerald-400">
+                                        <CheckCircle2 className="w-3.5 h-3.5" />
+                                        <span>Saved</span>
+                                      </span>
+                                    )}
+                                    <button
+                                      type="button"
+                                      disabled={savingPlanId === plan.id}
+                                      onClick={() => void handleSaveNotes(plan.id)}
+                                      className={secondaryBtnClass}
+                                    >
+                                      <Save className="w-3.5 h-3.5" />
+                                      <span>{savingPlanId === plan.id ? "Saving…" : "Save Internal Notes"}</span>
+                                    </button>
+                                  </div>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </CollapsibleSection>
+                  </div>
+                </div>
+              )}
+            </>
+          )}
+
+          {/* SECTION B: CONTENT & DELIVERY */}
+          {activeTab === "delivery" && (
+            <>
+              {!selectedWorkspaceId ? (
+                <div className="px-5 py-6 space-y-5">
+                  <p className="text-sm text-white/60">
+                    Select an artist workspace above to inspect deliverable assets, captions, artist approvals, and manual publish records.
+                  </p>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-3 border-t border-white/[0.08]">
+                    <div>
+                      <div className="text-xs font-medium text-white/60 mb-2">
+                        Recent Approvals ({recentApprovals.length})
+                      </div>
+                      {recentApprovals.length === 0 ? (
+                        <p className="text-xs text-white/40">No approvals recorded yet.</p>
+                      ) : (
+                        <div className="divide-y divide-white/[0.06]">
+                          {recentApprovals.slice(0, 8).map((a) => (
+                            <div key={a.id} className="py-2.5 flex items-start justify-between gap-2 text-xs">
+                              <div className="min-w-0">
+                                <div className="text-white/90 truncate">
+                                  <span className="text-emerald-400">{formatStatus(a.decision)}</span> · {a.contentItemId}
+                                </div>
+                                {a.note && <div className="text-white/50 truncate mt-0.5">{a.note}</div>}
+                              </div>
+                              <span className="text-[11px] text-white/40 tabular-nums shrink-0">
+                                {formatDateShort(a.decidedAt)}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                    <div>
+                      <div className="text-xs font-medium text-white/60 mb-2">
+                        Recent Publish Confirmations ({recentPublications.length})
+                      </div>
+                      {recentPublications.length === 0 ? (
+                        <p className="text-xs text-white/40">No publish confirmations recorded yet.</p>
+                      ) : (
+                        <div className="divide-y divide-white/[0.06]">
+                          {recentPublications.slice(0, 8).map((p) => (
+                            <div key={p.id} className="py-2.5 flex items-start justify-between gap-2 text-xs">
+                              <div className="min-w-0">
+                                <div className="text-white/90 truncate">
+                                  {p.platform} · {p.contentItemId}
+                                </div>
+                                {p.notes && <div className="text-white/50 truncate mt-0.5">{p.notes}</div>}
+                              </div>
+                              <span className="text-[11px] text-white/40 tabular-nums shrink-0">
+                                {formatDateShort(p.publishedAt)}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 lg:grid-cols-12 lg:divide-x divide-white/[0.08]">
+                  {/* Left Deliverables List */}
+                  <div className="lg:col-span-4 border-b lg:border-b-0 border-white/[0.08]">
+                    <div className="px-4 py-2.5 border-b border-white/[0.06] flex items-center gap-3 overflow-x-auto">
+                      {(
+                        [
+                          { id: "all", label: "All" },
+                          { id: "review", label: "Review" },
+                          { id: "approved", label: "Approved" },
+                          { id: "published", label: "Published" },
+                          { id: "archived", label: "Archived" },
+                        ] as Array<{ id: DeliveryFilter; label: string }>
+                      ).map((f) => (
+                        <button
+                          key={f.id}
+                          type="button"
+                          onClick={() => setDeliveryFilter(f.id)}
+                          className={`text-xs whitespace-nowrap pb-1 border-b transition-colors cursor-pointer shrink-0 ${
+                            deliveryFilter === f.id
+                              ? "text-white font-medium border-white"
+                              : "text-white/45 hover:text-white/80 border-transparent"
+                          }`}
+                        >
+                          {f.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    {filteredDeliveryItems.length === 0 ? (
+                      <div className="px-5 py-8 text-xs text-white/45">
+                        No deliverable content in this view.
+                      </div>
+                    ) : (
+                      <div className="divide-y divide-white/[0.06] max-h-[640px] overflow-y-auto">
+                        {filteredDeliveryItems.map((item) => {
+                          const isSelected = selectedItemId === item.id;
+                          const assetCount = assetCountByItemId.get(item.id) || 0;
+                          const pubCount = pubCountByItemId.get(item.id) || 0;
+                          return (
+                            <button
+                              key={item.id}
+                              type="button"
+                              onClick={() => {
+                                setSelectedItemId(item.id);
+                                setSelectedRequestId(null);
+                              }}
+                              className={`w-full text-left px-4 py-3.5 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-white/30 ${
+                                isSelected ? "bg-white/[0.06]" : "hover:bg-white/[0.03]"
+                              }`}
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <span className="text-[13px] font-medium text-white truncate">{item.title}</span>
+                                <span className="text-[11px] text-white/35 tabular-nums shrink-0">
+                                  {formatDateShort(item.updatedAt)}
+                                </span>
+                              </div>
+                              <div className="mt-1 flex items-center gap-2 text-xs text-white/45 tabular-nums">
+                                <span className={statusToneClass(item.status)}>{formatStatus(item.status)}</span>
+                                <span>·</span>
+                                <span>{assetCount} format{assetCount === 1 ? "" : "s"}</span>
+                                {pubCount > 0 && (
+                                  <>
+                                    <span>·</span>
+                                    <span className="text-emerald-400">{pubCount} posted</span>
+                                  </>
+                                )}
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Right Deliverable Detail */}
+                  <div className="lg:col-span-8 p-5">
+                    {!selectedItem ? (
+                      <div className="py-10 text-sm text-white/45">
+                        Select a deliverable item on the left to review artwork previews, captions, artist feedback, and publishing status.
+                      </div>
+                    ) : (
+                      <div className="space-y-5">
+                        <div className="flex flex-wrap items-start justify-between gap-4 pb-4 border-b border-white/[0.08]">
+                          <div className="space-y-1 min-w-0">
+                            <div className="flex flex-wrap items-center gap-2 text-xs">
+                              <span className={`font-medium ${statusToneClass(selectedItem.status)}`}>
+                                {formatStatus(selectedItem.status)}
+                              </span>
+                              <span className="text-white/30">·</span>
+                              <span className="text-white/50">
+                                {selectedItem.artistVisible ? "Visible to artist" : "Private draft"}
+                              </span>
+                              {selectedItem.scheduledPublishDate && (
+                                <>
+                                  <span className="text-white/30">·</span>
+                                  <span className="text-white/50 tabular-nums">
+                                    Target {selectedItem.scheduledPublishDate}
+                                  </span>
+                                </>
+                              )}
+                            </div>
+                            <h4 className="text-base font-semibold text-white">{selectedItem.title}</h4>
+                          </div>
+                          {renderPrimaryItemAction(selectedItem, "delivery")}
+                        </div>
+
+                        {renderAssetPreviews(selectedItemAssets)}
+
+                        {/* Copy & Caption Management */}
+                        <div className="space-y-3 pt-2 border-t border-white/[0.08]">
+                          <div className="text-xs font-medium text-white/60">Caption &amp; Copy Management</div>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div>
+                              <label className="text-xs text-white/50 block mb-1.5">Headline / Title</label>
+                              <input
+                                type="text"
+                                value={editTitle}
+                                onChange={(e) => setEditTitle(e.target.value)}
+                                className={inputBaseClass}
+                              />
+                            </div>
+                            <div>
+                              <label className="text-xs text-white/50 block mb-1.5">Call to Action</label>
+                              <input
+                                type="text"
+                                value={editCta}
+                                onChange={(e) => setEditCta(e.target.value)}
+                                className={inputBaseClass}
+                              />
+                            </div>
+                          </div>
+                          <div>
+                            <label className="text-xs text-white/50 block mb-1.5">Creative Concept</label>
+                            <textarea
+                              rows={2}
+                              value={editConcept}
+                              onChange={(e) => setEditConcept(e.target.value)}
+                              className={inputBaseClass}
+                            />
+                          </div>
+                          <div>
+                            <div className="flex items-center justify-between mb-1.5">
+                              <label className="text-xs text-white/50">Caption Draft</label>
+                              <span className="text-[11px] text-white/35 tabular-nums">{editCaption.length} chars</span>
+                            </div>
+                            <textarea
+                              rows={3}
+                              value={editCaption}
+                              onChange={(e) => setEditCaption(e.target.value)}
+                              className={inputBaseClass}
+                            />
+                          </div>
+                          <div className="flex justify-end">
+                            <button
+                              type="button"
+                              disabled={savingItem}
+                              onClick={() => void handleSaveItemEdits()}
+                              className={secondaryBtnClass}
+                            >
+                              <Save className="w-3.5 h-3.5" />
+                              <span>{savingItem ? "Saving…" : "Save Copy Changes"}</span>
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Approvals, Revisions & Publishing Status */}
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-4 border-t border-white/[0.08]">
+                          <div className="space-y-2">
+                            <div className="text-xs font-medium text-white/60">
+                              Approvals &amp; Feedback ({selectedItemApprovals.length + selectedItemRevisions.length})
+                            </div>
+                            {selectedItemApprovals.length === 0 && selectedItemRevisions.length === 0 ? (
+                              <p className="text-xs text-white/40">No approvals or revisions recorded yet.</p>
+                            ) : (
+                              <div className="divide-y divide-white/[0.06]">
+                                {selectedItemApprovals.map((a) => (
+                                  <div key={a.id} className="py-2 text-xs">
+                                    <div className="flex items-center justify-between gap-2">
+                                      <span className="text-emerald-400 font-medium">{formatStatus(a.decision)}</span>
+                                      <span className="text-[11px] text-white/40 tabular-nums">
+                                        {formatDateTime(a.decidedAt)}
+                                      </span>
+                                    </div>
+                                    {a.note && <p className="text-white/65 mt-0.5">{a.note}</p>}
+                                  </div>
+                                ))}
+                                {selectedItemRevisions.map((r) => (
+                                  <div key={r.id} className="py-2 text-xs">
+                                    <div className="flex items-center justify-between gap-2">
+                                      <span className={r.status === "open" ? "text-amber-300 font-medium" : "text-white/60"}>
+                                        Revision ({r.status})
+                                      </span>
+                                      <span className="text-[11px] text-white/40 tabular-nums">
+                                        {formatDateShort(r.createdAt)}
+                                      </span>
+                                    </div>
+                                    <p className="text-white/75 mt-0.5">{r.message}</p>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+
+                          <div className="space-y-2">
+                            <div className="text-xs font-medium text-white/60">
+                              Publishing Confirmations ({selectedItemPublications.length})
+                            </div>
+                            {selectedItemPublications.length === 0 ? (
+                              <p className="text-xs text-white/40">Not manually marked as posted by the artist yet.</p>
+                            ) : (
+                              <div className="divide-y divide-white/[0.06]">
+                                {selectedItemPublications.map((p) => (
+                                  <div key={p.id} className="py-2 text-xs space-y-0.5">
+                                    <div className="flex items-center justify-between gap-2">
+                                      <span className="text-white font-medium">
+                                        {p.platform}
+                                        {p.aspectRatio ? ` · ${p.aspectRatio}` : ""}
+                                      </span>
+                                      <span className="text-[11px] text-white/40 tabular-nums">
+                                        {formatDateShort(p.publishedAt)}
+                                      </span>
+                                    </div>
+                                    {p.postUrl && /^https?:\/\//i.test(p.postUrl) && (
+                                      <a
+                                        href={p.postUrl}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="inline-flex items-center gap-1 text-[11px] text-[#FF6B6B] hover:underline break-all"
+                                      >
+                                        <span>{p.postUrl}</span>
+                                        <ExternalLink className="w-3 h-3 shrink-0" />
+                                      </a>
+                                    )}
+                                    {p.notes && <p className="text-white/60">{p.notes}</p>}
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="pt-2">
+                          <CollapsibleSection
+                            title="Creative Direction & Lifecycle Dates"
+                            meta={formatMethod(selectedItem.productionMethod)}
+                            open={openBrief}
+                            onToggle={() => setOpenBrief((v) => !v)}
+                          >
+                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs text-white/60 tabular-nums">
+                              <div>
+                                <div className="text-white/40">Visual Family</div>
+                                <div className="text-white/85">
+                                  {(selectedItem.visualFamily || "editorial_luxury").replace(/_/g, " ")}
+                                </div>
+                              </div>
+                              <div>
+                                <div className="text-white/40">Created</div>
+                                <div className="text-white/85">{formatDateShort(selectedItem.createdAt)}</div>
+                              </div>
+                              <div>
+                                <div className="text-white/40">Approved</div>
+                                <div className="text-white/85">{formatDateShort(selectedItem.approvedAt)}</div>
+                              </div>
+                              <div>
+                                <div className="text-white/40">Published</div>
+                                <div className="text-white/85">{formatDateShort(selectedItem.publishedAt)}</div>
+                              </div>
+                            </div>
+                          </CollapsibleSection>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+            </>
+          )}
+
+          {/* SECTION C: PERFORMANCE & USAGE */}
+          {activeTab === "performance" && (
+            <div className="divide-y divide-white/[0.08]">
+              {/* Single Flat Hairline KPI Ledger (Actual DB Data Only) */}
+              {selectedWorkspaceId ? (
+                <div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 divide-y sm:divide-y-0 sm:divide-x divide-white/[0.06]">
+                    {[
+                      { label: "Total Requests", value: requests.length },
+                      {
+                        label: "Items Produced",
+                        value: workflowInsights?.totalContentProduced ?? items.length,
+                      },
+                      {
+                        label: "Pending",
+                        value:
+                          unstartedRequests.length +
+                          items.filter(
+                            (i) => i.status === "in_production" || i.status === "revision_requested" || i.status === "idea"
+                          ).length,
+                      },
+                      {
+                        label: "Approved / Ready",
+                        value: items.filter((i) => i.status === "approved" || i.status === "ready_to_publish").length,
+                      },
+                      {
+                        label: "Published",
+                        value: items.filter((i) => i.status === "published").length,
+                        sub: `${publications.length} post log${publications.length === 1 ? "" : "s"}`,
+                      },
+                      {
+                        label: "Avg. Approval Time",
+                        value: formatTurnaround(turnaroundStats.avgApproveHours),
+                        sub:
+                          turnaroundStats.approveSampleCount > 0
+                            ? `${turnaroundStats.approveSampleCount} item${turnaroundStats.approveSampleCount === 1 ? "" : "s"}`
+                            : "No data yet",
+                      },
+                    ].map((stat) => (
+                      <div key={stat.label} className="px-5 py-4">
+                        <div className="text-xs text-white/45">{stat.label}</div>
+                        <div className="text-xl font-semibold text-white tabular-nums mt-1">{stat.value}</div>
+                        {stat.sub && <div className="text-[11px] text-white/40 tabular-nums mt-0.5">{stat.sub}</div>}
+                      </div>
+                    ))}
+                  </div>
+                  <div className="px-5 py-2.5 border-t border-white/[0.06] flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-white/50 tabular-nums">
+                    <span>
+                      Awaiting review:{" "}
+                      <strong className="font-medium text-white/85">
+                        {workflowInsights?.outstandingApprovalsCount ??
+                          items.filter((i) => i.status === "awaiting_artist_review").length}
+                      </strong>
+                    </span>
+                    <span>
+                      Open revisions:{" "}
+                      <strong className="font-medium text-white/85">
+                        {revisions.filter((r) => r.status === "open").length}
+                      </strong>
+                    </span>
+                    {workflowInsights && (
+                      <span>
+                        Active weeks (4w):{" "}
+                        <strong className="font-medium text-white/85">
+                          {workflowInsights.weeklyPostingConsistency.activeWeeksLast4}/4
+                        </strong>
+                      </span>
+                    )}
+                    {turnaroundStats.publishSampleCount > 0 && (
+                      <span>
+                        Avg. approve to publish:{" "}
+                        <strong className="font-medium text-white/85">
+                          {formatTurnaround(turnaroundStats.avgPublishHours)}
+                        </strong>
+                      </span>
+                    )}
+                  </div>
+                </div>
+              ) : totals ? (
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 divide-y sm:divide-y-0 sm:divide-x divide-white/[0.06]">
+                  {[
+                    { label: "Total Requests", value: totals.requests, sub: `${totals.submittedRequests} submitted` },
+                    { label: "Items Produced", value: totals.items },
+                    {
+                      label: "Pending",
+                      value: totals.inProduction + totals.revisionRequested + totals.ideas,
+                    },
+                    { label: "Awaiting Review", value: totals.awaitingArtistReview },
+                    { label: "Approved / Ready", value: totals.approved + totals.readyToPublish },
+                    {
+                      label: "Published",
+                      value: totals.published,
+                      sub: `${totals.totalPublications} post log${totals.totalPublications === 1 ? "" : "s"}`,
+                    },
+                  ].map((stat) => (
+                    <div key={stat.label} className="px-5 py-4">
+                      <div className="text-xs text-white/45">{stat.label}</div>
+                      <div className="text-xl font-semibold text-white tabular-nums mt-1">{stat.value}</div>
+                      {stat.sub && <div className="text-[11px] text-white/40 tabular-nums mt-0.5">{stat.sub}</div>}
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+
+              {/* AI Usage & Cost Ledger */}
+              <div className="px-5 py-5 space-y-3">
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <h4 className="text-sm font-medium text-white">AI Generation Usage &amp; Cost Ledger</h4>
+                  {selectedWorkspaceId && aiUsageSummary ? (
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-white/50 tabular-nums">
+                      <span>Runs today: {aiUsageSummary.usedRunsToday}/{aiUsageSummary.dailyRunLimit}</span>
+                      <span>Today: ${aiUsageSummary.estimatedCostTodayUsd.toFixed(4)}</span>
+                      <span>Total: ${aiUsageSummary.totalEstimatedCostUsd.toFixed(4)}</span>
+                      <span>Failed (zero cost): {aiUsageSummary.failureCountTotal}</span>
+                    </div>
+                  ) : totals ? (
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-white/50 tabular-nums">
+                      <span>{totals.usageRecords} logged event{totals.usageRecords === 1 ? "" : "s"}</span>
+                      <span>Total spend: ${totals.totalEstimatedCostUsd.toFixed(4)}</span>
+                    </div>
+                  ) : null}
+                </div>
+
+                {!selectedWorkspaceId ? (
+                  <p className="text-xs text-white/45">
+                    Select an artist workspace above to inspect its individual AI generation events and daily caps.
+                  </p>
+                ) : usage.length === 0 ? (
+                  <p className="text-xs text-white/45">No usage events recorded for this workspace yet.</p>
+                ) : (
+                  <div className="overflow-x-auto border-t border-white/[0.08]">
+                    <table className="w-full text-left text-xs">
+                      <thead>
+                        <tr className="border-b border-white/[0.06] text-white/40">
+                          <th className="py-2 pr-4 font-medium">Action</th>
+                          <th className="py-2 pr-4 font-medium">Provider / Model</th>
+                          <th className="py-2 pr-4 font-medium text-right">Est. Cost</th>
+                          <th className="py-2 font-medium text-right">Date</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-white/[0.06]">
+                        {usage.slice(0, 40).map((u) => (
+                          <tr key={u.id}>
+                            <td className="py-2.5 pr-4 text-white/85">
+                              <div>{u.kind.replace(/_/g, " ")}</div>
+                              {u.errorMessage && (
+                                <div className="text-[11px] text-red-300 truncate max-w-xs">{u.errorMessage}</div>
+                              )}
+                            </td>
+                            <td className="py-2.5 pr-4 text-white/55">
+                              {u.providerId}
+                              {u.model ? ` (${u.model})` : ""}
+                            </td>
+                            <td className="py-2.5 pr-4 text-right text-white/80 tabular-nums">
+                              ${Number(u.estimatedCostUsd || 0).toFixed(4)}
+                            </td>
+                            <td className="py-2.5 text-right text-white/45 tabular-nums whitespace-nowrap">
+                              {formatDateShort(u.createdAt)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+
+              {/* Publishing & Approval History */}
+              <div className="px-5 py-5 space-y-3">
+                <h4 className="text-sm font-medium text-white">Publishing &amp; Approval History</h4>
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                  <div className="space-y-2">
+                    <div className="text-xs text-white/50">
+                      Published Confirmations ({selectedWorkspaceId ? publications.length : recentPublications.length})
+                    </div>
+                    {(selectedWorkspaceId ? publications : recentPublications).length === 0 ? (
+                      <p className="text-xs text-white/40">No manual publish confirmations logged yet.</p>
+                    ) : (
+                      <div className="divide-y divide-white/[0.06] border-t border-white/[0.06]">
+                        {(selectedWorkspaceId ? publications : recentPublications).slice(0, 20).map((pub) => (
+                          <div key={pub.id} className="py-2.5 text-xs space-y-0.5">
+                            <div className="flex items-start justify-between gap-2">
+                              {selectedWorkspaceId ? (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedItemId(pub.contentItemId);
+                                    setSelectedRequestId(null);
+                                    setActiveTab("delivery");
+                                  }}
+                                  className="text-white/90 hover:text-[#FF6B6B] font-medium text-left cursor-pointer truncate"
+                                >
+                                  {itemTitleById.get(pub.contentItemId) || pub.contentItemId}
+                                </button>
+                              ) : (
+                                <span className="text-white/90 font-medium truncate">{pub.contentItemId}</span>
+                              )}
+                              <span className="text-[11px] text-white/40 tabular-nums shrink-0">
+                                {formatDateShort(pub.publishedAt)}
+                              </span>
+                            </div>
+                            <div className="text-white/50">
+                              {pub.platform}
+                              {pub.aspectRatio ? ` · ${pub.aspectRatio}` : ""}
+                            </div>
+                            {pub.postUrl && /^https?:\/\//i.test(pub.postUrl) && (
+                              <a
+                                href={pub.postUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 text-[11px] text-[#FF6B6B] hover:underline break-all"
+                              >
+                                <span>{pub.postUrl}</span>
+                                <ExternalLink className="w-3 h-3 shrink-0" />
+                              </a>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="space-y-2">
+                    <div className="text-xs text-white/50">
+                      Approvals &amp; Revisions (
+                      {selectedWorkspaceId ? approvals.length + revisions.length : recentApprovals.length})
+                    </div>
+                    {(selectedWorkspaceId ? approvals.length + revisions.length : recentApprovals.length) === 0 ? (
+                      <p className="text-xs text-white/40">No approvals or revisions recorded yet.</p>
+                    ) : (
+                      <div className="divide-y divide-white/[0.06] border-t border-white/[0.06]">
+                        {(selectedWorkspaceId ? approvals : recentApprovals).slice(0, 15).map((app) => (
+                          <div key={app.id} className="py-2.5 text-xs space-y-0.5">
+                            <div className="flex items-start justify-between gap-2">
+                              {selectedWorkspaceId ? (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedItemId(app.contentItemId);
+                                    setSelectedRequestId(null);
+                                    setActiveTab("delivery");
+                                  }}
+                                  className="text-white/90 hover:text-[#FF6B6B] font-medium text-left cursor-pointer truncate"
+                                >
+                                  {itemTitleById.get(app.contentItemId) || app.contentItemId}
+                                </button>
+                              ) : (
+                                <span className="text-white/90 font-medium truncate">{app.contentItemId}</span>
+                              )}
+                              <span className="text-[11px] text-emerald-400 tabular-nums shrink-0">
+                                {formatStatus(app.decision)} · {formatDateShort(app.decidedAt)}
+                              </span>
+                            </div>
+                            {app.note && <p className="text-white/55">{app.note}</p>}
+                          </div>
+                        ))}
+                        {selectedWorkspaceId &&
+                          revisions.slice(0, 10).map((rev) => (
+                            <div key={rev.id} className="py-2.5 text-xs space-y-0.5">
+                              <div className="flex items-start justify-between gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedItemId(rev.contentItemId);
+                                    setSelectedRequestId(null);
+                                    setActiveTab("queue");
+                                  }}
+                                  className="text-white/90 hover:text-[#FF6B6B] font-medium text-left cursor-pointer truncate"
+                                >
+                                  {itemTitleById.get(rev.contentItemId) || rev.contentItemId}
+                                </button>
+                                <span
+                                  className={`text-[11px] tabular-nums shrink-0 ${
+                                    rev.status === "open" ? "text-amber-300" : "text-white/45"
+                                  }`}
+                                >
+                                  Revision ({rev.status}) · {formatDateShort(rev.createdAt)}
+                                </span>
+                              </div>
+                              <p className="text-white/55">{rev.message}</p>
+                            </div>
+                          ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
+
+export default ContentStudioV2AdminSection;

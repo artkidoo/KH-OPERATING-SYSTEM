@@ -1,10 +1,14 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Check,
+  ChevronDown,
+  ChevronUp,
+  Clock,
   Edit3,
   ExternalLink,
   EyeOff,
   Globe,
+  History,
   Loader2,
   Lock,
   Music2,
@@ -19,6 +23,7 @@ import { api } from "../../services/api";
 import {
   ArtistDnaCorrectionRequest,
   ArtistVisualIdentitySpec,
+  CreativeIdentityRevisionEvent,
   CreativeIdentityStatus,
 } from "../../types";
 
@@ -34,11 +39,50 @@ export interface AdminArtistDnaPanelProps {
 
 const IDENTITY_STATUS_LABEL: Record<CreativeIdentityStatus, string> = {
   unassigned: "Not Started",
-  draft_internal: "Internal Draft",
-  pending_artist_approval: "Published · Awaiting Artist Approval",
-  changes_requested: "Changes Requested by Artist",
-  approved: "Approved & Active",
+  draft_internal: "In Development",
+  internal_review: "Internal Review",
+  pending_artist_approval: "Awaiting Artist Approval",
+  changes_requested: "Revision Requested",
+  approved: "Approved",
+  superseded: "Superseded",
 };
+
+const REVISION_EVENT_LABELS: Record<string, string> = {
+  created: "Created Draft",
+  updated_draft: "Updated Draft",
+  submitted_internal_review: "Submitted for Internal Review",
+  published: "Published to Artist",
+  revision_requested: "Artist Requested Revisions",
+  approved: "Approved by Artist",
+  superseded: "Archived as Superseded",
+};
+
+function isSafeRefUrl(raw: string): boolean {
+  const value = String(raw || "").trim();
+  if (!value) return false;
+  if (/^\/uploads\/[a-zA-Z0-9._\-\/]+$/.test(value) && !value.includes("..")) return true;
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === "https:" || parsed.protocol === "http:";
+  } catch {
+    return false;
+  }
+}
+
+function parseListLines(input: string, max = 10): string[] {
+  return input
+    .split(/\n|,|;/)
+    .map((line) => line.replace(/^[-•*\s]+/, "").trim())
+    .filter(Boolean)
+    .slice(0, max);
+}
+
+function formatShortDate(iso?: string): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+}
 
 function parseRuleLines(input: string): string[] {
   return input
@@ -106,6 +150,8 @@ export const AdminArtistDnaPanel: React.FC<AdminArtistDnaPanelProps> = ({
   const [draftDirection, setDraftDirection] = useState<ArtistVisualIdentitySpec | null>(null);
   const [ciBusy, setCiBusy] = useState(false);
   const [resolvingId, setResolvingId] = useState<string | null>(null);
+  const [showExtendedFields, setShowExtendedFields] = useState(false);
+  const [showHistoryDrawer, setShowHistoryDrawer] = useState(false);
 
   const loadFullAdminContext = useCallback(async () => {
     if (!workspaceId) return;
@@ -210,12 +256,23 @@ export const AdminArtistDnaPanel: React.FC<AdminArtistDnaPanelProps> = ({
       ? s.factualCorrectionRequests
       : [];
 
+    const versionHistory: ArtistVisualIdentitySpec[] = Array.isArray(s.creativeIdentityHistory)
+      ? s.creativeIdentityHistory
+      : [];
+    const revisionHistory: CreativeIdentityRevisionEvent[] = Array.isArray(
+      s.creativeIdentityRevisionHistory
+    )
+      ? s.creativeIdentityRevisionHistory
+      : [];
+
     return {
       s,
       activeLinks,
       completeness: Math.round((populatedCount / 5) * 100),
       ciStatus,
       corrections,
+      versionHistory,
+      revisionHistory,
     };
   }, [dna]);
 
@@ -306,7 +363,7 @@ export const AdminArtistDnaPanel: React.FC<AdminArtistDnaPanelProps> = ({
     }
   };
 
-  const handleSaveInternalDraft = async () => {
+  const handleSaveInternalDraft = async (nextStatus: "draft_internal" | "internal_review" = "draft_internal") => {
     if (!canEdit) return;
     setCiBusy(true);
     setError(null);
@@ -315,13 +372,23 @@ export const AdminArtistDnaPanel: React.FC<AdminArtistDnaPanelProps> = ({
         internalAdminNotes,
         internalRationale,
         draftDirection: draftDirection || undefined,
+        status: nextStatus,
       });
       if (res.artistDNA) {
         setDna(res.artistDNA);
         onUpdated?.(res.artistDNA);
       }
-      setStatusMsg("Saved private Admin notes & internal Creative Identity draft.");
-      onNotify?.("Saved internal Creative Identity draft.", "success");
+      const msg =
+        nextStatus === "internal_review"
+          ? "Moved Creative Identity draft to Internal Review (hidden from artist)."
+          : "Saved private Admin notes & internal Creative Identity draft.";
+      setStatusMsg(msg);
+      onNotify?.(
+        nextStatus === "internal_review"
+          ? "Creative Identity marked for Internal Review."
+          : "Saved internal Creative Identity draft.",
+        "success"
+      );
     } catch (err: any) {
       const msg = err?.message || "Failed to save internal draft";
       setError(msg);
@@ -424,8 +491,15 @@ export const AdminArtistDnaPanel: React.FC<AdminArtistDnaPanelProps> = ({
           <span className="font-mono text-[11px] font-bold tabular-nums text-[var(--accent-pill-text)]">
             {summary.completeness}% Core Essentials Complete
           </span>
-          <span className="rounded-md border border-[var(--bento-border)] bg-[var(--bento-card)] px-2 py-0.5 font-mono text-[10px] text-[var(--bento-text)]">
+          <span className="border border-[var(--bento-border)] bg-[var(--bento-card)] px-2 py-0.5 font-mono text-[10px] text-[var(--bento-text)]">
             Identity: {IDENTITY_STATUS_LABEL[summary.ciStatus] || summary.ciStatus}
+            {summary.s.visualIdentity?.versionNumber
+              ? ` · Active v${summary.s.visualIdentity.versionNumber}`
+              : ""}
+            {summary.s.proposedVisualIdentity?.versionNumber &&
+            summary.ciStatus === "pending_artist_approval"
+              ? ` · Proposed v${summary.s.proposedVisualIdentity.versionNumber}`
+              : ""}
           </span>
           {summary.s.publicEnabled && summary.s.publicSlug && (
             <a
@@ -736,10 +810,23 @@ export const AdminArtistDnaPanel: React.FC<AdminArtistDnaPanelProps> = ({
               <span>Admin Creative Identity Studio</span>
             </div>
             <p className="text-[11px] text-[var(--bento-muted)]">
-              Craft visual direction, keep private notes strictly internal, and publish a proposal for artist approval.
+              Craft visual direction as a flexible creative reference, keep private notes strictly internal, and publish a versioned proposal for artist approval.
             </p>
           </div>
-          {canEdit && (
+          <div className="flex items-center gap-2">
+            {(summary.versionHistory.length > 0 || summary.revisionHistory.length > 0 || summary.s.visualIdentity) && (
+              <button
+                type="button"
+                onClick={() => setShowHistoryDrawer((v) => !v)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--bento-border)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--bento-text)] hover:border-[var(--accent-border)] cursor-pointer tabular-nums"
+              >
+                <History className="w-3.5 h-3.5 text-[var(--bento-muted)]" />
+                <span>
+                  History ({summary.versionHistory.length + (summary.s.visualIdentity ? 1 : 0)})
+                </span>
+              </button>
+            )}
+            {canEdit && (
             <button
               type="button"
               disabled={ciBusy}
@@ -750,7 +837,26 @@ export const AdminArtistDnaPanel: React.FC<AdminArtistDnaPanelProps> = ({
               <span>Generate AI Proposal</span>
             </button>
           )}
+          </div>
         </div>
+
+        {/* Active vs Proposal Preservation Notice */}
+        {summary.s.visualIdentity?.status === "approved" && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-l-2 border-emerald-500/70 bg-emerald-500/[0.04] px-3 py-2 text-[11px]">
+            <span className="text-[var(--bento-text)]">
+              <strong className="text-emerald-400 tabular-nums">
+                Active v{summary.s.visualIdentity.versionNumber || 1}:
+              </strong>{" "}
+              {summary.s.visualIdentity.directionName}
+              {summary.s.visualIdentity.approvedAt
+                ? ` · Approved ${formatShortDate(summary.s.visualIdentity.approvedAt)}`
+                : ""}
+            </span>
+            <span className="text-[10px] font-mono text-[var(--bento-muted)]">
+              Protected until a newer proposal is approved
+            </span>
+          </div>
+        )}
 
         {summary.s.artistIdentityFeedback && (
           <div className="rounded-lg border border-sky-500/35 bg-sky-500/10 px-3 py-2 text-[11px] text-sky-200">
@@ -917,14 +1023,292 @@ export const AdminArtistDnaPanel: React.FC<AdminArtistDnaPanelProps> = ({
                     p ? { ...p, avoidRules: parseRuleLines(e.target.value) } : null
                   )
                 }
-                placeholder="Visual avoid rules (one per line)..."
+                placeholder="Styles to avoid (one per line)..."
                 className="px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-card)] text-[11px] text-[var(--bento-text)]"
               />
+            </div>
+
+            {/* Extended Identity Guidelines (Remaining Required Governance Components) */}
+            <div className="border-t border-[var(--bento-border)] pt-2.5">
+              <button
+                type="button"
+                onClick={() => setShowExtendedFields((v) => !v)}
+                className="flex w-full items-center justify-between text-left text-[11px] font-semibold text-[var(--bento-text)] hover:text-[var(--accent-pill-text)] cursor-pointer"
+              >
+                <span>
+                  Extended Identity Guidelines (Photography, Layout, Graphics, Visual Families, References)
+                </span>
+                {showExtendedFields ? (
+                  <ChevronUp className="w-3.5 h-3.5 text-[var(--bento-muted)]" />
+                ) : (
+                  <ChevronDown className="w-3.5 h-3.5 text-[var(--bento-muted)]" />
+                )}
+              </button>
+
+              {showExtendedFields && (
+                <div className="mt-3 space-y-2.5">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <div>
+                      <label className="block text-[10px] font-semibold text-[var(--bento-muted)] mb-1">
+                        Typography Treatment Notes
+                      </label>
+                      <input
+                        type="text"
+                        disabled={!canEdit}
+                        value={draftDirection.typographyDirection.treatmentNotes || ""}
+                        onChange={(e) =>
+                          setDraftDirection((p) =>
+                            p
+                              ? {
+                                  ...p,
+                                  typographyDirection: {
+                                    ...p.typographyDirection,
+                                    treatmentNotes: e.target.value,
+                                  },
+                                }
+                              : null
+                          )
+                        }
+                        placeholder="Tight tracking, calm hierarchy, restrained caps..."
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-card)] text-[11px] text-[var(--bento-text)]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-semibold text-[var(--bento-muted)] mb-1">
+                        Photography &amp; Portrait Treatment
+                      </label>
+                      <input
+                        type="text"
+                        disabled={!canEdit}
+                        value={draftDirection.photographyTreatment || ""}
+                        onChange={(e) =>
+                          setDraftDirection((p) =>
+                            p ? { ...p, photographyTreatment: e.target.value } : null
+                          )
+                        }
+                        placeholder="Natural key light, subtle film grain, editorial framing..."
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-card)] text-[11px] text-[var(--bento-text)]"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <div>
+                      <label className="block text-[10px] font-semibold text-[var(--bento-muted)] mb-1">
+                        Composition &amp; Layout Rules (one per line)
+                      </label>
+                      <textarea
+                        rows={2}
+                        disabled={!canEdit}
+                        value={joinRuleLines(draftDirection.compositionRules)}
+                        onChange={(e) =>
+                          setDraftDirection((p) =>
+                            p ? { ...p, compositionRules: parseRuleLines(e.target.value) } : null
+                          )
+                        }
+                        placeholder="Leave breathing room around portrait..."
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-card)] text-[11px] text-[var(--bento-text)]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-semibold text-[var(--bento-muted)] mb-1">
+                        Graphic Elements &amp; Visual Language (one per line)
+                      </label>
+                      <textarea
+                        rows={2}
+                        disabled={!canEdit}
+                        value={joinRuleLines(draftDirection.graphicElements)}
+                        onChange={(e) =>
+                          setDraftDirection((p) =>
+                            p ? { ...p, graphicElements: parseRuleLines(e.target.value) } : null
+                          )
+                        }
+                        placeholder="Thin hairline rules, tonal overlays, minimal stamps..."
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-card)] text-[11px] text-[var(--bento-text)]"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <div>
+                      <label className="block text-[10px] font-semibold text-[var(--bento-muted)] mb-1">
+                        Preferred Visual Families (comma-separated)
+                      </label>
+                      <input
+                        type="text"
+                        disabled={!canEdit}
+                        value={(draftDirection.preferredVisualFamilies || []).join(", ")}
+                        onChange={(e) =>
+                          setDraftDirection((p) =>
+                            p
+                              ? {
+                                  ...p,
+                                  preferredVisualFamilies: parseListLines(e.target.value, 8),
+                                }
+                              : null
+                          )
+                        }
+                        placeholder="editorial photography, graphic poster, collage..."
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-card)] text-[11px] text-[var(--bento-text)]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-semibold text-[var(--bento-muted)] mb-1">
+                        Genre &amp; Cultural Influences (comma-separated)
+                      </label>
+                      <input
+                        type="text"
+                        disabled={!canEdit}
+                        value={(draftDirection.genreCulturalInfluences || []).join(", ")}
+                        onChange={(e) =>
+                          setDraftDirection((p) =>
+                            p
+                              ? {
+                                  ...p,
+                                  genreCulturalInfluences: parseListLines(e.target.value, 10),
+                                }
+                              : null
+                          )
+                        }
+                        placeholder="Alt-R&B minimalism, Lagos contemporary art..."
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-card)] text-[11px] text-[var(--bento-text)]"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <div>
+                      <label className="block text-[10px] font-semibold text-[var(--bento-muted)] mb-1">
+                        Visual Consistency Rules (one per line)
+                      </label>
+                      <textarea
+                        rows={2}
+                        disabled={!canEdit}
+                        value={joinRuleLines(draftDirection.consistencyRules)}
+                        onChange={(e) =>
+                          setDraftDirection((p) =>
+                            p ? { ...p, consistencyRules: parseRuleLines(e.target.value) } : null
+                          )
+                        }
+                        placeholder="Use as flexible reference, not a rigid template..."
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-card)] text-[11px] text-[var(--bento-text)]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-semibold text-[var(--bento-muted)] mb-1">
+                        Approved Reference Artwork URLs (one per line)
+                      </label>
+                      <textarea
+                        rows={2}
+                        disabled={!canEdit}
+                        value={joinRuleLines(draftDirection.referenceArtworkUrls)}
+                        onChange={(e) =>
+                          setDraftDirection((p) =>
+                            p
+                              ? {
+                                  ...p,
+                                  referenceArtworkUrls: e.target.value
+                                    .split(/\n/)
+                                    .map((u) => u.trim())
+                                    .filter((u) => isSafeRefUrl(u))
+                                    .slice(0, 8),
+                                }
+                              : null
+                          )
+                        }
+                        placeholder="https://... or /uploads/..."
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-card)] text-[11px] font-mono text-[var(--bento-text)]"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         ) : (
           <div className="rounded-lg border border-dashed border-[var(--bento-border)] p-4 text-center text-[11px] text-[var(--bento-muted)]">
             Click <strong>Generate AI Proposal</strong> above to synthesize a draft Creative Identity from this artist&apos;s DNA.
+          </div>
+        )}
+
+        {/* Version & Revision History Drawer */}
+        {showHistoryDrawer && (
+          <div className="border-t border-[var(--bento-border)] pt-3 space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-[var(--bento-muted)]">
+                Version &amp; Revision History
+              </span>
+              <span className="text-[10px] text-[var(--bento-subtle)]">
+                Archived versions stay pinned to existing release campaigns
+              </span>
+            </div>
+
+            <div className="divide-y divide-[var(--bento-border)] border border-[var(--bento-border)] rounded-lg bg-[var(--bento-bg)]">
+              {summary.s.visualIdentity && (
+                <div className="px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                  <div className="space-y-0.5">
+                    <div className="font-semibold text-[var(--bento-text)] tabular-nums">
+                      v{summary.s.visualIdentity.versionNumber || 1} —{" "}
+                      {summary.s.visualIdentity.directionName}
+                    </div>
+                    <div className="text-[10px] text-[var(--bento-muted)]">
+                      Approved {formatShortDate(summary.s.visualIdentity.approvedAt)}
+                      {summary.s.visualIdentity.publishedBy
+                        ? ` · Published by ${summary.s.visualIdentity.publishedBy}`
+                        : ""}
+                    </div>
+                  </div>
+                  <span className="font-mono text-[10px] text-emerald-400">Approved</span>
+                </div>
+              )}
+              {summary.versionHistory.map((ver) => (
+                <div
+                  key={ver.id}
+                  className="px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px]"
+                >
+                  <div className="space-y-0.5">
+                    <div className="font-medium text-[var(--bento-text)] tabular-nums">
+                      v{ver.versionNumber || 1} — {ver.directionName}
+                    </div>
+                    <div className="text-[10px] text-[var(--bento-muted)]">
+                      Approved {formatShortDate(ver.approvedAt)}
+                      {ver.supersededAt ? ` · Superseded ${formatShortDate(ver.supersededAt)}` : ""}
+                    </div>
+                  </div>
+                  <span className="font-mono text-[10px] text-[var(--bento-subtle)]">
+                    Superseded
+                  </span>
+                </div>
+              ))}
+              {!summary.s.visualIdentity && summary.versionHistory.length === 0 && (
+                <div className="px-3 py-3 text-[11px] text-[var(--bento-subtle)]">
+                  No approved versions recorded yet.
+                </div>
+              )}
+            </div>
+
+            {summary.revisionHistory.length > 0 && (
+              <div className="space-y-1 max-h-40 overflow-y-auto">
+                <div className="text-[10px] font-mono uppercase tracking-wider text-[var(--bento-subtle)]">
+                  Audit Events
+                </div>
+                {summary.revisionHistory.slice(0, 12).map((ev) => (
+                  <div
+                    key={ev.id}
+                    className="flex flex-wrap items-center justify-between gap-2 py-1 border-b border-[var(--bento-border)]/40 text-[10px]"
+                  >
+                    <span className="text-[var(--bento-text)]">
+                      <strong>{REVISION_EVENT_LABELS[ev.event] || ev.event}</strong>
+                      {ev.versionNumber ? ` · v${ev.versionNumber}` : ""}
+                      {ev.note ? ` — ${ev.note}` : ""}
+                    </span>
+                    <span className="text-[var(--bento-subtle)] font-mono">
+                      {ev.actorName || ev.actorRole} · {formatShortDate(ev.at)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         )}
 
@@ -937,22 +1321,28 @@ export const AdminArtistDnaPanel: React.FC<AdminArtistDnaPanelProps> = ({
             </span>
             <ShieldCheck className="w-3.5 h-3.5" />
           </div>
-          <textarea
-            rows={2}
-            disabled={!canEdit}
-            value={internalAdminNotes}
-            onChange={(e) => setInternalAdminNotes(e.target.value)}
-            placeholder="Private editorial notes, studio production guidance, pricing/tier remarks..."
-            className="w-full rounded-lg border border-amber-500/25 bg-[var(--bento-bg)] px-2.5 py-1.5 text-xs text-[var(--bento-text)]"
-          />
-          <input
-            type="text"
-            disabled={!canEdit}
-            value={internalRationale}
-            onChange={(e) => setInternalRationale(e.target.value)}
-            placeholder="Internal art-direction rationale (private)..."
-            className="w-full rounded-lg border border-amber-500/25 bg-[var(--bento-bg)] px-2.5 py-1.5 text-xs text-[var(--bento-text)]"
-          />
+          {canEdit ? (
+            <>
+              <textarea
+                rows={2}
+                value={internalAdminNotes}
+                onChange={(e) => setInternalAdminNotes(e.target.value)}
+                placeholder="Private editorial notes, studio production guidance, pricing/tier remarks..."
+                className="w-full rounded-lg border border-amber-500/25 bg-[var(--bento-bg)] px-2.5 py-1.5 text-xs text-[var(--bento-text)]"
+              />
+              <input
+                type="text"
+                value={internalRationale}
+                onChange={(e) => setInternalRationale(e.target.value)}
+                placeholder="Internal art-direction rationale (private)..."
+                className="w-full rounded-lg border border-amber-500/25 bg-[var(--bento-bg)] px-2.5 py-1.5 text-xs text-[var(--bento-text)]"
+              />
+            </>
+          ) : (
+            <p className="text-[11px] text-[var(--bento-muted)]">
+              Private internal notes and rationale are restricted to full Admin roles.
+            </p>
+          )}
         </div>
 
         {canEdit && (
@@ -960,11 +1350,20 @@ export const AdminArtistDnaPanel: React.FC<AdminArtistDnaPanelProps> = ({
             <button
               type="button"
               disabled={ciBusy}
-              onClick={() => void handleSaveInternalDraft()}
+              onClick={() => void handleSaveInternalDraft("draft_internal")}
               className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-3 py-1.5 text-xs font-semibold text-[var(--bento-text)] cursor-pointer disabled:opacity-50"
             >
               <Check className="w-3.5 h-3.5" />
-              <span>Save Internal Draft</span>
+              <span>Save Draft</span>
+            </button>
+            <button
+              type="button"
+              disabled={ciBusy || !draftDirection}
+              onClick={() => void handleSaveInternalDraft("internal_review")}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 px-3 py-1.5 text-xs font-semibold text-amber-300 cursor-pointer disabled:opacity-50"
+            >
+              <Clock className="w-3.5 h-3.5" />
+              <span>Mark Internal Review</span>
             </button>
             <button
               type="button"

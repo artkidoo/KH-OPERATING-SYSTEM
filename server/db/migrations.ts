@@ -2080,8 +2080,35 @@ export function runDomainMigrations(data: DatabaseSchema): MigrationReport {
     appliedSteps.push("migrate_v35_keedohub_launch_week_7day");
   }
 
+  // ---- v36: Artist Content Studio 2.0 Phase 1 foundation collections (additive, idempotent) ----
+  let v36Touched = false;
+  const v36Collections = [
+    "artist_content_requests",
+    "artist_content_plans",
+    "artist_content_items",
+    "artist_content_assets",
+    "artist_content_revisions",
+    "artist_content_approvals",
+    "artist_content_publications",
+    "artist_content_generation_usage",
+  ] as const;
+  for (const col of v36Collections) {
+    if (!Array.isArray((data as any)[col])) {
+      (data as any)[col] = [];
+      v36Touched = true;
+    }
+  }
+  if (data.platform_settings && !(data.platform_settings as any).artistContentStudioV2Foundation_v36) {
+    (data.platform_settings as any).artistContentStudioV2Foundation_v36 = true;
+    v36Touched = true;
+  }
+  if (v36Touched) {
+    changed = true;
+    appliedSteps.push("migrate_v36_artist_content_studio_v2_foundation");
+  }
+
   return {
-    version: 35,
+    version: 36,
     appliedSteps,
     changed,
     stats,

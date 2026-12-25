@@ -30,6 +30,9 @@ import type {
 import { BrandLogoPreloader } from "../skeletons/ModuleSkeletons";
 import { AttentionBeacon } from "./AttentionBeacon";
 import { CoverArtBrainPanel } from "./CoverArtBrainPanel";
+import { ArtistContentPlannerPanel } from "./ArtistContentPlannerPanel";
+import { ArtistContentProducerPanel } from "./ArtistContentProducerPanel";
+import { ArtistMyContentLibraryPanel } from "./ArtistMyContentLibraryPanel";
 
 type StudioTemplateItem = ArtistContentStudioTemplate & {
   unlocked: boolean;
@@ -37,7 +40,7 @@ type StudioTemplateItem = ArtistContentStudioTemplate & {
   accessReason: string;
 };
 
-type StudioMode = "collections" | "saved" | "captions" | "cover-brain";
+type StudioMode = "planner" | "producer" | "library" | "collections" | "saved" | "captions" | "cover-brain";
 
 const RATIO_OPTIONS: Array<{
   id: ArtistContentStudioAspectRatio;
@@ -70,7 +73,10 @@ export function ArtistContentStudioView({
   const { artistDNA } = useWorkspace();
   const workspaceId = activeWorkspace?.id;
 
-  const [mode, setMode] = useState<StudioMode>("collections");
+  const [mode, setMode] = useState<StudioMode>("planner");
+  const [plannerActiveSlots, setPlannerActiveSlots] = useState<number>(0);
+  const [producerPendingCount, setProducerPendingCount] = useState<number>(0);
+  const [myContentCount, setMyContentCount] = useState<number>(0);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -576,6 +582,9 @@ export function ArtistContentStudioView({
         {/* Mode Switcher */}
         <div className="mt-5 pt-4 border-t border-white/[0.07] flex flex-wrap items-center gap-2">
           {[
+            { id: "planner" as const, label: "Content Planner", count: plannerActiveSlots },
+            { id: "producer" as const, label: "Requests & Drafts", count: producerPendingCount },
+            { id: "library" as const, label: "My Content", count: myContentCount },
             { id: "collections" as const, label: "Collections Library", count: templates.length },
             { id: "saved" as const, label: "Saved Creations", count: savedItems.length },
             { id: "captions" as const, label: "Caption Vault", count: captionVaultItems.length },
@@ -597,7 +606,15 @@ export function ArtistContentStudioView({
                   mode === tab.id ? "text-white/85" : "text-zinc-500"
                 }`}
               >
-                {tab.id === "cover-brain" ? "NEW" : tab.count}
+                {tab.id === "cover-brain"
+                  ? "NEW"
+                  : tab.id === "planner" && tab.count === 0
+                  ? "WEEKLY"
+                  : tab.id === "producer" && tab.count === 0
+                  ? "BRIEF"
+                  : tab.id === "library" && tab.count === 0
+                  ? "DESK"
+                  : tab.count}
               </span>
             </button>
           ))}
@@ -618,6 +635,32 @@ export function ArtistContentStudioView({
             </p>
           </div>
         </div>
+      )}
+
+      {/* ==================== MODE 0: CONTENT PLANNER (PHASE 2) ==================== */}
+      {mode === "planner" && (
+        <ArtistContentPlannerPanel
+          onNotify={onNotify}
+          onNavigateSection={onNavigateSection}
+          onActiveSlotCountChange={setPlannerActiveSlots}
+        />
+      )}
+
+      {/* ==================== MODE 0B: REQUESTS & DRAFTS (PHASE 3) ==================== */}
+      {mode === "producer" && (
+        <ArtistContentProducerPanel
+          onNotify={onNotify}
+          onPendingCountChange={setProducerPendingCount}
+        />
+      )}
+
+      {/* ==================== MODE 0C: MY CONTENT LIBRARY & SOCIAL DESK (PHASE 4) ==================== */}
+      {mode === "library" && (
+        <ArtistMyContentLibraryPanel
+          onNotify={onNotify}
+          onCountChange={setMyContentCount}
+          onGoToProducer={() => setMode("producer")}
+        />
       )}
 
       {/* ==================== MODE 1: COLLECTIONS LIBRARY ==================== */}

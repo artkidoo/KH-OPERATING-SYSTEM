@@ -1347,9 +1347,27 @@ export interface ReleaseDistributionReadinessReport {
   honestDisclosures: string[];
 }
 
+export interface CreativeIdentityRevisionEvent {
+  id: string;
+  versionId?: string;
+  versionNumber?: number;
+  event:
+    | 'created'
+    | 'submitted_internal_review'
+    | 'published'
+    | 'revision_requested'
+    | 'approved'
+    | 'superseded';
+  actorName: string;
+  actorRole: 'admin' | 'artist';
+  note?: string;
+  at: string;
+}
+
 export interface ArtistVisualIdentitySpec {
   id: string;
-  status: 'proposed' | 'approved';
+  status: 'proposed' | 'approved' | 'superseded';
+  versionNumber?: number;
   directionName: string;
   directionSummary: string;
   visualMood: string;
@@ -1370,23 +1388,36 @@ export interface ArtistVisualIdentitySpec {
   imageryRules: string[];
   compositionRules: string[];
   avoidRules: string[];
+  photographyTreatment?: string;
+  graphicElements?: string[];
+  preferredVisualFamilies?: string[];
+  genreCulturalInfluences?: string[];
+  consistencyRules?: string[];
+  referenceArtworkUrls?: string[];
   groundedSignalsUsed: string[];
   referencesInput?: string[];
   evolutionNotes?: string;
-  source: 'gemini' | 'creative_brain_deterministic';
+  source?: 'gemini' | 'creative_brain_deterministic';
   generatedAt: string;
+  createdBy?: string;
+  reviewedAt?: string;
+  reviewedBy?: string;
   publishedAt?: string;
   publishedBy?: string;
   approvedAt?: string;
   approvedBy?: string;
+  supersededAt?: string;
+  supersededByVersionId?: string;
 }
 
 export type CreativeIdentityStatus =
   | 'unassigned'
   | 'draft_internal'
+  | 'internal_review'
   | 'pending_artist_approval'
   | 'approved'
-  | 'changes_requested';
+  | 'changes_requested'
+  | 'superseded';
 
 export interface ArtistDnaCorrectionRequest {
   id: string;
@@ -1474,6 +1505,8 @@ export interface ArtistDNA {
   visualIdentity?: ArtistVisualIdentitySpec | null;
   creativeIdentityStatus?: CreativeIdentityStatus;
   proposedVisualIdentity?: ArtistVisualIdentitySpec | null;
+  creativeIdentityHistory?: ArtistVisualIdentitySpec[];
+  creativeIdentityRevisionHistory?: CreativeIdentityRevisionEvent[];
   artistIdentityFeedback?: string;
   artistIdentityRespondedAt?: string;
   likenessConsentApproved?: boolean;
@@ -8356,4 +8389,541 @@ export interface ArtistContentStudioSavedItem {
   createdAt: string;
   updatedAt: string;
 }
+
+// ============================================================================
+// ARTIST CONTENT STUDIO 2.0 — PHASE 1 FOUNDATION TYPES
+// Ongoing, non-release Artist Content Planning & Production Department.
+// Strictly isolated from Release Campaign Kits (ownership: 'content_studio').
+// ============================================================================
+
+export type ContentStudioPillarId =
+  | 'identity_story'
+  | 'catalog_discovery'
+  | 'fan_engagement'
+  | 'artist_lifestyle'
+  | 'behind_the_music'
+  | 'music_education'
+  | 'throwbacks_memories'
+  | 'community_culture'
+  | 'performance_career';
+
+export type ContentStudioProductionMethod =
+  | 'ADMIN_DESIGNED'
+  | 'AI_ASSISTED'
+  | 'SMART_TEMPLATE';
+
+export type ContentStudioItemStatus =
+  | 'idea'
+  | 'in_production'
+  | 'awaiting_artist_review'
+  | 'revision_requested'
+  | 'approved'
+  | 'ready_to_publish'
+  | 'published'
+  | 'archived';
+
+export type ContentStudioVisualFamily =
+  | 'editorial_luxury'
+  | 'cinematic_portrait'
+  | 'brutalist_typography'
+  | 'creative_collage'
+  | 'minimalist_music'
+  | 'african_music_culture';
+
+export type ContentStudioPlatform =
+  | 'instagram'
+  | 'facebook_page'
+  | 'facebook_profile'
+  | 'whatsapp_status'
+  | 'tiktok'
+  | 'x_twitter'
+  | 'youtube_community'
+  | 'other';
+
+export type ContentStudioGoal =
+  | 'stay_visible'
+  | 'introduce_myself'
+  | 'grow_engagement'
+  | 'spotlight_catalog'
+  | 'share_story'
+  | 'promote_show_or_appearance'
+  | 'build_community'
+  | 'other';
+
+export type ContentStudioRequestStatus =
+  | 'submitted'
+  | 'in_review'
+  | 'in_production'
+  | 'completed'
+  | 'archived';
+
+export type ContentStudioAssetSource =
+  | 'admin_upload'
+  | 'ai_generated'
+  | 'smart_template'
+  | 'artist_upload';
+
+export type ContentStudioApprovalDecision =
+  | 'approved'
+  | 'revision_requested'
+  | 'rejected';
+
+export type ContentStudioPublicationSource =
+  | 'artist_manual'
+  | 'verified_integration';
+
+export interface ArtistContentStructuredBrief {
+  objective: ContentStudioGoal;
+  objectiveLabel: string;
+  pillarId: ContentStudioPillarId;
+  pillarLabel: string;
+  creativeConcept: string;
+  proposedHeadline: string;
+  captionDraft: string;
+  captionAlternatives?: string[];
+  ctaText?: string;
+  hashtags?: string[];
+  visualDirection: string;
+  visualFamily: ContentStudioVisualFamily;
+  recommendedFormat: ContentStudioFormat;
+  targetAspectRatio: ArtistContentStudioAspectRatio;
+  platformSuitability: Array<{
+    platform: ContentStudioPlatform;
+    label: string;
+    suitabilityNote: string;
+  }>;
+  requiredArtistMaterials: string[];
+  missingMaterialsPrompt?: string | null;
+  recommendedProductionApproach: ContentStudioProductionMethod;
+  recommendedProductionApproachLabel: string;
+  generatedAt: string;
+}
+
+export interface ContentStudioProductionJobRecord {
+  id: string;
+  workspaceId: string;
+  ownership: 'content_studio';
+  requestId?: string;
+  contentItemId?: string;
+  productionMethod: ContentStudioProductionMethod;
+  visualFamily?: ContentStudioVisualFamily;
+  aspectRatio: ArtistContentStudioAspectRatio;
+  stage: 'queued' | 'running' | 'completed' | 'failed' | 'cancelled';
+  attempts: number;
+  generationSource: 'ai_gemini' | 'deterministic_fallback' | 'admin_upload' | 'sharp_resvg';
+  modelUsed?: string;
+  estimatedCostUsd: number;
+  resultAssetIds: string[];
+  errorCode?: string;
+  errorMessage?: string;
+  idempotencyKey?: string;
+  createdBy: string;
+  startedAt: string;
+  completedAt?: string;
+  updatedAt: string;
+}
+
+export interface ArtistContentRequestRecord {
+  id: string;
+  workspaceId: string;
+  ownership: 'content_studio';
+  createdBy: string;
+  title: string;
+  artistPrompt: string;
+  goal: ContentStudioGoal;
+  pillarId?: ContentStudioPillarId;
+  targetPlatforms: ContentStudioPlatform[];
+  preferredAspectRatios: ArtistContentStudioAspectRatio[];
+  visualFamilyPreference?: ContentStudioVisualFamily;
+  desiredPublishDate?: string;
+  toneNotes?: string;
+  status: ContentStudioRequestStatus;
+  linkedContentItemId?: string;
+  structuredBrief?: ArtistContentStructuredBrief;
+  likenessConsentGranted?: boolean;
+  approvedPhotoAssetIds?: string[];
+  artistMaterialsSummary?: string;
+  idempotencyKey?: string;
+  // Admin-only internal fields — MUST be stripped from artist-facing API responses
+  internalAdminNotes?: string;
+  internalProductionRationale?: string;
+  productionMethod?: ContentStudioProductionMethod;
+  assignedAdminUserId?: string;
+  briefGenerationSource?: 'ai_gemini' | 'deterministic_fallback';
+  briefModelUsed?: string;
+  productionJobs?: ContentStudioProductionJobRecord[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type ContentStudioFormat =
+  | 'photo_post'
+  | 'carousel'
+  | 'short_video_script'
+  | 'story_or_status'
+  | 'text_prompt'
+  | 'graphic_card';
+
+export interface ArtistContentPlanSlot {
+  id: string;
+  dayOfWeek: number; // 1 = Mon ... 7 = Sun
+  recommendedDate?: string;
+  pillarId: ContentStudioPillarId;
+  title: string;
+  conceptSummary: string;
+  targetPlatforms: ContentStudioPlatform[];
+  formatHint: ArtistContentStudioAspectRatio;
+  linkedContentItemId?: string;
+  status: 'planned' | 'requested' | 'in_production' | 'ready' | 'published' | 'skipped';
+  // Phase 2 Planner fields (all additive and optional for Phase 1 record compatibility)
+  objective?: ContentStudioGoal;
+  contentFormat?: ContentStudioFormat;
+  whyRecommended?: string;
+  groundingSignals?: string[];
+  missingContextPrompt?: string | null;
+  decision?: 'pending' | 'accepted' | 'rejected';
+  artistEditedAt?: string;
+  regenerationCount?: number;
+  linkedRequestId?: string;
+}
+
+export interface ArtistContentPlanRecord {
+  id: string;
+  workspaceId: string;
+  ownership: 'content_studio';
+  weekStartDate: string; // YYYY-MM-DD (Monday)
+  weekEndDate: string; // YYYY-MM-DD (Sunday)
+  title: string;
+  focusSummary: string;
+  status: 'draft' | 'published' | 'archived';
+  artistVisible: boolean;
+  slots: ArtistContentPlanSlot[];
+  createdBy: string;
+  publishedAt?: string;
+  publishedBy?: string;
+  // Admin-only internal fields — MUST be stripped from artist-facing API responses
+  internalAdminNotes?: string;
+  generationSource?: 'admin_curated' | 'ai_assisted' | 'deterministic_starter';
+  focusGoal?: ContentStudioGoal;
+  variantSeed?: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ArtistContentItemRecord {
+  id: string;
+  workspaceId: string;
+  ownership: 'content_studio';
+  requestId?: string;
+  planId?: string;
+  planSlotId?: string;
+  title: string;
+  conceptSummary: string;
+  pillarId: ContentStudioPillarId;
+  visualFamily?: ContentStudioVisualFamily;
+  status: ContentStudioItemStatus;
+  artistVisible: boolean;
+  targetPlatforms: ContentStudioPlatform[];
+  aspectRatios: ArtistContentStudioAspectRatio[];
+  captionDraft?: string;
+  captionAlternatives?: string[];
+  ctaText?: string;
+  hashtags?: string[];
+  scheduledPublishDate?: string;
+  legacySavedItemId?: string;
+  currentAssetIds: string[];
+  approvedAt?: string;
+  approvedBy?: string;
+  readyToPublishAt?: string;
+  publishedAt?: string;
+  createdBy: string;
+  artistDecision?: ContentStudioApprovalDecision;
+  rejectedAt?: string;
+  rejectedBy?: string;
+  rejectionReason?: string;
+  visualDirectionNote?: string;
+  missingContextNote?: string;
+  likenessConsentGranted?: boolean;
+  // Admin-only internal fields — MUST be stripped from artist-facing API responses
+  productionMethod?: ContentStudioProductionMethod;
+  internalAdminNotes?: string;
+  internalProductionRationale?: string;
+  estimatedCostUsd?: number;
+  assignedAdminUserId?: string;
+  generationSource?: 'ai_gemini' | 'deterministic_fallback' | 'admin_upload' | 'sharp_resvg';
+  productionJobs?: ContentStudioProductionJobRecord[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ArtistContentAssetRecord {
+  id: string;
+  workspaceId: string;
+  ownership: 'content_studio';
+  contentItemId: string;
+  version: number;
+  source: ContentStudioAssetSource;
+  aspectRatio: ArtistContentStudioAspectRatio;
+  mimeType: string;
+  width?: number;
+  height?: number;
+  sizeBytes?: number;
+  sha256?: string;
+  storageKey: string;
+  objectKey?: string;
+  storageDriver: 'local' | 'r2';
+  templateKey?: string;
+  artistVisible: boolean;
+  uploadedBy: string;
+  // Admin-only internal fields — MUST be stripped from artist-facing API responses
+  internalAdminNotes?: string;
+  providerId?: string;
+  modelUsed?: string;
+  createdAt: string;
+}
+
+export interface ArtistContentRevisionRecord {
+  id: string;
+  workspaceId: string;
+  ownership: 'content_studio';
+  contentItemId: string;
+  requestedBy: string;
+  requestedByRole: 'artist' | 'admin';
+  message: string;
+  status: 'open' | 'addressed' | 'dismissed';
+  addressedAt?: string;
+  addressedBy?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ArtistContentApprovalRecord {
+  id: string;
+  workspaceId: string;
+  ownership: 'content_studio';
+  contentItemId: string;
+  decision: ContentStudioApprovalDecision;
+  note?: string;
+  decidedBy: string;
+  decidedAt: string;
+}
+
+export interface ArtistContentPublicationRecord {
+  id: string;
+  workspaceId: string;
+  ownership: 'content_studio';
+  contentItemId: string;
+  platform: ContentStudioPlatform;
+  source: ContentStudioPublicationSource;
+  assetId?: string;
+  aspectRatio?: ArtistContentStudioAspectRatio;
+  postUrl?: string;
+  notes?: string;
+  publishedAt: string;
+  recordedBy: string;
+  createdAt: string;
+}
+
+export interface ArtistContentGenerationUsageRecord {
+  id: string;
+  workspaceId: string;
+  ownership: 'content_studio';
+  userId: string;
+  requestId?: string;
+  contentItemId?: string;
+  planId?: string;
+  kind: 'plan_generation' | 'brief_generation' | 'copy_generation' | 'image_generation' | 'template_render' | 'failure';
+  providerId: string;
+  model?: string;
+  inputTokens?: number;
+  outputTokens?: number;
+  estimatedCostUsd: number;
+  errorCode?: string;
+  errorMessage?: string;
+  createdAt: string;
+}
+
+// Artist-safe DTOs (internal Admin notes, rationale, cost & production method excluded)
+export type ArtistContentRequestPublicDTO = Omit<
+  ArtistContentRequestRecord,
+  | 'internalAdminNotes'
+  | 'internalProductionRationale'
+  | 'productionMethod'
+  | 'assignedAdminUserId'
+  | 'briefGenerationSource'
+  | 'briefModelUsed'
+  | 'productionJobs'
+>;
+
+export type ArtistContentPlanPublicDTO = Omit<
+  ArtistContentPlanRecord,
+  'internalAdminNotes' | 'generationSource'
+>;
+
+export type ArtistContentItemPublicDTO = Omit<
+  ArtistContentItemRecord,
+  | 'productionMethod'
+  | 'internalAdminNotes'
+  | 'internalProductionRationale'
+  | 'estimatedCostUsd'
+  | 'assignedAdminUserId'
+  | 'generationSource'
+  | 'productionJobs'
+>;
+
+export type ArtistContentAssetPublicDTO = Omit<
+  ArtistContentAssetRecord,
+  'internalAdminNotes' | 'providerId' | 'modelUsed' | 'storageKey' | 'objectKey' | 'storageDriver'
+> & {
+  fileUrl?: string;
+};
+
+export interface ContentStudioPillarMeta {
+  id: ContentStudioPillarId;
+  label: string;
+  shortLabel: string;
+  description: string;
+  audienceValue: string;
+  exampleAngles: string[];
+  order: number;
+}
+
+export interface ContentStudioVisualFamilyMeta {
+  id: ContentStudioVisualFamily;
+  label: string;
+  description: string;
+  bestFor: string;
+}
+
+export interface ContentStudioPlatformMeta {
+  id: ContentStudioPlatform;
+  label: string;
+  recommendedRatios: ArtistContentStudioAspectRatio[];
+  autoPublishSupported: false;
+  liveAnalyticsSupported: false;
+}
+
+export interface ContentStudioPlatformPackage {
+  platform: ContentStudioPlatform;
+  label: string;
+  formatCategory: 'feed' | 'story_status' | 'short_video' | 'community' | 'microblog';
+  preferredRatios: ArtistContentStudioAspectRatio[];
+  availableRatios: ArtistContentStudioAspectRatio[];
+  hasIdealFormat: boolean;
+  recommendedAssetId: string | null;
+  recommendedAspectRatio: ArtistContentStudioAspectRatio | null;
+  missingFormatNotice: string | null;
+  formatGuidance: string;
+  preparedCaption: string;
+  preparedCta: string;
+  preparedHashtags: string[];
+  fullPostText: string;
+  characterCount: number;
+  maxCaptionChars: number;
+  withinLimit: boolean;
+  adaptationSummary: string;
+  manualPublishingSteps: string[];
+}
+
+export interface ContentStudioEnrichedContentItemDTO extends ArtistContentItemPublicDTO {
+  sourceRequest: ArtistContentRequestPublicDTO | null;
+  creativeBrief: ArtistContentStructuredBrief | null;
+  objective: ContentStudioGoal;
+  objectiveLabel: string;
+  pillarLabel: string;
+  visualFamilyLabel: string | null;
+  availableRatios: ArtistContentStudioAspectRatio[];
+  assets: ArtistContentAssetPublicDTO[];
+  revisions: ArtistContentRevisionRecord[];
+  approvals: ArtistContentApprovalRecord[];
+  publications: ArtistContentPublicationRecord[];
+  platformPackages: Partial<Record<ContentStudioPlatform, ContentStudioPlatformPackage>>;
+}
+
+export interface ContentStudioWorkflowInsights {
+  totalContentProduced: number;
+  approvedCount: number;
+  publishedCount: number;
+  totalPublicationsCount: number;
+  outstandingApprovalsCount: number;
+  revisionRequestedCount: number;
+  unpublishedApprovedCount: number;
+  upcomingContentCount: number;
+  inPipelineHiddenCount: number;
+  ideasCount: number;
+  archivedCount: number;
+  weeklyPostingConsistency: {
+    activeWeeksLast4: number;
+    publishedThisWeek: number;
+    publishedLastWeek: number;
+    postsLast30Days: number;
+    streakWeeks: number;
+    recentWeeks: Array<{
+      weekStart: string;
+      publishedCount: number;
+      scheduledCount: number;
+    }>;
+  };
+  pillarDistribution: Array<{
+    pillarId: ContentStudioPillarId;
+    label: string;
+    shortLabel: string;
+    producedCount: number;
+    publishedCount: number;
+    sharePercent: number;
+  }>;
+  platformDistribution: Array<{
+    platform: ContentStudioPlatform;
+    label: string;
+    publishedCount: number;
+  }>;
+  upcomingItems: Array<{
+    id: string;
+    title: string;
+    status: ContentStudioItemStatus;
+    pillarLabel: string;
+    scheduledPublishDate?: string;
+    targetPlatforms: ContentStudioPlatform[];
+  }>;
+  dataTruthGuarantee: {
+    internalWorkflowMetricsOnly: true;
+    externalEngagementAvailable: false;
+    connectedAccountsCount: number;
+    note: string;
+  };
+}
+
+export interface ContentStudioSocialConnectorReadiness {
+  manualPublishingPermanent: true;
+  autoPublishAvailable: false;
+  connectedAccounts: Array<{
+    id: string;
+    platform: ContentStudioPlatform;
+    provider: string;
+    accountLabel: string;
+    status: 'connected' | 'expired' | 'revoked';
+    connectedAt: string;
+  }>;
+  connectors: Array<{
+    platform: ContentStudioPlatform;
+    label: string;
+    providerId: string;
+    connectionStatus: 'not_connected';
+    autoPublishSupported: false;
+    manualPublishingSupported: true;
+    requiresOfficialOAuth: true;
+    tokenStoragePolicy: 'encrypted_at_rest_aes_256_gcm';
+    supportsTokenRefresh: boolean;
+    supportsRevocation: true;
+    requiredScopes: string[];
+    mediaValidationRules: {
+      acceptedRatios: ArtistContentStudioAspectRatio[];
+      acceptedMimeTypes: string[];
+      maxFileBytes: number;
+      maxCaptionChars: number;
+    };
+  }>;
+}
+
+
 

@@ -79,12 +79,12 @@ describe("KH / MARKETING — Phase 1 Acceptance Suite", () => {
 
   it("runs migration v32-v35 idempotently and supports starter seeding without duplicating rows", () => {
     const res1 = runDomainMigrations((db as any).data);
-    assert.equal(res1.version, 35);
+    assert.ok(res1.version >= 35, `Expected migration version >= 35, got ${res1.version}`);
     const countAfterFirst = db.getMarketingContentItems().length;
     assert.ok(countAfterFirst >= 27);
 
     const res2 = runDomainMigrations((db as any).data);
-    assert.equal(res2.version, 35);
+    assert.equal(res2.version, res1.version);
     assert.equal(db.getMarketingContentItems().length, countAfterFirst);
   });
 

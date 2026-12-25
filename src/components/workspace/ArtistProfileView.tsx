@@ -28,6 +28,7 @@ import {
   MessageSquare,
   XCircle,
   AlertCircle,
+  History,
 } from "lucide-react";
 import {
   ArtistDNA,
@@ -35,6 +36,7 @@ import {
   ArtistPressMention,
   ArtistVisualIdentitySpec,
   Asset,
+  CreativeIdentityRevisionEvent,
   CreativeIdentityStatus,
 } from "../../types";
 import { GenreSelector } from "./GenreSelector";
@@ -86,36 +88,66 @@ const IDENTITY_STATUS_META: Record<
   { label: string; badgeClass: string; helper: string }
 > = {
   unassigned: {
-    label: "Awaiting Studio Direction",
+    label: "Not Started",
     badgeClass: "border-white/15 bg-white/[0.04] text-[var(--bento-muted)]",
     helper:
-      "KeedoHub's creative team uses your Artist DNA, music releases, and profile photograph to craft a tailored Creative Identity proposal for your review.",
+      "KeedoHub's Creative Department uses your Artist DNA, music releases, and approved photography to develop a tailored Creative Identity for your review.",
   },
   draft_internal: {
-    label: "In Studio Crafting",
+    label: "In Development",
     badgeClass: "border-white/15 bg-white/[0.04] text-[var(--bento-muted)]",
     helper:
-      "KeedoHub's creative team uses your Artist DNA, music releases, and profile photograph to craft a tailored Creative Identity proposal for your review.",
+      "KeedoHub's Creative Department is developing your Creative Identity direction. You will be asked to review and approve it before it becomes active.",
+  },
+  internal_review: {
+    label: "In Development",
+    badgeClass: "border-white/15 bg-white/[0.04] text-[var(--bento-muted)]",
+    helper:
+      "KeedoHub's Creative Department is finalizing your Creative Identity proposal. You will be notified when it is ready for your approval.",
   },
   pending_artist_approval: {
-    label: "Proposal Ready for Your Review",
+    label: "Awaiting Artist Approval",
     badgeClass: "border-amber-500/40 bg-amber-500/10 text-amber-300",
     helper:
-      "KeedoHub Studio published a Creative Identity proposal. Review the palette, typography, and visual direction below and approve or request changes.",
+      "KeedoHub Studio published a Creative Identity proposal. Review the visual direction below and approve it or request revisions.",
   },
   changes_requested: {
-    label: "Revisions Requested",
+    label: "Revision Requested",
     badgeClass: "border-sky-500/40 bg-sky-500/10 text-sky-300",
     helper:
-      "Your feedback has been sent to KeedoHub Studio. Your active approved identity (if any) remains unchanged.",
+      "Your revision feedback has been sent to KeedoHub's Creative Department. Your active approved identity (if any) stays in place until you approve an update.",
   },
   approved: {
-    label: "Approved & Active",
+    label: "Approved",
     badgeClass: "border-emerald-500/40 bg-emerald-500/10 text-emerald-300",
     helper:
-      "Your approved Creative Identity guides Cover Art Studio, Campaign Kits, Promo Packs, and EPK design across your workspace.",
+      "Your approved Creative Identity guides creative production across your workspace as a flexible creative reference.",
+  },
+  superseded: {
+    label: "Superseded",
+    badgeClass: "border-white/15 bg-white/[0.04] text-[var(--bento-subtle)]",
+    helper: "This archived version remains preserved for historical release campaigns.",
   },
 };
+
+function isSafeReferencePreviewUrl(raw?: string): boolean {
+  const value = String(raw || "").trim();
+  if (!value) return false;
+  if (/^\/uploads\/[a-zA-Z0-9._\-\/]+$/.test(value) && !value.includes("..")) return true;
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === "https:" || parsed.protocol === "http:";
+  } catch {
+    return false;
+  }
+}
+
+function formatIdentityDate(iso?: string): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+}
 
 export function ArtistProfileView({
   onNotify,
@@ -211,6 +243,11 @@ export function ArtistProfileView({
   const [respondingIdentity, setRespondingIdentity] = useState(false);
   const [identityFeedbackDraft, setIdentityFeedbackDraft] = useState("");
   const [showRevisionInput, setShowRevisionInput] = useState(false);
+  const [identityHistory, setIdentityHistory] = useState<ArtistVisualIdentitySpec[]>([]);
+  const [identityRevisionEvents, setIdentityRevisionEvents] = useState<
+    CreativeIdentityRevisionEvent[]
+  >([]);
+  const [showIdentityHistory, setShowIdentityHistory] = useState(false);
 
   const [correctionRequests, setCorrectionRequests] = useState<ArtistDnaCorrectionRequest[]>([]);
   const [correctionField, setCorrectionField] = useState("stageName");
@@ -296,6 +333,14 @@ export function ArtistProfileView({
       );
       setApprovedVisualIdentity(dna.visualIdentity || null);
       setProposedVisualIdentity(dna.proposedVisualIdentity || null);
+      setIdentityHistory(
+        Array.isArray(dna.creativeIdentityHistory) ? dna.creativeIdentityHistory : []
+      );
+      setIdentityRevisionEvents(
+        Array.isArray(dna.creativeIdentityRevisionHistory)
+          ? dna.creativeIdentityRevisionHistory
+          : []
+      );
       setArtistIdentityFeedback(dna.artistIdentityFeedback || "");
       setLikenessConsentApproved(Boolean(dna.likenessConsentApproved));
       setCorrectionRequests(Array.isArray(dna.factualCorrectionRequests) ? dna.factualCorrectionRequests : []);
@@ -656,10 +701,11 @@ export function ArtistProfileView({
   const activeDisplayIdentity = proposedVisualIdentity || approvedVisualIdentity;
   const statusMeta = IDENTITY_STATUS_META[creativeIdentityStatus] || IDENTITY_STATUS_META.unassigned;
   const hasPendingProposal = Boolean(
-    proposedVisualIdentity &&
-      (creativeIdentityStatus === "pending_artist_approval" ||
-        proposedVisualIdentity.id !== approvedVisualIdentity?.id)
+    proposedVisualIdentity && creativeIdentityStatus === "pending_artist_approval"
   );
+  const safeReferenceUrls = Array.isArray(activeDisplayIdentity?.referenceArtworkUrls)
+    ? activeDisplayIdentity!.referenceArtworkUrls!.filter((u) => isSafeReferencePreviewUrl(u))
+    : [];
 
   return (
     <div className="workspace-page space-y-6 max-w-5xl mx-auto">
@@ -1604,12 +1650,24 @@ export function ArtistProfileView({
             </div>
           </div>
 
-          <span
-            className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1 text-[11px] font-bold shrink-0 ${statusMeta.badgeClass}`}
-          >
-            <ShieldCheck className="w-3.5 h-3.5" />
-            <span>{statusMeta.label}</span>
-          </span>
+          <div className="flex items-center gap-2 shrink-0">
+            {(identityHistory.length > 0 || identityRevisionEvents.length > 0) && (
+              <button
+                type="button"
+                onClick={() => setShowIdentityHistory((v) => !v)}
+                className="inline-flex items-center gap-1.5 border border-[var(--bento-border)] px-2.5 py-1 text-[11px] font-semibold text-[var(--bento-text)] hover:border-[var(--accent-border)] cursor-pointer"
+              >
+                <History className="w-3.5 h-3.5 text-[var(--bento-muted)]" />
+                <span>History</span>
+              </button>
+            )}
+            <span
+              className={`inline-flex items-center gap-1.5 border px-3 py-1 text-[11px] font-bold shrink-0 ${statusMeta.badgeClass}`}
+            >
+              <ShieldCheck className="w-3.5 h-3.5" />
+              <span>{statusMeta.label}</span>
+            </span>
+          </div>
         </div>
 
         {/* Likeness Consent Control */}
@@ -1642,6 +1700,17 @@ export function ArtistProfileView({
           </div>
         )}
 
+        {/* Active Identity Preservation Banner when reviewing a newer proposal */}
+        {hasPendingProposal && approvedVisualIdentity && (
+          <div className="border-l-2 border-emerald-500/70 bg-emerald-500/[0.04] px-3.5 py-2.5 text-xs text-[var(--bento-text)]">
+            Currently active:{" "}
+            <strong className="tabular-nums">
+              {approvedVisualIdentity.directionName} (v{approvedVisualIdentity.versionNumber || 1})
+            </strong>
+            . It remains active across your workspace until you approve this new proposal.
+          </div>
+        )}
+
         {!activeDisplayIdentity ? (
           <div className="rounded-2xl border border-dashed border-[var(--bento-border)] bg-[var(--bento-bg)] p-6 text-center space-y-2">
             <Sparkles className="w-6 h-6 mx-auto text-[var(--accent-pill-text)] opacity-80" />
@@ -1649,19 +1718,26 @@ export function ArtistProfileView({
               No Creative Identity proposal published yet
             </p>
             <p className="text-xs text-[var(--bento-muted)] max-w-lg mx-auto">
-              Complete the 5 required Artist DNA essentials above so KeedoHub Studio can craft and publish a Creative Identity proposal for your approval.
+              Complete the 5 required Artist DNA essentials above so KeedoHub&apos;s Creative Department can develop and publish a Creative Identity proposal for your approval.
             </p>
           </div>
         ) : (
           <div className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-4 sm:p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--bento-border)] pb-3">
               <div>
-                <div className="font-mono text-[10px] uppercase tracking-wider text-[var(--accent-pill-text)] font-bold">
-                  {hasPendingProposal ? "Studio Proposal Pending Approval" : "Approved Active Identity"}
+                <div className="font-mono text-[10px] uppercase tracking-wider text-[var(--accent-pill-text)] font-bold tabular-nums">
+                  {hasPendingProposal
+                    ? `Studio Proposal Pending Approval · v${activeDisplayIdentity.versionNumber || 1}`
+                    : `Approved Active Identity · v${activeDisplayIdentity.versionNumber || 1}`}
                 </div>
                 <h3 className="font-['Space_Grotesk'] text-lg font-bold text-[var(--bento-text)]">
                   {activeDisplayIdentity.directionName}
                 </h3>
+                {activeDisplayIdentity.approvedAt && !hasPendingProposal && (
+                  <p className="text-[11px] text-[var(--bento-subtle)]">
+                    Approved {formatIdentityDate(activeDisplayIdentity.approvedAt)}
+                  </p>
+                )}
               </div>
 
               {hasPendingProposal && (
@@ -1788,6 +1864,262 @@ export function ArtistProfileView({
                 </p>
               </div>
             </div>
+
+            {/* Artist-Safe Extended Guidelines */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 border-t border-[var(--bento-border)] pt-4 text-xs">
+              <div className="space-y-3">
+                {activeDisplayIdentity.photographyTreatment && (
+                  <div>
+                    <span className="block font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--bento-subtle)] mb-1">
+                      Photography &amp; Portrait Treatment
+                    </span>
+                    <p className="text-[var(--bento-text)] leading-relaxed">
+                      {activeDisplayIdentity.photographyTreatment}
+                    </p>
+                  </div>
+                )}
+
+                {Array.isArray(activeDisplayIdentity.imageryRules) &&
+                  activeDisplayIdentity.imageryRules.length > 0 && (
+                    <div>
+                      <span className="block font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--bento-subtle)] mb-1">
+                        Imagery Guidance
+                      </span>
+                      <ul className="space-y-1 text-[var(--bento-muted)]">
+                        {activeDisplayIdentity.imageryRules.map((rule, i) => (
+                          <li key={i}>— {rule}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
+                {Array.isArray(activeDisplayIdentity.compositionRules) &&
+                  activeDisplayIdentity.compositionRules.length > 0 && (
+                    <div>
+                      <span className="block font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--bento-subtle)] mb-1">
+                        Composition &amp; Layout Principles
+                      </span>
+                      <ul className="space-y-1 text-[var(--bento-muted)]">
+                        {activeDisplayIdentity.compositionRules.map((rule, i) => (
+                          <li key={i}>— {rule}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
+                {Array.isArray(activeDisplayIdentity.graphicElements) &&
+                  activeDisplayIdentity.graphicElements.length > 0 && (
+                    <div>
+                      <span className="block font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--bento-subtle)] mb-1">
+                        Graphic Elements &amp; Visual Language
+                      </span>
+                      <p className="text-[var(--bento-muted)]">
+                        {activeDisplayIdentity.graphicElements.join(" · ")}
+                      </p>
+                    </div>
+                  )}
+              </div>
+
+              <div className="space-y-3">
+                {Array.isArray(activeDisplayIdentity.preferredVisualFamilies) &&
+                  activeDisplayIdentity.preferredVisualFamilies.length > 0 && (
+                    <div>
+                      <span className="block font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--bento-subtle)] mb-1">
+                        Preferred Visual Families
+                      </span>
+                      <p className="text-[var(--bento-text)]">
+                        {activeDisplayIdentity.preferredVisualFamilies.join(" · ")}
+                      </p>
+                    </div>
+                  )}
+
+                {Array.isArray(activeDisplayIdentity.genreCulturalInfluences) &&
+                  activeDisplayIdentity.genreCulturalInfluences.length > 0 && (
+                    <div>
+                      <span className="block font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--bento-subtle)] mb-1">
+                        Genre &amp; Cultural Influences
+                      </span>
+                      <p className="text-[var(--bento-muted)]">
+                        {activeDisplayIdentity.genreCulturalInfluences.join(" · ")}
+                      </p>
+                    </div>
+                  )}
+
+                {Array.isArray(activeDisplayIdentity.consistencyRules) &&
+                  activeDisplayIdentity.consistencyRules.length > 0 && (
+                    <div>
+                      <span className="block font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--bento-subtle)] mb-1">
+                        Visual Consistency Guide
+                      </span>
+                      <ul className="space-y-1 text-[var(--bento-muted)]">
+                        {activeDisplayIdentity.consistencyRules.map((rule, i) => (
+                          <li key={i}>— {rule}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
+                {Array.isArray(activeDisplayIdentity.avoidRules) &&
+                  activeDisplayIdentity.avoidRules.length > 0 && (
+                    <div>
+                      <span className="block font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--bento-subtle)] mb-1">
+                        Styles to Avoid
+                      </span>
+                      <ul className="space-y-1 text-[var(--bento-muted)]">
+                        {activeDisplayIdentity.avoidRules.map((rule, i) => (
+                          <li key={i}>— {rule}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+              </div>
+            </div>
+
+            {/* Safe Example Application Preview */}
+            <div className="border-t border-[var(--bento-border)] pt-4 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--bento-subtle)]">
+                  Example Application
+                </span>
+                <span className="text-[10px] text-[var(--bento-subtle)]">
+                  Reference preview — final releases remain uniquely art-directed
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div
+                  className="p-5 flex flex-col justify-between min-h-[124px] border border-white/10"
+                  style={{
+                    backgroundColor: activeDisplayIdentity.colorPalette.canvas,
+                    color: activeDisplayIdentity.colorPalette.ink,
+                  }}
+                >
+                  <div
+                    className="text-[10px] uppercase tracking-[0.18em] font-semibold"
+                    style={{ color: activeDisplayIdentity.colorPalette.accent }}
+                  >
+                    {genre || "New Release"}
+                  </div>
+                  <div className="space-y-1">
+                    <div
+                      className="text-lg font-bold tracking-tight leading-tight"
+                      style={{ fontFamily: activeDisplayIdentity.typographyDirection.headingFont }}
+                    >
+                      {stageName || artistName || "Artist Title"}
+                    </div>
+                    <div
+                      className="text-[11px] opacity-80"
+                      style={{ fontFamily: activeDisplayIdentity.typographyDirection.bodyFont }}
+                    >
+                      {activeDisplayIdentity.visualMood}
+                    </div>
+                  </div>
+                </div>
+                <div
+                  className="p-5 flex flex-col justify-between min-h-[124px] border border-white/10"
+                  style={{
+                    backgroundColor: activeDisplayIdentity.colorPalette.primary,
+                    color: activeDisplayIdentity.colorPalette.canvas,
+                  }}
+                >
+                  <div className="flex items-center justify-between text-[10px] uppercase tracking-[0.14em] opacity-85">
+                    <span>Editorial Post</span>
+                    <span
+                      className="w-4 h-1 inline-block"
+                      style={{ backgroundColor: activeDisplayIdentity.colorPalette.accent }}
+                    />
+                  </div>
+                  <div
+                    className="text-sm font-semibold leading-snug"
+                    style={{ fontFamily: activeDisplayIdentity.typographyDirection.bodyFont }}
+                  >
+                    {activeDisplayIdentity.directionName}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Safe Reference Artwork Previews */}
+            {safeReferenceUrls.length > 0 && (
+              <div className="border-t border-[var(--bento-border)] pt-4 space-y-2">
+                <span className="block font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--bento-subtle)]">
+                  Reference Artwork &amp; Imagery
+                </span>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                  {safeReferenceUrls.slice(0, 4).map((url, idx) => (
+                    <a
+                      key={`${url}-${idx}`}
+                      href={url}
+                      target="_blank"
+                      rel="noreferrer noopener"
+                      className="block border border-[var(--bento-border)] bg-[var(--bento-card)] overflow-hidden hover:border-[var(--accent-border)]"
+                    >
+                      <img
+                        src={url}
+                        alt={`Creative reference ${idx + 1}`}
+                        className="w-full h-24 object-cover"
+                        loading="lazy"
+                      />
+                    </a>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Approved Version & Revision History Drawer */}
+        {showIdentityHistory && (identityHistory.length > 0 || identityRevisionEvents.length > 0) && (
+          <div className="border-t border-[var(--bento-border)] pt-4 space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--bento-subtle)]">
+                Approved Version History
+              </span>
+              <span className="text-[10px] text-[var(--bento-subtle)]">
+                Prior releases retain their original approved version
+              </span>
+            </div>
+
+            {identityHistory.length > 0 && (
+              <div className="divide-y divide-[var(--bento-border)] border border-[var(--bento-border)] bg-[var(--bento-bg)]">
+                {identityHistory.map((ver) => (
+                  <div
+                    key={ver.id}
+                    className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"
+                  >
+                    <div>
+                      <span className="font-semibold text-[var(--bento-text)] tabular-nums">
+                        v{ver.versionNumber || 1} — {ver.directionName}
+                      </span>
+                      <span className="ml-2 text-[11px] text-[var(--bento-muted)]">
+                        {ver.approvedAt ? `Approved ${formatIdentityDate(ver.approvedAt)}` : ""}
+                        {ver.supersededAt ? ` · Superseded ${formatIdentityDate(ver.supersededAt)}` : ""}
+                      </span>
+                    </div>
+                    <span className="font-mono text-[10px] text-[var(--bento-subtle)]">
+                      Superseded
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {identityRevisionEvents.length > 0 && (
+              <div className="space-y-1">
+                {identityRevisionEvents.slice(0, 8).map((ev) => (
+                  <div
+                    key={ev.id}
+                    className="flex flex-wrap items-center justify-between gap-2 py-1 border-b border-[var(--bento-border)]/40 text-[11px]"
+                  >
+                    <span className="text-[var(--bento-muted)]">
+                      {ev.note || ev.event.replace(/_/g, " ")}
+                    </span>
+                    <span className="font-mono text-[10px] text-[var(--bento-subtle)]">
+                      {formatIdentityDate(ev.at)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         )}
       </section>
