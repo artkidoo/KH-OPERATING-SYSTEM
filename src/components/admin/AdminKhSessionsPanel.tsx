@@ -23,6 +23,9 @@ export const AdminKhSessionsPanel: React.FC<AdminKhSessionsPanelProps> = ({ curr
   const [characters, setCharacters] = useState<KhSessionCharacterRecord[]>([]);
   const [stages, setStages] = useState<Array<{ id: string; label: string }>>([]);
   const [capabilities, setCapabilities] = useState<KhSessionCapabilityReport | null>(null);
+  const [workspaces, setWorkspaces] = useState<
+    Array<{ id: string; name: string; artistName?: string; releases: Array<{ id: string; title: string }> }>
+  >([]);
 
   // Create Episode form
   const [wsId, setWsId] = useState("");
@@ -72,6 +75,22 @@ export const AdminKhSessionsPanel: React.FC<AdminKhSessionsPanelProps> = ({ curr
 
   useEffect(() => {
     void loadOverview();
+    api.admin
+      .getWorkspaces()
+      .then((res: any) => {
+        const list = (res?.workspaces || res?.items || []) as any[];
+        setWorkspaces(
+          list.map((w) => ({
+            id: w.id,
+            name: w.name || w.artistName || w.id,
+            artistName: w.artistName || w.name || "",
+            releases: Array.isArray(w.releases)
+              ? w.releases.map((r: any) => ({ id: r.id, title: r.title || r.id }))
+              : [],
+          }))
+        );
+      })
+      .catch(() => {});
   }, []);
 
   const handleSaveHost = async (approve: boolean) => {
@@ -384,13 +403,27 @@ export const AdminKhSessionsPanel: React.FC<AdminKhSessionsPanelProps> = ({ curr
                   <span>Invite Artist / Create Episode</span>
                 </div>
                 <form onSubmit={handleCreateEpisode} className="space-y-3">
-                  <input
-                    value={wsId}
-                    onChange={(e) => setWsId(e.target.value)}
-                    placeholder="Artist Workspace ID"
-                    required
-                    className="w-full rounded-lg border border-theme-main bg-theme-elevated px-3 py-2 text-xs text-theme-main"
-                  />
+                  <div>
+                    <label className="block text-[11px] font-semibold text-theme-muted mb-1">
+                      Artist Workspace
+                    </label>
+                    <select
+                      value={wsId}
+                      onChange={(e) => {
+                        setWsId(e.target.value);
+                        setEpReleaseId("");
+                      }}
+                      required
+                      className="w-full rounded-lg border border-theme-main bg-theme-elevated px-3 py-2 text-xs text-theme-main"
+                    >
+                      <option value="">Select artist workspace...</option>
+                      {workspaces.map((w) => (
+                        <option key={w.id} value={w.id}>
+                          {w.artistName || w.name} ({w.releases.length} rel)
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                   <div className="grid grid-cols-3 gap-2">
                     <input
                       value={epTitle}
@@ -407,12 +440,24 @@ export const AdminKhSessionsPanel: React.FC<AdminKhSessionsPanelProps> = ({ curr
                       className="rounded-lg border border-theme-main bg-theme-elevated px-3 py-2 text-xs text-theme-main"
                     />
                   </div>
-                  <input
-                    value={epReleaseId}
-                    onChange={(e) => setEpReleaseId(e.target.value)}
-                    placeholder="Associated Release ID (optional)"
-                    className="w-full rounded-lg border border-theme-main bg-theme-elevated px-3 py-2 text-xs text-theme-main"
-                  />
+                  <div>
+                    <label className="block text-[11px] font-semibold text-theme-muted mb-1">
+                      Associated Release (Optional)
+                    </label>
+                    <select
+                      value={epReleaseId}
+                      onChange={(e) => setEpReleaseId(e.target.value)}
+                      disabled={!wsId}
+                      className="w-full rounded-lg border border-theme-main bg-theme-elevated px-3 py-2 text-xs text-theme-main disabled:opacity-50"
+                    >
+                      <option value="">No linked release</option>
+                      {(workspaces.find((w) => w.id === wsId)?.releases || []).map((r) => (
+                        <option key={r.id} value={r.id}>
+                          {r.title}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                   <textarea
                     value={epDesc}
                     onChange={(e) => setEpDesc(e.target.value)}

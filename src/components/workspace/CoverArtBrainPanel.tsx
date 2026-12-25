@@ -14,6 +14,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { api } from "../../services/api";
+import { useWorkspace } from "../../context/WorkspaceContext";
 
 type IntelligenceOverview = Awaited<ReturnType<typeof api.creativeIntelligence.getOverview>>;
 type IntelligenceJob = IntelligenceOverview["recentJobs"][number];
@@ -54,9 +55,12 @@ export function CoverArtBrainPanel({
   const [moodOrTheme, setMoodOrTheme] = useState<string>("");
   const [directionId, setDirectionId] = useState<string>("");
 
+  const { artistDNA } = useWorkspace();
+  const savedDnaLikenessConsent = Boolean(artistDNA?.likenessConsentApproved);
   const [referenceDataUrl, setReferenceDataUrl] = useState<string | null>(null);
   const [referenceFileName, setReferenceFileName] = useState<string>("");
   const [useLikenessReference, setUseLikenessReference] = useState(false);
+  // Never silently pre-approve likeness consent from general Artist DNA settings for a new cover art upload
   const [likenessConsentGranted, setLikenessConsentGranted] = useState(false);
 
   const [submittingRequest, setSubmittingRequest] = useState(false);
@@ -160,6 +164,8 @@ export function CoverArtBrainPanel({
       if (typeof reader.result === "string") {
         setReferenceDataUrl(reader.result);
         setReferenceFileName(file.name);
+        // Require fresh explicit confirmation per uploaded reference file
+        setLikenessConsentGranted(false);
       }
     };
     reader.readAsDataURL(file);
@@ -445,17 +451,24 @@ export function CoverArtBrainPanel({
                 <span>This reference depicts the artist&apos;s personal likeness</span>
               </label>
               {useLikenessReference && (
-                <label className="flex items-center gap-2 cursor-pointer text-amber-200">
-                  <input
-                    type="checkbox"
-                    checked={likenessConsentGranted}
-                    onChange={(e) => setLikenessConsentGranted(e.target.checked)}
-                    className="accent-[#FF1E1E]"
-                  />
-                  <span>
-                    I grant explicit consent for KeedoHub Studio to reference this likeness in cover art production
-                  </span>
-                </label>
+                <div className="space-y-1">
+                  {savedDnaLikenessConsent && !likenessConsentGranted && (
+                    <p className="text-[10px] text-zinc-400">
+                      General likeness consent is on file in your Artist DNA, but uploading a personal photograph for cover art requires fresh explicit confirmation below.
+                    </p>
+                  )}
+                  <label className="flex items-center gap-2 cursor-pointer text-amber-200">
+                    <input
+                      type="checkbox"
+                      checked={likenessConsentGranted}
+                      onChange={(e) => setLikenessConsentGranted(e.target.checked)}
+                      className="accent-[#FF1E1E]"
+                    />
+                    <span>
+                      I grant explicit consent for KeedoHub Studio to reference this specific photograph in this cover art brief
+                    </span>
+                  </label>
+                </div>
               )}
             </div>
           )}

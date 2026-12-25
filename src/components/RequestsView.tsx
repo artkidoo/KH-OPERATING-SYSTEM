@@ -32,11 +32,11 @@ import { RequestListSkeleton } from "./skeletons/ModuleSkeletons";
 import { customerLabelFor, revisionLimitForPlan } from "../domain/productionWorkflow";
 
 const REQUEST_TYPES = [
-  { id: "single_artwork", label: "Single Artwork", icon: Palette, desc: "3000×3000 master cover & social cuts" },
-  { id: "full_release_package", label: "Full Release Package", icon: Layers, desc: "Artwork + 25 social, DSP & motion assets" },
+  { id: "single_artwork", label: "Single Artwork Brief", icon: Palette, desc: "3000×3000 cover direction produced by KeedoHub Studio" },
+  { id: "full_release_package", label: "Full Release Package", icon: Layers, desc: "Artwork + social, DSP & motion campaign assets" },
   { id: "social_content", label: "Social Release Content", icon: FolderKanban, desc: "Reels, teaser cards & launch graphics" },
   { id: "lyric_promo", label: "Lyric & Track Promo", icon: FileAudio, desc: "Lyric spotlight graphics & track visuals" },
-  { id: "brand_identity", label: "Artist Identity System", icon: Sparkles, desc: "Wordmark, visual system, palette & type" },
+  { id: "brand_identity", label: "Creative Identity Request", icon: Sparkles, desc: "Visual direction, palette & typography developed by Studio" },
   { id: "motion_visualizer", label: "Motion Visualizer", icon: Film, desc: "9:16 vertical loops & motion graphics" },
   { id: "press_epk", label: "Press / EPK Materials", icon: Newspaper, desc: "Electronic Press Kit & one-sheet PDF" },
   { id: "custom_request", label: "Custom Request", icon: FileText, desc: "Tailored studio scope & production" },

@@ -225,7 +225,7 @@ export const SupportViewTab: React.FC<SupportViewTabProps> = ({
             onClick={() => setCreateModalOpen(true)}
             className="px-3.5 py-1.5 rounded-lg bg-theme-accent hover:brightness-110 text-white text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
           >
-            <MessageSquare className="w-3.5 h-3.5" /> Create Test Ticket
+            <MessageSquare className="w-3.5 h-3.5" /> New Support Ticket
           </button>
           <button
             onClick={fetchTickets}

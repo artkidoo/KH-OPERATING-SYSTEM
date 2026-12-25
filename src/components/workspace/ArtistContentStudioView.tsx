@@ -579,45 +579,105 @@ export function ArtistContentStudioView({
           </div>
         </div>
 
-        {/* Mode Switcher */}
-        <div className="mt-5 pt-4 border-t border-white/[0.07] flex flex-wrap items-center gap-2">
-          {[
-            { id: "planner" as const, label: "Content Planner", count: plannerActiveSlots },
-            { id: "producer" as const, label: "Requests & Drafts", count: producerPendingCount },
-            { id: "library" as const, label: "My Content", count: myContentCount },
-            { id: "collections" as const, label: "Collections Library", count: templates.length },
-            { id: "saved" as const, label: "Saved Creations", count: savedItems.length },
-            { id: "captions" as const, label: "Caption Vault", count: captionVaultItems.length },
-            { id: "cover-brain" as const, label: "Cover Art Brain", count: 1 },
-          ].map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setMode(tab.id)}
-              className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
-                mode === tab.id
-                  ? "bg-[#FF1E1E] text-white"
-                  : "bg-white/[0.04] text-zinc-400 hover:text-white border border-white/[0.08]"
-              }`}
-            >
-              <span>{tab.label}</span>
-              <span
-                className={`tabular-nums text-[10px] ${
-                  mode === tab.id ? "text-white/85" : "text-zinc-500"
+        {/* Simplified 4-Group Task Navigation */}
+        <div className="mt-5 pt-4 border-t border-white/[0.07] space-y-3">
+          <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="Content Studio views">
+            {[
+              {
+                id: "plan" as const,
+                targetMode: "planner" as const,
+                label: "Plan",
+                active: mode === "planner",
+                count: plannerActiveSlots > 0 ? String(plannerActiveSlots) : "WEEKLY",
+              },
+              {
+                id: "create" as const,
+                targetMode: "producer" as const,
+                label: "Create & Review",
+                active: mode === "producer" || mode === "cover-brain",
+                count: producerPendingCount > 0 ? String(producerPendingCount) : "BRIEF",
+              },
+              {
+                id: "library" as const,
+                targetMode: "library" as const,
+                label: "My Library",
+                active: mode === "library",
+                count: myContentCount > 0 ? String(myContentCount) : "DESK",
+              },
+              {
+                id: "templates" as const,
+                targetMode: "collections" as const,
+                label: "Templates & Saved",
+                active: mode === "collections" || mode === "saved" || mode === "captions",
+                count: String(templates.length + savedItems.length),
+              },
+            ].map((group) => (
+              <button
+                key={group.id}
+                type="button"
+                role="tab"
+                aria-selected={group.active}
+                onClick={() => {
+                  if (!group.active) setMode(group.targetMode);
+                }}
+                className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                  group.active
+                    ? "bg-[#FF1E1E] text-white"
+                    : "bg-white/[0.04] text-zinc-400 hover:text-white border border-white/[0.08]"
                 }`}
               >
-                {tab.id === "cover-brain"
-                  ? "NEW"
-                  : tab.id === "planner" && tab.count === 0
-                  ? "WEEKLY"
-                  : tab.id === "producer" && tab.count === 0
-                  ? "BRIEF"
-                  : tab.id === "library" && tab.count === 0
-                  ? "DESK"
-                  : tab.count}
-              </span>
-            </button>
-          ))}
+                <span>{group.label}</span>
+                <span className={`tabular-nums text-[10px] ${group.active ? "text-white/85" : "text-zinc-500"}`}>
+                  {group.count}
+                </span>
+              </button>
+            ))}
+          </div>
+
+          {(mode === "producer" || mode === "cover-brain") && (
+            <div className="flex flex-wrap items-center gap-2 text-[11px]">
+              {[
+                { id: "producer" as const, label: `Content Requests & Drafts (${producerPendingCount})` },
+                { id: "cover-brain" as const, label: "Cover Art Brain" },
+              ].map((sub) => (
+                <button
+                  key={sub.id}
+                  type="button"
+                  onClick={() => setMode(sub.id)}
+                  className={`px-2.5 py-1 rounded-md border font-semibold cursor-pointer ${
+                    mode === sub.id
+                      ? "border-white/30 bg-white/[0.1] text-white"
+                      : "border-white/[0.08] text-zinc-400 hover:text-white"
+                  }`}
+                >
+                  {sub.label}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {(mode === "collections" || mode === "saved" || mode === "captions") && (
+            <div className="flex flex-wrap items-center gap-2 text-[11px]">
+              {[
+                { id: "collections" as const, label: `Collections (${templates.length})` },
+                { id: "saved" as const, label: `Saved Creations (${savedItems.length})` },
+                { id: "captions" as const, label: `Caption Vault (${captionVaultItems.length})` },
+              ].map((sub) => (
+                <button
+                  key={sub.id}
+                  type="button"
+                  onClick={() => setMode(sub.id)}
+                  className={`px-2.5 py-1 rounded-md border font-semibold cursor-pointer ${
+                    mode === sub.id
+                      ? "border-white/30 bg-white/[0.1] text-white"
+                      : "border-white/[0.08] text-zinc-400 hover:text-white"
+                  }`}
+                >
+                  {sub.label}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       </section>
 

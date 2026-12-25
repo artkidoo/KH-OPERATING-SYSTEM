@@ -78,6 +78,8 @@ export function ArtistHome({
   const {
     releases,
     assets,
+    projects,
+    creativeRequests,
     artistDNA: contextArtistDNA,
     loadArtistDNA,
     setActiveReleaseId,
@@ -371,6 +373,112 @@ export function ArtistHome({
           </button>
         </div>
       </header>
+
+      {/* 1B. NEEDS YOUR ATTENTION (Compact Action Queue — Zero Stat Bloat) */}
+      {(() => {
+        const attentionItems: Array<{
+          key: string;
+          label: string;
+          meta: string;
+          cta: string;
+          onClick: () => void;
+        }> = [];
+
+        if (artistDNA?.creativeIdentityStatus === "pending_artist_approval") {
+          attentionItems.push({
+            key: "visual-identity",
+            label: "Visual Identity proposal ready for your approval",
+            meta: "Waiting on you · Creative Dept",
+            cta: "Review",
+            onClick: () => handleNavigateTarget("visual-identity"),
+          });
+        }
+        if (currentRelease && coverStatus === "awaiting_review") {
+          attentionItems.push({
+            key: "cover-review",
+            label: `Cover artwork proof awaiting review for ${currentRelease.title}`,
+            meta: "Waiting on you · Release",
+            cta: "Review",
+            onClick: () => handleNavigateTarget("releases", "creative", currentRelease.id),
+          });
+        }
+        const clientReviewRequests = (creativeRequests || []).filter(
+          (r: any) => String(r.status || "").toUpperCase() === "CLIENT_REVIEW"
+        );
+        if (clientReviewRequests.length > 0) {
+          attentionItems.push({
+            key: "requests-review",
+            label: `${clientReviewRequests.length} studio request${clientReviewRequests.length === 1 ? "" : "s"} awaiting your review`,
+            meta: "Waiting on you · My Work",
+            cta: "Review",
+            onClick: () => handleNavigateTarget("review"),
+          });
+        }
+        const reviewProjects = (projects || []).filter(
+          (p: any) => String(p.status || "").toLowerCase() === "review"
+        );
+        if (reviewProjects.length > 0) {
+          attentionItems.push({
+            key: "projects-review",
+            label: `${reviewProjects.length} active project${reviewProjects.length === 1 ? "" : "s"} ready for your feedback`,
+            meta: "Waiting on you · My Work",
+            cta: "Open",
+            onClick: () => handleNavigateTarget("projects"),
+          });
+        }
+        const missingBio = !artistDNA?.bio?.trim();
+        const missingGenre = !artistDNA?.genre?.trim();
+        if (!isDemo && (missingBio || missingGenre)) {
+          attentionItems.push({
+            key: "artist-dna",
+            label: "Complete your Artist DNA essentials",
+            meta: "Unlocks EPKs & Visual Identity development",
+            cta: "Complete",
+            onClick: () => handleNavigateTarget("profile"),
+          });
+        }
+
+        if (attentionItems.length === 0) return null;
+        return (
+          <section
+            aria-label="Needs Your Attention"
+            className="bento-card p-4 space-y-2.5 border-amber-500/30"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-amber-400">
+                <AttentionBeacon tone="amber" size="xs" />
+                <span>Needs Your Attention</span>
+              </div>
+              <span className="font-mono text-[10px] text-[var(--bento-subtle)] tabular-nums">
+                {attentionItems.length} item{attentionItems.length === 1 ? "" : "s"}
+              </span>
+            </div>
+            <div className="divide-y divide-[var(--bento-border)]">
+              {attentionItems.map((item) => (
+                <div
+                  key={item.key}
+                  className="py-2 first:pt-1 last:pb-0 flex flex-wrap items-center justify-between gap-2 text-xs"
+                >
+                  <div className="min-w-0">
+                    <div className="font-semibold text-[var(--bento-text)] truncate">
+                      {item.label}
+                    </div>
+                    <div className="text-[11px] text-[var(--bento-muted)]">{item.meta}</div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={item.onClick}
+                    className="inline-flex items-center gap-1 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-elevated)] hover:border-[var(--accent-border)] px-3 py-1.5 text-[11px] font-bold text-[var(--bento-text)] cursor-pointer shrink-0"
+                  >
+                    <span>{item.cta}</span>
+                    <ArrowRight className="w-3 h-3" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          </section>
+        );
+      })()}
 
       {/* 2. FEATURED RELEASE STAGE (Floating Cover + Rotating Vinyl Lockup) */}
       <section

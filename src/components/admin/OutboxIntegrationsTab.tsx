@@ -212,7 +212,7 @@ export const OutboxIntegrationsTab: React.FC<OutboxIntegrationsTabProps> = ({
           </div>
         </div>
 
-        {/* Brand Room External Social OAuth Status */}
+        {/* External Social OAuth Status */}
         <div className="rounded-2xl border border-theme-main bg-theme-card p-5 space-y-3">
           <h3 className="text-sm font-bold text-theme-main flex items-center gap-2">
             <Share2 className="w-4 h-4 text-blue-400" />
@@ -224,7 +224,7 @@ export const OutboxIntegrationsTab: React.FC<OutboxIntegrationsTabProps> = ({
             </span>
             <p className="text-[11px] text-theme-muted leading-relaxed">
               {summary?.socialAutoPublishNote ||
-                "External social APIs are not auto-posting. Use Brand Room exports + Distribution Tracker."}
+                "External social APIs are not auto-posting. Use Campaign & Studio exports alongside manual posting confirmation."}
             </p>
           </div>
         </div>

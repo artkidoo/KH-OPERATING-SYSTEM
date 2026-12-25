@@ -45,11 +45,49 @@ export function ReleaseBuilder({
   onNotify: (m: string, t?: "success" | "info" | "error") => void;
 }) {
   const { activeWorkspace } = useAuth();
-  const { createProject, refreshWorkspace } = useWorkspace();
+  const { createProject, refreshWorkspace, artistDNA } = useWorkspace();
   const [step, setStep] = useState(0);
   const [draft, setDraft] = useState<ReleaseBuilderDraft>(emptyReleaseDraft());
+  const [prefilledFromDna, setPrefilledFromDna] = useState(false);
   const [busy, setBusy] = useState(false);
   const [previewPalette, setPreviewPalette] = useState("Minimalist Noir");
+
+  useEffect(() => {
+    if (!artistDNA || prefilledFromDna) return;
+    const dnaName = (artistDNA.stageName || artistDNA.artistName || "").trim();
+    const dnaGenre = (artistDNA.genre || "").trim();
+    const dnaPhoto = (artistDNA.pressPhotoUrl || "").trim();
+    const dnaBio = (artistDNA.bio || "").trim();
+    if (!dnaName && !dnaGenre && !dnaPhoto && !dnaBio) return;
+    setDraft((prev) => {
+      const dnaSocials = [
+        artistDNA.socialLinks?.instagram,
+        artistDNA.socialLinks?.tiktok,
+        artistDNA.socialLinks?.twitter,
+      ]
+        .map((s) => (typeof s === "string" ? s.trim() : ""))
+        .filter(Boolean);
+      const hasExistingSocials = prev.socialLinks.some((s) => s.trim().length > 0);
+      return {
+        ...prev,
+        artistName: prev.artistName || dnaName,
+        genre: prev.genre || dnaGenre,
+        profileImage: prev.profileImage || dnaPhoto,
+        bio: prev.bio || dnaBio,
+        website: prev.website || (artistDNA.socialLinks?.website || ""),
+        socialLinks: hasExistingSocials || dnaSocials.length === 0 ? prev.socialLinks : dnaSocials,
+        streaming: {
+          ...prev.streaming,
+          spotify: prev.streaming.spotify || (artistDNA.socialLinks?.spotify || ""),
+          apple: prev.streaming.apple || (artistDNA.socialLinks?.appleMusic || ""),
+          audiomack: prev.streaming.audiomack || (artistDNA.socialLinks?.audiomack || ""),
+          youtube: prev.streaming.youtube || (artistDNA.socialLinks?.youtube || ""),
+          website: prev.streaming.website || (artistDNA.socialLinks?.website || ""),
+        },
+      };
+    });
+    setPrefilledFromDna(true);
+  }, [artistDNA, prefilledFromDna]);
 
   const [coverFile, setCoverFile] = useState<File | null>(null);
   const [coverPreviewUrl, setCoverPreviewUrl] = useState<string | null>(null);
@@ -345,6 +383,14 @@ export function ReleaseBuilder({
         {/* STEP 1: ARTIST */}
         {step === 0 && (
           <div className="space-y-4">
+            {prefilledFromDna && (
+              <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2.5 flex items-center gap-2 text-xs text-emerald-300">
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+                <span>
+                  Prefilled from your saved <strong>Artist DNA</strong>. Confirm below or adjust for this release only.
+                </span>
+              </div>
+            )}
             <div className="grid gap-4 md:grid-cols-2">
               <div>
                 <label className="block text-xs font-semibold text-zinc-300 mb-1.5">

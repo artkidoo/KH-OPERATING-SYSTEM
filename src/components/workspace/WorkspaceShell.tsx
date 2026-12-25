@@ -57,6 +57,7 @@ export type ShellSection =
   | "fans"
   | "playlists"
   | "collaborations"
+  | "visual-identity"
   | "creative"
   | "catalog"
   | "opportunities"
@@ -80,6 +81,7 @@ const ICONS: Record<string, React.ReactNode> = {
 
 const CREATIVE_SECTIONS = new Set<ShellSection>([
   "creative-department",
+  "visual-identity",
   "releases",
   "content-studio",
   "promotion-deliverables",
@@ -120,9 +122,11 @@ export function WorkspaceShell({
   onSectionChange?: (s: ShellSection) => void;
 }) {
   const { activeWorkspace, workspaces, switchWorkspace, user } = useAuth();
-  const { projects, creativeRequests } = useWorkspace();
+  const { projects, creativeRequests, artistDNA, releases, activeReleaseId } = useWorkspace();
   const [section, setSection] = React.useState<ShellSection>(initialSection);
   const [openProject, setOpenProject] = React.useState<string | null>(null);
+  const hasPendingIdentityApproval =
+    artistDNA?.creativeIdentityStatus === "pending_artist_approval";
 
   React.useEffect(() => {
     if (initialSection && initialSection !== section) setSection(initialSection);
@@ -203,18 +207,70 @@ export function WorkspaceShell({
     if (section === "home") return crumbs;
 
     if (CREATIVE_SECTIONS.has(section)) {
+      const subLabel =
+        section === "visual-identity"
+          ? "Visual Identity"
+          : section === "content-studio" ||
+            section === "promotion-deliverables" ||
+            section === "asset-kits" ||
+            section === "brand-kits" ||
+            section === "presentations" ||
+            section === "marketing" ||
+            section === "creative"
+          ? "Content Studio"
+          : section === "opportunities" ||
+            section === "playlists" ||
+            section === "collaborations"
+          ? "Opportunities"
+          : "Releases";
+      const activeRel =
+        subLabel === "Releases" && activeReleaseId
+          ? releases.find((r) => r.id === activeReleaseId)
+          : null;
       crumbs.push({
         id: "crumb-creative-dept",
-        label: "Artist Creative Dept",
-        active: true,
+        label: "Creative Dept",
+        onClick: () => navTo("creative-department"),
+        active: false,
       });
+      crumbs.push({
+        id: "crumb-creative-sub",
+        label: subLabel,
+        active: !activeRel,
+      });
+      if (activeRel) {
+        crumbs.push({
+          id: "crumb-release-leaf",
+          label: activeRel.title,
+          active: true,
+        });
+      }
       return crumbs;
     }
 
     if (MY_WORK_SECTIONS.has(section)) {
+      const mySubLabel =
+        section === "library"
+          ? "Library"
+          : section === "review"
+          ? "Review & Approvals"
+          : section === "projects"
+          ? "Projects"
+          : section === "requests"
+          ? "Requests"
+          : "Work Desk";
       crumbs.push({
         id: "crumb-my-work",
         label: "My Work",
+        onClick: () => {
+          setOpenProject(null);
+          navTo("my-work");
+        },
+        active: false,
+      });
+      crumbs.push({
+        id: "crumb-my-work-sub",
+        label: mySubLabel,
         onClick: openProject
           ? () => {
               setOpenProject(null);
@@ -474,16 +530,22 @@ export function WorkspaceShell({
               <button
                 type="button"
                 onClick={() => navTo(identityTarget)}
-                className={`lg:hidden inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-bold border transition-colors cursor-pointer ${
+                aria-label="Open Artist DNA and Settings"
+                className={`relative lg:hidden inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px] font-bold border transition-colors cursor-pointer ${
                   isIdentitySection
-                    ? "bg-theme-accent border-transparent"
+                    ? "bg-theme-accent text-white border-transparent"
                     : "bg-[var(--bento-elevated)] border-[var(--bento-border)] text-[var(--bento-text)] hover:border-[var(--accent-border)] hover:bg-[var(--bento-card-hover)]"
                 }`}
               >
-                <Fingerprint className="w-3 h-3 text-[var(--accent-pill-text)]" />
-                <span className="hidden sm:inline">
-                  Artist DNA
-                </span>
+                <Fingerprint className={`w-3.5 h-3.5 ${isIdentitySection ? "text-white" : "text-[var(--accent-pill-text)]"}`} />
+                <span className="sm:hidden">DNA</span>
+                <span className="hidden sm:inline">Artist DNA</span>
+                {hasPendingIdentityApproval && (
+                  <span
+                    className="w-2 h-2 rounded-full bg-amber-400 shrink-0"
+                    title="Creative Identity proposal awaiting review"
+                  />
+                )}
               </button>
 
               {workspaces.length > 1 ? (
@@ -552,7 +614,11 @@ export function WorkspaceShell({
 
             {(section === "profile") && (
               <div className="space-y-6">
-                <ArtistProfileView onNotify={onNotify} />
+                <ArtistProfileView
+                  onNotify={onNotify}
+                  viewMode="dna"
+                  onNavigateSection={(s) => navTo(s as ShellSection)}
+                />
                 <ProfileView onNavigateSection={(s) => navTo(s as ShellSection)} />
               </div>
             )}

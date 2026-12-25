@@ -37,32 +37,72 @@ import {
   PromoPackPostItem,
 } from "../../types";
 
-const PROMO_DETAIL_FIELDS: Array<{ key: keyof PromoPackDetails; label: string; placeholder: string }> = [
-  { key: "gigTitle", label: "Next Gig Headline", placeholder: "e.g. Midnight Sessions Live" },
-  { key: "gigVenue", label: "Gig Venue Name", placeholder: "Leave blank if unbooked" },
-  { key: "gigCity", label: "Gig City", placeholder: "e.g. Lagos / London" },
-  { key: "gigDate", label: "Gig Date", placeholder: "e.g. FRI NOV 28" },
-  { key: "gigDoorsTime", label: "Doors / Set Time", placeholder: "e.g. DOORS 8PM" },
-  { key: "ticketUrl", label: "Ticket Link", placeholder: "e.g. tickets.artist.com" },
-  { key: "clubName", label: "Nightclub Name", placeholder: "Club venue (if booked)" },
-  { key: "clubCity", label: "Club City", placeholder: "Club city" },
-  { key: "clubDate", label: "Club Date", placeholder: "e.g. SAT DEC 06" },
-  { key: "clubTime", label: "Club Set Time", placeholder: "e.g. 11:30 PM – 2:00 AM" },
-  { key: "tourTitle", label: "Weekend Tour Title", placeholder: "e.g. 3-City Weekend Run" },
-  { key: "tourDatesSummary", label: "Weekend Tour Dates", placeholder: "e.g. DEC 12 – DEC 14" },
-  { key: "tourCities", label: "Tour Cities / Stops", placeholder: "e.g. Abuja • Accra • Lagos" },
-  { key: "bookingEmail", label: "Booking Email", placeholder: "e.g. bookings@..." },
-  { key: "bookingPhone", label: "Booking Phone / WhatsApp", placeholder: "Direct rep phone" },
-  { key: "bookingAgent", label: "Management / Agent", placeholder: "Agency or rep name" },
-  { key: "downloadUrl", label: "Mixtape / Download URL", placeholder: "Direct fan link" },
-  { key: "listeningPartyVenue", label: "Listening Party Venue", placeholder: "Venue or Live Stream" },
-  { key: "listeningPartyDate", label: "Listening Party Date", placeholder: "e.g. THU NOV 20" },
-  { key: "listeningPartyTime", label: "Listening Party Time", placeholder: "e.g. 7:00 PM" },
-  { key: "listeningPartyRsvp", label: "Listening Party RSVP", placeholder: "e.g. Free RSVP via link" },
-  { key: "socialHandle", label: "Official Social Handle", placeholder: "e.g. @artistname" },
-  { key: "recapHeadline", label: "Recap Headline", placeholder: "Verified milestone or moment" },
-  { key: "recapVenueOrCity", label: "Recap Venue / City", placeholder: "City or venue of moment" },
-  { key: "recapSubline", label: "Recap Story Note", placeholder: "Honest recap highlight" },
+const PROMO_DETAIL_GROUPS: Array<{
+  id: string;
+  label: string;
+  fields: Array<{ key: keyof PromoPackDetails; label: string; placeholder: string }>;
+}> = [
+  {
+    id: "gig",
+    label: "Gig & Live Show (Optional)",
+    fields: [
+      { key: "gigTitle", label: "Next Gig Headline", placeholder: "e.g. Midnight Sessions Live" },
+      { key: "gigVenue", label: "Gig Venue Name", placeholder: "Leave blank if unbooked" },
+      { key: "gigCity", label: "Gig City", placeholder: "e.g. Lagos / London" },
+      { key: "gigDate", label: "Gig Date", placeholder: "e.g. FRI NOV 28" },
+      { key: "gigDoorsTime", label: "Doors / Set Time", placeholder: "e.g. DOORS 8PM" },
+      { key: "ticketUrl", label: "Ticket Link", placeholder: "e.g. tickets.artist.com" },
+    ],
+  },
+  {
+    id: "booking",
+    label: "Booking, Management & Social",
+    fields: [
+      { key: "bookingEmail", label: "Booking Email", placeholder: "e.g. bookings@..." },
+      { key: "bookingPhone", label: "Booking Phone / WhatsApp", placeholder: "Direct rep phone" },
+      { key: "bookingAgent", label: "Management / Agent", placeholder: "Agency or rep name" },
+      { key: "socialHandle", label: "Official Social Handle", placeholder: "e.g. @artistname" },
+      { key: "downloadUrl", label: "Mixtape / Download URL", placeholder: "Direct fan link" },
+    ],
+  },
+  {
+    id: "club",
+    label: "Club Night (Optional)",
+    fields: [
+      { key: "clubName", label: "Nightclub Name", placeholder: "Club venue (if booked)" },
+      { key: "clubCity", label: "Club City", placeholder: "Club city" },
+      { key: "clubDate", label: "Club Date", placeholder: "e.g. SAT DEC 06" },
+      { key: "clubTime", label: "Club Set Time", placeholder: "e.g. 11:30 PM – 2:00 AM" },
+    ],
+  },
+  {
+    id: "tour",
+    label: "Weekend Tour (Optional)",
+    fields: [
+      { key: "tourTitle", label: "Weekend Tour Title", placeholder: "e.g. 3-City Weekend Run" },
+      { key: "tourDatesSummary", label: "Weekend Tour Dates", placeholder: "e.g. DEC 12 – DEC 14" },
+      { key: "tourCities", label: "Tour Cities / Stops", placeholder: "e.g. Abuja • Accra • Lagos" },
+    ],
+  },
+  {
+    id: "listening",
+    label: "Listening Party (Optional)",
+    fields: [
+      { key: "listeningPartyVenue", label: "Listening Party Venue", placeholder: "Venue or Live Stream" },
+      { key: "listeningPartyDate", label: "Listening Party Date", placeholder: "e.g. THU NOV 20" },
+      { key: "listeningPartyTime", label: "Listening Party Time", placeholder: "e.g. 7:00 PM" },
+      { key: "listeningPartyRsvp", label: "Listening Party RSVP", placeholder: "e.g. Free RSVP via link" },
+    ],
+  },
+  {
+    id: "recap",
+    label: "Recap Highlight (Optional)",
+    fields: [
+      { key: "recapHeadline", label: "Recap Headline", placeholder: "Verified milestone or moment" },
+      { key: "recapVenueOrCity", label: "Recap Venue / City", placeholder: "City or venue of moment" },
+      { key: "recapSubline", label: "Recap Story Note", placeholder: "Honest recap highlight" },
+    ],
+  },
 ];
 
 const STAGE_FILTERS: Array<{ key: "all" | CampaignStageKey; label: string }> = [
@@ -920,26 +960,47 @@ export function CampaignPackageApprovalPanel({
                               Verified Show, Club, Tour, Booking &amp; Social Details (Blank = Honest Editable Placeholder)
                             </p>
                           </div>
-                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-                            {PROMO_DETAIL_FIELDS.map((field) => (
-                              <div key={field.key}>
-                                <label className="block text-[10px] font-mono uppercase text-zinc-400 mb-1">
-                                  {field.label}
-                                </label>
-                                <input
-                                  type="text"
-                                  value={(promoDetailsForm[field.key] as string) || ""}
-                                  onChange={(e) =>
-                                    setPromoDetailsForm((prev) => ({
-                                      ...prev,
-                                      [field.key]: e.target.value,
-                                    }))
-                                  }
-                                  placeholder={field.placeholder}
-                                  className="w-full rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-1.5 text-xs text-white"
-                                />
-                              </div>
-                            ))}
+                          <div className="space-y-2.5">
+                            {PROMO_DETAIL_GROUPS.map((group, idx) => {
+                              const filledCount = group.fields.filter((f) =>
+                                String(promoDetailsForm[f.key] || "").trim().length > 0
+                              ).length;
+                              return (
+                                <details
+                                  key={group.id}
+                                  open={idx < 2 || filledCount > 0}
+                                  className="rounded-lg border border-zinc-800 bg-zinc-900/50 overflow-hidden"
+                                >
+                                  <summary className="px-3 py-2 text-[11px] font-bold text-zinc-200 cursor-pointer flex items-center justify-between hover:bg-zinc-800/50">
+                                    <span>{group.label}</span>
+                                    <span className="font-mono text-[10px] text-zinc-400 tabular-nums">
+                                      {filledCount}/{group.fields.length} filled
+                                    </span>
+                                  </summary>
+                                  <div className="p-3 pt-2 border-t border-zinc-800 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                                    {group.fields.map((field) => (
+                                      <div key={field.key}>
+                                        <label className="block text-[10px] font-mono uppercase text-zinc-400 mb-1">
+                                          {field.label}
+                                        </label>
+                                        <input
+                                          type="text"
+                                          value={(promoDetailsForm[field.key] as string) || ""}
+                                          onChange={(e) =>
+                                            setPromoDetailsForm((prev) => ({
+                                              ...prev,
+                                              [field.key]: e.target.value,
+                                            }))
+                                          }
+                                          placeholder={field.placeholder}
+                                          className="w-full rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-1.5 text-xs text-white"
+                                        />
+                                      </div>
+                                    ))}
+                                  </div>
+                                </details>
+                              );
+                            })}
                           </div>
                           <div className="flex justify-end gap-2 pt-2 border-t border-zinc-800">
                             <button

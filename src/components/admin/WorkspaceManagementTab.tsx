@@ -92,7 +92,7 @@ export const WorkspaceManagementTab: React.FC<WorkspaceManagementTabProps> = ({
 
   // Membership Override Modal State
   const [membershipModalOpen, setMembershipModalOpen] = useState(false);
-  const [overrideTier, setOverrideTier] = useState<"free" | "pro">("pro");
+  const [overrideTier, setOverrideTier] = useState<"pro" | "premier" | "free">("pro");
   const [overrideReason, setOverrideReason] = useState("");
   const [overrideExpiresAt, setOverrideExpiresAt] = useState("");
   const [membershipLoading, setMembershipLoading] = useState(false);
@@ -288,7 +288,8 @@ export const WorkspaceManagementTab: React.FC<WorkspaceManagementTabProps> = ({
 
   const handleOpenMembershipModal = (ws: any) => {
     setTargetWs(ws);
-    setOverrideTier(ws.settings?.membershipTier === "pro" ? "free" : "pro");
+    const current = ws.settings?.membershipTier;
+    setOverrideTier(current === "pro" ? "premier" : current === "premier" ? "pro" : "pro");
     setOverrideReason("");
     setOverrideExpiresAt("");
     setMembershipModalOpen(true);
@@ -309,13 +310,16 @@ export const WorkspaceManagementTab: React.FC<WorkspaceManagementTabProps> = ({
         tier: overrideTier,
         reason: overrideReason.trim(),
         expiresAt:
-          overrideTier === "pro" && overrideExpiresAt
+          overrideTier !== "free" && overrideExpiresAt
             ? new Date(overrideExpiresAt).toISOString()
             : undefined,
       });
       setNotification({
         type: "success",
-        message: `Workspace "${targetWs.name}" membership updated to ${overrideTier.toUpperCase()} with audit log.`,
+        message:
+          overrideTier === "free"
+            ? `Manual membership override cleared for "${targetWs.name}" with audit log.`
+            : `Workspace "${targetWs.name}" membership updated to ${overrideTier.toUpperCase()} with audit log.`,
       });
       setMembershipModalOpen(false);
       fetchWorkspaces();
@@ -876,6 +880,34 @@ export const WorkspaceManagementTab: React.FC<WorkspaceManagementTabProps> = ({
                   </div>
                 )}
 
+                {/* Cross-Module Artist Activity Summary */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+                  <div className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-elevated)]/30 px-3 py-2">
+                    <div className="text-[10px] font-mono uppercase text-[var(--bento-subtle)]">Releases</div>
+                    <div className="font-bold text-[var(--bento-text)] tabular-nums">
+                      {(selectedWs.releases || []).length}
+                    </div>
+                  </div>
+                  <div className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-elevated)]/30 px-3 py-2">
+                    <div className="text-[10px] font-mono uppercase text-[var(--bento-subtle)]">Identity Status</div>
+                    <div className="font-bold text-[var(--bento-text)] truncate">
+                      {String(selectedWs.artistDNA?.creativeIdentityStatus || "unassigned").replace(/_/g, " ")}
+                    </div>
+                  </div>
+                  <div className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-elevated)]/30 px-3 py-2">
+                    <div className="text-[10px] font-mono uppercase text-[var(--bento-subtle)]">Requests</div>
+                    <div className="font-bold text-[var(--bento-text)] tabular-nums">
+                      {(selectedWs.requests || selectedWs.creativeRequests || []).length}
+                    </div>
+                  </div>
+                  <div className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-elevated)]/30 px-3 py-2">
+                    <div className="text-[10px] font-mono uppercase text-[var(--bento-subtle)]">Likeness Consent</div>
+                    <div className="font-bold text-[var(--bento-text)]">
+                      {selectedWs.artistDNA?.likenessConsentApproved ? "On File (DNA)" : "Not Granted"}
+                    </div>
+                  </div>
+                </div>
+
                 {/* Quick Consolidated Artist DNA Snapshot */}
                 {selectedWs.workspace?.identityType !== "brand" && (
                   <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)]/25 p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -1296,14 +1328,15 @@ export const WorkspaceManagementTab: React.FC<WorkspaceManagementTabProps> = ({
               </label>
               <select
                 value={overrideTier}
-                onChange={(e) => setOverrideTier(e.target.value as "free" | "pro")}
+                onChange={(e) => setOverrideTier(e.target.value as "pro" | "premier" | "free")}
                 className="w-full p-2.5 rounded-xl border border-border/60 bg-card text-xs text-foreground"
               >
-                <option value="pro">Pro Membership (Manual Override)</option>
-                <option value="free">Starter Free Tier (Clear Override)</option>
+                <option value="pro">Artist Pro (Manual Override)</option>
+                <option value="premier">Artist Premier (Manual Override)</option>
+                <option value="free">Revoke Manual Override</option>
               </select>
             </div>
-            {overrideTier === "pro" && (
+            {overrideTier !== "free" && (
               <div className="space-y-1.5">
                 <label className="text-xs font-medium text-muted-foreground block">
                   Override Expiry (Optional)

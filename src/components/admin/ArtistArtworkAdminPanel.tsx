@@ -112,11 +112,30 @@ type AdminWorkspaceSummary = {
   }>;
 };
 
+export type ArtworkAdminSubTab =
+  | "studio"
+  | "catalog"
+  | "content-engine"
+  | "directions"
+  | "config"
+  | "moderation"
+  | "logs";
+
 export const ArtistArtworkAdminPanel: React.FC<{
   currentUserRole: SystemAdminRole;
   onRefreshStats?: () => void;
   initialWorkspaceId?: string | null;
-}> = ({ currentUserRole, onRefreshStats, initialWorkspaceId }) => {
+  initialSubTab?: ArtworkAdminSubTab;
+  hideContentEngineTab?: boolean;
+  lockedSubTab?: ArtworkAdminSubTab;
+}> = ({
+  currentUserRole,
+  onRefreshStats,
+  initialWorkspaceId,
+  initialSubTab = "studio",
+  hideContentEngineTab = false,
+  lockedSubTab,
+}) => {
   const canMutate = hasFullAdminAccess(currentUserRole);
   const [loading, setLoading] = useState(true);
   const [overview, setOverview] = useState<AdminArtworkStudioOverview | null>(null);
@@ -127,9 +146,15 @@ export const ArtistArtworkAdminPanel: React.FC<{
   const [blockedTermsText, setBlockedTermsText] = useState("");
   const [savingConfig, setSavingConfig] = useState(false);
   const [notice, setNotice] = useState<{ type: "success" | "error"; text: string } | null>(null);
-  const [subTab, setSubTab] = useState<
-    "studio" | "catalog" | "content-engine" | "directions" | "config" | "moderation" | "logs"
-  >("studio");
+  const [subTab, setSubTab] = useState<ArtworkAdminSubTab>(lockedSubTab || initialSubTab);
+
+  useEffect(() => {
+    if (lockedSubTab) {
+      setSubTab(lockedSubTab);
+    } else if (initialSubTab) {
+      setSubTab(initialSubTab);
+    }
+  }, [initialSubTab, lockedSubTab]);
 
   // Workspace Studio Runner State
   const [wsLoading, setWsLoading] = useState(false);
@@ -428,7 +453,7 @@ export const ArtistArtworkAdminPanel: React.FC<{
           dataUrl,
           fileName: file.name,
           purpose: "style",
-          likenessConsentGranted: true,
+          likenessConsentGranted: false,
         });
         setNotice({ type: "success", text: `Uploaded reference "${file.name}".` });
         await loadWorkspaceStudio(selectedWorkspaceId);
@@ -857,32 +882,40 @@ export const ArtistArtworkAdminPanel: React.FC<{
 
       {/* Workspace Selector + Sub-navigation */}
       <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          {(
-            [
-              { id: "studio", label: "Workspace Artwork Runner" },
-              { id: "catalog", label: `Master Creative Catalog (${catalogTemplates.length})` },
-              { id: "content-engine", label: "Internal Content Engine" },
-              { id: "directions", label: `Visual Directions (${overview.directions.length})` },
-              { id: "config", label: "Provider & Safety" },
-              { id: "moderation", label: `Moderation (${overview.moderationQueue.length})` },
-              { id: "logs", label: `Logs (${overview.recentUsageLogs.length})` },
-            ] as const
-          ).map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => setSubTab(t.id)}
-              className={`rounded-lg border px-3 py-1.5 text-xs font-semibold cursor-pointer ${
-                subTab === t.id
-                  ? "bg-theme-accent text-white border-transparent"
-                  : "border-theme-main bg-theme-card text-theme-muted hover:text-theme-main"
-              }`}
-            >
-              {t.label}
-            </button>
-          ))}
-        </div>
+        {!lockedSubTab ? (
+          <div className="flex flex-wrap items-center gap-2">
+            {(
+              [
+                { id: "studio", label: "Artwork Engine" },
+                { id: "catalog", label: `Catalog (${catalogTemplates.length})` },
+                ...(!hideContentEngineTab
+                  ? ([{ id: "content-engine", label: "Content Engine" }] as const)
+                  : []),
+                { id: "directions", label: `Visual Directions (${overview.directions.length})` },
+                { id: "config", label: "Provider & Safety" },
+                { id: "moderation", label: `Moderation (${overview.moderationQueue.length})` },
+                { id: "logs", label: `Logs (${overview.recentUsageLogs.length})` },
+              ] as Array<{ id: ArtworkAdminSubTab; label: string }>
+            ).map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setSubTab(t.id)}
+                className={`rounded-lg border px-3 py-1.5 text-xs font-semibold cursor-pointer ${
+                  subTab === t.id
+                    ? "bg-theme-accent text-white border-transparent"
+                    : "border-theme-main bg-theme-card text-theme-muted hover:text-theme-main"
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+        ) : (
+          <div className="text-xs font-semibold text-theme-muted">
+            Artist Content Studio — Managed Production, Delivery &amp; Performance
+          </div>
+        )}
 
         <div className="flex items-center gap-2 shrink-0">
           {workspaces.length > 0 && (

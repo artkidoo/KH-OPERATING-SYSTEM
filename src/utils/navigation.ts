@@ -305,6 +305,7 @@ export function getPathFromTab(tab: ActiveTab | string, section?: string): strin
       return "/home";
     case "command-center": {
       if (section === "creative-department") return "/creative-department";
+      if (section === "visual-identity") return "/visual-identity";
       if (section === "content-studio" || section === "promotion-deliverables") return "/content-studio";
       if (section === "opportunities") return "/opportunities";
       if (section === "my-work") return "/my-work";
@@ -396,6 +397,9 @@ export function getSectionFromPath(path: string): string {
   switch (normalized) {
     case "/creative-department":
       return "creative-department";
+    case "/visual-identity":
+    case "/creative-identity":
+      return "visual-identity";
     case "/my-work":
       return "my-work";
     case "/review":

@@ -220,7 +220,7 @@ export const FeatureFlagsTab: React.FC<FeatureFlagsTabProps> = ({
                     </span>
                   ))
                 ) : (
-                  <span className="text-[11px] text-emerald-400 font-medium">All Identity Types</span>
+                  <span className="text-[11px] text-emerald-400 font-medium">Artist Workspaces</span>
                 )}
               </div>
             </div>

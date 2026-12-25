@@ -151,8 +151,12 @@ function formatIdentityDate(iso?: string): string {
 
 export function ArtistProfileView({
   onNotify,
+  viewMode = "both",
+  onNavigateSection,
 }: {
   onNotify: (m: string, t?: "success" | "info" | "error") => void;
+  viewMode?: "dna" | "identity" | "both";
+  onNavigateSection?: (sec: string) => void;
 }) {
   const { activeWorkspace } = useAuth();
   const { loadArtistDNA, saveArtistDNA } = useWorkspace();
@@ -707,9 +711,39 @@ export function ArtistProfileView({
     ? activeDisplayIdentity!.referenceArtworkUrls!.filter((u) => isSafeReferencePreviewUrl(u))
     : [];
 
+  const showDnaSections = viewMode !== "identity";
+  const showIdentitySection = viewMode !== "dna";
+
   return (
     <div className="workspace-page space-y-6 max-w-5xl mx-auto">
+      {viewMode === "identity" && (
+        <header className="bento-card p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="space-y-1 min-w-0">
+            <p className="font-mono text-[10px] font-bold tracking-[0.18em] text-[var(--accent-pill-text)] uppercase">
+              Creative Department · Visual Identity
+            </p>
+            <h1 className="text-xl sm:text-2xl font-bold text-[var(--bento-text)] tracking-tight truncate">
+              {stageName.trim() || artistName.trim() || "Artist"} — Visual Identity
+            </h1>
+            <p className="text-xs text-[var(--bento-muted)] leading-relaxed max-w-2xl">
+              Visual direction developed by KeedoHub Studio from your Artist DNA and approved photography. Review proposals, request changes, or inspect approved versions below.
+            </p>
+          </div>
+          {onNavigateSection && (
+            <button
+              type="button"
+              onClick={() => onNavigateSection("profile")}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-3.5 py-2 text-xs font-semibold text-[var(--bento-text)] hover:border-[var(--accent-border)] cursor-pointer shrink-0 whitespace-nowrap"
+            >
+              <span>Edit Artist DNA</span>
+            </button>
+          )}
+        </header>
+      )}
+
       {/* Header & 5 Essentials Readiness */}
+      {showDnaSections && (
+      <>
       <header className="bento-card p-5 sm:p-7 space-y-5">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="space-y-1 min-w-0">
@@ -1632,8 +1666,38 @@ export function ArtistProfileView({
           )}
         </div>
       </section>
+      </>
+      )}
+
+      {viewMode === "dna" && (
+        <section className="bento-card p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-[var(--accent-border)]/60">
+          <div className="flex items-start gap-3 min-w-0">
+            <div className="w-8 h-8 rounded-lg bg-[var(--accent-light)] border border-[var(--accent-border)] flex items-center justify-center text-[var(--accent-pill-text)] shrink-0">
+              <Palette className="w-4 h-4" />
+            </div>
+            <div className="space-y-0.5 min-w-0">
+              <h2 className="text-sm font-bold text-[var(--bento-text)]">
+                Visual Identity lives in Creative Dept
+              </h2>
+              <p className="text-xs text-[var(--bento-muted)] leading-relaxed">
+                Status: <strong className="text-[var(--bento-text)]">{statusMeta.label}</strong>. Review proposals, approve visual direction, request revisions, and browse version history in Creative Dept.
+              </p>
+            </div>
+          </div>
+          {onNavigateSection && (
+            <button
+              type="button"
+              onClick={() => onNavigateSection("visual-identity")}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-theme-accent px-4 py-2 text-xs font-bold text-white cursor-pointer shrink-0 whitespace-nowrap"
+            >
+              <span>{hasPendingProposal ? "Review Proposal" : "Open Visual Identity"}</span>
+            </button>
+          )}
+        </section>
+      )}
 
       {/* SECTION 5: KEEDOHUB CREATIVE IDENTITY (ADMIN-MANAGED, ARTIST-APPROVED) */}
+      {showIdentitySection && (
       <section className="bento-card p-5 sm:p-7 space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--bento-border)] pb-4">
           <div className="flex items-center gap-3 min-w-0">
@@ -2123,6 +2187,7 @@ export function ArtistProfileView({
           </div>
         )}
       </section>
+      )}
     </div>
   );
 }
