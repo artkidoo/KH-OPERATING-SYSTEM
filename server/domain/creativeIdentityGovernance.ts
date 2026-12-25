@@ -215,7 +215,7 @@ export function normalizeCreativeIdentitySpec(
     colorPalette: {
       primary: normalizeHex(raw.colorPalette?.primary, prevPalette.primary || "#18181B"),
       secondary: normalizeHex(raw.colorPalette?.secondary, prevPalette.secondary || "#27272A"),
-      accent: normalizeHex(raw.colorPalette?.accent, prevPalette.accent || "#FF1E1E"),
+      accent: normalizeHex(raw.colorPalette?.accent, prevPalette.accent || "#D4A373"),
       canvas: normalizeHex(raw.colorPalette?.canvas, prevPalette.canvas || "#09090B"),
       ink: normalizeHex(raw.colorPalette?.ink, "#FAFAFA"),
     },

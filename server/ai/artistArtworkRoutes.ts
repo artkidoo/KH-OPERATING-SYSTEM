@@ -1,6 +1,8 @@
 import crypto from "node:crypto";
 import type { NextFunction, Request, Response, Router } from "express";
 import { getApprovedCreativeIdentity } from "../domain/creativeIdentityGovernance";
+import { resolveCreativeBrainContext } from "../domain/creativeBrainEngine";
+import { validateCreativeCompositionQc } from "../domain/creativeQualityControl";
 import {
   db,
   type AdminArtworkStudioConfigRecord,
@@ -151,7 +153,7 @@ function buildDefaultTypography(params: {
     titleSizeScale: clampScale(ex.titleSizeScale, 1),
     artistSizeScale: clampScale(ex.artistSizeScale, 1),
     textColor: sanitizeHexColor(ex.textColor, "#FFFFFF"),
-    accentColor: sanitizeHexColor(ex.accentColor, "#FF1E1E"),
+    accentColor: sanitizeHexColor(ex.accentColor, "#D4A373"),
     contrastMode: VALID_TYPO_CONTRAST.has(ex.contrastMode as any)
       ? (ex.contrastMode as ArtworkTypographyContrastMode)
       : "scrim_dark",
@@ -1883,6 +1885,25 @@ export function registerArtistArtworkRoutes(
           count: 1,
         });
 
+        const releaseForProject = project.releaseId
+          ? db.getReleases(workspaceId).find((r) => r.id === project.releaseId)
+          : undefined;
+        const releasePinnedId =
+          releaseForProject?.campaignPackage?.creativeIdentityVersionId ||
+          releaseForProject?.campaignPackage?.contextBrief?.creativeIdentityVersionId;
+        const brainCtx = resolveCreativeBrainContext({
+          workspaceId,
+          pinnedIdentityVersionId: releasePinnedId,
+        });
+        const qcReport = validateCreativeCompositionQc({
+          aspectRatio: project.aspectRatio === "16:9" ? "1:1" : project.aspectRatio,
+          targetDimensions: { width: rendered.exportedWidth, height: rendered.exportedHeight },
+          identityState: brainCtx.identityState,
+          approvedIdentityVersionId: brainCtx.approvedIdentityVersionId,
+          headline: cleanTextFree ? project.title : typography.releaseTitle || project.title,
+          renderedBuffer: rendered.buffer,
+        });
+
         const safeSlug = (project.title || "keedohub-artwork")
           .toLowerCase()
           .replace(/[^a-z0-9]+/g, "-")
@@ -1899,11 +1920,13 @@ export function registerArtistArtworkRoutes(
           res.setHeader("X-Artwork-Height", String(rendered.exportedHeight));
           res.setHeader("X-Artwork-Upscaled", String(rendered.upscaled));
           res.setHeader("X-Artwork-SHA256", rendered.sha256);
+          res.setHeader("X-Artwork-QC-Passed", String(qcReport.passed));
           return res.send(rendered.buffer);
         }
 
         return res.json({
           exportRecord,
+          qcReport,
           fileName,
           mimeType: rendered.mimeType,
           imageDataUrl: `data:${rendered.mimeType};base64,${rendered.buffer.toString("base64")}`,
@@ -2151,6 +2174,25 @@ export function registerArtistArtworkRoutes(
           : `Saved illustrated artwork '${assetName}' to My Work Library`
       );
 
+      const targetReleaseForSave = targetReleaseId
+        ? db.getReleases(workspaceId).find((r) => r.id === targetReleaseId)
+        : undefined;
+      const savePinnedId =
+        targetReleaseForSave?.campaignPackage?.creativeIdentityVersionId ||
+        targetReleaseForSave?.campaignPackage?.contextBrief?.creativeIdentityVersionId;
+      const saveBrainCtx = resolveCreativeBrainContext({
+        workspaceId,
+        pinnedIdentityVersionId: savePinnedId,
+      });
+      const qcReport = validateCreativeCompositionQc({
+        aspectRatio: project.aspectRatio === "16:9" ? "1:1" : project.aspectRatio,
+        targetDimensions: { width: rendered.exportedWidth, height: rendered.exportedHeight },
+        identityState: saveBrainCtx.identityState,
+        approvedIdentityVersionId: saveBrainCtx.approvedIdentityVersionId,
+        headline: cleanTextFree ? project.title : typography.releaseTitle || project.title,
+        renderedBuffer: rendered.buffer,
+      });
+
       res.status(201).json({
         success: true,
         asset: savedAsset,
@@ -2158,6 +2200,7 @@ export function registerArtistArtworkRoutes(
         upscaled: rendered.upscaled,
         nativeDimensions: `${rendered.nativeWidth}x${rendered.nativeHeight}`,
         exportedDimensions: `${rendered.exportedWidth}x${rendered.exportedHeight}`,
+        qcReport,
         project: presentArtworkProjectForMember(updatedProject!, workspaceId),
         quota: buildWorkspaceArtistArtworkQuota(workspaceId),
       });
@@ -2403,8 +2446,8 @@ export function registerArtistArtworkRoutes(
           .slice(0, 300),
         swatchHexes:
           Array.isArray(body.swatchHexes) && body.swatchHexes.length >= 2
-            ? body.swatchHexes.slice(0, 4).map((h: any) => sanitizeHexColor(h, "#FF1E1E"))
-            : ["#111116", "#FF1E1E", "#F59E0B", "#E2E8F0"],
+            ? body.swatchHexes.slice(0, 4).map((h: any) => sanitizeHexColor(h, "#D4A373"))
+            : ["#18181B", "#3E627A", "#D4A373", "#EDE8DF"],
         tierAccess: body.tierAccess === "pro" ? "pro" : "free",
         enabled: body.enabled !== false,
         featured: Boolean(body.featured),
@@ -2481,7 +2524,7 @@ export function registerArtistArtworkRoutes(
         ...(body.enabled !== undefined ? { enabled: Boolean(body.enabled) } : {}),
         ...(body.featured !== undefined ? { featured: Boolean(body.featured) } : {}),
         ...(Array.isArray(body.swatchHexes) && body.swatchHexes.length >= 2
-          ? { swatchHexes: body.swatchHexes.slice(0, 4).map((h: any) => sanitizeHexColor(h, "#FF1E1E")) }
+          ? { swatchHexes: body.swatchHexes.slice(0, 4).map((h: any) => sanitizeHexColor(h, "#D4A373")) }
           : {}),
       };
 

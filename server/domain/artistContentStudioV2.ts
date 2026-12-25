@@ -149,6 +149,18 @@ export const CONTENT_STUDIO_VISUAL_FAMILIES: readonly ContentStudioVisualFamilyM
     description: "Warm rhythmic palette discipline, contemporary Lagos/diaspora editorial direction.",
     bestFor: "Community spotlights, culture commentary, vibrant live and night-life moments.",
   },
+  {
+    id: "contemporary_experimental",
+    label: "Contemporary Experimental",
+    description: "Asymmetric modular geometry, dynamic focal rings, kinetic studio poster architecture.",
+    bestFor: "Genre-bending singles, visual essays, alt-R&B / alté storytelling, creative statements.",
+  },
+  {
+    id: "typography_led_promo",
+    label: "Typography-Led Promo",
+    description: "Architectural columnar type grid, high-clarity hierarchy, no portrait required.",
+    bestFor: "Announcements, lyrics, fan prompts, schedule drops, and crisp quote cards.",
+  },
 ] as const;
 
 /**
@@ -371,9 +383,15 @@ export function serializeContentItemForArtist(
     assignedAdminUserId: _assigned,
     generationSource: _genSource,
     productionJobs: _jobs,
+    creativeBrainPlan: _plan,
+    creativeBrainPlanId: _planId,
+    lastQcReport,
     ...publicFields
   } = record;
-  return publicFields;
+  return {
+    ...publicFields,
+    ...(lastQcReport ? { qcPassed: Boolean(lastQcReport.passed) } : {}),
+  };
 }
 
 export function serializeContentAssetForArtist(
@@ -386,6 +404,8 @@ export function serializeContentAssetForArtist(
     storageKey: _storageKey,
     objectKey: _objectKey,
     storageDriver: _driver,
+    qcReport: _qcReport,
+    compositionPlanId: _compId,
     ...publicFields
   } = record;
   return {

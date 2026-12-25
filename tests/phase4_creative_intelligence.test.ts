@@ -252,12 +252,12 @@ describe("Phase 4 — Creative Intelligence Infrastructure & Music Cover Art Bra
     assert.equal("top_k" in (sanitizedHelium || {}), false);
     assert.equal(sanitizedHelium?.responseMimeType, "application/json");
 
-    // Transient 429 retries and succeeds
+    // Transient 503 retries and succeeds
     let calls = 0;
     const retryRes = await executeWithTimeoutAndRetry(
       async () => {
         calls++;
-        if (calls === 1) throw Object.assign(new Error("rate limit"), { status: 429 });
+        if (calls === 1) throw Object.assign(new Error("temporarily unavailable"), { status: 503 });
         return "ok";
       },
       { maxRetries: 2, baseDelayMs: 10, timeoutMs: 500 }
@@ -265,7 +265,7 @@ describe("Phase 4 — Creative Intelligence Infrastructure & Music Cover Art Bra
     assert.equal(retryRes.result, "ok");
     assert.equal(retryRes.attempts, 2);
 
-    // Non-retryable 400 fails immediately without retry
+    // Non-retryable 400 / 404 / 429 quota fail immediately without retry
     let badCalls = 0;
     await assert.rejects(async () => {
       await executeWithTimeoutAndRetry(
@@ -277,6 +277,18 @@ describe("Phase 4 — Creative Intelligence Infrastructure & Music Cover Art Bra
       );
     });
     assert.equal(badCalls, 1);
+
+    let quotaCalls = 0;
+    await assert.rejects(async () => {
+      await executeWithTimeoutAndRetry(
+        async () => {
+          quotaCalls++;
+          throw Object.assign(new Error("RESOURCE_EXHAUSTED quota exceeded"), { status: 429 });
+        },
+        { maxRetries: 3, baseDelayMs: 10, timeoutMs: 500 }
+      );
+    });
+    assert.equal(quotaCalls, 1);
   });
 
   it("2. Durable private artwork storage writes to R2 under private prefix and rejects path traversal", async () => {

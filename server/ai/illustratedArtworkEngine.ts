@@ -1,4 +1,4 @@
-import { getGeminiClient, getGeminiImageModel, isGeminiConfigured } from "./geminiClient";
+import { classifyGeminiError, getGeminiClient, getGeminiImageModel, isGeminiConfigured } from "./geminiClient";
 import { inspectCoverImageBuffer } from "../audio/imageInspector";
 
 export type ArtworkAspectRatio = "1:1" | "4:5" | "16:9" | "9:16";
@@ -558,7 +558,16 @@ export type ArtworkProviderGenerateResult =
   | {
       ok: false;
       configured: boolean;
-      code: "PROVIDER_UNCONFIGURED" | "PROVIDER_TIMEOUT" | "CANCELLED" | "PROVIDER_ERROR" | "INVALID_OUTPUT";
+      code:
+        | "PROVIDER_UNCONFIGURED"
+        | "PROVIDER_TIMEOUT"
+        | "QUOTA_EXCEEDED"
+        | "MODEL_UNAVAILABLE"
+        | "PROVIDER_AUTH_FAILED"
+        | "PROVIDER_UNAVAILABLE"
+        | "CANCELLED"
+        | "PROVIDER_ERROR"
+        | "INVALID_OUTPUT";
       error: string;
     };
 
@@ -715,14 +724,12 @@ export class GeminiArtworkProvider implements ArtworkProviderAdapter {
       if (err?.code === "CANCELLED") {
         return { ok: false, configured: true, code: "CANCELLED", error: err.message };
       }
-      if (err?.code === "PROVIDER_TIMEOUT") {
-        return { ok: false, configured: true, code: "PROVIDER_TIMEOUT", error: err.message };
-      }
+      const classified = classifyGeminiError(err);
       return {
         ok: false,
         configured: true,
-        code: "PROVIDER_ERROR",
-        error: err?.message || "Artwork studio could not complete your artwork right now. Please try again.",
+        code: classified.code,
+        error: classified.message,
       };
     }
   }

@@ -138,7 +138,7 @@ describe("ARTIST CONTENT STUDIO 2.0 — PHASE 1 FOUNDATION", () => {
 
   it("2. Defines canonical pillars, visual families, honest platform capabilities, and valid lifecycle transitions", () => {
     assert.equal(CONTENT_STUDIO_PILLARS.length, 9);
-    assert.equal(CONTENT_STUDIO_VISUAL_FAMILIES.length, 6);
+    assert.equal(CONTENT_STUDIO_VISUAL_FAMILIES.length, 8);
     assert.ok(CONTENT_STUDIO_PLATFORMS.every((p) => p.autoPublishSupported === false));
     assert.ok(CONTENT_STUDIO_PLATFORMS.every((p) => p.liveAnalyticsSupported === false));
     assert.equal(doesDownloadMarkContentPublished(), false);

@@ -2,7 +2,16 @@ import path from "node:path";
 import fs from "node:fs";
 import type { Router, Response, NextFunction } from "express";
 import { db } from "../db";
+import { getGeminiProviderSummary } from "../ai/geminiClient";
 import { getApprovedCreativeIdentity } from "../domain/creativeIdentityGovernance";
+import {
+  generateCreativeBrainVariations,
+  resolveCreativeBrainContext,
+} from "../domain/creativeBrainEngine";
+import {
+  ALL_LAYOUT_STRUCTURES,
+  getElementCatalogGrouped,
+} from "../domain/templateBrainElements";
 import {
   ARTIST_CONTENT_STUDIO_COLLECTIONS,
   ARTIST_CONTENT_STUDIO_TEMPLATES,
@@ -55,6 +64,7 @@ import {
 } from "../domain/contentPublishingEngine";
 import {
   renderContentStudioDirectionPng,
+  renderCreativeBrainPlanPreviewDataUri,
   renderSecondaryStudioTemplateForItem,
 } from "../domain/artistContentRenderer";
 import {
@@ -75,6 +85,8 @@ import type {
   ContentStudioProductionJobRecord,
   ContentStudioProductionMethod,
   ContentStudioVisualFamily,
+  CreativeBrainCompositionPlan,
+  CreativeBrainElementSelection,
 } from "../../src/types";
 
 export interface ArtistContentStudioRouteDeps {
@@ -517,11 +529,15 @@ export function registerArtistContentStudioRoutes(
         source: p.source,
       }));
 
+      const brainCtx = resolveCreativeBrainContext({ workspaceId: wsId });
+
       return res.json({
         success: true,
         ownershipScope: "content_studio",
         releaseCouplingAllowed: false,
         readiness: getContentStudioFoundationReadiness(),
+        creativeIdentityStatus: brainCtx.identityState,
+        creativeIdentityVersionNumber: brainCtx.approvedIdentityVersionNumber || null,
         pillars: CONTENT_STUDIO_PILLARS,
         visualFamilies: CONTENT_STUDIO_VISUAL_FAMILIES,
         platforms: CONTENT_STUDIO_PLATFORMS,
@@ -1808,6 +1824,7 @@ export function registerArtistContentStudioRoutes(
       }
 
       const plannerCtx = collectArtistPlannerContext(wsId);
+      const brainCtx = resolveCreativeBrainContext({ workspaceId: wsId });
       const approvedPhotos = getWorkspaceApprovedNonReleasePhotos(wsId).map((p) => ({
         id: p.id,
         title: p.title,
@@ -1829,6 +1846,20 @@ export function registerArtistContentStudioRoutes(
           moodKeywords: plannerCtx.moodKeywords,
           catalogTitles: plannerCtx.catalogTitles,
         },
+        creativeBrainContext: {
+          identityState: brainCtx.identityState,
+          pendingIdentityNotice: brainCtx.pendingIdentityNotice,
+          approvedIdentityVersionId: brainCtx.approvedIdentityVersionId || null,
+          approvedIdentityVersionNumber: brainCtx.approvedIdentityVersionNumber || null,
+          approvedIdentityDirectionName: brainCtx.approvedIdentityDirectionName || null,
+          palette: brainCtx.palette,
+          typographyPreference: brainCtx.typographyPreference,
+          preferredVisualFamilies: brainCtx.preferredVisualFamilies,
+          photographyTreatment: brainCtx.photographyTreatment || null,
+          imageryRules: brainCtx.imageryRules,
+          avoidRules: brainCtx.avoidRules,
+        },
+        aiConfig: db.getContentStudioAiConfig(),
         approvedPhotos,
         aiUsageSummary: getWorkspaceDailyAiUsageSummary(wsId),
         workflowInsights: computeContentStudioWorkflowInsights(wsId),
@@ -1846,6 +1877,181 @@ export function registerArtistContentStudioRoutes(
         publications: db.getArtistContentPublications(wsId),
         usage: db.getArtistContentGenerationUsage(wsId),
         legacySavedCreationsCount: db.getArtistContentStudioItems(wsId).length,
+      });
+    }
+  );
+
+  // Admin HQ: AI Usage & Budget Governance Config + Creative Brain Element Library Catalog
+  apiRouter.get(
+    "/admin/content-studio/v2/ai-config",
+    requireAuth,
+    requireAdmin(["super_admin", "admin"]),
+    (req: any, res: Response) => {
+      if (!isFullSystemAdmin(req.user?.systemRole)) {
+        return res.status(403).json({ error: "Full administrator access is required." });
+      }
+      return res.json({
+        success: true,
+        aiConfig: db.getContentStudioAiConfig(),
+        geminiSummary: getGeminiProviderSummary(),
+        visualFamilies: CONTENT_STUDIO_VISUAL_FAMILIES,
+        layoutStructures: ALL_LAYOUT_STRUCTURES,
+        elementCatalog: getElementCatalogGrouped(),
+      });
+    }
+  );
+
+  apiRouter.put(
+    "/admin/content-studio/v2/ai-config",
+    requireAuth,
+    requireAdmin(["super_admin", "admin"]),
+    async (req: any, res: Response) => {
+      if (!isFullSystemAdmin(req.user?.systemRole)) {
+        return res.status(403).json({ error: "Full administrator access is required." });
+      }
+      const body = req.body || {};
+      const updates: Record<string, any> = {};
+      if (body.aiEnabled !== undefined) updates.aiEnabled = Boolean(body.aiEnabled);
+      if (body.textGenerationEnabled !== undefined) {
+        updates.textGenerationEnabled = Boolean(body.textGenerationEnabled);
+      }
+      if (body.imageGenerationEnabled !== undefined) {
+        updates.imageGenerationEnabled = Boolean(body.imageGenerationEnabled);
+      }
+      if (body.dailyRunLimitPerWorkspace !== undefined) {
+        const limit = Number(body.dailyRunLimitPerWorkspace);
+        if (!Number.isFinite(limit) || limit < 0 || limit > 500) {
+          return res.status(400).json({ error: "dailyRunLimitPerWorkspace must be between 0 and 500." });
+        }
+        updates.dailyRunLimitPerWorkspace = Math.floor(limit);
+      }
+      if (body.dailyCostCapUsd !== undefined) {
+        const cap = Number(body.dailyCostCapUsd);
+        if (!Number.isFinite(cap) || cap < 0 || cap > 500) {
+          return res.status(400).json({ error: "dailyCostCapUsd must be between 0 and 500." });
+        }
+        updates.dailyCostCapUsd = Number(cap.toFixed(2));
+      }
+      if (body.allowedImageModel !== undefined) {
+        updates.allowedImageModel = cleanField(body.allowedImageModel, 120);
+      }
+
+      const updated = db.updateContentStudioAiConfig(updates, String(req.user?.id || "admin"));
+      db.createAdminAuditLog({
+        adminUserId: req.user!.id,
+        adminEmail: req.user!.email,
+        adminName: req.user!.fullName,
+        adminRole: req.user!.systemRole || "admin",
+        action: "ADMIN_UPDATE_CONTENT_STUDIO_AI_CONFIG",
+        targetType: "system",
+        targetId: "content_studio_ai_config",
+        targetName: "Content Studio AI Governance",
+        details: updates,
+        ipAddress: req.ip || "127.0.0.1",
+        result: "success",
+      });
+      await db.flushPersistence();
+
+      return res.json({
+        success: true,
+        aiConfig: updated,
+      });
+    }
+  );
+
+  // Admin HQ: Generate 3-4 offline diverse Creative Brain composition variations ($0.00, no external AI needed)
+  apiRouter.post(
+    "/admin/content-studio/v2/workspaces/:workspaceId/items/:itemId/variations",
+    requireAuth,
+    requireAdmin(["super_admin", "admin"]),
+    async (req: any, res: Response) => {
+      if (!isFullSystemAdmin(req.user?.systemRole)) {
+        return res.status(403).json({ error: "Full administrator access is required." });
+      }
+      const releaseKey = detectReleaseLinkageInPayload(req.body);
+      if (releaseKey) {
+        return res.status(400).json({
+          code: "CONTENT_STUDIO_RELEASE_LINK_FORBIDDEN",
+          error: `Creative Brain variations cannot include '${releaseKey}'.`,
+        });
+      }
+
+      const { workspaceId: wsId, itemId } = req.params;
+      const item = db.getArtistContentItemById(wsId, itemId);
+      if (!item) {
+        return res.status(404).json({ error: "Content Studio item not found." });
+      }
+
+      const aspectRatio: ArtistContentStudioAspectRatio = VALID_CONTENT_RATIOS.has(req.body?.aspectRatio)
+        ? req.body.aspectRatio
+        : item.aspectRatios[0] || "4:5";
+      const primaryFamily: ContentStudioVisualFamily = VALID_VISUAL_FAMILIES.has(req.body?.visualFamily)
+        ? req.body.visualFamily
+        : item.visualFamily || "editorial_luxury";
+      const count = Math.max(2, Math.min(4, Number(req.body?.count || 4)));
+      const seedOffset = Math.max(0, Math.min(12, Number(req.body?.seedOffset || 0)));
+
+      const usePhoto = req.body?.useApprovedPhoto !== false && Boolean(item.likenessConsentGranted);
+      const photoRes = usePhoto
+        ? await resolveApprovedPhotoBuffer({
+            workspaceId: wsId,
+            likenessConsentGranted: item.likenessConsentGranted,
+          })
+        : null;
+
+      const headline = cleanField(req.body?.customHeadline || item.title, 120);
+      const subline = cleanField(req.body?.customSubline || item.conceptSummary || item.captionDraft || "", 200);
+      const ctaText = cleanField(req.body?.customCta || item.ctaText || "STAY CONNECTED", 40);
+      const pillarLabel = CONTENT_STUDIO_PILLARS.find((p) => p.id === item.pillarId)?.shortLabel || "Studio";
+
+      const { context, variations } = generateCreativeBrainVariations({
+        workspaceId: wsId,
+        aspectRatio,
+        primaryFamily,
+        pillarId: item.pillarId,
+        targetPlatforms: item.targetPlatforms,
+        headline,
+        subline,
+        ctaText,
+        hasArtistPhoto: Boolean(photoRes?.buffer),
+        artistPhotoBuffer: photoRes?.buffer || null,
+        count,
+        seedOffset,
+      });
+
+      const withPreviews = await Promise.all(
+        variations.map(async (plan) => {
+          const thumb = await renderCreativeBrainPlanPreviewDataUri({
+            plan,
+            artistName: context.artistName,
+            genre: context.primaryGenre,
+            headline,
+            subline,
+            ctaText,
+            pillarLabel,
+            artistPhotoBuffer: photoRes?.buffer || null,
+          });
+          return {
+            ...plan,
+            qcSummary: thumb.qcReport,
+            previewDataUri: thumb.previewDataUri,
+          };
+        })
+      );
+
+      return res.json({
+        success: true,
+        context: {
+          identityState: context.identityState,
+          pendingIdentityNotice: context.pendingIdentityNotice,
+          approvedIdentityVersionId: context.approvedIdentityVersionId || null,
+          approvedIdentityVersionNumber: context.approvedIdentityVersionNumber || null,
+          approvedIdentityDirectionName: context.approvedIdentityDirectionName || null,
+          palette: context.palette,
+          typographyPreference: context.typographyPreference,
+          preferredVisualFamilies: context.preferredVisualFamilies,
+        },
+        variations: withPreviews,
       });
     }
   );
@@ -2123,8 +2329,11 @@ export function registerArtistContentStudioRoutes(
           : "SMART_TEMPLATE";
 
       const modeRaw = String(req.body?.mode || (productionMethod === "AI_ASSISTED" ? "ai_copy" : "smart_direction"));
-      const mode: "smart_direction" | "secondary_template" | "ai_copy" | "ai_image" =
-        modeRaw === "secondary_template" || modeRaw === "ai_copy" || modeRaw === "ai_image"
+      const mode: "creative_brain_composition" | "smart_direction" | "secondary_template" | "ai_copy" | "ai_image" =
+        modeRaw === "creative_brain_composition" ||
+        modeRaw === "secondary_template" ||
+        modeRaw === "ai_copy" ||
+        modeRaw === "ai_image"
           ? modeRaw
           : "smart_direction";
 
@@ -2353,8 +2562,9 @@ export function registerArtistContentStudioRoutes(
         return res.json({ success: true, item: updatedItem || item, asset, job: completedJob });
       }
 
-      // SMART_TEMPLATE (smart_direction 6 visual families OR secondary_template from the 16 templates)
+      // SMART_TEMPLATE / CREATIVE_BRAIN_COMPOSITION (8 visual families + modular Element Library OR 16 secondary templates)
       try {
+        const brainCtx = resolveCreativeBrainContext({ workspaceId: wsId });
         const dna = resolveWorkspaceDnaPalette(wsId);
         const pillarLabel = CONTENT_STUDIO_PILLARS.find((p) => p.id === item.pillarId)?.shortLabel || "Studio";
         const usePhoto = req.body?.useApprovedPhoto !== false && Boolean(item.likenessConsentGranted);
@@ -2369,32 +2579,110 @@ export function registerArtistContentStudioRoutes(
         const subline = cleanField(req.body?.customSubline || item.conceptSummary || item.captionDraft || "", 200);
         const ctaText = cleanField(req.body?.customCta || item.ctaText || "STAY CONNECTED", 40);
 
-        const rendered =
-          mode === "secondary_template" && req.body?.templateKey
-            ? await renderSecondaryStudioTemplateForItem({
-                templateKey: String(req.body.templateKey),
-                aspectRatio,
-                themeMode: "dna",
-                artistName: dna.artistName,
-                genre: dna.genre,
-                headline,
-                subline,
-                ctaText,
-                palette: dna,
-                artistPhotoBuffer: photoRes?.buffer || null,
-              })
-            : await renderContentStudioDirectionPng({
-                visualFamily,
-                aspectRatio,
-                artistName: dna.artistName,
-                genre: dna.genre,
-                headline,
-                subline,
-                ctaText,
-                pillarLabel,
-                palette: dna,
-                artistPhotoBuffer: photoRes?.buffer || null,
-              });
+        const incomingPlan =
+          req.body?.compositionPlan && typeof req.body.compositionPlan === "object"
+            ? (req.body.compositionPlan as CreativeBrainCompositionPlan)
+            : undefined;
+        const incomingOverrides =
+          req.body?.elementOverrides && typeof req.body.elementOverrides === "object"
+            ? (req.body.elementOverrides as Partial<CreativeBrainElementSelection>)
+            : undefined;
+
+        if (mode === "secondary_template" && req.body?.templateKey) {
+          const rendered = await renderSecondaryStudioTemplateForItem({
+            templateKey: String(req.body.templateKey),
+            aspectRatio,
+            themeMode: "dna",
+            artistName: brainCtx.artistName || dna.artistName,
+            genre: brainCtx.primaryGenre || dna.genre,
+            headline,
+            subline,
+            ctaText,
+            palette: brainCtx.palette,
+            artistPhotoBuffer: photoRes?.buffer || null,
+          });
+
+          const stored = await storePrivateArtworkBufferDurable({
+            workspaceId: wsId,
+            projectId: item.id,
+            kind: "rev",
+            ext: rendered.ext,
+            buffer: rendered.buffer,
+            contentType: rendered.mimeType,
+          });
+
+          const asset = db.createArtistContentAsset({
+            workspaceId: wsId,
+            contentItemId: item.id,
+            version: nextVersion,
+            source: "smart_template",
+            aspectRatio,
+            mimeType: rendered.mimeType,
+            width: rendered.width,
+            height: rendered.height,
+            sizeBytes: stored.sizeBytes,
+            sha256: rendered.sha256,
+            storageKey: stored.storageKey,
+            objectKey: stored.objectKey,
+            storageDriver: stored.driver === "s3_compatible" ? "r2" : "local",
+            templateKey: String(req.body.templateKey),
+            artistVisible: false,
+            uploadedBy: adminId,
+            providerId: "sharp_resvg",
+            modelUsed: "legacy_studio_template",
+          });
+
+          db.createArtistContentGenerationUsage({
+            workspaceId: wsId,
+            userId: adminId,
+            requestId: item.requestId,
+            contentItemId: item.id,
+            kind: "template_render",
+            providerId: "sharp_resvg",
+            model: asset.modelUsed,
+            estimatedCostUsd: 0,
+          });
+
+          const completedJob: ContentStudioProductionJobRecord = {
+            ...job,
+            stage: "completed",
+            generationSource: "sharp_resvg",
+            modelUsed: asset.modelUsed,
+            estimatedCostUsd: 0,
+            resultAssetIds: [asset.id],
+            completedAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+          };
+
+          const current = db.getArtistContentItemById(wsId, item.id) || item;
+          const updatedItem = appendJob(completedJob, {
+            generationSource: "sharp_resvg",
+            creativeIdentityStatus: brainCtx.identityState,
+            creativeIdentityVersionNumber: brainCtx.approvedIdentityVersionNumber,
+            currentAssetIds: [asset.id, ...current.currentAssetIds],
+            aspectRatios: Array.from(new Set([...current.aspectRatios, aspectRatio])),
+          });
+
+          await db.flushPersistence();
+          return res.json({ success: true, item: updatedItem || item, asset, job: completedJob });
+        }
+
+        const rendered = await renderContentStudioDirectionPng({
+          visualFamily,
+          aspectRatio,
+          artistName: brainCtx.artistName || dna.artistName,
+          genre: brainCtx.primaryGenre || dna.genre,
+          headline,
+          subline,
+          ctaText,
+          pillarLabel,
+          palette: brainCtx.palette,
+          artistPhotoBuffer: photoRes?.buffer || null,
+          compositionPlan: incomingPlan,
+          elementOverrides: incomingOverrides,
+          identityState: brainCtx.identityState,
+          approvedIdentityVersionId: brainCtx.approvedIdentityVersionId,
+        });
 
         const stored = await storePrivateArtworkBufferDurable({
           workspaceId: wsId,
@@ -2404,6 +2692,11 @@ export function registerArtistContentStudioRoutes(
           buffer: rendered.buffer,
           contentType: rendered.mimeType,
         });
+
+        const modelUsed =
+          mode === "creative_brain_composition"
+            ? `creative_brain:${rendered.compositionPlan.elements.layoutStructureId}:${rendered.visualFamily}`
+            : `smart_direction:${rendered.visualFamily}`;
 
         const asset = db.createArtistContentAsset({
           workspaceId: wsId,
@@ -2419,11 +2712,13 @@ export function registerArtistContentStudioRoutes(
           storageKey: stored.storageKey,
           objectKey: stored.objectKey,
           storageDriver: stored.driver === "s3_compatible" ? "r2" : "local",
-          templateKey: mode === "secondary_template" && req.body?.templateKey ? String(req.body.templateKey) : visualFamily,
+          templateKey: rendered.visualFamily,
           artistVisible: false,
           uploadedBy: adminId,
           providerId: "sharp_resvg",
-          modelUsed: mode === "secondary_template" ? "legacy_studio_template" : `smart_direction:${visualFamily}`,
+          modelUsed,
+          compositionPlanId: rendered.compositionPlan.id,
+          qcReport: rendered.qcReport,
         });
 
         db.createArtistContentGenerationUsage({
@@ -2451,12 +2746,25 @@ export function registerArtistContentStudioRoutes(
         const current = db.getArtistContentItemById(wsId, item.id) || item;
         const updatedItem = appendJob(completedJob, {
           generationSource: "sharp_resvg",
+          visualFamily: rendered.visualFamily,
+          creativeBrainPlanId: rendered.compositionPlan.id,
+          creativeBrainPlan: rendered.compositionPlan,
+          lastQcReport: rendered.qcReport,
+          creativeIdentityStatus: brainCtx.identityState,
+          creativeIdentityVersionNumber: brainCtx.approvedIdentityVersionNumber,
           currentAssetIds: [asset.id, ...current.currentAssetIds],
           aspectRatios: Array.from(new Set([...current.aspectRatios, aspectRatio])),
         });
 
         await db.flushPersistence();
-        return res.json({ success: true, item: updatedItem || item, asset, job: completedJob });
+        return res.json({
+          success: true,
+          item: updatedItem || item,
+          asset,
+          job: completedJob,
+          compositionPlan: rendered.compositionPlan,
+          qcReport: rendered.qcReport,
+        });
       } catch (err: any) {
         const errMsg = err?.message || "Smart artwork composition failed.";
         const failedJob: ContentStudioProductionJobRecord = {

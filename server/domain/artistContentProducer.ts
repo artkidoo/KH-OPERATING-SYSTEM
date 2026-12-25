@@ -3,6 +3,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { db } from "../db";
 import { getApprovedCreativeIdentity, buildCreativeIdentityGuidanceSummary } from "./creativeIdentityGovernance";
+import { resolveCreativeBrainContext } from "./creativeBrainEngine";
 import {
   generateGeminiCoverArtwork,
   generateGeminiStructuredJson,
@@ -66,7 +67,15 @@ type TextGenHook = (params: {
   | {
       ok: false;
       configured: boolean;
-      code: "PROVIDER_UNCONFIGURED" | "PROVIDER_TIMEOUT" | "PROVIDER_ERROR" | "INVALID_OUTPUT";
+      code:
+        | "PROVIDER_UNCONFIGURED"
+        | "PROVIDER_TIMEOUT"
+        | "QUOTA_EXCEEDED"
+        | "MODEL_UNAVAILABLE"
+        | "PROVIDER_AUTH_FAILED"
+        | "PROVIDER_UNAVAILABLE"
+        | "PROVIDER_ERROR"
+        | "INVALID_OUTPUT";
       error: string;
       status: number;
       attempts: number;
@@ -78,7 +87,21 @@ type ImageGenHook = (params: {
   aspectRatio?: "1:1" | "4:5" | "16:9" | "9:16";
 }) => Promise<
   | { ok: true; mimeType: string; buffer: Buffer; model: string; textNote?: string }
-  | { ok: false; configured: boolean; error: string }
+  | {
+      ok: false;
+      configured: boolean;
+      code?:
+        | "PROVIDER_UNCONFIGURED"
+        | "PROVIDER_TIMEOUT"
+        | "QUOTA_EXCEEDED"
+        | "MODEL_UNAVAILABLE"
+        | "PROVIDER_AUTH_FAILED"
+        | "PROVIDER_UNAVAILABLE"
+        | "PROVIDER_ERROR"
+        | "INVALID_OUTPUT";
+      status?: number;
+      error: string;
+    }
 >;
 
 let textGenHookForTesting: TextGenHook | null = null;
@@ -206,7 +229,18 @@ export function getWorkspaceDailyAiUsageSummary(workspaceId: string): {
   dailyCostCapUsd: number;
   totalEstimatedCostUsd: number;
   failureCountTotal: number;
+  aiEnabled: boolean;
+  textGenerationEnabled: boolean;
+  imageGenerationEnabled: boolean;
 } {
+  const aiConfig = db.getContentStudioAiConfig();
+  const dailyRunLimit = Number.isFinite(aiConfig.dailyRunLimitPerWorkspace)
+    ? aiConfig.dailyRunLimitPerWorkspace
+    : DAILY_AI_RUN_LIMIT_PER_WORKSPACE;
+  const dailyCostCapUsd = Number.isFinite(aiConfig.dailyCostCapUsd)
+    ? aiConfig.dailyCostCapUsd
+    : DAILY_AI_COST_CAP_USD;
+
   const dateUtc = new Date().toISOString().slice(0, 10);
   const all = db.getArtistContentGenerationUsage(workspaceId);
   const validToday = all.filter(
@@ -228,26 +262,60 @@ export function getWorkspaceDailyAiUsageSummary(workspaceId: string): {
   return {
     dateUtc,
     usedRunsToday,
-    dailyRunLimit: DAILY_AI_RUN_LIMIT_PER_WORKSPACE,
-    remainingRunsToday: Math.max(0, DAILY_AI_RUN_LIMIT_PER_WORKSPACE - usedRunsToday),
+    dailyRunLimit,
+    remainingRunsToday: Math.max(0, dailyRunLimit - usedRunsToday),
     estimatedCostTodayUsd,
-    dailyCostCapUsd: DAILY_AI_COST_CAP_USD,
+    dailyCostCapUsd,
     totalEstimatedCostUsd,
     failureCountTotal: all.filter((u) => u.kind === "failure").length,
+    aiEnabled: aiConfig.aiEnabled,
+    textGenerationEnabled: aiConfig.textGenerationEnabled,
+    imageGenerationEnabled: aiConfig.imageGenerationEnabled,
   };
 }
 
-function checkWorkspaceAiQuota(workspaceId: string): { ok: true } | { ok: false; error: string } {
+function checkWorkspaceAiQuota(
+  workspaceId: string,
+  capability: "text" | "image" = "text"
+): { ok: true } | { ok: false; status: number; code: string; error: string } {
   const summary = getWorkspaceDailyAiUsageSummary(workspaceId);
+  if (!summary.aiEnabled) {
+    return {
+      ok: false,
+      status: 403,
+      code: "AI_STUDIO_DISABLED",
+      error: "AI generation is currently disabled by Admin governance settings. Template Brain remains active.",
+    };
+  }
+  if (capability === "text" && !summary.textGenerationEnabled) {
+    return {
+      ok: false,
+      status: 403,
+      code: "AI_TEXT_DISABLED",
+      error: "AI text generation is paused in Admin governance settings. Deterministic briefs and Template Brain remain active.",
+    };
+  }
+  if (capability === "image" && !summary.imageGenerationEnabled) {
+    return {
+      ok: false,
+      status: 403,
+      code: "AI_IMAGE_DISABLED",
+      error: "AI image generation is paused in Admin governance settings. Template Brain and designer uploads remain active.",
+    };
+  }
   if (summary.usedRunsToday >= summary.dailyRunLimit) {
     return {
       ok: false,
-      error: `Daily AI generation quota reached (${summary.usedRunsToday}/${summary.dailyRunLimit}). Template and designer uploads remain available.`,
+      status: 429,
+      code: "QUOTA_EXCEEDED",
+      error: `Daily AI generation quota reached (${summary.usedRunsToday}/${summary.dailyRunLimit}). Template Brain and designer uploads remain available.`,
     };
   }
   if (summary.estimatedCostTodayUsd >= summary.dailyCostCapUsd) {
     return {
       ok: false,
+      status: 429,
+      code: "QUOTA_EXCEEDED",
       error: `Daily AI spend safeguard reached ($${summary.estimatedCostTodayUsd.toFixed(2)}/$${summary.dailyCostCapUsd.toFixed(2)}).`,
     };
   }
@@ -320,18 +388,24 @@ function chooseVisualFamilyAntiRepetition(params: {
   }
 
   const pillarCandidates: Record<ContentStudioPillarId, ContentStudioVisualFamily[]> = {
-    identity_story: ["editorial_luxury", "cinematic_portrait", "african_music_culture"],
-    catalog_discovery: ["minimalist_music", "creative_collage", "editorial_luxury"],
-    fan_engagement: ["brutalist_typography", "creative_collage", "minimalist_music"],
-    artist_lifestyle: ["cinematic_portrait", "editorial_luxury", "african_music_culture"],
-    behind_the_music: ["creative_collage", "minimalist_music", "cinematic_portrait"],
-    music_education: ["editorial_luxury", "minimalist_music", "brutalist_typography"],
-    throwbacks_memories: ["creative_collage", "cinematic_portrait", "editorial_luxury"],
-    community_culture: ["african_music_culture", "brutalist_typography", "creative_collage"],
-    performance_career: ["brutalist_typography", "cinematic_portrait", "african_music_culture"],
+    identity_story: ["editorial_luxury", "cinematic_portrait", "contemporary_experimental", "african_music_culture"],
+    catalog_discovery: ["minimalist_music", "creative_collage", "editorial_luxury", "typography_led_promo"],
+    fan_engagement: ["typography_led_promo", "brutalist_typography", "creative_collage", "minimalist_music"],
+    artist_lifestyle: ["cinematic_portrait", "editorial_luxury", "contemporary_experimental", "african_music_culture"],
+    behind_the_music: ["creative_collage", "minimalist_music", "contemporary_experimental", "cinematic_portrait"],
+    music_education: ["typography_led_promo", "editorial_luxury", "minimalist_music", "brutalist_typography"],
+    throwbacks_memories: ["creative_collage", "cinematic_portrait", "editorial_luxury", "contemporary_experimental"],
+    community_culture: ["african_music_culture", "brutalist_typography", "typography_led_promo", "creative_collage"],
+    performance_career: ["brutalist_typography", "typography_led_promo", "cinematic_portrait", "african_music_culture"],
   };
 
-  const candidates = pillarCandidates[params.pillarId] || ["editorial_luxury", "cinematic_portrait", "minimalist_music"];
+  const candidates = pillarCandidates[params.pillarId] || [
+    "editorial_luxury",
+    "cinematic_portrait",
+    "minimalist_music",
+    "contemporary_experimental",
+    "typography_led_promo",
+  ];
   if (/afro|amapiano|highlife|alté|alte|african/i.test(params.primaryGenre) && !recentCounts["african_music_culture"]) {
     return "african_music_culture";
   }
@@ -590,14 +664,20 @@ export async function generateStructuredContentBrief(params: {
   requestId?: string;
 }): Promise<BriefGenerationOutcome | BriefGenerationFailure> {
   const context = collectArtistPlannerContext(params.workspaceId);
+  const brainContext = resolveCreativeBrainContext({ workspaceId: params.workspaceId });
   const approvedPhotos = getWorkspaceApprovedNonReleasePhotos(params.workspaceId);
+  const effectiveVisualFamilyPreference =
+    params.visualFamilyPreference ||
+    (brainContext.identityState === "approved" && brainContext.preferredVisualFamilies.length > 0
+      ? brainContext.preferredVisualFamilies[0]
+      : undefined);
   const fallbackBrief = buildDeterministicBrief({
     context,
     title: params.title,
     artistPrompt: params.artistPrompt,
     goal: params.goal,
     pillarId: params.pillarId,
-    visualFamilyPreference: params.visualFamilyPreference,
+    visualFamilyPreference: effectiveVisualFamilyPreference,
     targetPlatforms: params.targetPlatforms,
     preferredAspectRatios: params.preferredAspectRatios,
     approvedPhotos,
@@ -605,15 +685,15 @@ export async function generateStructuredContentBrief(params: {
     toneNotes: params.toneNotes,
   });
 
-  const quota = checkWorkspaceAiQuota(params.workspaceId);
+  const quota = checkWorkspaceAiQuota(params.workspaceId, "text");
   const geminiSummary = getGeminiProviderSummary();
   const canTryAi = Boolean(textGenHookForTesting || geminiSummary.configured);
 
   if (!canTryAi || !quota.ok) {
-    const quotaError = !quota.ok ? (quota as { ok: false; error: string }).error : "";
+    const quotaFail = !quota.ok ? (quota as { ok: false; status: number; code: string; error: string }) : null;
     if (params.requireLiveAi) {
-      const errMsg = !quota.ok
-        ? quotaError
+      const errMsg = quotaFail
+        ? quotaFail.error
         : "AI brief generation is unavailable because GEMINI_API_KEY is not configured on the server.";
       db.createArtistContentGenerationUsage({
         workspaceId: params.workspaceId,
@@ -623,13 +703,13 @@ export async function generateStructuredContentBrief(params: {
         providerId: "google_gemini",
         model: getGeminiTextModel(),
         estimatedCostUsd: 0,
-        errorCode: !quota.ok ? "QUOTA_EXCEEDED" : "PROVIDER_UNCONFIGURED",
+        errorCode: quotaFail ? quotaFail.code : "PROVIDER_UNCONFIGURED",
         errorMessage: errMsg,
       });
       return {
         ok: false,
-        status: !quota.ok ? 429 : 503,
-        code: !quota.ok ? "QUOTA_EXCEEDED" : "PROVIDER_UNCONFIGURED",
+        status: quotaFail ? quotaFail.status : 503,
+        code: quotaFail ? quotaFail.code : "PROVIDER_UNCONFIGURED",
         error: errMsg,
       };
     }
@@ -641,7 +721,7 @@ export async function generateStructuredContentBrief(params: {
       inputTokens: 0,
       outputTokens: 0,
       estimatedCostUsd: 0,
-      fallbackReason: !quota.ok ? quotaError : "GEMINI_API_KEY_NOT_CONFIGURED",
+      fallbackReason: quotaFail ? quotaFail.error : "GEMINI_API_KEY_NOT_CONFIGURED",
     };
   }
 
@@ -672,13 +752,27 @@ export async function generateStructuredContentBrief(params: {
       catalogTitlesReadOnly: context.catalogTitles,
       approvedPhotosCount: approvedPhotos.length,
       likenessConsentGranted: Boolean(params.likenessConsentGranted),
+      creativeIdentityState: brainContext.identityState,
+      ...(brainContext.identityState === "approved"
+        ? {
+            approvedCreativeIdentity: {
+              versionNumber: brainContext.approvedIdentityVersionNumber,
+              directionName: brainContext.approvedIdentityDirectionName,
+              preferredVisualFamilies: brainContext.preferredVisualFamilies,
+              photographyTreatment: brainContext.photographyTreatment || null,
+              imageryRules: brainContext.imageryRules,
+              compositionRules: brainContext.compositionRules,
+              avoidRules: brainContext.avoidRules,
+            },
+          }
+        : {}),
     },
     request: {
       title: params.title,
       artistPrompt: params.artistPrompt,
       preferredGoal: params.goal || null,
       preferredPillar: params.pillarId || null,
-      visualFamilyPreference: params.visualFamilyPreference || null,
+      visualFamilyPreference: effectiveVisualFamilyPreference || null,
       targetPlatforms: params.targetPlatforms,
       preferredAspectRatios: params.preferredAspectRatios,
       toneNotes: params.toneNotes || null,
@@ -845,9 +939,9 @@ export async function generateAiCopyForItem(params: {
     }
   | { ok: false; status: number; code: string; error: string }
 > {
-  const quota = checkWorkspaceAiQuota(params.workspaceId);
+  const quota = checkWorkspaceAiQuota(params.workspaceId, "text");
   if (!quota.ok) {
-    const quotaFail = quota as { ok: false; error: string };
+    const quotaFail = quota as { ok: false; status: number; code: string; error: string };
     db.createArtistContentGenerationUsage({
       workspaceId: params.workspaceId,
       userId: params.userId,
@@ -856,10 +950,10 @@ export async function generateAiCopyForItem(params: {
       providerId: "google_gemini",
       model: getGeminiTextModel(),
       estimatedCostUsd: 0,
-      errorCode: "QUOTA_EXCEEDED",
+      errorCode: quotaFail.code,
       errorMessage: quotaFail.error,
     });
-    return { ok: false, status: 429, code: "QUOTA_EXCEEDED", error: quotaFail.error };
+    return { ok: false, status: quotaFail.status, code: quotaFail.code, error: quotaFail.error };
   }
 
   const context = collectArtistPlannerContext(params.workspaceId);
@@ -985,9 +1079,9 @@ export async function generateAiContentImageForItem(params: {
     }
   | { ok: false; status: number; code: string; error: string }
 > {
-  const quota = checkWorkspaceAiQuota(params.workspaceId);
+  const quota = checkWorkspaceAiQuota(params.workspaceId, "image");
   if (!quota.ok) {
-    const quotaFail = quota as { ok: false; error: string };
+    const quotaFail = quota as { ok: false; status: number; code: string; error: string };
     db.createArtistContentGenerationUsage({
       workspaceId: params.workspaceId,
       userId: params.userId,
@@ -996,12 +1090,13 @@ export async function generateAiContentImageForItem(params: {
       providerId: "google_gemini",
       model: getGeminiImageModel(),
       estimatedCostUsd: 0,
-      errorCode: "QUOTA_EXCEEDED",
+      errorCode: quotaFail.code,
       errorMessage: quotaFail.error,
     });
-    return { ok: false, status: 429, code: "QUOTA_EXCEEDED", error: quotaFail.error };
+    return { ok: false, status: quotaFail.status, code: quotaFail.code, error: quotaFail.error };
   }
 
+  const aiConfig = db.getContentStudioAiConfig();
   const context = collectArtistPlannerContext(params.workspaceId);
   const dna = (db.getArtistDNA(params.workspaceId) || {}) as Record<string, any>;
   const approvedVi = getApprovedCreativeIdentity(dna);
@@ -1033,25 +1128,48 @@ export async function generateAiContentImageForItem(params: {
 
   const imgRes = imageGenHookForTesting
     ? await imageGenHookForTesting({ prompt, aspectRatio: params.aspectRatio })
-    : await generateGeminiCoverArtwork({ prompt, aspectRatio: params.aspectRatio });
+    : await generateGeminiCoverArtwork({
+        prompt,
+        aspectRatio: params.aspectRatio,
+        ...(aiConfig.allowedImageModel ? { modelOverride: aiConfig.allowedImageModel } : {}),
+      });
 
   if (!imgRes.ok) {
-    const imgFail = imgRes as { ok: false; configured: boolean; error: string };
-    const code = imgFail.configured ? "IMAGE_GENERATION_FAILED" : "PROVIDER_UNCONFIGURED";
+    const imgFail = imgRes as {
+      ok: false;
+      configured: boolean;
+      code?: string;
+      status?: number;
+      error: string;
+    };
+    const code =
+      imgFail.code ||
+      (imgFail.configured ? "IMAGE_GENERATION_FAILED" : "PROVIDER_UNCONFIGURED");
+    const status =
+      imgFail.status ||
+      (code === "QUOTA_EXCEEDED"
+        ? 429
+        : code === "MODEL_UNAVAILABLE" || code === "PROVIDER_UNCONFIGURED" || code === "PROVIDER_AUTH_FAILED"
+        ? 503
+        : code === "PROVIDER_TIMEOUT"
+        ? 504
+        : imgFail.configured
+        ? 502
+        : 503);
     db.createArtistContentGenerationUsage({
       workspaceId: params.workspaceId,
       userId: params.userId,
       contentItemId: params.contentItemId,
       kind: "failure",
       providerId: "google_gemini",
-      model: getGeminiImageModel(),
+      model: aiConfig.allowedImageModel || getGeminiImageModel(),
       estimatedCostUsd: 0,
       errorCode: code,
       errorMessage: imgFail.error,
     });
     return {
       ok: false,
-      status: imgFail.configured ? 502 : 503,
+      status,
       code,
       error: imgFail.error,
     };

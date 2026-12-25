@@ -106,6 +106,10 @@ export function ArtistContentProducerPanel({
   const [approvedPhotos, setApprovedPhotos] = useState<
     Array<{ id: string; title: string; category: string; source: string }>
   >([]);
+  const [creativeIdentityStatus, setCreativeIdentityStatus] = useState<
+    "approved" | "pending_identity" | "dna_fallback"
+  >("pending_identity");
+  const [creativeIdentityVersion, setCreativeIdentityVersion] = useState<number | null>(null);
 
   const [requests, setRequests] = useState<ArtistContentRequestPublicDTO[]>([]);
   const [items, setItems] = useState<EnrichedContentItem[]>([]);
@@ -161,6 +165,8 @@ export function ArtistContentProducerPanel({
       setPlatforms(foundationRes.platforms || []);
       setGoals(foundationRes.goals || []);
       setApprovedPhotos(foundationRes.approvedPhotos || []);
+      setCreativeIdentityStatus(foundationRes.creativeIdentityStatus || "pending_identity");
+      setCreativeIdentityVersion(foundationRes.creativeIdentityVersionNumber ?? null);
       setRequests(reqRes.requests || []);
       const loadedItems = itemsRes.items || [];
       setItems(loadedItems);
@@ -446,6 +452,14 @@ export function ArtistContentProducerPanel({
             <RefreshCw className="w-3.5 h-3.5" />
             <span>Refresh</span>
           </button>
+        </div>
+
+        <div className="rounded-lg border border-white/[0.08] bg-[#0B0B0E] px-3.5 py-2.5 text-xs text-zinc-300 flex flex-wrap items-center justify-between gap-2">
+          <span>
+            {creativeIdentityStatus === "approved"
+              ? `Approved Creative Identity${creativeIdentityVersion ? ` v${creativeIdentityVersion}` : ""} active — your posts follow your verified palette, typography, and layout principles.`
+              : "Creative Identity pending artist approval — KeedoHub styles new posts organically from your Artist DNA and approved photos until you approve an identity."}
+          </span>
         </div>
 
         {/* Example quick-fills */}

@@ -388,7 +388,7 @@ describe("ARTIST CONTENT STUDIO 2.0 — PHASE 3 AI CONTENT PRODUCER & ADMIN PROD
       assert.ok(rendered.buffer.length > 2000);
       hashes.add(rendered.sha256);
     }
-    assert.equal(hashes.size, 6, "All 6 visual families must produce distinct PNG artwork");
+    assert.equal(hashes.size, 8, "All 8 visual families must produce distinct PNG artwork");
 
     const reqRes = await apiFetch(`/api/workspaces/${wsA}/content-studio/v2/requests`, {
       method: "POST",

@@ -30,6 +30,14 @@ import type {
   ContentStudioProductionMethod,
   ContentStudioVisualFamily,
   ContentStudioWorkflowInsights,
+  ContentStudioAiGovernanceConfig,
+  CreativeBrainCompositionPlan,
+  CreativeBrainElementPreset,
+  CreativeBrainElementSelection,
+  CreativeBrainIdentityState,
+  CreativeBrainLayoutStructureId,
+  CreativeBrainPaletteBalance,
+  CreativeQualityControlReport,
 } from "../../types";
 
 interface StudioV2Totals {
@@ -66,6 +74,8 @@ const VISUAL_FAMILY_OPTIONS: Array<{ id: ContentStudioVisualFamily; label: strin
   { id: "creative_collage", label: "Creative Collage" },
   { id: "minimalist_music", label: "Minimalist Music" },
   { id: "african_music_culture", label: "African Music Culture" },
+  { id: "contemporary_experimental", label: "Contemporary Experimental" },
+  { id: "typography_led_promo", label: "Typography-Led Promo" },
 ];
 
 const PRODUCTION_METHODS: Array<{ id: ContentStudioProductionMethod; label: string }> = [
@@ -291,6 +301,49 @@ export function ContentStudioV2AdminSection({
   const [editRationale, setEditRationale] = useState("");
   const [artDirectionPrompt, setArtDirectionPrompt] = useState("");
 
+  // KeedoHub Creative Brain state
+  const [creativeBrainContext, setCreativeBrainContext] = useState<{
+    identityState: CreativeBrainIdentityState;
+    pendingIdentityNotice: string | null;
+    approvedIdentityVersionId: string | null;
+    approvedIdentityVersionNumber: number | null;
+    approvedIdentityDirectionName: string | null;
+    palette: {
+      primaryHex: string;
+      secondaryHex: string;
+      accentHex: string;
+      canvasHex: string;
+      inkHex: string;
+    };
+    typographyPreference: { headingFont: string; bodyFont: string; mood: string };
+    preferredVisualFamilies: ContentStudioVisualFamily[];
+    photographyTreatment: string | null;
+    imageryRules: string[];
+    avoidRules: string[];
+  } | null>(null);
+  const [layoutStructures, setLayoutStructures] = useState<
+    Array<{ id: CreativeBrainLayoutStructureId; label: string; description: string }>
+  >([]);
+  const [elementCatalog, setElementCatalog] = useState<Record<string, CreativeBrainElementPreset[]>>({});
+  const [variations, setVariations] = useState<
+    Array<CreativeBrainCompositionPlan & { previewDataUri?: string }>
+  >([]);
+  const [selectedVariationId, setSelectedVariationId] = useState<string | null>(null);
+  const [generatingVariations, setGeneratingVariations] = useState(false);
+  const [variationSeedOffset, setVariationSeedOffset] = useState(0);
+  const [elementOverrides, setElementOverrides] = useState<Partial<CreativeBrainElementSelection>>({});
+  const [productionError, setProductionError] = useState<string | null>(null);
+
+  // Admin AI Usage & Budget Governance state
+  const [aiConfigForm, setAiConfigForm] = useState<ContentStudioAiGovernanceConfig>({
+    aiEnabled: true,
+    textGenerationEnabled: true,
+    imageGenerationEnabled: true,
+    dailyRunLimitPerWorkspace: 30,
+    dailyCostCapUsd: 2.5,
+  });
+  const [savingAiConfig, setSavingAiConfig] = useState(false);
+
   // Private admin asset blob preview cache
   const [adminAssetUrls, setAdminAssetUrls] = useState<Record<string, string>>({});
   const adminAssetUrlsRef = useRef<Record<string, string>>({});
@@ -306,11 +359,23 @@ export function ContentStudioV2AdminSection({
   const loadOverview = useCallback(async () => {
     setOverviewLoading(true);
     try {
-      const res = await api.contentStudio.adminV2.getOverview();
+      const [res, aiCfgRes] = await Promise.all([
+        api.contentStudio.adminV2.getOverview(),
+        api.contentStudio.adminV2.getAiConfig().catch(() => null),
+      ]);
       setTotals(res.totals);
       setRecentPublications(res.recentPublications || []);
       setRecentApprovals(res.recentApprovals || []);
       setAiConfigured(Boolean(res.readiness?.aiCapabilities?.configured));
+      if (aiCfgRes?.aiConfig) {
+        setAiConfigForm(aiCfgRes.aiConfig);
+      }
+      if (aiCfgRes?.layoutStructures) {
+        setLayoutStructures(aiCfgRes.layoutStructures);
+      }
+      if (aiCfgRes?.elementCatalog) {
+        setElementCatalog(aiCfgRes.elementCatalog);
+      }
     } catch (err: any) {
       onNotice?.({ type: "error", text: err?.message || "Failed to load Content Studio overview." });
     } finally {
@@ -321,6 +386,7 @@ export function ContentStudioV2AdminSection({
   const loadWorkspace = useCallback(async () => {
     if (!selectedWorkspaceId) {
       setArtistDna(null);
+      setCreativeBrainContext(null);
       setApprovedPhotosCount(0);
       setAiUsageSummary(null);
       setWorkflowInsights(null);
@@ -336,6 +402,8 @@ export function ContentStudioV2AdminSection({
       setNoteDrafts({});
       setSelectedRequestId(null);
       setSelectedItemId(null);
+      setVariations([]);
+      setSelectedVariationId(null);
       return;
     }
     setWorkspaceLoading(true);
@@ -348,6 +416,8 @@ export function ContentStudioV2AdminSection({
       const loadedRequests = res.requests || [];
       const loadedItems = res.items || [];
       setArtistDna(res.artistDna || null);
+      setCreativeBrainContext(res.creativeBrainContext || null);
+      if (res.aiConfig) setAiConfigForm(res.aiConfig);
       setApprovedPhotosCount((res.approvedPhotos || []).length);
       setAiUsageSummary(res.aiUsageSummary || null);
       setWorkflowInsights(res.workflowInsights || null);
@@ -550,6 +620,10 @@ export function ContentStudioV2AdminSection({
     setEditRatio(selectedItem.aspectRatios?.[0] || "4:5");
     setEditInternalNotes(selectedItem.internalAdminNotes || "");
     setEditRationale(selectedItem.internalProductionRationale || "");
+    setVariations([]);
+    setSelectedVariationId(null);
+    setProductionError(null);
+    setElementOverrides(selectedItem.creativeBrainPlan?.elements || {});
   }, [selectedItem]);
 
   const selectedItemAssets = useMemo(
@@ -707,21 +781,87 @@ export function ContentStudioV2AdminSection({
     }
   };
 
-  const handleProduce = async (mode: "smart_direction" | "secondary_template" | "ai_copy" | "ai_image") => {
+  const selectedVariation = useMemo(
+    () => variations.find((v) => v.id === selectedVariationId) || null,
+    [variations, selectedVariationId]
+  );
+
+  const activeQcReport: CreativeQualityControlReport | null =
+    selectedVariation?.qcSummary || selectedItem?.lastQcReport || null;
+
+  const handleGenerateVariations = async (nextSeedOffset?: number) => {
+    if (!selectedWorkspaceId || !selectedItem) return;
+    setGeneratingVariations(true);
+    setProductionError(null);
+    const seed = typeof nextSeedOffset === "number" ? nextSeedOffset : variationSeedOffset;
+    try {
+      const res = await api.contentStudio.adminV2.generateVariations(selectedWorkspaceId, selectedItem.id, {
+        aspectRatio: editRatio,
+        visualFamily: editFamily,
+        customHeadline: editTitle.trim(),
+        customSubline: editConcept.trim(),
+        customCta: editCta.trim(),
+        count: 4,
+        seedOffset: seed,
+      });
+      setVariations(res.variations || []);
+      if (res.variations?.[0]) {
+        setSelectedVariationId(res.variations[0].id);
+        setElementOverrides(res.variations[0].elements);
+      }
+      setVariationSeedOffset((seed + 1) % 12);
+      onNotice?.({
+        type: "success",
+        text: `Generated ${res.variations.length} distinct Creative Brain compositions offline ($0.00).`,
+      });
+    } catch (err: any) {
+      const msg = err?.message || "Failed to generate composition variations.";
+      setProductionError(msg);
+      onNotice?.({ type: "error", text: msg });
+    } finally {
+      setGeneratingVariations(false);
+    }
+  };
+
+  const handleSaveAiConfig = async () => {
+    setSavingAiConfig(true);
+    try {
+      const res = await api.contentStudio.adminV2.updateAiConfig(aiConfigForm);
+      setAiConfigForm(res.aiConfig);
+      onNotice?.({ type: "success", text: "Saved AI usage limits and Studio governance settings." });
+    } catch (err: any) {
+      onNotice?.({ type: "error", text: err?.message || "Could not update AI governance config." });
+    } finally {
+      setSavingAiConfig(false);
+    }
+  };
+
+  const handleProduce = async (
+    mode: "creative_brain_composition" | "smart_direction" | "secondary_template" | "ai_copy" | "ai_image",
+    explicitPlan?: CreativeBrainCompositionPlan
+  ) => {
     if (!selectedWorkspaceId || !selectedItem) return;
     setProducingMode(mode);
+    setProductionError(null);
+    const chosenPlan = explicitPlan || selectedVariation || undefined;
     try {
       const res = await api.contentStudio.adminV2.produceItem(selectedWorkspaceId, selectedItem.id, {
         productionMethod: mode === "ai_copy" || mode === "ai_image" ? "AI_ASSISTED" : "SMART_TEMPLATE",
         mode,
-        visualFamily: editFamily,
-        aspectRatio: editRatio,
+        visualFamily: chosenPlan?.visualFamily || editFamily,
+        aspectRatio: chosenPlan?.aspectRatio || editRatio,
         templateKey: mode === "secondary_template" ? editTemplateKey || undefined : undefined,
         customHeadline: editTitle.trim(),
         customSubline: editConcept.trim(),
         customCta: editCta.trim(),
         artDirectionPrompt: artDirectionPrompt.trim() || undefined,
         revisionNote: selectedItemOpenRevisions[0]?.message,
+        ...(mode === "creative_brain_composition"
+          ? {
+              compositionPlan: chosenPlan,
+              elementOverrides,
+            }
+          : {}),
       });
       await Promise.all([loadWorkspace(), loadOverview()]);
       onNotice?.({
@@ -731,11 +871,15 @@ export function ContentStudioV2AdminSection({
             ? "AI copy and concept updated."
             : mode === "ai_image"
             ? `Generated AI artwork draft (v${res.asset?.version || 1}).`
+            : mode === "creative_brain_composition"
+            ? `Rendered Creative Brain composition (${res.compositionPlan?.elements.layoutStructureId || editRatio}).`
             : `Rendered ${editFamily.replace(/_/g, " ")} artwork (${editRatio}).`,
       });
     } catch (err: any) {
+      const msg = err?.message || "Production run failed.";
+      setProductionError(msg);
       await loadWorkspace();
-      onNotice?.({ type: "error", text: err?.message || "Production run failed." });
+      onNotice?.({ type: "error", text: msg });
     } finally {
       setProducingMode(null);
     }
@@ -1386,14 +1530,373 @@ export function ContentStudioV2AdminSection({
                             </div>
                           </div>
 
+                          {/* KeedoHub Creative Brain Studio (Intelligent Template Brain + QC) */}
+                          <div className="rounded-lg border border-white/[0.08] bg-[#111115] p-4 space-y-4">
+                            <div className="flex flex-wrap items-center justify-between gap-3">
+                              <div className="space-y-0.5 min-w-0">
+                                <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-white">
+                                  <span>KeedoHub Creative Brain</span>
+                                  {creativeBrainContext && (
+                                    <span
+                                      className={`text-[11px] font-medium ${
+                                        creativeBrainContext.identityState === "approved"
+                                          ? "text-emerald-400"
+                                          : "text-amber-300"
+                                      }`}
+                                    >
+                                      ·{" "}
+                                      {creativeBrainContext.identityState === "approved"
+                                        ? `Approved Identity v${creativeBrainContext.approvedIdentityVersionNumber || 1}${
+                                            creativeBrainContext.approvedIdentityDirectionName
+                                              ? ` (${creativeBrainContext.approvedIdentityDirectionName})`
+                                              : ""
+                                          }`
+                                        : "Identity Pending Artist Approval — Organic Artist DNA Styling Active"}
+                                    </span>
+                                  )}
+                                </div>
+                                {creativeBrainContext && (
+                                  <div className="flex items-center gap-2 text-[11px] text-white/45">
+                                    <span>Palette:</span>
+                                    {[
+                                      creativeBrainContext.palette.primaryHex,
+                                      creativeBrainContext.palette.secondaryHex,
+                                      creativeBrainContext.palette.accentHex,
+                                      creativeBrainContext.palette.canvasHex,
+                                    ].map((hex, idx) => (
+                                      <span
+                                        key={`${hex}-${idx}`}
+                                        title={hex}
+                                        className="inline-block w-3 h-3 rounded-sm border border-white/20"
+                                        style={{ backgroundColor: hex }}
+                                      />
+                                    ))}
+                                    <span className="truncate">{creativeBrainContext.typographyPreference.headingFont}</span>
+                                  </div>
+                                )}
+                              </div>
+
+                              <div className="flex flex-wrap items-center gap-2">
+                                <button
+                                  type="button"
+                                  disabled={generatingVariations || Boolean(producingMode)}
+                                  onClick={() => void handleGenerateVariations()}
+                                  className={secondaryBtnClass}
+                                >
+                                  <Wand2 className="w-3.5 h-3.5 text-[#FF1E1E]" />
+                                  <span>
+                                    {generatingVariations
+                                      ? "Composing…"
+                                      : variations.length > 0
+                                      ? "Shuffle 4 Variations"
+                                      : "Generate 4 Offline Variations"}
+                                  </span>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={Boolean(producingMode)}
+                                  onClick={() => void handleProduce("creative_brain_composition")}
+                                  className={primaryBtnClass}
+                                >
+                                  <Sparkles className="w-3.5 h-3.5" />
+                                  <span>
+                                    {producingMode === "creative_brain_composition"
+                                      ? "Rendering…"
+                                      : "Render Creative Brain"}
+                                  </span>
+                                </button>
+                              </div>
+                            </div>
+
+                            {productionError && (
+                              <div className="rounded-lg border border-amber-500/30 bg-amber-500/[0.08] px-3 py-2 text-xs text-amber-200 flex items-start gap-2">
+                                <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-amber-400" />
+                                <span>
+                                  {productionError} — Template Brain offline rendering remains available.
+                                </span>
+                              </div>
+                            )}
+
+                            {/* 4-Variation Visual Grid */}
+                            {variations.length > 0 && (
+                              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
+                                {variations.map((v) => {
+                                  const active = selectedVariationId === v.id;
+                                  return (
+                                    <div
+                                      key={v.id}
+                                      className={`rounded-lg border overflow-hidden transition-colors ${
+                                        active
+                                          ? "border-[#FF1E1E] bg-white/[0.04]"
+                                          : "border-white/[0.08] bg-[#0B0B0E]"
+                                      }`}
+                                    >
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setSelectedVariationId(v.id);
+                                          setEditFamily(v.visualFamily);
+                                          setElementOverrides(v.elements);
+                                        }}
+                                        className="w-full text-left cursor-pointer"
+                                      >
+                                        <div className="aspect-[4/5] bg-black/50 flex items-center justify-center overflow-hidden">
+                                          {v.previewDataUri ? (
+                                            <img
+                                              src={v.previewDataUri}
+                                              alt={v.title}
+                                              className="w-full h-full object-contain"
+                                            />
+                                          ) : (
+                                            <ImageIcon className="w-5 h-5 text-white/25" />
+                                          )}
+                                        </div>
+                                        <div className="p-2.5 space-y-1 border-t border-white/[0.06]">
+                                          <div className="text-[11px] font-medium text-white truncate">
+                                            {v.title}
+                                          </div>
+                                          <div className="text-[10px] text-white/45 line-clamp-2 leading-snug">
+                                            {v.rationale}
+                                          </div>
+                                          <div className="flex items-center justify-between text-[10px] tabular-nums pt-0.5">
+                                            <span className="text-emerald-400">
+                                              QC {v.qcSummary?.score ?? 100}%
+                                            </span>
+                                            <span className="text-white/60">
+                                              {active ? "Selected" : "Select"}
+                                            </span>
+                                          </div>
+                                        </div>
+                                      </button>
+                                      <div className="px-2.5 pb-2.5">
+                                        <button
+                                          type="button"
+                                          disabled={Boolean(producingMode)}
+                                          onClick={() => {
+                                            setSelectedVariationId(v.id);
+                                            setEditFamily(v.visualFamily);
+                                            setElementOverrides(v.elements);
+                                            void handleProduce("creative_brain_composition", v);
+                                          }}
+                                          className={`${secondaryBtnClass} w-full py-1 text-[11px]`}
+                                        >
+                                          Use &amp; Render
+                                        </button>
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            )}
+
+                            {/* Modular Element Customizer */}
+                            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 pt-2 border-t border-white/[0.06]">
+                              <div>
+                                <label className="text-[11px] text-white/45 block mb-1">Layout Structure</label>
+                                <select
+                                  value={elementOverrides.layoutStructureId || "split_editorial"}
+                                  onChange={(e) =>
+                                    setElementOverrides((prev) => ({
+                                      ...prev,
+                                      layoutStructureId: e.target.value as CreativeBrainLayoutStructureId,
+                                    }))
+                                  }
+                                  className={inputBaseClass}
+                                >
+                                  {(layoutStructures.length > 0
+                                    ? layoutStructures
+                                    : [
+                                        { id: "split_editorial", label: "Split Editorial" },
+                                        { id: "portrait_aperture", label: "Portrait Aperture" },
+                                        { id: "kinetic_poster", label: "Kinetic Poster" },
+                                        { id: "archival_collage", label: "Archival Collage" },
+                                        { id: "listening_card", label: "Listening Card" },
+                                        { id: "woven_horizon", label: "Woven Horizon" },
+                                        { id: "experimental_modular", label: "Experimental Modular" },
+                                        { id: "type_column_promo", label: "Typography Column Promo" },
+                                      ]
+                                  ).map((ls) => (
+                                    <option key={ls.id} value={ls.id}>
+                                      {ls.label}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+
+                              <div>
+                                <label className="text-[11px] text-white/45 block mb-1">Palette Balance</label>
+                                <select
+                                  value={elementOverrides.paletteBalance || "dark_dominant"}
+                                  onChange={(e) =>
+                                    setElementOverrides((prev) => ({
+                                      ...prev,
+                                      paletteBalance: e.target.value as CreativeBrainPaletteBalance,
+                                    }))
+                                  }
+                                  className={inputBaseClass}
+                                >
+                                  <option value="dark_dominant">Dark Dominant</option>
+                                  <option value="light_editorial">Light Editorial</option>
+                                  <option value="accent_split">Accent Split</option>
+                                  <option value="warm_earth">Warm Earth</option>
+                                </select>
+                              </div>
+
+                              <div>
+                                <label className="text-[11px] text-white/45 block mb-1">Headline Treatment</label>
+                                <select
+                                  value={elementOverrides.headlineTreatmentId || "head_clean_editorial"}
+                                  onChange={(e) =>
+                                    setElementOverrides((prev) => ({
+                                      ...prev,
+                                      headlineTreatmentId: e.target.value,
+                                    }))
+                                  }
+                                  className={inputBaseClass}
+                                >
+                                  {(elementCatalog.headline_treatment || [
+                                    { id: "head_clean_editorial", label: "Clean Editorial Serif" },
+                                    { id: "head_stacked_kinetic", label: "Stacked Kinetic Sans" },
+                                    { id: "head_boxed_plate", label: "Framed Headline Plate" },
+                                  ]).map((p) => (
+                                    <option key={p.id} value={p.id}>
+                                      {p.label}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+
+                              <div>
+                                <label className="text-[11px] text-white/45 block mb-1">Music Motif</label>
+                                <select
+                                  value={elementOverrides.musicElementId || "music_waveform_cadence"}
+                                  onChange={(e) =>
+                                    setElementOverrides((prev) => ({
+                                      ...prev,
+                                      musicElementId: e.target.value,
+                                    }))
+                                  }
+                                  className={inputBaseClass}
+                                >
+                                  {(elementCatalog.music_element || [
+                                    { id: "music_waveform_cadence", label: "Waveform Cadence" },
+                                    { id: "music_daw_timecode", label: "DAW Timecode Ruler" },
+                                    { id: "music_vinyl_grooves", label: "Vinyl Groove Arcs" },
+                                    { id: "music_none", label: "No Music Motif" },
+                                  ]).map((p) => (
+                                    <option key={p.id} value={p.id}>
+                                      {p.label}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+
+                              <div>
+                                <label className="text-[11px] text-white/45 block mb-1">Graphic Texture</label>
+                                <select
+                                  value={elementOverrides.graphicTextureId || "tex_film_grain"}
+                                  onChange={(e) =>
+                                    setElementOverrides((prev) => ({
+                                      ...prev,
+                                      graphicTextureId: e.target.value,
+                                    }))
+                                  }
+                                  className={inputBaseClass}
+                                >
+                                  {(elementCatalog.graphic_texture || [
+                                    { id: "tex_film_grain", label: "Fine Film Grain" },
+                                    { id: "tex_blueprint_grid", label: "Subtle Blueprint Grid" },
+                                    { id: "tex_halftone_dots", label: "Halftone Dot Matrix" },
+                                  ]).map((p) => (
+                                    <option key={p.id} value={p.id}>
+                                      {p.label}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+
+                              <div>
+                                <label className="text-[11px] text-white/45 block mb-1">Sticker Badge</label>
+                                <select
+                                  value={elementOverrides.stickerBadgeId || "badge_edition_stamp"}
+                                  onChange={(e) =>
+                                    setElementOverrides((prev) => ({
+                                      ...prev,
+                                      stickerBadgeId: e.target.value,
+                                    }))
+                                  }
+                                  className={inputBaseClass}
+                                >
+                                  {(elementCatalog.sticker_badge || [
+                                    { id: "badge_edition_stamp", label: "Edition Stamp" },
+                                    { id: "badge_circular_seal", label: "Circular Seal" },
+                                    { id: "badge_none", label: "Clean Margin (No Badge)" },
+                                  ]).map((p) => (
+                                    <option key={p.id} value={p.id}>
+                                      {p.label}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+                            </div>
+
+                            {/* Live Quality Control Checks */}
+                            {activeQcReport && (
+                              <div className="pt-2 border-t border-white/[0.06] space-y-2">
+                                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                                  <span className="font-medium text-white/80">
+                                    Quality Control Checks ({activeQcReport.score}%)
+                                  </span>
+                                  <span
+                                    className={
+                                      activeQcReport.passed
+                                        ? "text-emerald-400 font-medium"
+                                        : "text-red-400 font-medium"
+                                    }
+                                  >
+                                    {activeQcReport.passed
+                                      ? activeQcReport.warningsCount > 0
+                                        ? `Passed (${activeQcReport.warningsCount} note)`
+                                        : "All checks passed"
+                                      : `${activeQcReport.blockersCount} blocker(s)`}
+                                  </span>
+                                </div>
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px]">
+                                  {activeQcReport.checks.map((chk) => (
+                                    <div
+                                      key={chk.id}
+                                      className="rounded border border-white/[0.06] bg-[#0B0B0E] px-2.5 py-1.5 flex items-start justify-between gap-2"
+                                    >
+                                      <div className="min-w-0">
+                                        <div className="text-white/80 font-medium truncate">{chk.label}</div>
+                                        <div className="text-white/45 truncate">{chk.detail}</div>
+                                      </div>
+                                      <span
+                                        className={`shrink-0 font-medium ${
+                                          chk.status === "pass"
+                                            ? "text-emerald-400"
+                                            : chk.status === "warn"
+                                            ? "text-amber-300"
+                                            : "text-red-400"
+                                        }`}
+                                      >
+                                        {chk.status.toUpperCase()}
+                                      </span>
+                                    </div>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
+                          </div>
+
                           {/* Produced Artwork Previews */}
                           {renderAssetPreviews(selectedItemAssets)}
 
                           {/* Collapsible Secondary Sections */}
                           <div className="pt-2">
                             <CollapsibleSection
-                              title="Artwork & Copy Generation Tools"
-                              meta={selectedItemAssets.length > 0 ? `${selectedItemAssets.length} asset${selectedItemAssets.length === 1 ? "" : "s"}` : "Generate or upload"}
+                              title="AI Studio & Additional Rendering Tools"
+                              meta={selectedItemAssets.length > 0 ? `${selectedItemAssets.length} asset${selectedItemAssets.length === 1 ? "" : "s"}` : "AI copy, AI image, or upload"}
                               open={openProductionTools}
                               onToggle={() => setOpenProductionTools((v) => !v)}
                             >
@@ -1409,7 +1912,7 @@ export function ContentStudioV2AdminSection({
                                     <span>
                                       {producingMode === "smart_direction"
                                         ? "Rendering…"
-                                        : `Render ${VISUAL_FAMILY_OPTIONS.find((v) => v.id === editFamily)?.label || "Smart"}`}
+                                        : `Quick Render ${VISUAL_FAMILY_OPTIONS.find((v) => v.id === editFamily)?.label || "Smart"}`}
                                     </span>
                                   </button>
 
@@ -2203,10 +2706,97 @@ export function ContentStudioV2AdminSection({
                 </div>
               ) : null}
 
+              {/* AI Usage & Budget Governance */}
+              <div className="px-5 py-5 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h4 className="text-sm font-medium text-white">AI Usage &amp; Budget Governance</h4>
+                    <p className="text-xs text-white/45">
+                      Template Brain offline composition runs at $0.00 regardless of AI provider toggles or daily caps.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={savingAiConfig}
+                    onClick={() => void handleSaveAiConfig()}
+                    className={secondaryBtnClass}
+                  >
+                    <Save className="w-3.5 h-3.5" />
+                    <span>{savingAiConfig ? "Saving…" : "Save AI Governance"}</span>
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
+                  <label className="rounded-lg border border-white/[0.08] bg-[#111115] px-3 py-2.5 flex items-center justify-between gap-2 cursor-pointer">
+                    <span className="text-white/80">AI Studio Enabled</span>
+                    <input
+                      type="checkbox"
+                      checked={aiConfigForm.aiEnabled}
+                      onChange={(e) =>
+                        setAiConfigForm((prev) => ({ ...prev, aiEnabled: e.target.checked }))
+                      }
+                    />
+                  </label>
+                  <label className="rounded-lg border border-white/[0.08] bg-[#111115] px-3 py-2.5 flex items-center justify-between gap-2 cursor-pointer">
+                    <span className="text-white/80">AI Copy / Briefs</span>
+                    <input
+                      type="checkbox"
+                      checked={aiConfigForm.textGenerationEnabled}
+                      onChange={(e) =>
+                        setAiConfigForm((prev) => ({ ...prev, textGenerationEnabled: e.target.checked }))
+                      }
+                    />
+                  </label>
+                  <label className="rounded-lg border border-white/[0.08] bg-[#111115] px-3 py-2.5 flex items-center justify-between gap-2 cursor-pointer">
+                    <span className="text-white/80">AI Visual Generation</span>
+                    <input
+                      type="checkbox"
+                      checked={aiConfigForm.imageGenerationEnabled}
+                      onChange={(e) =>
+                        setAiConfigForm((prev) => ({ ...prev, imageGenerationEnabled: e.target.checked }))
+                      }
+                    />
+                  </label>
+                  <div>
+                    <label className="text-[11px] text-white/45 block mb-1">Daily AI Run Limit / Workspace</label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={500}
+                      value={aiConfigForm.dailyRunLimitPerWorkspace}
+                      onChange={(e) =>
+                        setAiConfigForm((prev) => ({
+                          ...prev,
+                          dailyRunLimitPerWorkspace: Number(e.target.value || 0),
+                        }))
+                      }
+                      className={inputBaseClass}
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] text-white/45 block mb-1">Daily AI Spend Cap (USD)</label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={500}
+                      step="0.25"
+                      value={aiConfigForm.dailyCostCapUsd}
+                      onChange={(e) =>
+                        setAiConfigForm((prev) => ({
+                          ...prev,
+                          dailyCostCapUsd: Number(e.target.value || 0),
+                        }))
+                      }
+                      className={inputBaseClass}
+                    />
+                  </div>
+                </div>
+              </div>
+
               {/* AI Usage & Cost Ledger */}
               <div className="px-5 py-5 space-y-3">
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
-                  <h4 className="text-sm font-medium text-white">AI Generation Usage &amp; Cost Ledger</h4>
+                  <h4 className="text-sm font-medium text-white">Production &amp; AI Cost Ledger</h4>
                   {selectedWorkspaceId && aiUsageSummary ? (
                     <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-white/50 tabular-nums">
                       <span>Runs today: {aiUsageSummary.usedRunsToday}/{aiUsageSummary.dailyRunLimit}</span>
@@ -2224,7 +2814,7 @@ export function ContentStudioV2AdminSection({
 
                 {!selectedWorkspaceId ? (
                   <p className="text-xs text-white/45">
-                    Select an artist workspace above to inspect its individual AI generation events and daily caps.
+                    Select an artist workspace above to inspect its individual production, Template Brain, and AI events.
                   </p>
                 ) : usage.length === 0 ? (
                   <p className="text-xs text-white/45">No usage events recorded for this workspace yet.</p>
@@ -2234,7 +2824,7 @@ export function ContentStudioV2AdminSection({
                       <thead>
                         <tr className="border-b border-white/[0.06] text-white/40">
                           <th className="py-2 pr-4 font-medium">Action</th>
-                          <th className="py-2 pr-4 font-medium">Provider / Model</th>
+                          <th className="py-2 pr-4 font-medium">Engine / Model</th>
                           <th className="py-2 pr-4 font-medium text-right">Est. Cost</th>
                           <th className="py-2 font-medium text-right">Date</th>
                         </tr>
@@ -2243,17 +2833,24 @@ export function ContentStudioV2AdminSection({
                         {usage.slice(0, 40).map((u) => (
                           <tr key={u.id}>
                             <td className="py-2.5 pr-4 text-white/85">
-                              <div>{u.kind.replace(/_/g, " ")}</div>
+                              <div className="flex items-center gap-2">
+                                <span>{u.kind.replace(/_/g, " ")}</span>
+                                {u.kind === "failure" && (
+                                  <span className="text-[10px] text-red-300 font-medium">FAILED · $0.00</span>
+                                )}
+                              </div>
                               {u.errorMessage && (
                                 <div className="text-[11px] text-red-300 truncate max-w-xs">{u.errorMessage}</div>
                               )}
                             </td>
                             <td className="py-2.5 pr-4 text-white/55">
-                              {u.providerId}
+                              {u.providerId === "sharp_resvg"
+                                ? "Template Brain (Offline sharp_resvg)"
+                                : u.providerId}
                               {u.model ? ` (${u.model})` : ""}
                             </td>
                             <td className="py-2.5 pr-4 text-right text-white/80 tabular-nums">
-                              ${Number(u.estimatedCostUsd || 0).toFixed(4)}
+                              ${u.kind === "failure" ? "0.0000" : Number(u.estimatedCostUsd || 0).toFixed(4)}
                             </td>
                             <td className="py-2.5 text-right text-white/45 tabular-nums whitespace-nowrap">
                               {formatDateShort(u.createdAt)}

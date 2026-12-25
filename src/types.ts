@@ -8428,7 +8428,9 @@ export type ContentStudioVisualFamily =
   | 'brutalist_typography'
   | 'creative_collage'
   | 'minimalist_music'
-  | 'african_music_culture';
+  | 'african_music_culture'
+  | 'contemporary_experimental'
+  | 'typography_led_promo';
 
 export type ContentStudioPlatform =
   | 'instagram'
@@ -8610,6 +8612,134 @@ export interface ArtistContentPlanRecord {
   updatedAt: string;
 }
 
+export type CreativeBrainIdentityState = 'approved' | 'pending_identity';
+
+export type CreativeBrainElementCategory =
+  | 'typography_system'
+  | 'headline_treatment'
+  | 'image_composition'
+  | 'portrait_crop'
+  | 'background_treatment'
+  | 'geometric_shape'
+  | 'graphic_texture'
+  | 'frame_border'
+  | 'editorial_grid'
+  | 'collage_element'
+  | 'sticker_badge'
+  | 'music_element'
+  | 'decorative_detail'
+  | 'artist_accent'
+  | 'cta_block'
+  | 'platform_structure';
+
+export type CreativeBrainLayoutStructureId =
+  | 'split_editorial'
+  | 'portrait_aperture'
+  | 'kinetic_poster'
+  | 'archival_collage'
+  | 'listening_card'
+  | 'woven_horizon'
+  | 'experimental_modular'
+  | 'type_column_promo';
+
+export type CreativeBrainPaletteBalance =
+  | 'dark_dominant'
+  | 'light_editorial'
+  | 'accent_split'
+  | 'warm_earth';
+
+export interface CreativeBrainElementPreset {
+  id: string;
+  category: CreativeBrainElementCategory;
+  label: string;
+  description: string;
+  supportedFamilies: ContentStudioVisualFamily[];
+  supportedRatios: ArtistContentStudioAspectRatio[];
+}
+
+export interface CreativeBrainElementSelection {
+  layoutStructureId: CreativeBrainLayoutStructureId;
+  typographySystemId: string;
+  headlineTreatmentId: string;
+  imageCompositionId: string;
+  portraitCropId: string;
+  backgroundTreatmentId: string;
+  geometricShapeId: string;
+  graphicTextureId: string;
+  frameBorderId: string;
+  editorialGridId: string;
+  collageElementId: string;
+  stickerBadgeId: string;
+  musicElementId: string;
+  decorativeDetailId: string;
+  artistAccentId: string;
+  ctaBlockId: string;
+  platformStructureId: string;
+  paletteBalance: CreativeBrainPaletteBalance;
+}
+
+export interface CreativeQualityControlCheck {
+  id: string;
+  category:
+    | 'dimensions'
+    | 'margins'
+    | 'typography'
+    | 'contrast'
+    | 'resolution'
+    | 'bounds'
+    | 'identity';
+  label: string;
+  status: 'pass' | 'warn' | 'fail';
+  detail: string;
+}
+
+export interface CreativeQualityControlReport {
+  passed: boolean;
+  score: number;
+  checkedAt: string;
+  targetDimensions: { width: number; height: number };
+  actualDimensions?: { width: number; height: number };
+  contrastRatio: number;
+  identityLockVerified: boolean;
+  warningsCount: number;
+  blockersCount: number;
+  checks: CreativeQualityControlCheck[];
+  summary: string;
+}
+
+export interface CreativeBrainCompositionPlan {
+  id: string;
+  variationIndex: number;
+  title: string;
+  rationale: string;
+  visualFamily: ContentStudioVisualFamily;
+  aspectRatio: ArtistContentStudioAspectRatio;
+  identityState: CreativeBrainIdentityState;
+  approvedIdentityVersionId?: string;
+  approvedIdentityVersionNumber?: number;
+  elements: CreativeBrainElementSelection;
+  palette: {
+    primaryHex: string;
+    secondaryHex: string;
+    accentHex: string;
+    canvasHex: string;
+    inkHex: string;
+  };
+  diversityKey: string;
+  qcSummary?: CreativeQualityControlReport;
+}
+
+export interface ContentStudioAiGovernanceConfig {
+  aiEnabled: boolean;
+  textGenerationEnabled: boolean;
+  imageGenerationEnabled: boolean;
+  dailyRunLimitPerWorkspace: number;
+  dailyCostCapUsd: number;
+  allowedImageModel?: string;
+  updatedAt?: string;
+  updatedBy?: string;
+}
+
 export interface ArtistContentItemRecord {
   id: string;
   workspaceId: string;
@@ -8652,6 +8782,12 @@ export interface ArtistContentItemRecord {
   assignedAdminUserId?: string;
   generationSource?: 'ai_gemini' | 'deterministic_fallback' | 'admin_upload' | 'sharp_resvg';
   productionJobs?: ContentStudioProductionJobRecord[];
+  // Creative Brain metadata (stripped or safely summarized for artists)
+  creativeBrainPlanId?: string;
+  creativeBrainPlan?: CreativeBrainCompositionPlan;
+  lastQcReport?: CreativeQualityControlReport;
+  creativeIdentityStatus?: CreativeBrainIdentityState;
+  creativeIdentityVersionNumber?: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -8675,6 +8811,8 @@ export interface ArtistContentAssetRecord {
   templateKey?: string;
   artistVisible: boolean;
   uploadedBy: string;
+  compositionPlanId?: string;
+  qcReport?: CreativeQualityControlReport;
   // Admin-only internal fields — MUST be stripped from artist-facing API responses
   internalAdminNotes?: string;
   providerId?: string;
@@ -8769,11 +8907,16 @@ export type ArtistContentItemPublicDTO = Omit<
   | 'assignedAdminUserId'
   | 'generationSource'
   | 'productionJobs'
->;
+  | 'creativeBrainPlan'
+  | 'creativeBrainPlanId'
+  | 'lastQcReport'
+> & {
+  qcPassed?: boolean;
+};
 
 export type ArtistContentAssetPublicDTO = Omit<
   ArtistContentAssetRecord,
-  'internalAdminNotes' | 'providerId' | 'modelUsed' | 'storageKey' | 'objectKey' | 'storageDriver'
+  'internalAdminNotes' | 'providerId' | 'modelUsed' | 'storageKey' | 'objectKey' | 'storageDriver' | 'qcReport' | 'compositionPlanId'
 > & {
   fileUrl?: string;
 };

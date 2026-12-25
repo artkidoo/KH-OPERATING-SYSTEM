@@ -126,7 +126,7 @@ function sanitizeHexList(raw: unknown): string[] {
     .map((x) => String(x || "").trim())
     .filter((x) => /^#[0-9a-fA-F]{3,6}$/.test(x))
     .slice(0, 4);
-  return valid.length > 0 ? valid : ["#0B0B0B", "#FF1E1E", "#F4EFE6"];
+  return valid.length > 0 ? valid : ["#0B0B0E", "#3E627A", "#F4EFE6"];
 }
 
 function sanitizeImageDataUrl(raw: unknown): { ok: true; buffer: Buffer; declaredMime: string } | { ok: false; error: string } {
@@ -823,7 +823,7 @@ export function registerCreativeIntelligenceRoutes(
             titleSizeScale: 1,
             artistSizeScale: 1,
             textColor: "#FFFFFF",
-            accentColor: "#FF1E1E",
+            accentColor: "#D4A373",
             contrastMode: "scrim_dark",
             uppercase: false,
           },
@@ -1457,7 +1457,11 @@ export function registerCreativeIntelligenceRoutes(
       if (genResult.ok === false) {
         const genFail = genResult as Extract<typeof genResult, { ok: false }>;
         const statusCode =
-          genFail.code === "PROVIDER_UNCONFIGURED"
+          genFail.code === "QUOTA_EXCEEDED"
+            ? 429
+            : genFail.code === "PROVIDER_UNCONFIGURED" ||
+              genFail.code === "MODEL_UNAVAILABLE" ||
+              genFail.code === "PROVIDER_AUTH_FAILED"
             ? 503
             : genFail.code === "PROVIDER_TIMEOUT"
             ? 504

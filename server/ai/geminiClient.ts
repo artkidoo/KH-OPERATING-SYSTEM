@@ -109,6 +109,110 @@ function extractHttpStatus(err: unknown): number | undefined {
   return Number.isFinite(num) && num >= 100 && num <= 599 ? num : undefined;
 }
 
+export type ClassifiedGeminiErrorCode =
+  | "QUOTA_EXCEEDED"
+  | "MODEL_UNAVAILABLE"
+  | "PROVIDER_AUTH_FAILED"
+  | "PROVIDER_TIMEOUT"
+  | "PROVIDER_UNAVAILABLE"
+  | "PROVIDER_ERROR"
+  | "INVALID_OUTPUT";
+
+export function classifyGeminiError(err: unknown): {
+  code: ClassifiedGeminiErrorCode;
+  status: number;
+  retryable: boolean;
+  message: string;
+} {
+  const e = err as any;
+  const codeRaw = String(e?.code || "").toUpperCase();
+  const status = extractHttpStatus(err);
+  const msg = String(e?.message || "");
+  const lower = msg.toLowerCase();
+
+  if (
+    status === 429 ||
+    codeRaw === "QUOTA_EXCEEDED" ||
+    codeRaw === "RESOURCE_EXHAUSTED" ||
+    lower.includes("resource_exhausted") ||
+    lower.includes("quota exceeded") ||
+    lower.includes("rate limit") ||
+    /\b429\b/.test(lower)
+  ) {
+    return {
+      code: "QUOTA_EXCEEDED",
+      status: 429,
+      retryable: false,
+      message:
+        "Gemini API quota exceeded (429). Template Brain and manual uploads remain fully operational; zero AI cost was charged.",
+    };
+  }
+
+  if (
+    status === 404 ||
+    codeRaw === "MODEL_UNAVAILABLE" ||
+    lower.includes("model is not found") ||
+    lower.includes("not found for api version") ||
+    lower.includes("model not found")
+  ) {
+    return {
+      code: "MODEL_UNAVAILABLE",
+      status: 503,
+      retryable: false,
+      message:
+        "Configured Gemini model is unavailable on this API tier (404). No fallback paid model was auto-switched.",
+    };
+  }
+
+  if (
+    status === 401 ||
+    status === 403 ||
+    codeRaw === "PROVIDER_AUTH_FAILED" ||
+    lower.includes("api_key_invalid") ||
+    lower.includes("api key not valid") ||
+    lower.includes("permission_denied")
+  ) {
+    return {
+      code: "PROVIDER_AUTH_FAILED",
+      status: 503,
+      retryable: false,
+      message: "Gemini provider authentication failed. Verify GEMINI_API_KEY configuration.",
+    };
+  }
+
+  if (codeRaw === "PROVIDER_TIMEOUT" || status === 504 || lower.includes("timed out") || lower.includes("timeout")) {
+    return {
+      code: "PROVIDER_TIMEOUT",
+      status: 504,
+      retryable: true,
+      message: "AI provider timed out before returning a result. Template Brain remains ready.",
+    };
+  }
+
+  if (
+    (status !== undefined && status >= 500) ||
+    codeRaw === "ECONNRESET" ||
+    codeRaw === "EAI_AGAIN" ||
+    lower.includes("temporarily unavailable") ||
+    lower.includes("service unavailable") ||
+    lower.includes("fetch failed")
+  ) {
+    return {
+      code: "PROVIDER_UNAVAILABLE",
+      status: 503,
+      retryable: true,
+      message: msg || "Gemini provider is temporarily unavailable. Template Brain remains operational.",
+    };
+  }
+
+  return {
+    code: "PROVIDER_ERROR",
+    status: status && status >= 400 && status < 600 ? status : 502,
+    retryable: false,
+    message: msg || "AI provider request failed.",
+  };
+}
+
 export function isRetryableProviderError(err: unknown): boolean {
   const e = err as any;
   const code = String(e?.code || "").toUpperCase();
@@ -117,34 +221,17 @@ export function isRetryableProviderError(err: unknown): boolean {
   }
   const status = extractHttpStatus(err);
   if (status !== undefined) {
-    if (status === 400 || status === 401 || status === 403 || status === 404 || status === 422) {
+    if (status === 400 || status === 401 || status === 403 || status === 404 || status === 422 || status === 429) {
       return false;
     }
-    if (status === 429 || status >= 500) {
-      return true;
-    }
   }
-  const msg = String(e?.message || "").toLowerCase();
-  if (
-    code === "PROVIDER_TIMEOUT" ||
-    code === "ETIMEDOUT" ||
-    code === "ECONNRESET" ||
-    code === "EAI_AGAIN" ||
-    msg.includes("rate limit") ||
-    msg.includes("429") ||
-    msg.includes("timeout") ||
-    msg.includes("temporarily unavailable") ||
-    msg.includes("fetch failed")
-  ) {
-    return true;
-  }
-  return false;
+  return classifyGeminiError(err).retryable;
 }
 
 /**
  * Executes an async AI provider call with bounded timeout and exponential backoff
- * on transient upstream errors (429 / 5xx / network resets).
- * Never retries 4xx client/auth errors.
+ * on transient upstream errors (5xx / network resets).
+ * Never retries 4xx client/auth/quota (429) errors.
  */
 export async function executeWithTimeoutAndRetry<T>(
   operation: (attempt: number) => Promise<T>,
@@ -250,7 +337,7 @@ export async function generateGeminiStructuredJson<T = Record<string, any>>(para
   | {
       ok: false;
       configured: boolean;
-      code: "PROVIDER_UNCONFIGURED" | "PROVIDER_TIMEOUT" | "PROVIDER_ERROR" | "INVALID_OUTPUT";
+      code: "PROVIDER_UNCONFIGURED" | ClassifiedGeminiErrorCode;
       error: string;
       status: number;
       attempts: number;
@@ -325,65 +412,81 @@ export async function generateGeminiStructuredJson<T = Record<string, any>>(para
       estimatedOutputTokens,
     };
   } catch (err: any) {
-    const code =
-      err?.code === "PROVIDER_TIMEOUT"
-        ? "PROVIDER_TIMEOUT"
-        : err instanceof SyntaxError
-        ? "INVALID_OUTPUT"
-        : "PROVIDER_ERROR";
-    const status = code === "PROVIDER_TIMEOUT" ? 504 : 502;
+    if (err instanceof SyntaxError) {
+      return {
+        ok: false,
+        configured: true,
+        code: "INVALID_OUTPUT",
+        error: "AI provider returned malformed structured output.",
+        status: 502,
+        attempts: attemptsUsed,
+      };
+    }
+    const classified = classifyGeminiError(err);
     return {
       ok: false,
       configured: true,
-      code,
-      error:
-        code === "PROVIDER_TIMEOUT"
-          ? "AI provider timed out before returning a result. Please retry."
-          : code === "INVALID_OUTPUT"
-          ? "AI provider returned malformed structured output."
-          : err?.message || "AI provider request failed.",
-      status,
+      code: classified.code,
+      error: classified.message,
+      status: classified.status,
       attempts: attemptsUsed,
     };
   }
 }
 
 /**
- * Server-side cover artwork draft generation for Admin Art Direction Console.
- * Fails honestly when GEMINI_API_KEY is absent — never simulates images.
+ * Server-side cover artwork draft generation for Admin Art Direction Console & AI Studio.
+ * Fails honestly when GEMINI_API_KEY is absent or quota/model fails — never switches to paid models automatically.
  */
 export async function generateGeminiCoverArtwork(params: {
   prompt: string;
   aspectRatio?: "1:1" | "4:5" | "16:9" | "9:16";
   modelOverride?: string;
+  timeoutMs?: number;
 }): Promise<
   | { ok: true; mimeType: string; buffer: Buffer; model: string; textNote?: string }
-  | { ok: false; configured: boolean; error: string }
+  | {
+      ok: false;
+      configured: boolean;
+      code: "PROVIDER_UNCONFIGURED" | ClassifiedGeminiErrorCode;
+      status: number;
+      error: string;
+    }
 > {
   const ai = getGeminiClient();
   if (!ai) {
     return {
       ok: false,
       configured: false,
+      code: "PROVIDER_UNCONFIGURED",
+      status: 503,
       error:
-        "Gemini image generation is unavailable because GEMINI_API_KEY is not configured on the server. Upload artwork directly or configure GEMINI_API_KEY to generate cover proofs.",
+        "Gemini image generation is unavailable because GEMINI_API_KEY is not configured on the server. Template Brain and manual uploads remain active.",
     };
   }
 
   const model = (params.modelOverride || "").trim() || getGeminiImageModel();
   try {
-    const response = await ai.models.generateContent({
-      model,
-      contents: {
-        parts: [{ text: params.prompt }],
-      },
-      config: {
-        imageConfig: {
-          aspectRatio: params.aspectRatio || "1:1",
-        },
-      },
-    });
+    const exec = await executeWithTimeoutAndRetry(
+      () =>
+        ai.models.generateContent({
+          model,
+          contents: {
+            parts: [{ text: params.prompt }],
+          },
+          config: {
+            imageConfig: {
+              aspectRatio: params.aspectRatio || "1:1",
+            },
+          },
+        }),
+      {
+        timeoutMs: params.timeoutMs ?? 45_000,
+        maxRetries: 1,
+      }
+    );
 
+    const response = exec.result as any;
     const parts = response.candidates?.[0]?.content?.parts ?? [];
     let textNote: string | undefined;
     for (const part of parts) {
@@ -402,15 +505,20 @@ export async function generateGeminiCoverArtwork(params: {
     return {
       ok: false,
       configured: true,
+      code: "INVALID_OUTPUT",
+      status: 502,
       error: textNote
         ? `Gemini responded without image bytes: ${textNote}`
-        : "Gemini did not return an image asset for this prompt. Adjust prompt guidance and retry.",
+        : "Gemini did not return an image asset for this prompt. Adjust prompt guidance or use Template Brain.",
     };
   } catch (err: any) {
+    const classified = classifyGeminiError(err);
     return {
       ok: false,
       configured: true,
-      error: err?.message || "Gemini image generation request failed.",
+      code: classified.code,
+      status: classified.status,
+      error: classified.message,
     };
   }
 }

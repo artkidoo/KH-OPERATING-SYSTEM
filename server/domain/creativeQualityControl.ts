@@ -1,0 +1,637 @@
+import { inspectCoverImageBuffer } from "../audio/imageInspector";
+import { getAspectDimensions } from "./templateBrainElements";
+import type {
+  ArtistContentStudioAspectRatio,
+  CreativeBrainCompositionPlan,
+  CreativeBrainIdentityState,
+  CreativeQualityControlCheck,
+  CreativeQualityControlReport,
+} from "../../src/types";
+
+export function normalizeSafeHex(hex: unknown, fallback = "#2F4858"): string {
+  const s = String(hex || "").trim();
+  if (/^#[0-9a-fA-F]{6}$/.test(s)) return s.toUpperCase();
+  if (/^#[0-9a-fA-F]{3}$/.test(s)) {
+    const r = s[1];
+    const g = s[2];
+    const b = s[3];
+    return `#${r}${r}${g}${g}${b}${b}`.toUpperCase();
+  }
+  return fallback.toUpperCase();
+}
+
+export function hexToRgb(hex: string): { r: number; g: number; b: number } {
+  const clean = normalizeSafeHex(hex, "#0B0B0E").slice(1);
+  return {
+    r: parseInt(clean.slice(0, 2), 16),
+    g: parseInt(clean.slice(2, 4), 16),
+    b: parseInt(clean.slice(4, 6), 16),
+  };
+}
+
+export function hexRelativeLuminance(hex: string): number {
+  const { r, g, b } = hexToRgb(hex);
+  const linear = [r, g, b].map((v) => {
+    const s = v / 255;
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  });
+  return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2];
+}
+
+export function wcagContrastRatio(hexA: string, hexB: string): number {
+  const l1 = hexRelativeLuminance(hexA);
+  const l2 = hexRelativeLuminance(hexB);
+  const lighter = Math.max(l1, l2);
+  const darker = Math.min(l1, l2);
+  return Number(((lighter + 0.05) / (darker + 0.05)).toFixed(2));
+}
+
+export function pickContrastSafeInk(
+  backgroundHex: string,
+  preferredDark = "#0E1015",
+  preferredLight = "#F6F3EC"
+): string {
+  const darkRatio = wcagContrastRatio(preferredDark, backgroundHex);
+  const lightRatio = wcagContrastRatio(preferredLight, backgroundHex);
+  return lightRatio >= darkRatio ? normalizeSafeHex(preferredLight) : normalizeSafeHex(preferredDark);
+}
+
+export interface CreativeElementBox {
+  id: string;
+  label: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  /** Optional layer group where intentional overlap is permitted (e.g. photo beneath scrim). */
+  allowOverlapWith?: string[];
+}
+
+export interface CreativeQcValidationInput {
+  aspectRatio?: ArtistContentStudioAspectRatio;
+  targetDimensions?: { width: number; height: number };
+  plan?: CreativeBrainCompositionPlan;
+  identityState: CreativeBrainIdentityState;
+  approvedIdentityVersionId?: string | null;
+  unapprovedIdentityTokens?: string[];
+  headline?: string;
+  subline?: string;
+  ctaText?: string;
+  hasArtistPhoto?: boolean;
+  artistPhotoBuffer?: Buffer | null;
+  renderedBuffer?: Buffer | null;
+  /** Optional explicit element bounding boxes for overlap/bounds verification. */
+  elementBoxes?: CreativeElementBox[];
+}
+
+function countWrappedLines(text: string, maxChars: number, maxLines: number): number {
+  const clean = String(text || "").replace(/\s+/g, " ").trim();
+  if (!clean) return 0;
+  const words = clean.split(" ");
+  let lines = 0;
+  let cur = "";
+  for (const w of words) {
+    const candidate = cur ? `${cur} ${w}` : w;
+    if (candidate.length <= maxChars) {
+      cur = candidate;
+    } else {
+      if (cur) lines++;
+      if (lines >= maxLines) {
+        cur = "";
+        break;
+      }
+      cur = w.length > maxChars ? w.slice(0, Math.max(4, maxChars - 1)) + "…" : w;
+    }
+  }
+  if (cur && lines < maxLines) lines++;
+  return Math.max(1, lines);
+}
+
+/**
+ * Computes exact layout element bounding boxes matching `server/domain/artistContentRenderer.ts`
+ * so `qc_bounds` performs genuine AABB overlap and canvas-overflow checks.
+ */
+export function computeLayoutBoundingBoxes(params: {
+  aspectRatio: ArtistContentStudioAspectRatio;
+  layoutStructureId: string;
+  musicElementId?: string;
+  imageCompositionId?: string;
+  headline: string;
+  subline: string;
+  hasArtistPhoto: boolean;
+}): CreativeElementBox[] {
+  const { aspectRatio: ratio, layoutStructureId: layout } = params;
+  const { width: w, height: h, padX, topSafe, bottomSafe } = getAspectDimensions(ratio);
+  const isSquare = ratio === "1:1";
+  const isTall = ratio === "9:16";
+  const allowPhoto = params.hasArtistPhoto && params.imageCompositionId !== "img_comp_typographic_void";
+  const hasMusic = (params.musicElementId || "music_none") !== "music_none";
+  const contentW = w - padX * 2;
+  const boxes: CreativeElementBox[] = [
+    { id: "header", label: "Header Nameplate", x: padX, y: topSafe - 8, width: contentW, height: 34 },
+    { id: "cta", label: "CTA Footer", x: padX, y: h - bottomSafe - 58, width: contentW, height: 48 },
+  ];
+
+  const pushMusicMotif = (y: number) => {
+    if (hasMusic) {
+      boxes.push({ id: "music_motif", label: "Music Motif", x: padX, y, width: contentW, height: 52 });
+    }
+  };
+
+  if (layout === "split_editorial") {
+    if (allowPhoto) {
+      const pw = isSquare ? 400 : 460;
+      const ph = isTall ? 520 : isSquare ? 400 : 480;
+      const headLines = countWrappedLines(params.headline, 13, 4);
+      const headLH = isSquare ? 54 : 62;
+      boxes.push(
+        { id: "photo", label: "Artist Photo", x: w - padX - pw, y: topSafe + 68, width: pw, height: ph },
+        { id: "headline", label: "Headline", x: padX, y: topSafe + 78, width: contentW - pw - 24, height: headLines * headLH },
+        {
+          id: "subline",
+          label: "Subline",
+          x: padX,
+          y: topSafe + (isTall ? 672 : 604),
+          width: contentW,
+          height: countWrappedLines(params.subline, 38, 4) * 34,
+        }
+      );
+    } else {
+      const headSize = isSquare ? 58 : 66;
+      const headLH = Math.round(headSize * 1.12);
+      const headLines = countWrappedLines(params.headline, 17, 4);
+      const headY = topSafe + (isTall ? 280 : 185);
+      boxes.push(
+        { id: "headline", label: "Headline", x: padX, y: headY, width: contentW, height: headLines * headLH },
+        {
+          id: "subline",
+          label: "Subline",
+          x: padX,
+          y: headY + headLines * headLH + 60,
+          width: contentW,
+          height: countWrappedLines(params.subline, 38, 4) * 38,
+        }
+      );
+    }
+    pushMusicMotif(h - bottomSafe - 134);
+  } else if (layout === "portrait_aperture") {
+    const frameY = topSafe + 54;
+    const frameH = isTall ? 920 : isSquare ? 530 : 700;
+    const scrimY = frameY + frameH - 72;
+    const headLH = isSquare ? 54 : 60;
+    const headLines = countWrappedLines(params.headline, 20, 3);
+    boxes.push(
+      {
+        id: "photo",
+        label: "Portrait Aperture",
+        x: padX,
+        y: frameY,
+        width: contentW,
+        height: frameH,
+        allowOverlapWith: ["headline", "subline"], // Intentional lower tonal scrim overlay
+      },
+      {
+        id: "headline",
+        label: "Headline",
+        x: padX,
+        y: scrimY + 34,
+        width: contentW,
+        height: headLines * headLH,
+        allowOverlapWith: ["photo"],
+      },
+      {
+        id: "subline",
+        label: "Subline",
+        x: padX,
+        y: scrimY + 34 + headLines * headLH + 12,
+        width: contentW,
+        height: countWrappedLines(params.subline, 40, 2) * 30,
+        allowOverlapWith: ["photo"],
+      }
+    );
+  } else if (layout === "kinetic_poster") {
+    const photoSize = isSquare ? 240 : 300;
+    if (allowPhoto) {
+      boxes.push({ id: "photo", label: "Artist Photo", x: w - padX - photoSize, y: topSafe + 42, width: photoSize, height: photoSize });
+    }
+    const maxHeadChars = isSquare && allowPhoto ? 18 : 14;
+    const headLines = countWrappedLines(params.headline.toUpperCase(), maxHeadChars, 4);
+    const headSize = isSquare ? (allowPhoto ? 48 : 60) : isTall ? 74 : 64;
+    const headLH = Math.round(headSize * 1.06);
+    const platePadV = isSquare && allowPhoto ? 34 : 52;
+    const plateY = allowPhoto ? topSafe + photoSize + (isSquare ? 58 : 66) : topSafe + (isTall ? 230 : 120);
+    const plateH = headLines * headLH + platePadV;
+    const subGap = isSquare && allowPhoto ? 20 : 28;
+    const subY = plateY + plateH + subGap;
+    const bottomBarrier = hasMusic ? h - bottomSafe - 134 - 24 : h - bottomSafe - 58 - 20;
+    const maxSubHeight = isSquare && allowPhoto ? 132 : 148;
+    const subH = Math.max(96, Math.min(maxSubHeight, bottomBarrier - subY));
+    boxes.push(
+      { id: "headline", label: "Headline Plate", x: padX - 14, y: plateY, width: contentW + 12, height: plateH },
+      { id: "subline", label: "Subline Container", x: padX - 14, y: subY, width: contentW + 12, height: subH }
+    );
+    pushMusicMotif(h - bottomSafe - 134);
+  } else if (layout === "archival_collage") {
+    const cardW = isSquare ? 420 : 470;
+    const cardH = isSquare ? 420 : 500;
+    const cardX = w - padX - cardW;
+    const cardY = topSafe + 70;
+    const headLines = countWrappedLines(params.headline, allowPhoto || !isTall ? 13 : 16, 4);
+    boxes.push(
+      { id: "photo", label: "Archival Matte Card", x: cardX - 14, y: cardY - 14, width: cardW + 28, height: cardH + 64 },
+      { id: "headline", label: "Headline", x: padX, y: topSafe + 84, width: Math.max(120, cardX - padX - 24), height: headLines * 56 },
+      { id: "subline", label: "Archive Note Box", x: padX, y: h - bottomSafe - 245, width: contentW, height: 156 }
+    );
+    // Deliberately omits music_motif to preserve tactile collage whitespace & clear note box
+  } else if (layout === "listening_card") {
+    const coverSize = isSquare ? 310 : 390;
+    const coverX = Math.round((w - coverSize) / 2);
+    const coverY = topSafe + (isTall ? 140 : 92);
+    const headY = coverY + coverSize + 40;
+    const headLines = countWrappedLines(params.headline, 24, 3);
+    const motifY = headY + headLines * 52 + 24;
+    boxes.push(
+      { id: "photo", label: "Listening Sleeve", x: coverX, y: coverY, width: coverSize, height: coverSize },
+      { id: "headline", label: "Headline", x: padX, y: headY, width: contentW, height: headLines * 52 },
+      { id: "music_motif", label: "Waveform Motif", x: padX + 48, y: motifY, width: contentW - 96, height: 52 },
+      {
+        id: "subline",
+        label: "Subline",
+        x: padX,
+        y: motifY + 76,
+        width: contentW,
+        height: countWrappedLines(params.subline, 38, 3) * 32,
+      }
+    );
+  } else if (layout === "woven_horizon") {
+    const pw = isSquare ? 400 : 490;
+    const ph = isTall ? 540 : 400;
+    const headY = allowPhoto ? topSafe + (isTall ? 680 : 532) : topSafe + (isTall ? 510 : 416);
+    const headLH = isSquare ? 56 : 64;
+    const headLines = countWrappedLines(params.headline.toUpperCase(), 18, 3);
+    boxes.push(
+      {
+        id: "photo",
+        label: "Horizon Frame",
+        x: allowPhoto ? Math.round((w - pw) / 2) : Math.round(w / 2 - 154),
+        y: allowPhoto ? topSafe + 86 : topSafe + 104,
+        width: allowPhoto ? pw : 308,
+        height: allowPhoto ? ph : 308,
+      },
+      { id: "headline", label: "Headline", x: padX, y: headY, width: contentW, height: headLines * headLH },
+      {
+        id: "subline",
+        label: "Subline",
+        x: padX,
+        y: headY + headLines * headLH + 42,
+        width: contentW,
+        height: countWrappedLines(params.subline, 38, 3) * 34,
+      }
+    );
+    // Deliberately omits music_motif to preserve woven horizon band symmetry
+  } else if (layout === "experimental_modular") {
+    const modY = topSafe + 72;
+    const modH = isTall ? 720 : isSquare ? 420 : 540;
+    const scrimY = modY + modH + 28;
+    const headLH = isSquare ? 56 : 64;
+    const headLines = countWrappedLines(params.headline, 20, 3);
+    boxes.push(
+      { id: "photo", label: "Modular Aperture", x: padX, y: modY, width: contentW, height: modH },
+      { id: "headline", label: "Headline", x: padX, y: scrimY, width: contentW, height: headLines * headLH },
+      {
+        id: "subline",
+        label: "Subline",
+        x: padX,
+        y: scrimY + headLines * headLH + 14,
+        width: contentW,
+        height: countWrappedLines(params.subline, 40, 2) * 32,
+      }
+    );
+    pushMusicMotif(h - bottomSafe - 134);
+  } else {
+    // type_column_promo
+    const headSize = isSquare ? 64 : isTall ? 78 : 70;
+    const headLH = Math.round(headSize * 1.08);
+    const headLines = countWrappedLines(params.headline.toUpperCase(), 14, 5);
+    const headY = topSafe + (isTall ? 150 : 96);
+    boxes.push(
+      { id: "headline", label: "Headline Column", x: padX, y: headY - 12, width: contentW, height: headLines * headLH + 12 },
+      {
+        id: "subline",
+        label: "Subline",
+        x: padX,
+        y: headY + headLines * headLH + 56,
+        width: contentW,
+        height: countWrappedLines(params.subline, 38, 4) * 38,
+      }
+    );
+    pushMusicMotif(h - bottomSafe - 142);
+  }
+
+  return boxes;
+}
+
+function intersectArea(a: CreativeElementBox, b: CreativeElementBox): { w: number; h: number } | null {
+  const x1 = Math.max(a.x, b.x);
+  const y1 = Math.max(a.y, b.y);
+  const x2 = Math.min(a.x + a.width, b.x + b.width);
+  const y2 = Math.min(a.y + a.height, b.y + b.height);
+  if (x2 > x1 && y2 > y1) {
+    return { w: Math.round(x2 - x1), h: Math.round(y2 - y1) };
+  }
+  return null;
+}
+
+/**
+ * Validates composition plans and rendered visuals across dimensions, safe margins,
+ * text density, WCAG contrast (including accent-on-primary & white-on-primary when used),
+ * image resolution/upscale thresholds, real AABB bounding-box overlap checks,
+ * and Creative Identity Governance lock compliance.
+ */
+export function validateCreativeCompositionQc(
+  input: CreativeQcValidationInput
+): CreativeQualityControlReport {
+  const checks: CreativeQualityControlCheck[] = [];
+  const ratio: ArtistContentStudioAspectRatio = input.aspectRatio || input.plan?.aspectRatio || "4:5";
+  const dims = getAspectDimensions(ratio);
+  const targetWidth = input.targetDimensions?.width || dims.width;
+  const targetHeight = input.targetDimensions?.height || dims.height;
+
+  // 1. Dimensions Check (pre-render & post-render)
+  let actualDimensions: { width: number; height: number } | undefined;
+  if (input.renderedBuffer) {
+    const inspected = inspectCoverImageBuffer(input.renderedBuffer, { declaredMime: "image/png" });
+    if (inspected.ok && inspected.width && inspected.height) {
+      actualDimensions = { width: inspected.width, height: inspected.height };
+      const dimMatch = inspected.width === targetWidth && inspected.height === targetHeight;
+      checks.push({
+        id: "qc_dimensions",
+        category: "dimensions",
+        label: "Target Canvas Dimensions",
+        status: dimMatch ? "pass" : "fail",
+        detail: dimMatch
+          ? `Exact ${inspected.width}×${inspected.height} PNG output verified.`
+          : `Expected ${targetWidth}×${targetHeight}, rendered ${inspected.width}×${inspected.height}.`,
+      });
+    } else {
+      checks.push({
+        id: "qc_dimensions",
+        category: "dimensions",
+        label: "Target Canvas Dimensions",
+        status: "fail",
+        detail: inspected.technicalErrors[0] || "Rendered binary failed PNG integrity inspection.",
+      });
+    }
+  } else {
+    checks.push({
+      id: "qc_dimensions",
+      category: "dimensions",
+      label: "Target Canvas Dimensions",
+      status: "pass",
+      detail: `Planned canvas ${targetWidth}×${targetHeight} (${ratio}).`,
+    });
+  }
+
+  // 2. Safe Margin & Social Chrome Buffer Check
+  const isVertical916 = targetWidth === 1080 && targetHeight === 1920;
+  const marginOk = isVertical916 ? dims.topSafe >= 180 && dims.bottomSafe >= 190 : dims.padX >= 48;
+  checks.push({
+    id: "qc_margins",
+    category: "margins",
+    label: "Platform Safe Margins",
+    status: marginOk ? "pass" : "fail",
+    detail: isVertical916
+      ? `9:16 safe buffers enforced (${dims.topSafe}px top / ${dims.bottomSafe}px bottom).`
+      : `${dims.padX}px perimeter safe margin enforced for ${targetWidth}×${targetHeight}.`,
+  });
+
+  // 3. Text Visibility & Line Overflow Check
+  const headline = String(input.headline || "").trim();
+  const subline = String(input.subline || "").trim();
+  const cta = String(input.ctaText || "").trim();
+  if (headline.length > 130 || subline.length > 260) {
+    checks.push({
+      id: "qc_typography",
+      category: "typography",
+      label: "Text Fit & Hierarchy",
+      status: "warn",
+      detail: `Copy length (${headline.length}ch headline / ${subline.length}ch subline) nears max wrap bounds; auto-clamped safely.`,
+    });
+  } else if (headline.length === 0) {
+    checks.push({
+      id: "qc_typography",
+      category: "typography",
+      label: "Text Fit & Hierarchy",
+      status: "fail",
+      detail: "Headline is empty — visual hierarchy requires a clear headline or title.",
+    });
+  } else {
+    checks.push({
+      id: "qc_typography",
+      category: "typography",
+      label: "Text Fit & Hierarchy",
+      status: "pass",
+      detail: `Clean hierarchy (${headline.length}ch headline${cta ? ` · CTA "${cta.slice(0, 24)}"` : ""}).`,
+    });
+  }
+
+  // 4. WCAG Color Contrast Ratio Checks (canvas/ink + accent-on-primary + white-on-primary)
+  const canvasHex = normalizeSafeHex(input.plan?.palette?.canvasHex, "#111318");
+  const inkHex = normalizeSafeHex(input.plan?.palette?.inkHex, "#F6F3EC");
+  const primaryHex = normalizeSafeHex(input.plan?.palette?.primaryHex, "#3E627A");
+  const accentHex = normalizeSafeHex(input.plan?.palette?.accentHex, "#DFB87E");
+
+  const contrastRatio = wcagContrastRatio(inkHex, canvasHex);
+  const contrastStatus: "pass" | "warn" | "fail" =
+    contrastRatio >= 4.5 ? "pass" : contrastRatio >= 3.0 ? "warn" : "fail";
+  checks.push({
+    id: "qc_contrast",
+    category: "contrast",
+    label: "Typography Contrast Ratio",
+    status: contrastStatus,
+    detail:
+      contrastStatus === "pass"
+        ? `WCAG AA/AAA contrast verified (${contrastRatio}:1 on canvas).`
+        : contrastStatus === "warn"
+        ? `Large-text contrast ${contrastRatio}:1 (recommend higher ink/canvas separation).`
+        : `Low contrast detected (${contrastRatio}:1). Adjust ink or canvas tone.`,
+  });
+
+  const layoutId = input.plan?.elements?.layoutStructureId || "split_editorial";
+  const bgTreatmentId = input.plan?.elements?.backgroundTreatmentId;
+  const artistAccentId = input.plan?.elements?.artistAccentId;
+
+  // Check accent-on-primary when diagonal split renders accent text over primary fill
+  if (bgTreatmentId === "bg_diagonal_split" || layoutId === "kinetic_poster") {
+    const accentPrimaryRatio = wcagContrastRatio(accentHex, primaryHex);
+    const apStatus: "pass" | "warn" | "fail" =
+      accentPrimaryRatio >= 4.5 ? "pass" : accentPrimaryRatio >= 3.0 ? "warn" : "fail";
+    checks.push({
+      id: "qc_contrast_accent_primary",
+      category: "contrast",
+      label: "Accent-on-Primary Contrast",
+      status: apStatus,
+      detail:
+        apStatus === "pass"
+          ? `Accent (${accentHex}) on primary (${primaryHex}) verified (${accentPrimaryRatio}:1).`
+          : apStatus === "warn"
+          ? `Accent (${accentHex}) on primary (${primaryHex}) is ${accentPrimaryRatio}:1 (AA large only).`
+          : `Low accent-on-primary contrast (${accentPrimaryRatio}:1 for ${accentHex} on ${primaryHex}).`,
+    });
+  }
+
+  // Check white-on-primary when monogram seal or experimental vertical index strip draws #FFFFFF on primary fill
+  if (artistAccentId === "accent_initial_seal" || layoutId === "experimental_modular") {
+    const whitePrimaryRatio = wcagContrastRatio("#FFFFFF", primaryHex);
+    const wpStatus: "pass" | "warn" | "fail" =
+      whitePrimaryRatio >= 4.5 ? "pass" : whitePrimaryRatio >= 3.0 ? "warn" : "fail";
+    checks.push({
+      id: "qc_contrast_white_primary",
+      category: "contrast",
+      label: "White-on-Primary Contrast",
+      status: wpStatus,
+      detail:
+        wpStatus === "pass"
+          ? `White (#FFFFFF) on primary (${primaryHex}) verified (${whitePrimaryRatio}:1).`
+          : wpStatus === "warn"
+          ? `White (#FFFFFF) on primary (${primaryHex}) is ${whitePrimaryRatio}:1 (AA large only).`
+          : `Low white-on-primary contrast (${whitePrimaryRatio}:1 for #FFFFFF on ${primaryHex}).`,
+    });
+  }
+
+  // 5. Source Photo Resolution & Upscale Guard
+  if (input.hasArtistPhoto && input.artistPhotoBuffer) {
+    const photoMeta = inspectCoverImageBuffer(input.artistPhotoBuffer);
+    if (!photoMeta.ok || !photoMeta.width || !photoMeta.height) {
+      checks.push({
+        id: "qc_resolution",
+        category: "resolution",
+        label: "Source Portrait Resolution",
+        status: "fail",
+        detail: "Approved portrait buffer is unreadable or corrupted.",
+      });
+    } else if (photoMeta.width < 420 || photoMeta.height < 420) {
+      checks.push({
+        id: "qc_resolution",
+        category: "resolution",
+        label: "Source Portrait Resolution",
+        status: "warn",
+        detail: `Portrait is ${photoMeta.width}×${photoMeta.height}px (<420px min); excessive upscaling may reduce print sharpness.`,
+      });
+    } else {
+      checks.push({
+        id: "qc_resolution",
+        category: "resolution",
+        label: "Source Portrait Resolution",
+        status: "pass",
+        detail: `Source portrait verified at ${photoMeta.width}×${photoMeta.height}px.`,
+      });
+    }
+  } else {
+    checks.push({
+      id: "qc_resolution",
+      category: "resolution",
+      label: "Source Visual Resolution",
+      status: "pass",
+      detail: "Vector/SVG typographic & geometric composition — lossless native rasterization.",
+    });
+  }
+
+  // 6. Real Element Bounding-Box Intersection & Canvas Overflow Check
+  const boxes =
+    Array.isArray(input.elementBoxes) && input.elementBoxes.length > 0
+      ? input.elementBoxes
+      : computeLayoutBoundingBoxes({
+          aspectRatio: ratio,
+          layoutStructureId: layoutId,
+          musicElementId: input.plan?.elements?.musicElementId,
+          imageCompositionId: input.plan?.elements?.imageCompositionId,
+          headline,
+          subline,
+          hasArtistPhoto: Boolean(input.hasArtistPhoto),
+        });
+
+  const collisions: string[] = [];
+  const overflows: string[] = [];
+  for (let i = 0; i < boxes.length; i++) {
+    const a = boxes[i];
+    if (a.x < 0 || a.y < 0 || a.x + a.width > targetWidth || a.y + a.height > targetHeight) {
+      overflows.push(`${a.label} exceeds ${targetWidth}×${targetHeight}`);
+    }
+    for (let j = i + 1; j < boxes.length; j++) {
+      const b = boxes[j];
+      const allowed =
+        (a.allowOverlapWith && a.allowOverlapWith.includes(b.id)) ||
+        (b.allowOverlapWith && b.allowOverlapWith.includes(a.id));
+      if (allowed) continue;
+      const hit = intersectArea(a, b);
+      if (hit) {
+        collisions.push(`${a.label} overlaps ${b.label} (${hit.w}×${hit.h}px)`);
+      }
+    }
+  }
+
+  const boundsOk = collisions.length === 0 && overflows.length === 0;
+  checks.push({
+    id: "qc_bounds",
+    category: "bounds",
+    label: "Element Bounds & Overlap",
+    status: boundsOk ? "pass" : "fail",
+    detail: boundsOk
+      ? `Verified ${boxes.length} layout boxes with zero collisions or canvas overflow.`
+      : [...collisions, ...overflows].slice(0, 3).join("; "),
+  });
+
+  // 7. Creative Identity Governance Check (never silently uses unapproved draft identity)
+  let identityLockVerified = true;
+  if (input.identityState === "approved") {
+    const hasVersion = Boolean(input.approvedIdentityVersionId || input.plan?.approvedIdentityVersionId);
+    identityLockVerified = hasVersion;
+    checks.push({
+      id: "qc_identity",
+      category: "identity",
+      label: "Creative Identity Lock",
+      status: hasVersion ? "pass" : "warn",
+      detail: hasVersion
+        ? `Locked to artist-approved Creative Identity (${input.approvedIdentityVersionId || input.plan?.approvedIdentityVersionId}).`
+        : "Approved identity active without explicit version ID.",
+    });
+  } else {
+    const leaked = (input.unapprovedIdentityTokens || []).filter(Boolean);
+    identityLockVerified = leaked.length === 0;
+    checks.push({
+      id: "qc_identity",
+      category: "identity",
+      label: "Creative Identity Governance",
+      status: leaked.length === 0 ? "pass" : "fail",
+      detail:
+        leaked.length === 0
+          ? "Identity awaits artist approval — organic DNA palette active with zero unapproved identity bleed."
+          : `Blocked unapproved Creative Identity leak: ${leaked.join(", ")}.`,
+    });
+  }
+
+  const failCount = checks.filter((c) => c.status === "fail").length;
+  const hasFail = failCount > 0;
+  const warnCount = checks.filter((c) => c.status === "warn").length;
+  const passCount = checks.filter((c) => c.status === "pass").length;
+  const score = Math.max(0, Math.min(100, Math.round((passCount / checks.length) * 100 - warnCount * 6 - (hasFail ? 35 : 0))));
+
+  return {
+    passed: !hasFail,
+    score,
+    checkedAt: new Date().toISOString(),
+    targetDimensions: { width: targetWidth, height: targetHeight },
+    ...(actualDimensions ? { actualDimensions } : {}),
+    contrastRatio,
+    identityLockVerified,
+    warningsCount: warnCount,
+    blockersCount: failCount,
+    checks,
+    summary: !hasFail
+      ? warnCount > 0
+        ? `QC passed (${score}/100) with ${warnCount} advisory note${warnCount === 1 ? "" : "s"}.`
+        : `All ${checks.length} Creative QC checks passed (${score}/100).`
+      : `QC flagged ${failCount} blocking issue(s).`,
+  };
+}

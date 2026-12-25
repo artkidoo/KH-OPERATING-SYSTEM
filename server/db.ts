@@ -85,6 +85,7 @@ import type {
   ArtistContentApprovalRecord,
   ArtistContentPublicationRecord,
   ArtistContentGenerationUsageRecord,
+  ContentStudioAiGovernanceConfig,
   KhSessionHostConfig,
   HomepageExperienceState,
   HomepageVariantConfig,
@@ -357,6 +358,7 @@ export interface PlatformSettingsRecord {
   artistArtworkDirections?: any[];
   artistCreativeCatalog?: any[];
   artistArtworkConfig?: AdminArtworkStudioConfigRecord;
+  contentStudioAiConfig?: ContentStudioAiGovernanceConfig;
   growthEngineConfig?: GrowthEngineConfigRecord;
   khSessionsHost?: KhSessionHostConfig;
   artistFeedAnnouncements?: Array<{
@@ -15012,6 +15014,62 @@ export class Database {
     this.data.platform_settings.updatedAt = new Date().toISOString();
     this.persist();
     return this.data.platform_settings;
+  }
+
+  public getContentStudioAiConfig(): ContentStudioAiGovernanceConfig {
+    const ps = this.getPlatformSettings();
+    const saved = ps.contentStudioAiConfig;
+    const rawLimit = Number(saved?.dailyRunLimitPerWorkspace);
+    const rawCap = Number(saved?.dailyCostCapUsd);
+    return {
+      aiEnabled: saved?.aiEnabled !== false,
+      textGenerationEnabled: saved?.textGenerationEnabled !== false,
+      imageGenerationEnabled: saved?.imageGenerationEnabled !== false,
+      dailyRunLimitPerWorkspace:
+        Number.isFinite(rawLimit) && rawLimit >= 1 ? Math.min(500, Math.floor(rawLimit)) : 30,
+      dailyCostCapUsd:
+        Number.isFinite(rawCap) && rawCap >= 0 ? Math.min(500, Number(rawCap.toFixed(2))) : 2.5,
+      ...(saved?.allowedImageModel ? { allowedImageModel: String(saved.allowedImageModel).slice(0, 120) } : {}),
+      ...(saved?.updatedAt ? { updatedAt: saved.updatedAt } : {}),
+      ...(saved?.updatedBy ? { updatedBy: saved.updatedBy } : {}),
+    };
+  }
+
+  public updateContentStudioAiConfig(
+    updates: Partial<ContentStudioAiGovernanceConfig>,
+    updatedBy?: string
+  ): ContentStudioAiGovernanceConfig {
+    const current = this.getContentStudioAiConfig();
+    const next: ContentStudioAiGovernanceConfig = {
+      aiEnabled: updates.aiEnabled !== undefined ? Boolean(updates.aiEnabled) : current.aiEnabled,
+      textGenerationEnabled:
+        updates.textGenerationEnabled !== undefined
+          ? Boolean(updates.textGenerationEnabled)
+          : current.textGenerationEnabled,
+      imageGenerationEnabled:
+        updates.imageGenerationEnabled !== undefined
+          ? Boolean(updates.imageGenerationEnabled)
+          : current.imageGenerationEnabled,
+      dailyRunLimitPerWorkspace:
+        updates.dailyRunLimitPerWorkspace !== undefined && Number.isFinite(Number(updates.dailyRunLimitPerWorkspace))
+          ? Math.max(0, Math.min(500, Math.floor(Number(updates.dailyRunLimitPerWorkspace))))
+          : current.dailyRunLimitPerWorkspace,
+      dailyCostCapUsd:
+        updates.dailyCostCapUsd !== undefined && Number.isFinite(Number(updates.dailyCostCapUsd))
+          ? Math.max(0, Math.min(500, Number(Number(updates.dailyCostCapUsd).toFixed(2))))
+          : current.dailyCostCapUsd,
+      ...(updates.allowedImageModel !== undefined
+        ? updates.allowedImageModel
+          ? { allowedImageModel: String(updates.allowedImageModel).trim().slice(0, 120) }
+          : {}
+        : current.allowedImageModel
+        ? { allowedImageModel: current.allowedImageModel }
+        : {}),
+      updatedAt: new Date().toISOString(),
+      ...(updatedBy ? { updatedBy } : current.updatedBy ? { updatedBy: current.updatedBy } : {}),
+    };
+    this.updatePlatformSettings({ contentStudioAiConfig: next, updatedBy });
+    return next;
   }
 
   public runWorkspaceDiagnostic(workspaceId: string): any {

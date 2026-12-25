@@ -8706,6 +8706,8 @@ export const api = {
       getFoundation: async (workspaceId: string) => {
         return request<{
           success: boolean;
+          creativeIdentityStatus?: import("../types").CreativeBrainIdentityState;
+          creativeIdentityVersionNumber?: number | null;
           pillars: import("../types").ContentStudioPillarMeta[];
           visualFamilies: import("../types").ContentStudioVisualFamilyMeta[];
           platforms: import("../types").ContentStudioPlatformMeta[];
@@ -9075,6 +9077,30 @@ export const api = {
             moodKeywords: string[];
             catalogTitles: string[];
           };
+          creativeBrainContext?: {
+            identityState: import("../types").CreativeBrainIdentityState;
+            pendingIdentityNotice: string | null;
+            approvedIdentityVersionId: string | null;
+            approvedIdentityVersionNumber: number | null;
+            approvedIdentityDirectionName: string | null;
+            palette: {
+              primaryHex: string;
+              secondaryHex: string;
+              accentHex: string;
+              canvasHex: string;
+              inkHex: string;
+            };
+            typographyPreference: {
+              headingFont: string;
+              bodyFont: string;
+              mood: string;
+            };
+            preferredVisualFamilies: import("../types").ContentStudioVisualFamily[];
+            photographyTreatment: string | null;
+            imageryRules: string[];
+            avoidRules: string[];
+          };
+          aiConfig?: import("../types").ContentStudioAiGovernanceConfig;
           approvedPhotos?: Array<{
             id: string;
             title: string;
@@ -9091,6 +9117,9 @@ export const api = {
             dailyCostCapUsd: number;
             totalEstimatedCostUsd: number;
             failureCountTotal: number;
+            aiEnabled?: boolean;
+            textGenerationEnabled?: boolean;
+            imageGenerationEnabled?: boolean;
           };
           workflowInsights?: import("../types").ContentStudioWorkflowInsights;
           legacyTemplates?: Array<{ key: string; title: string; collectionId: string }>;
@@ -9104,6 +9133,83 @@ export const api = {
           usage: import("../types").ArtistContentGenerationUsageRecord[];
           legacySavedCreationsCount: number;
         }>(`/api/admin/content-studio/v2/workspaces/${encodeURIComponent(workspaceId)}`);
+      },
+
+      getAiConfig: async () => {
+        return request<{
+          success: boolean;
+          aiConfig: import("../types").ContentStudioAiGovernanceConfig;
+          geminiSummary: {
+            configured: boolean;
+            textModel: string;
+            imageModel: string;
+            reasoningModel?: string;
+          };
+          visualFamilies: import("../types").ContentStudioVisualFamilyMeta[];
+          layoutStructures: Array<{
+            id: import("../types").CreativeBrainLayoutStructureId;
+            label: string;
+            description: string;
+          }>;
+          elementCatalog: Record<string, import("../types").CreativeBrainElementPreset[]>;
+        }>(`/api/admin/content-studio/v2/ai-config`);
+      },
+
+      updateAiConfig: async (payload: Partial<import("../types").ContentStudioAiGovernanceConfig>) => {
+        return request<{
+          success: boolean;
+          aiConfig: import("../types").ContentStudioAiGovernanceConfig;
+        }>(`/api/admin/content-studio/v2/ai-config`, {
+          method: "PUT",
+          body: JSON.stringify(payload),
+        });
+      },
+
+      generateVariations: async (
+        workspaceId: string,
+        itemId: string,
+        payload?: {
+          aspectRatio?: import("../types").ArtistContentStudioAspectRatio;
+          visualFamily?: import("../types").ContentStudioVisualFamily;
+          customHeadline?: string;
+          customSubline?: string;
+          customCta?: string;
+          useApprovedPhoto?: boolean;
+          count?: number;
+          seedOffset?: number;
+        }
+      ) => {
+        return request<{
+          success: boolean;
+          context: {
+            identityState: import("../types").CreativeBrainIdentityState;
+            pendingIdentityNotice: string | null;
+            approvedIdentityVersionId: string | null;
+            approvedIdentityVersionNumber: number | null;
+            approvedIdentityDirectionName: string | null;
+            palette: {
+              primaryHex: string;
+              secondaryHex: string;
+              accentHex: string;
+              canvasHex: string;
+              inkHex: string;
+            };
+            typographyPreference: {
+              headingFont: string;
+              bodyFont: string;
+              mood: string;
+            };
+            preferredVisualFamilies: import("../types").ContentStudioVisualFamily[];
+          };
+          variations: Array<
+            import("../types").CreativeBrainCompositionPlan & {
+              previewDataUri?: string;
+            }
+          >;
+        }>(
+          `/api/admin/content-studio/v2/workspaces/${encodeURIComponent(workspaceId)}/items/${encodeURIComponent(itemId)}/variations`,
+          { method: "POST", body: JSON.stringify(payload || {}) }
+        );
       },
 
       updatePlanNotes: async (workspaceId: string, planId: string, internalAdminNotes: string) => {
@@ -9174,7 +9280,7 @@ export const api = {
         itemId: string,
         payload: {
           productionMethod?: import("../types").ContentStudioProductionMethod;
-          mode: "smart_direction" | "secondary_template" | "ai_copy" | "ai_image";
+          mode: "creative_brain_composition" | "smart_direction" | "secondary_template" | "ai_copy" | "ai_image";
           visualFamily?: import("../types").ContentStudioVisualFamily;
           aspectRatio?: import("../types").ArtistContentStudioAspectRatio;
           templateKey?: string;
@@ -9185,6 +9291,8 @@ export const api = {
           revisionNote?: string;
           useApprovedPhoto?: boolean;
           idempotencyKey?: string;
+          compositionPlan?: import("../types").CreativeBrainCompositionPlan;
+          elementOverrides?: Partial<import("../types").CreativeBrainElementSelection>;
         }
       ) => {
         return request<{
@@ -9193,6 +9301,8 @@ export const api = {
           item: import("../types").ArtistContentItemRecord;
           asset?: import("../types").ArtistContentAssetRecord;
           job: import("../types").ContentStudioProductionJobRecord;
+          compositionPlan?: import("../types").CreativeBrainCompositionPlan;
+          qcReport?: import("../types").CreativeQualityControlReport;
         }>(
           `/api/admin/content-studio/v2/workspaces/${encodeURIComponent(workspaceId)}/items/${encodeURIComponent(itemId)}/produce`,
           { method: "POST", body: JSON.stringify(payload) }
