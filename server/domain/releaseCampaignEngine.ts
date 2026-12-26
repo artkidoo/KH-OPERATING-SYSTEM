@@ -208,12 +208,17 @@ export interface CampaignDeliverableRecord {
   artistStatus: ArtistCampaignTaskStatus;
   artistNote?: string;
   artistUpdatedAt?: string;
+  postedAt?: string;
   sequenceIndex?: number;
   sequenceTotal?: number;
   sequenceState?: "posted" | "unlocked" | "locked";
   sequenceUnlocked?: boolean;
   prerequisiteDeliverableKey?: string;
   prerequisiteDeliverableTitle?: string;
+  dailyPaceLocked?: boolean;
+  canMarkPostedToday?: boolean;
+  nextPostEligibleDate?: string | null;
+  dailyPaceReason?: string;
 }
 
 export interface PromoPackPostRecord {
@@ -4044,6 +4049,7 @@ function projectDeliverableForArtist(d: CampaignDeliverableRecord) {
     artistStatus: d.artistStatus,
     artistNote: d.artistNote,
     artistUpdatedAt: d.artistUpdatedAt,
+    postedAt: d.postedAt,
     unlocked: true,
     sequenceIndex: d.sequenceIndex,
     sequenceTotal: d.sequenceTotal,
@@ -4051,6 +4057,10 @@ function projectDeliverableForArtist(d: CampaignDeliverableRecord) {
     sequenceUnlocked: d.sequenceUnlocked,
     prerequisiteDeliverableKey: d.prerequisiteDeliverableKey,
     prerequisiteDeliverableTitle: d.prerequisiteDeliverableTitle,
+    dailyPaceLocked: d.dailyPaceLocked,
+    canMarkPostedToday: d.canMarkPostedToday,
+    nextPostEligibleDate: d.nextPostEligibleDate,
+    dailyPaceReason: d.dailyPaceReason,
   };
 }
 
@@ -4255,6 +4265,37 @@ export function sanitizeCampaignPackageForArtist(
   };
 }
 
+export const DAILY_CAMPAIGN_POST_LIMIT = 1;
+
+function resolveCampaignTimezone(tz?: string): string {
+  if (!tz || typeof tz !== "string") return "UTC";
+  try {
+    Intl.DateTimeFormat("en-CA", { timeZone: tz.trim() }).format(new Date());
+    return tz.trim();
+  } catch {
+    return "UTC";
+  }
+}
+
+function getIsoDateOnlyInTz(isoOrDate: string | Date, timeZone?: string): string {
+  const safeTz = resolveCampaignTimezone(timeZone);
+  const dt = isoOrDate instanceof Date ? isoOrDate : new Date(isoOrDate);
+  if (Number.isNaN(dt.getTime())) {
+    const raw = typeof isoOrDate === "string" ? isoOrDate.slice(0, 10) : "";
+    return /^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw : new Date().toISOString().slice(0, 10);
+  }
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: safeTz,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(dt);
+  const year = parts.find((p) => p.type === "year")?.value || "1970";
+  const month = parts.find((p) => p.type === "month")?.value || "01";
+  const day = parts.find((p) => p.type === "day")?.value || "01";
+  return `${year}-${month}-${day}`;
+}
+
 export interface CampaignSequentialDeliverableMeta {
   sequenceIndex: number;
   sequenceTotal: number;
@@ -4262,6 +4303,10 @@ export interface CampaignSequentialDeliverableMeta {
   sequenceUnlocked: boolean;
   prerequisiteDeliverableKey?: string;
   prerequisiteDeliverableTitle?: string;
+  dailyPaceLocked?: boolean;
+  canMarkPostedToday?: boolean;
+  nextPostEligibleDate?: string | null;
+  dailyPaceReason?: string;
 }
 
 export interface CampaignSequentialProgressSummary {
@@ -4273,6 +4318,11 @@ export interface CampaignSequentialProgressSummary {
   currentDeliverableKey: string | null;
   currentDeliverableTitle: string | null;
   completedAll: boolean;
+  dailyLimit: number;
+  postedTodayCount: number;
+  dailyCapReached: boolean;
+  nextPostEligibleDate: string | null;
+  lastPostedAt: string | null;
 }
 
 const CANONICAL_SEQUENCE_PRIORITY_MAP: Record<string, number> = {
@@ -4332,9 +4382,19 @@ export function getCanonicalDeliverableSequence<
 }
 
 export function computeSequentialDeliverableProgression<
-  T extends { key: string; title: string; stage?: string; scheduledDate?: string; artistStatus?: string }
+  T extends {
+    key: string;
+    title: string;
+    stage?: string;
+    scheduledDate?: string;
+    artistStatus?: string;
+    postedAt?: string;
+    artistUpdatedAt?: string;
+    timezone?: string;
+  }
 >(
-  deliverables: T[]
+  deliverables: T[],
+  options?: { nowIso?: string; timezone?: string }
 ): {
   ordered: T[];
   byKey: Map<string, CampaignSequentialDeliverableMeta>;
@@ -4344,16 +4404,37 @@ export function computeSequentialDeliverableProgression<
   const total = ordered.length;
   const byKey = new Map<string, CampaignSequentialDeliverableMeta>();
 
+  const refTz = resolveCampaignTimezone(
+    options?.timezone || ordered.find((d) => d.timezone)?.timezone || "UTC"
+  );
+  const todayIso = getIsoDateOnlyInTz(options?.nowIso || new Date().toISOString(), refTz);
+  const tomorrowIso = addDaysToIsoDate(todayIso, 1);
+
   let firstUnpostedIndex = -1;
   let postedCount = 0;
+  let postedTodayCount = 0;
+  let lastPostedAt: string | null = null;
+
   for (let i = 0; i < ordered.length; i++) {
     const d = ordered[i];
     if (d.artistStatus === "posted") {
       postedCount += 1;
+      const stamped = d.postedAt || d.artistUpdatedAt;
+      if (stamped) {
+        if (!lastPostedAt || stamped > lastPostedAt) {
+          lastPostedAt = stamped;
+        }
+        if (getIsoDateOnlyInTz(stamped, refTz) === todayIso) {
+          postedTodayCount += 1;
+        }
+      }
     } else if (firstUnpostedIndex === -1) {
       firstUnpostedIndex = i;
     }
   }
+
+  const dailyCapReached = postedTodayCount >= DAILY_CAMPAIGN_POST_LIMIT;
+  const nextPostEligibleDate = dailyCapReached ? tomorrowIso : null;
 
   let unlockedCount = 0;
   let lockedCount = 0;
@@ -4366,6 +4447,9 @@ export function computeSequentialDeliverableProgression<
         sequenceTotal: total,
         sequenceState: "posted",
         sequenceUnlocked: true,
+        dailyPaceLocked: false,
+        canMarkPostedToday: false,
+        nextPostEligibleDate: null,
       });
     } else if (i === firstUnpostedIndex) {
       unlockedCount += 1;
@@ -4374,6 +4458,14 @@ export function computeSequentialDeliverableProgression<
         sequenceTotal: total,
         sequenceState: "unlocked",
         sequenceUnlocked: true,
+        dailyPaceLocked: dailyCapReached,
+        canMarkPostedToday: !dailyCapReached,
+        nextPostEligibleDate: dailyCapReached ? tomorrowIso : todayIso,
+        ...(dailyCapReached
+          ? {
+              dailyPaceReason: `Today's campaign post is complete (${postedTodayCount}/${DAILY_CAMPAIGN_POST_LIMIT}). Preview and prep now — posting unlocks on ${tomorrowIso}.`,
+            }
+          : {}),
       });
     } else {
       lockedCount += 1;
@@ -4385,6 +4477,9 @@ export function computeSequentialDeliverableProgression<
         sequenceUnlocked: false,
         prerequisiteDeliverableKey: prereq?.key,
         prerequisiteDeliverableTitle: prereq?.title,
+        dailyPaceLocked: dailyCapReached,
+        canMarkPostedToday: false,
+        nextPostEligibleDate: dailyCapReached ? tomorrowIso : null,
       });
     }
   }
@@ -4403,6 +4498,11 @@ export function computeSequentialDeliverableProgression<
       currentDeliverableKey: currentDeliverable?.key ?? null,
       currentDeliverableTitle: currentDeliverable?.title ?? null,
       completedAll: total > 0 && postedCount === total,
+      dailyLimit: DAILY_CAMPAIGN_POST_LIMIT,
+      postedTodayCount,
+      dailyCapReached,
+      nextPostEligibleDate,
+      lastPostedAt,
     },
   };
 }
@@ -4430,6 +4530,7 @@ export function updateArtistDeliverableProgress(params: {
   deliverableKey: string;
   artistStatus: ArtistCampaignTaskStatus;
   artistNote?: string;
+  allowActivatedExecution?: boolean;
 }) {
   const release = db.getReleases(params.workspaceId, { includeArchived: true }).find(
     (r) => r.id === params.releaseId
@@ -4447,7 +4548,8 @@ export function updateArtistDeliverableProgress(params: {
     throw err;
   }
   const targetRecord = pkg.deliverables[idx];
-  if (pkg.status !== "delivered" && targetRecord.approvalStatus !== "approved") {
+  const canExecuteAll = pkg.status === "delivered" || Boolean(params.allowActivatedExecution);
+  if (!canExecuteAll && targetRecord.approvalStatus !== "approved") {
     const err: any = new Error("Campaign deliverable is awaiting founder approval before execution tracking.");
     err.statusCode = 409;
     throw err;
@@ -4455,10 +4557,9 @@ export function updateArtistDeliverableProgress(params: {
 
   // Enforce sequential campaign progression across eligible deliverables.
   // Legitimate correction (reverting a previously posted item) is always permitted without deleting records.
-  const eligibleDeliverables =
-    pkg.status === "delivered"
-      ? pkg.deliverables
-      : pkg.deliverables.filter((d) => d.approvalStatus === "approved");
+  const eligibleDeliverables = canExecuteAll
+    ? pkg.deliverables
+    : pkg.deliverables.filter((d) => d.approvalStatus === "approved");
   const progression = computeSequentialDeliverableProgression(eligibleDeliverables);
   const targetSeq = progression.byKey.get(targetRecord.key);
   if (
@@ -4477,12 +4578,38 @@ export function updateArtistDeliverableProgress(params: {
     throw err;
   }
 
+  // Enforce daily campaign pacing cap (max 1 newly posted deliverable per calendar day).
+  // Reverting/correcting an already-posted step is always permitted.
+  if (
+    params.artistStatus === "posted" &&
+    targetRecord.artistStatus !== "posted" &&
+    progression.summary.dailyCapReached
+  ) {
+    const nextDate = progression.summary.nextPostEligibleDate || "tomorrow";
+    const err: any = new Error(
+      `Daily campaign pace reached (${DAILY_CAMPAIGN_POST_LIMIT} post per day). You already posted today's step — "${targetRecord.title}" unlocks for posting on ${nextDate}.`
+    );
+    err.statusCode = 409;
+    err.code = "DAILY_POST_LIMIT_REACHED";
+    err.nextPostEligibleDate = nextDate;
+    err.dailyLimit = DAILY_CAMPAIGN_POST_LIMIT;
+    err.postedTodayCount = progression.summary.postedTodayCount;
+    throw err;
+  }
+
   const now = new Date().toISOString();
+  const nextPostedAt =
+    params.artistStatus === "posted"
+      ? targetRecord.artistStatus === "posted" && targetRecord.postedAt
+        ? targetRecord.postedAt
+        : now
+      : undefined;
   const target = {
     ...pkg.deliverables[idx],
     artistStatus: params.artistStatus,
     artistNote: params.artistNote !== undefined ? params.artistNote.trim().slice(0, 500) : pkg.deliverables[idx].artistNote,
     artistUpdatedAt: now,
+    postedAt: nextPostedAt,
   };
   pkg.deliverables[idx] = target;
 
@@ -5041,6 +5168,101 @@ export function readPromoPackContactSheetBuffer(pkg: ReleaseCampaignPackageRecor
     return fs.readFileSync(pathOnDisk);
   }
   return null;
+}
+
+export async function renderPromoPackMediaBufferAsync(params: {
+  release: ReleaseRecord;
+  targetUrl: string;
+}): Promise<Buffer | null> {
+  const { release, targetUrl } = params;
+  const pkg = release.campaignPackage as ReleaseCampaignPackageRecord | undefined;
+  const promoPack = pkg?.promoPack;
+  if (!pkg || !promoPack) return null;
+
+  const isContactSheet = promoPack.contactSheetUrl === targetUrl;
+  const matchedPost = promoPack.posts?.find((p) => p.visualPreviewUrl === targetUrl);
+  if (!isContactSheet && !matchedPost) return null;
+
+  const artistDNA = db.getArtistDNA(release.workspaceId);
+  const verifiedCoverPath = resolveVerifiedCoverPath(release.coverUrl, release);
+  const verifiedArtistPhotoPath = resolveVerifiedArtistPhotoPath(release.workspaceId, artistDNA, release);
+  const dnaReadiness = evaluateDnaReadiness(
+    release,
+    artistDNA,
+    verifiedCoverPath,
+    undefined,
+    pkg.creativeIdentityVersionId || pkg.contextBrief?.creativeIdentityVersionId || null
+  );
+  const genre = release.genre || artistDNA?.genre || "Contemporary";
+  const mergedDetails = extractPromoDetailsFromContext(
+    release.workspaceId,
+    release,
+    artistDNA,
+    promoPack.promoDetails
+  );
+
+  const renderSinglePost = async (post: PromoPackPostRecord): Promise<Buffer | null> => {
+    const tpl = getPromoPackTemplateByKey(post.key);
+    if (!tpl) return null;
+    const renderRes = await renderPromoPackPosterPngAsync({
+      postTemplate: tpl,
+      artistName: pkg.artistName,
+      releaseTitle: release.title,
+      releaseType: release.releaseType || "Single",
+      genre,
+      releaseDate: release.releaseDate,
+      songStory: release.songStory,
+      lyrics: extractRealLyricExcerpt(release),
+      smartLink: resolveSmartLink(release, "release_day"),
+      primaryHex: dnaReadiness.accentColor,
+      accentHex: dnaReadiness.primaryColor,
+      secondaryHex: dnaReadiness.secondaryColor,
+      bgHex: dnaReadiness.bgHex,
+      styleSignature: dnaReadiness.styleSignature,
+      coverPath: verifiedCoverPath,
+      artistPhotoPath: verifiedArtistPhotoPath,
+      details: mergedDetails,
+      seedOffset: post.versionNumber || 1,
+    });
+    return renderRes.buffer?.length ? renderRes.buffer : null;
+  };
+
+  if (matchedPost) {
+    return renderSinglePost(matchedPost);
+  }
+
+  // Contact sheet self-heal: reuse cached disk posters when available, else regenerate on demand
+  const tileItems = [];
+  for (const p of promoPack.posts || []) {
+    const pngBuffer = readPromoPackPostPngBuffer(release.workspaceId, p) || (await renderSinglePost(p));
+    if (!pngBuffer) continue;
+    tileItems.push({
+      index: p.index,
+      key: p.key,
+      title: p.title,
+      compositionDirection: p.compositionDirection,
+      hasPlaceholders: p.hasPlaceholders,
+      pngBuffer,
+    });
+  }
+  if (tileItems.length === 0) return null;
+  return renderPromoPackContactSheetPngAsync({
+    artistName: pkg.artistName,
+    releaseTitle: release.title,
+    genre,
+    themeMode: dnaReadiness.styleSignature.themeMode,
+    bgHex: dnaReadiness.bgHex,
+    displayFont: dnaReadiness.styleSignature.displayFont,
+    monoFont: dnaReadiness.styleSignature.monoFont,
+    paletteHexes: [
+      dnaReadiness.accentColor,
+      dnaReadiness.primaryColor,
+      dnaReadiness.secondaryColor,
+      dnaReadiness.bgHex,
+    ],
+    honestNotice: promoPack.honestNotices?.[0] || "10-Post 1080x1080 Artist Promo Pack",
+    items: tileItems,
+  });
 }
 
 export function buildPromoPackZipArchive(pkg: ReleaseCampaignPackageRecord): Buffer {

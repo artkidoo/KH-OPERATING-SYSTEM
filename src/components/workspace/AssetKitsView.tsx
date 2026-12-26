@@ -169,7 +169,8 @@ export function AssetKitsView({
     const genreLabel = (artistDNA?.genre || artistDNA?.subgenre || "")?.trim();
     const hasBio = Boolean(artistDNA?.bio && artistDNA.bio.trim().length >= 30);
     const hasVisualIdentity = Boolean(
-      artistDNA?.logoUrl ||
+      artistDNA?.visualIdentity?.status === "approved" ||
+        artistDNA?.logoUrl ||
         artistDNA?.creativeDirection?.visualMood ||
         artistDNA?.preferredColours?.primary
     );

@@ -2394,11 +2394,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         onClose={() => setIsAdminNotifOpen(false)}
         mode="admin"
         onUnreadCountChange={setAdminUnreadCount}
-        onAdminNavigate={(targetTab, jobId) => {
-          if (jobId) {
-            setPendingJobId(jobId);
-          }
-          setActiveSubTab((targetTab as AdminSubTab) || "overview");
+        onAdminNavigate={(targetTab, jobId, workspaceId) => {
+          navigateAdmin((targetTab as AdminSubTab) || "overview", {
+            jobId: jobId || null,
+            workspaceId: workspaceId || undefined,
+          });
         }}
       />
     </div>

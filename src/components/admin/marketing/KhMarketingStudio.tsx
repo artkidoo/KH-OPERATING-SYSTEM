@@ -327,8 +327,14 @@ export const KhMarketingStudio: React.FC<KhMarketingStudioProps> = ({
   return (
     <div className="space-y-5">
       {toast && (
-        <div className="fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-lg bg-neutral-950 text-white text-xs font-semibold shadow-xl border border-white/10">
-          {toast}
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed inset-0 z-[120] flex items-center justify-center p-4 pointer-events-none"
+        >
+          <div className="pointer-events-auto px-5 py-3 rounded-2xl bg-neutral-950/95 text-white text-xs sm:text-sm font-semibold shadow-[0_24px_64px_-12px_rgba(0,0,0,0.72)] border border-white/15 backdrop-blur-md kh-toast-pop max-w-sm text-center">
+            {toast}
+          </div>
         </div>
       )}
 

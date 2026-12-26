@@ -1929,6 +1929,7 @@ export const api = {
         headline?: string;
         releaseDate?: string;
         cta?: string;
+        preview?: boolean;
       }
     ) => {
       const qs = new URLSearchParams({ format });
@@ -1939,6 +1940,7 @@ export const api = {
       if (overrides?.headline) qs.set("headline", overrides.headline);
       if (overrides?.releaseDate) qs.set("releaseDate", overrides.releaseDate);
       if (overrides?.cta) qs.set("cta", overrides.cta);
+      if (overrides?.preview) qs.set("preview", "1");
       return `/api/workspaces/${encodeURIComponent(workspaceId)}/releases/${encodeURIComponent(releaseId)}/campaign-kit/${encodeURIComponent(deliverableKey)}/export?${qs.toString()}`;
     },
 
@@ -2401,6 +2403,16 @@ export const api = {
           body: JSON.stringify(payload),
         }
       );
+    },
+    submitVisualIdentityBrief: async (workspaceId: string, payload?: { note?: string }) => {
+      return request<{
+        success: boolean;
+        artistDNA: ArtistDNA;
+        submittedAt: string;
+      }>(`/api/workspaces/${encodeURIComponent(workspaceId)}/artist-dna/creative-identity/submit-brief`, {
+        method: "POST",
+        body: JSON.stringify(payload || {}),
+      });
     },
   },
 
@@ -4259,6 +4271,10 @@ export const api = {
             pendingCorrectionsCount: number;
             updatedAt: string;
             hasInternalNotes?: boolean;
+            brandBriefPendingReview?: boolean;
+            brandBriefNote?: string;
+            likenessConsentApproved?: boolean;
+            hasPersonalBrand?: boolean;
           }>;
         }>(`/api/admin/creative-identities/overview`);
       },

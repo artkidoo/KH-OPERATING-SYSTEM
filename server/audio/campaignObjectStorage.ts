@@ -62,6 +62,8 @@ export interface CampaignMediaTokenPayload {
   w: string;
   r: string;
   u?: string;
+  a?: 1;
+  wm?: 1;
   exp: number;
 }
 
@@ -739,6 +741,8 @@ export function mintCampaignMediaToken(params: {
   workspaceId: string;
   releaseId: string;
   userId?: string;
+  adminView?: boolean;
+  watermarked?: boolean;
   ttlSeconds?: number;
 }): { token: string; expiresAt: number } {
   const safeName = extractSafeFileName(params.fileName);
@@ -752,6 +756,8 @@ export function mintCampaignMediaToken(params: {
     w: params.workspaceId,
     r: params.releaseId,
     ...(params.userId ? { u: params.userId } : {}),
+    ...(params.adminView ? { a: 1 as const } : {}),
+    ...(!params.adminView && params.watermarked ? { wm: 1 as const } : {}),
     exp,
   };
   const payloadB64 = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");

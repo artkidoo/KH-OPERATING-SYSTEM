@@ -890,6 +890,7 @@ export interface CampaignDeliverableItem {
   artistStatus: 'not_started' | 'in_progress' | 'posted';
   artistNote?: string;
   artistUpdatedAt?: string;
+  postedAt?: string;
   unlocked?: boolean;
   lockReason?: string;
   sequenceIndex?: number;
@@ -898,6 +899,10 @@ export interface CampaignDeliverableItem {
   sequenceUnlocked?: boolean;
   prerequisiteDeliverableKey?: string;
   prerequisiteDeliverableTitle?: string;
+  dailyPaceLocked?: boolean;
+  canMarkPostedToday?: boolean;
+  nextPostEligibleDate?: string | null;
+  dailyPaceReason?: string;
 }
 
 export type PromoPackPostKey =
@@ -1116,6 +1121,11 @@ export interface ReleaseCampaignPackage {
     currentDeliverableKey: string | null;
     currentDeliverableTitle: string | null;
     completedAll: boolean;
+    dailyLimit?: number;
+    postedTodayCount?: number;
+    dailyCapReached?: boolean;
+    nextPostEligibleDate?: string | null;
+    lastPostedAt?: string | null;
   };
   qcSummary: {
     totalDeliverables: number;
@@ -1353,6 +1363,8 @@ export interface CreativeIdentityRevisionEvent {
   versionNumber?: number;
   event:
     | 'created'
+    | 'updated_draft'
+    | 'brief_submitted'
     | 'submitted_internal_review'
     | 'published'
     | 'revision_requested'
@@ -1442,6 +1454,27 @@ export interface ArtistPressMention {
   url?: string;
 }
 
+export interface ArtistPersonalBrandSystem {
+  humanBeing?: {
+    archetype?: string;
+    coreValues?: string;
+    brandMyth?: string;
+    tagline?: string;
+  };
+  artist?: {
+    manifesto?: string;
+    livePromise?: string;
+    brandVoice?: string;
+    sonicAesthetic?: string;
+  };
+  citizen?: {
+    missionStatement?: string;
+    listenerCommunity?: string;
+    brandPromise?: string;
+    partnerCollabs?: string;
+  };
+}
+
 export interface ArtistDNA {
   id?: string;
   workspaceId?: string;
@@ -1486,7 +1519,9 @@ export interface ArtistDNA {
     secondary?: string;
     accent?: string;
     canvas?: string;
+    ink?: string;
   };
+  personalBrandSystem?: ArtistPersonalBrandSystem;
   typographyPreferences?: {
     heading?: string;
     body?: string;
@@ -1509,6 +1544,9 @@ export interface ArtistDNA {
   creativeIdentityRevisionHistory?: CreativeIdentityRevisionEvent[];
   artistIdentityFeedback?: string;
   artistIdentityRespondedAt?: string;
+  brandBriefPendingReview?: boolean;
+  brandBriefSubmittedAt?: string;
+  brandBriefNote?: string;
   likenessConsentApproved?: boolean;
   likenessConsentUpdatedAt?: string;
   factualCorrectionRequests?: ArtistDnaCorrectionRequest[];

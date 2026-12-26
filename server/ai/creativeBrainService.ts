@@ -2458,6 +2458,22 @@ CORE DIRECTIVES:
     const evolutionNotes = String(params.evolutionNotes || "").trim().slice(0, 600);
     const focusPrompt = String(params.focusPrompt || "").trim().slice(0, 400);
 
+    const personalBrand =
+      storedDna.personalBrandSystem && typeof storedDna.personalBrandSystem === "object"
+        ? storedDna.personalBrandSystem
+        : {};
+    const brandArchetype = String(personalBrand.humanBeing?.archetype || "").trim();
+    const brandTagline = String(personalBrand.humanBeing?.tagline || storedDna.tagline || "").trim();
+    const brandValues = String(personalBrand.humanBeing?.coreValues || "").trim();
+    const brandManifesto = String(personalBrand.artist?.manifesto || "").trim();
+    const brandVoice = String(personalBrand.artist?.brandVoice || storedDna.voiceAndLanguage || "").trim();
+    const sonicAesthetic = String(personalBrand.artist?.sonicAesthetic || "").trim();
+    const brandMission = String(personalBrand.citizen?.missionStatement || "").trim();
+    const brandPromise = String(personalBrand.citizen?.brandPromise || "").trim();
+    const hasPersonalBrand = Boolean(
+      brandArchetype || brandTagline || brandValues || brandManifesto || brandVoice || sonicAesthetic || brandMission || brandPromise
+    );
+
     const activeReleases = db
       .getReleases(params.workspaceId)
       .filter((r) => !r.archived && r.status !== "cancelled")
@@ -2473,6 +2489,7 @@ CORE DIRECTIVES:
     if (bio) groundedSignalsUsed.push("Artist biography / story");
     if (location) groundedSignalsUsed.push(`Location context: ${location}`);
     if (goals) groundedSignalsUsed.push("Artist career goals");
+    if (hasPersonalBrand) groundedSignalsUsed.push("Artist 3D Brand Pillars (Human · Artist · Citizen)");
     if (activeReleases.length > 0) groundedSignalsUsed.push(`${activeReleases.length} workspace release(s) (${coverCount} with cover artwork)`);
     if (cleanReferences.length > 0) groundedSignalsUsed.push(`${cleanReferences.length} artist visual reference(s)`);
     if (evolutionNotes) groundedSignalsUsed.push("Evolution refinement notes");
@@ -2481,6 +2498,9 @@ CORE DIRECTIVES:
       ov.visualMood,
       storedDna.visualPersonality,
       storedDna.visualDirection,
+      sonicAesthetic,
+      brandManifesto,
+      brandArchetype,
       soundDescription,
       evolutionNotes,
       focusPrompt,
@@ -2495,7 +2515,7 @@ CORE DIRECTIVES:
       artistName,
       genre: [primaryGenre, ...secondaryGenres].filter(Boolean).join(" "),
       visualMood: moodHintText,
-      visualVibe: ov.visualMood || storedDna.visualPersonality,
+      visualVibe: ov.visualMood || storedDna.visualPersonality || sonicAesthetic,
       seedOffset: typeof params.seedOffset === "number" ? params.seedOffset : 0,
       customPrimary: storedDna.preferredColours?.primary,
       customSecondary: storedDna.preferredColours?.secondary,
@@ -2537,10 +2557,14 @@ CORE DIRECTIVES:
     };
 
     const defaultFonts = moodFontPair[styleSig.typographyMood] || moodFontPair.editorial_serif;
+    const preferredHeading = String(storedDna.typographyPreferences?.heading || "").trim();
+    const preferredBody = String(storedDna.typographyPreferences?.body || "").trim();
     const defaultImageryRules = [
       `Anchor ${primaryGenre} releases in tactile framing around ${artistName}${location ? ` (${location})` : ""} without generic stock clichés.`,
       cleanReferences.length > 0
         ? `Reflect artist reference motifs: ${cleanReferences.slice(0, 3).join("; ")}.`
+        : sonicAesthetic
+        ? `Honor the artist's sonic & stage aesthetic: ${sonicAesthetic.slice(0, 140)}.`
         : `Use ${styleSig.archetypeName} lighting contrast with disciplined negative space for cover & portrait framing.`,
       coverCount > 0
         ? `Preserve visual continuity with existing ${coverCount} release artwork(s) while introducing fresh geometric framing per cycle.`
@@ -2563,22 +2587,22 @@ CORE DIRECTIVES:
     let resultSpec = {
       id: `vi_${Date.now().toString(36)}`,
       status: "proposed" as const,
-      directionName: `${artistName} · ${styleSig.archetypeName}`,
-      directionSummary: `${styleSig.archetypeName} direction tailored to ${primaryGenre}${secondaryGenres.length ? ` with ${secondaryGenres.slice(0, 2).join(" / ")} nuance` : ""}${evolutionNotes ? ` — evolved with note: ${evolutionNotes.slice(0, 120)}` : ""}.`,
-      visualMood: `${styleSig.archetypeName}${soundDescription ? ` — ${soundDescription.slice(0, 90)}` : ""}`,
+      directionName: `${artistName} · ${brandArchetype || styleSig.archetypeName}`,
+      directionSummary: `${styleSig.archetypeName} direction tailored to ${primaryGenre}${secondaryGenres.length ? ` with ${secondaryGenres.slice(0, 2).join(" / ")} nuance` : ""}${brandManifesto ? ` — anchored in artist manifesto: ${brandManifesto.slice(0, 120)}` : ""}${evolutionNotes ? ` — evolved with note: ${evolutionNotes.slice(0, 120)}` : ""}.`,
+      visualMood: `${styleSig.archetypeName}${sonicAesthetic ? ` — ${sonicAesthetic.slice(0, 90)}` : soundDescription ? ` — ${soundDescription.slice(0, 90)}` : ""}`,
       themeMode: styleSig.themeMode,
       colorPalette: {
         primary: styleSig.primaryHex,
         secondary: styleSig.secondaryHex,
         accent: styleSig.accentHex,
-        canvas: styleSig.bgHex,
-        ink: styleSig.inkPrimary,
+        canvas: normalizeHex(storedDna.preferredColours?.canvas, styleSig.bgHex),
+        ink: normalizeHex(storedDna.preferredColours?.ink, styleSig.inkPrimary),
       },
       typographyDirection: {
-        headingFont: defaultFonts.heading,
-        bodyFont: defaultFonts.body,
+        headingFont: preferredHeading || defaultFonts.heading,
+        bodyFont: preferredBody || defaultFonts.body,
         mood: styleSig.typographyMood,
-        treatmentNotes: defaultFonts.treatment,
+        treatmentNotes: String(storedDna.typographyPreferences?.notes || "").trim() || defaultFonts.treatment,
       },
       imageryRules: defaultImageryRules,
       compositionRules: defaultCompositionRules,
@@ -2601,6 +2625,18 @@ CORE DIRECTIVES:
           soundDescription: soundDescription || undefined,
           bioExcerpt: bio ? bio.slice(0, 500) : undefined,
           goals: goals ? goals.slice(0, 300) : undefined,
+          personalBrandSystem: hasPersonalBrand
+            ? {
+                archetype: brandArchetype || undefined,
+                tagline: brandTagline || undefined,
+                coreValues: brandValues ? brandValues.slice(0, 220) : undefined,
+                manifesto: brandManifesto ? brandManifesto.slice(0, 300) : undefined,
+                brandVoice: brandVoice ? brandVoice.slice(0, 220) : undefined,
+                sonicAesthetic: sonicAesthetic ? sonicAesthetic.slice(0, 260) : undefined,
+                missionStatement: brandMission ? brandMission.slice(0, 220) : undefined,
+                brandPromise: brandPromise ? brandPromise.slice(0, 220) : undefined,
+              }
+            : undefined,
           releases: activeReleases.map((r) => ({
             title: r.title,
             releaseType: r.releaseType,
@@ -2612,13 +2648,7 @@ CORE DIRECTIVES:
           evolutionNotes: evolutionNotes || undefined,
           focusPrompt: focusPrompt || undefined,
           creativeMemoryNotes: memories.map((m) => m.title).slice(0, 5),
-          baselinePaletteAnchor: {
-            primary: styleSig.primaryHex,
-            secondary: styleSig.secondaryHex,
-            accent: styleSig.accentHex,
-            canvas: styleSig.bgHex,
-            ink: styleSig.inkPrimary,
-          },
+          baselinePaletteAnchor: resultSpec.colorPalette,
         };
 
         const responseSchema = {

@@ -123,6 +123,7 @@ export function ArtistContentStudioView({
   const [canvasRendering, setCanvasRendering] = useState(false);
   const [canvasSaving, setCanvasSaving] = useState(false);
   const [canvasDownloading, setCanvasDownloading] = useState(false);
+  const [exportedTemplateKeys, setExportedTemplateKeys] = useState<Record<string, boolean>>({});
   const [copiedCaption, setCopiedCaption] = useState(false);
   const canvasPreviewUrlRef = useRef<string | null>(null);
   const canvasRenderSeqRef = useRef(0);
@@ -399,6 +400,7 @@ export function ArtistContentStudioView({
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setExportedTemplateKeys((prev) => ({ ...prev, [activeTemplate.key]: true }));
       onNotify(`Downloaded ${canvasRatio} PNG artwork.`, "success");
     } catch (err: any) {
       onNotify(err?.message || "Download failed.", "error");
@@ -1070,36 +1072,58 @@ export function ArtistContentStudioView({
                     Export Ratio
                   </label>
                   <div className="grid grid-cols-3 gap-2">
-                    {RATIO_OPTIONS.map((opt) => (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        disabled={opt.locked}
-                        aria-disabled={opt.locked}
-                        title={
-                          opt.locked
-                            ? `${opt.label} (${opt.dims}) unlocks soon. Square 1:1 (1080×1080) is active now.`
-                            : `Export ${opt.label} (${opt.dims})`
-                        }
-                        onClick={() => handleRatioChange(opt.id)}
-                        className={`rounded-lg border px-2.5 py-2 text-center transition-colors ${
-                          opt.locked
-                            ? "border-white/[0.06] bg-white/[0.02] text-zinc-600 cursor-not-allowed opacity-70"
-                            : canvasRatio === opt.id
-                            ? "border-[#FF1E1E] bg-[#FF1E1E]/15 text-white cursor-pointer"
-                            : "border-white/[0.1] bg-white/[0.03] text-zinc-400 hover:text-white cursor-pointer"
-                        }`}
-                      >
-                        <div className="inline-flex items-center justify-center gap-1 text-xs font-black tabular-nums">
-                          {opt.locked && <Lock className="w-3 h-3 shrink-0" />}
-                          <span>{opt.label}</span>
-                        </div>
-                        <div className="text-[10px] opacity-75 tabular-nums">{opt.dims}</div>
-                      </button>
-                    ))}
+                    {RATIO_OPTIONS.map((opt) => {
+                      const showFulfilledGlow =
+                        opt.locked && Boolean(exportedTemplateKeys[activeTemplate.key]);
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          disabled={opt.locked}
+                          aria-disabled={opt.locked}
+                          title={
+                            showFulfilledGlow
+                              ? `${opt.label} (${opt.dims}) locked — 1:1 export requirement fulfilled.`
+                              : opt.locked
+                              ? `${opt.label} (${opt.dims}) unlocks soon. Square 1:1 (1080×1080) is active now.`
+                              : `Export ${opt.label} (${opt.dims})`
+                          }
+                          onClick={() => handleRatioChange(opt.id)}
+                          className={`rounded-lg border px-2.5 py-2 text-center transition-colors ${
+                            showFulfilledGlow
+                              ? "kh-locked-export-glow border-emerald-500/45 bg-emerald-500/[0.08] text-emerald-300/90 cursor-not-allowed opacity-90"
+                              : opt.locked
+                              ? "border-white/[0.06] bg-white/[0.02] text-zinc-600 cursor-not-allowed opacity-70"
+                              : canvasRatio === opt.id
+                              ? "border-[#FF1E1E] bg-[#FF1E1E]/15 text-white cursor-pointer"
+                              : "border-white/[0.1] bg-white/[0.03] text-zinc-400 hover:text-white cursor-pointer"
+                          }`}
+                        >
+                          <div className="inline-flex items-center justify-center gap-1 text-xs font-black tabular-nums">
+                            {opt.locked && (
+                              <Lock
+                                className={`w-3 h-3 shrink-0 ${
+                                  showFulfilledGlow ? "text-emerald-400" : ""
+                                }`}
+                              />
+                            )}
+                            <span>{opt.label}</span>
+                          </div>
+                          <div className="text-[10px] opacity-75 tabular-nums">{opt.dims}</div>
+                        </button>
+                      );
+                    })}
                   </div>
-                  <p className="text-[10px] text-zinc-500">
-                    1:1 (1080×1080) is unlocked and default. 4:5 and 9:16 are locked for now.
+                  <p
+                    className={`text-[10px] ${
+                      exportedTemplateKeys[activeTemplate.key]
+                        ? "text-emerald-400"
+                        : "text-zinc-500"
+                    }`}
+                  >
+                    {exportedTemplateKeys[activeTemplate.key]
+                      ? "1:1 export fulfilled. 4:5 and 9:16 remain locked for now."
+                      : "1:1 (1080×1080) is unlocked and default. 4:5 and 9:16 are locked for now."}
                   </p>
                 </div>
 

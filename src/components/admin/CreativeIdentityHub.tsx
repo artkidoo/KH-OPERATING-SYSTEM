@@ -39,6 +39,10 @@ interface OverviewItem {
   pendingCorrectionsCount: number;
   updatedAt: string;
   hasInternalNotes?: boolean;
+  brandBriefPendingReview?: boolean;
+  brandBriefNote?: string;
+  likenessConsentApproved?: boolean;
+  hasPersonalBrand?: boolean;
 }
 
 interface OverviewCounts {
@@ -154,7 +158,8 @@ export const CreativeIdentityHub: React.FC<CreativeIdentityHubProps> = ({
           item.status !== "internal_review" &&
           item.status !== "draft_internal" &&
           item.status !== "unassigned" &&
-          item.pendingCorrectionsCount === 0
+          item.pendingCorrectionsCount === 0 &&
+          !item.brandBriefPendingReview
         ) {
           return false;
         }
@@ -206,7 +211,15 @@ export const CreativeIdentityHub: React.FC<CreativeIdentityHubProps> = ({
           {
             id: "attention",
             label: "Needs Action",
-            value: counts.changes_requested + counts.unassigned + counts.draft_internal + counts.internal_review,
+            value: items.filter(
+              (item) =>
+                item.status === "changes_requested" ||
+                item.status === "unassigned" ||
+                item.status === "draft_internal" ||
+                item.status === "internal_review" ||
+                item.pendingCorrectionsCount > 0 ||
+                Boolean(item.brandBriefPendingReview)
+            ).length,
           },
           { id: "unassigned", label: "Not Started", value: counts.unassigned },
           { id: "draft_internal", label: "In Development", value: counts.draft_internal },
@@ -286,12 +299,18 @@ export const CreativeIdentityHub: React.FC<CreativeIdentityHubProps> = ({
                         {item.statusLabel}
                       </span>
                     </div>
-                    {(item.pendingCorrectionsCount > 0 || item.artistFeedback) && (
+                    {(item.brandBriefPendingReview ||
+                      item.pendingCorrectionsCount > 0 ||
+                      item.artistFeedback) && (
                       <div className="mt-2 flex items-center gap-1.5 text-[11px] text-amber-300 truncate">
                         <AlertCircle className="w-3 h-3 shrink-0" />
                         <span className="truncate">
-                          {item.artistFeedback ||
-                            `${item.pendingCorrectionsCount} pending DNA correction request(s)`}
+                          {item.brandBriefPendingReview
+                            ? `3D Brand Brief awaiting review${
+                                item.brandBriefNote ? ` · ${item.brandBriefNote}` : ""
+                              }`
+                            : item.artistFeedback ||
+                              `${item.pendingCorrectionsCount} pending DNA correction request(s)`}
                         </span>
                       </div>
                     )}

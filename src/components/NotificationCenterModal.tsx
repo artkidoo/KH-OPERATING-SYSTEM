@@ -35,7 +35,7 @@ interface NotificationCenterModalProps {
   mode?: "workspace" | "admin";
   workspaceId?: string;
   onNavigateTab?: (tab: ActiveTab | string, sectionOrEntityId?: string) => void;
-  onAdminNavigate?: (targetTab: string, jobId?: string) => void;
+  onAdminNavigate?: (targetTab: string, jobId?: string, workspaceId?: string) => void;
   onOpenAuth?: (mode: "login" | "signup") => void;
   onUnreadCountChange?: (count: number) => void;
 }
@@ -516,7 +516,12 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
       case "membership":
         onNavigateTab("command-center", "membership");
         break;
+      case "visual-identity":
+      case "brand-dna":
+        onNavigateTab("command-center", "visual-identity");
+        break;
       case "profile":
+      case "artist-dna":
         onNavigateTab("command-center", "profile");
         break;
       case "creative-department":
@@ -562,7 +567,7 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
         });
     }
     onClose();
-    onAdminNavigate?.(item.targetTab, item.jobId);
+    onAdminNavigate?.(item.targetTab, item.jobId, item.workspaceId);
   };
 
   const visibleWorkspaceNotifs = useMemo(() => {

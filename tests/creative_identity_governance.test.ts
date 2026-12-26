@@ -980,4 +980,103 @@ describe("KEEDOHUB — CREATIVE IDENTITY GOVERNANCE ACCEPTANCE SUITE", () => {
       )
     );
   });
+
+  it("13. Artist submits 3D Brand Brief -> surfaces in Admin overview & alerts without self-approving, clears on Admin publish with visual-identity deep-link", async () => {
+    const artist = await signupArtist("gov-brief@keedohub.test", "Kofi Brief");
+    const adminToken = await loginAdmin();
+
+    // Update 3D Personal Brand pillars safely
+    const dnaPut = await apiFetch(`/api/workspaces/${artist.workspace.id}/artist-dna`, {
+      method: "PUT",
+      token: artist.token,
+      body: {
+        stageName: "Kofi Brief",
+        primaryGenre: "Highlife Fusion",
+        personalBrandSystem: {
+          humanBeing: {
+            archetype: "The Storyteller",
+            coreValues: "Honesty, Craft, Community",
+            tagline: "Warm brass meets midnight drums",
+          },
+          artist: {
+            manifesto: "Honor acoustic roots with cinema-grade visual storytelling.",
+            sonicAesthetic: "Warm sepia analog textures and crisp serif lettering.",
+          },
+          citizen: {
+            missionStatement: "Connect independent West African instrumentalists globally.",
+          },
+        },
+        brandBriefPendingReview: true, // Direct flag tamper attempt must be stripped
+      },
+    });
+    assert.equal(dnaPut.status, 200);
+    assert.equal(dnaPut.json.artistDNA.brandBriefPendingReview, false);
+
+    // Proper brief submission endpoint
+    const submitRes = await apiFetch(
+      `/api/workspaces/${artist.workspace.id}/artist-dna/creative-identity/submit-brief`,
+      {
+        method: "POST",
+        token: artist.token,
+        body: { note: "Ready for Studio art direction before our EP rollout." },
+      }
+    );
+    assert.equal(submitRes.status, 200);
+    assert.equal(submitRes.json.artistDNA.brandBriefPendingReview, true);
+    assert.equal(submitRes.json.artistDNA.visualIdentity, null);
+
+    // Admin overview sees the brief & personalBrandSystem presence
+    const overviewRes = await apiFetch("/api/admin/creative-identities/overview", {
+      token: adminToken,
+    });
+    assert.equal(overviewRes.status, 200);
+    const row = overviewRes.json.items.find((r: any) => r.workspaceId === artist.workspace.id);
+    assert.ok(row);
+    assert.equal(row.brandBriefPendingReview, true);
+    assert.equal(row.hasPersonalBrand, true);
+    assert.ok(String(row.brandBriefNote || "").includes("EP rollout"));
+
+    // Admin notifications feed surfaces alert targeting creative-identity
+    const adminNotifRes = await apiFetch("/api/admin/notifications", {
+      token: adminToken,
+    });
+    assert.equal(adminNotifRes.status, 200);
+    const ciAlert = (adminNotifRes.json.notifications || []).find(
+      (n: any) => n.workspaceId === artist.workspace.id && n.targetTab === "creative-identity"
+    );
+    assert.ok(ciAlert, "Expected Creative Identity admin alert for submitted brief");
+
+    // Admin generates & publishes proposal -> clears brief flag and notifies artist with visual-identity actionTab
+    const gen = await apiFetch(
+      `/api/admin/workspaces/${artist.workspace.id}/creative-identity/generate`,
+      { method: "POST", token: adminToken, body: {} }
+    );
+    assert.equal(gen.status, 200);
+    assert.ok(
+      (gen.json.visualIdentity.groundedSignalsUsed || []).some((s: string) =>
+        s.includes("3D Brand Pillars")
+      )
+    );
+
+    const pub = await apiFetch(
+      `/api/admin/workspaces/${artist.workspace.id}/creative-identity/publish`,
+      {
+        method: "POST",
+        token: adminToken,
+        body: { direction: gen.json.visualIdentity },
+      }
+    );
+    assert.equal(pub.status, 200);
+    assert.equal(pub.json.artistDNA.brandBriefPendingReview, false);
+
+    const artistNotifRes = await apiFetch(
+      `/api/workspaces/${artist.workspace.id}/notifications`,
+      { token: artist.token }
+    );
+    assert.equal(artistNotifRes.status, 200);
+    const pubNotif = (artistNotifRes.json.notifications || []).find(
+      (n: any) => n.actionTab === "visual-identity"
+    );
+    assert.ok(pubNotif, "Expected workspace notification deep-linking to visual-identity");
+  });
 });

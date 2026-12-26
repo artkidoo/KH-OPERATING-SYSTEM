@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  AlertTriangle,
   Archive,
+  ArrowRight,
   Check,
   CheckCircle2,
   Clock,
@@ -35,8 +37,21 @@ import {
   ReleaseCampaignPackage,
 } from "../../types";
 import { BundlePackThumbnail } from "./BundlePackThumbnail";
-import { MotionVectorLoopPreview } from "./MotionVectorLoopPreview";
+import {
+  MOTION_STAGE_THEMES,
+  MotionStageTheme,
+  MotionVectorLoopPreview,
+  resolveDefaultDspPlatformsForDeliverable,
+  resolveDefaultStageThemeForDeliverable,
+} from "./MotionVectorLoopPreview";
+import {
+  DspPlatformIcon,
+  DspPlatformId,
+  DSP_PLATFORM_CATALOG,
+  STREAMING_DSP_CHOICES,
+} from "./DspPlatformLogos";
 import { ReleaseActivationDiscoveryCard } from "./ReleaseActivationDiscoveryCard";
+import { recordLiveMotionClipBlob } from "../../utils/liveMotionVideoExporter";
 import {
   formatPlatformCaptionPack,
   isAfterReleaseDayDeliverable,
@@ -191,6 +206,30 @@ function CampaignAssetImage({
   );
 }
 
+function PrepWatermarkOverlay({
+  unlockDate,
+}: {
+  unlockDate?: string | null;
+}) {
+  const dateLabel = unlockDate
+    ? formatDropDate(unlockDate).replace(/,\s*\d{4}$/, "")
+    : "Tomorrow";
+  return (
+    <div
+      aria-hidden="true"
+      className="pointer-events-none select-none absolute inset-0 z-20 overflow-hidden flex items-center justify-center"
+    >
+      <span className="-rotate-24 font-mono text-[11px] sm:text-xs font-bold uppercase tracking-[0.26em] text-white/25 drop-shadow-[0_1px_2px_rgba(0,0,0,0.5)] whitespace-nowrap">
+        PREP PREVIEW
+      </span>
+      <div className="absolute bottom-2.5 left-1/2 -translate-x-1/2 inline-flex items-center gap-1 rounded-full border border-amber-400/50 bg-black/75 px-2.5 py-0.5 font-mono text-[9.5px] font-bold uppercase tracking-wider text-amber-200 whitespace-nowrap shadow-sm">
+        <Lock className="w-2.5 h-2.5 shrink-0 text-amber-300" />
+        <span>Unlocks {dateLabel}</span>
+      </div>
+    </div>
+  );
+}
+
 export function ReleaseCampaignKitPanel({
   workspaceId,
   release,
@@ -236,18 +275,38 @@ export function ReleaseCampaignKitPanel({
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [updatingKey, setUpdatingKey] = useState<string | null>(null);
   const [downloadingKey, setDownloadingKey] = useState<string | null>(null);
+  const [exportedKeys, setExportedKeys] = useState<Record<string, boolean>>({});
   const [previewItem, setPreviewItem] = useState<CampaignDeliverableItem | null>(null);
+  const [actionError, setActionError] = useState<{
+    message: string;
+    retry?: () => void;
+  } | null>(null);
+  const [lastUnlockedKey, setLastUnlockedKey] = useState<string | null>(null);
+  const [lastCompletedInModalKey, setLastCompletedInModalKey] = useState<string | null>(null);
   const [variantBlobUrls, setVariantBlobUrls] = useState<Record<string, string>>({});
   const variantBlobUrlsRef = useRef<Record<string, string>>({});
   variantBlobUrlsRef.current = variantBlobUrls;
   const [loadingVariant, setLoadingVariant] = useState(false);
-  const [posterThemeMode, setPosterThemeMode] = useState<"dna" | "obsidian" | "ivory">("dna");
-  const [posterAccentOverride, setPosterAccentOverride] = useState<string>("");
+  const [prepPreviewErrorKey, setPrepPreviewErrorKey] = useState<string | null>(null);
   const [textOverridesByKey, setTextOverridesByKey] = useState<
     Record<string, { headline?: string; releaseDate?: string; cta?: string }>
   >({});
   const [exportingZip, setExportingZip] = useState(false);
   const [showUnlockOverlay, setShowUnlockOverlay] = useState(false);
+  const [postedCelebration, setPostedCelebration] = useState<{
+    postedKey: string;
+    postedTitle: string;
+    postedStepIndex: number;
+    totalSteps: number;
+    postedCount: number;
+    nextKey: string | null;
+    nextTitle: string | null;
+    completedAll: boolean;
+    dailyCapReached: boolean;
+    nextPostEligibleDate: string | null;
+    dailyLimit: number;
+    postedTodayCount: number;
+  } | null>(null);
   const unlockCheckedKeyRef = useRef<string | null>(null);
 
   // Audio hook preview & motion trim state for motion deliverables
@@ -261,6 +320,13 @@ export function ReleaseCampaignKitPanel({
   const [isLoadingHookAudio, setIsLoadingHookAudio] = useState(false);
   const [hookCurrentSec, setHookCurrentSec] = useState<number>(0);
   const [renderingMotion, setRenderingMotion] = useState(false);
+  const [motionStageByKey, setMotionStageByKey] = useState<Record<string, MotionStageTheme>>({});
+  const [globalStageThemeOverride, setGlobalStageThemeOverride] = useState<MotionStageTheme | null>(null);
+  const [motionDspsByKey, setMotionDspsByKey] = useState<Record<string, DspPlatformId[]>>({});
+  const [showDspOverlayByKey, setShowDspOverlayByKey] = useState<Record<string, boolean>>({});
+  const [previewStageModeByKey, setPreviewStageModeByKey] = useState<Record<string, "stage" | "mp4">>({});
+  const [recordingLiveWebm, setRecordingLiveWebm] = useState(false);
+  const [recordingProgressPct, setRecordingProgressPct] = useState(0);
   const hookAudioRef = useRef<HTMLAudioElement | null>(null);
   const hookStartRef = useRef<number>(0);
   const hookDurationRef = useRef<number>(8);
@@ -291,6 +357,31 @@ export function ReleaseCampaignKitPanel({
     []
   );
 
+  const isStreamingMotionShowcaseItem = useCallback(
+    (item: CampaignDeliverableItem | null) =>
+      Boolean(
+        item &&
+          (isMotionDeliverableAsset(item) ||
+            item.key === "youtube_visualizer_thumb" ||
+            item.key === "streaming_canvas_banners")
+      ),
+    []
+  );
+
+  const resolveStageThemeForItem = useCallback(
+    (item: CampaignDeliverableItem): MotionStageTheme =>
+      motionStageByKey[item.key] ||
+      globalStageThemeOverride ||
+      resolveDefaultStageThemeForDeliverable(item.key),
+    [motionStageByKey, globalStageThemeOverride]
+  );
+
+  const resolveDspsForItem = useCallback(
+    (item: CampaignDeliverableItem): DspPlatformId[] =>
+      motionDspsByKey[item.key] || resolveDefaultDspPlatformsForDeliverable(item.key),
+    [motionDspsByKey]
+  );
+
   const stopHookAudio = useCallback(() => {
     if (hookAudioRef.current) {
       try {
@@ -313,33 +404,63 @@ export function ReleaseCampaignKitPanel({
       : "#FF1E1E";
   }, [pkg?.contextBrief?.visualPalette, artistDNA]);
 
+  const isLockedPlatformFormat = useCallback(
+    (
+      item: CampaignDeliverableItem,
+      variant?: { aspectRatio?: string; width?: number; height?: number } | null
+    ): boolean => {
+      if (!variant || isMotionDeliverableItem(item)) return false;
+      const ratio = String(variant.aspectRatio || "").trim();
+      const w = Number(variant.width || 0);
+      const h = Number(variant.height || 0);
+      return (
+        ratio === "4:5" ||
+        ratio === "9:16" ||
+        (w === 1080 && h === 1350) ||
+        (w === 1080 && h === 1920)
+      );
+    },
+    [isMotionDeliverableItem]
+  );
+
+  const resolveActiveVariant = useCallback(
+    (item: CampaignDeliverableItem, selectedId?: string) => {
+      const variants = Array.isArray(item.platformVariants) ? item.platformVariants : [];
+      if (variants.length === 0) return undefined;
+      const candidate = variants.find((v) => v.id === selectedId);
+      if (candidate && !isLockedPlatformFormat(item, candidate)) return candidate;
+      return variants.find((v) => !isLockedPlatformFormat(item, v)) || variants[0];
+    },
+    [isLockedPlatformFormat]
+  );
+
   const activeOverridesForItem = useCallback(
     (key: string) => {
       const targetItem = pkg?.deliverables?.find((d) => d.key === key) || null;
       const hideReleaseDate = isAfterReleaseDayDeliverable(targetItem);
       const txt = textOverridesByKey[key] || {};
-      const accentColor =
-        posterAccentOverride && /^#[0-9a-fA-F]{6}$/.test(posterAccentOverride)
-          ? posterAccentOverride.toUpperCase()
-          : undefined;
       return {
-        themeMode: posterThemeMode !== "dna" ? posterThemeMode : undefined,
-        accentColor,
+        themeMode: undefined,
+        accentColor: undefined,
         headline: txt.headline?.trim() || undefined,
         releaseDate: hideReleaseDate ? undefined : txt.releaseDate?.trim() || undefined,
         cta: txt.cta?.trim() || undefined,
       };
     },
-    [pkg?.deliverables, posterThemeMode, posterAccentOverride, textOverridesByKey]
+    [pkg?.deliverables, textOverridesByKey]
   );
 
   const buildPreviewCacheKey = useCallback(
     (item: CampaignDeliverableItem, variantId?: string) => {
       const ov = activeOverridesForItem(item.key);
       const variants = Array.isArray(item.platformVariants) ? item.platformVariants : [];
+      const wm =
+        item.sequenceState === "locked" ||
+        (item.sequenceState === "unlocked" && Boolean(item.dailyPaceLocked));
       return JSON.stringify({
         key: item.key,
         v: variantId || variants[0]?.id || "master",
+        wm,
         t: ov.themeMode || "dna",
         a: ov.accentColor || "",
         h: ov.headline || "",
@@ -567,6 +688,60 @@ export function ReleaseCampaignKitPanel({
     }
   };
 
+  const handleRecordLiveStageClip = async (item: CampaignDeliverableItem) => {
+    if (recordingLiveWebm) return;
+    const isSeqLockedItem = item.sequenceState === "locked";
+    const isPrepLockedItem = item.sequenceState === "unlocked" && Boolean(item.dailyPaceLocked);
+    if (isSeqLockedItem || isPrepLockedItem) {
+      const unlockStr = item.nextPostEligibleDate
+        ? formatDropDate(item.nextPostEligibleDate)
+        : "tomorrow";
+      onNotify(
+        isSeqLockedItem
+          ? `Complete "${item.prerequisiteDeliverableTitle || "the previous step"}" before exporting video.`
+          : `Ready to prep only — video clip exports unlock on ${unlockStr}.`,
+        "info"
+      );
+      return;
+    }
+    setRecordingLiveWebm(true);
+    setRecordingProgressPct(0);
+    try {
+      const activeVar = resolveActiveVariant(item, selectedVariantByKey[item.key]);
+      const ov = activeOverridesForItem(item.key);
+      const { blob, extension } = await recordLiveMotionClipBlob({
+        coverUrl: release.coverUrl || item.visualPreviewUrl,
+        releaseTitle: ov.headline || release.title || item.title,
+        artistName: release.artistName || "Artist",
+        ctaLabel: ov.cta || item.cta || "Stream Now",
+        stageTheme: resolveStageThemeForItem(item),
+        dspPlatforms: resolveDspsForItem(item),
+        showDspLockup: showDspOverlayByKey[item.key] !== false,
+        aspectRatio: activeVar?.aspectRatio || item.primaryDimensions?.aspectRatio || "9:16",
+        durationSeconds: Math.min(10, hookDurationSec || 8),
+        accentColor: dnaAccentHex,
+        onProgress: (pct) => setRecordingProgressPct(pct),
+      });
+      const blobUrl = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = blobUrl;
+      a.download = `${(release.title || "release")
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")}-${item.key}-motion.${extension}`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.setTimeout(() => URL.revokeObjectURL(blobUrl), 5000);
+      setExportedKeys((prev) => ({ ...prev, [item.key]: true }));
+      onNotify("Exported live animated motion clip (.webm).", "success");
+    } catch (err: any) {
+      onNotify(err?.message || "Unable to record live motion clip.", "error");
+    } finally {
+      setRecordingLiveWebm(false);
+      setRecordingProgressPct(0);
+    }
+  };
+
   useEffect(() => {
     if (artistDNA?.timezone) {
       setScheduleTimezone(resolveSafeTimezone(artistDNA.timezone));
@@ -579,14 +754,14 @@ export function ReleaseCampaignKitPanel({
     const previewVariants = Array.isArray(previewItem.platformVariants)
       ? previewItem.platformVariants
       : [];
-    const selectedId =
-      selectedVariantByKey[previewItem.key] || previewVariants[0]?.id;
+    const selectedVar = resolveActiveVariant(previewItem, selectedVariantByKey[previewItem.key]);
+    const selectedId = selectedVar?.id;
     const ov = activeOverridesForItem(previewItem.key);
-    const hasCustomOverrides = Boolean(
-      ov.themeMode || ov.accentColor || ov.headline || ov.releaseDate || ov.cta
-    );
+    const hasCustomOverrides = Boolean(ov.headline || ov.releaseDate || ov.cta);
     const isDefaultVariant = !selectedId || selectedId === previewVariants[0]?.id;
-    if (isDefaultVariant && !hasCustomOverrides) {
+    const isPrepPreview =
+      previewItem.sequenceState === "unlocked" && Boolean(previewItem.dailyPaceLocked);
+    if (isDefaultVariant && !hasCustomOverrides && !isPrepPreview) {
       setLoadingVariant(false);
       return;
     }
@@ -599,6 +774,8 @@ export function ReleaseCampaignKitPanel({
 
     let cancelled = false;
     setLoadingVariant(true);
+    setPrepPreviewErrorKey((prev) => (prev === cacheKey ? null : prev));
+    const delayMs = isPrepPreview && !hasCustomOverrides ? 0 : 240;
     const timer = window.setTimeout(async () => {
       try {
         const token = getStoredToken();
@@ -608,7 +785,7 @@ export function ReleaseCampaignKitPanel({
           previewItem.key,
           "png",
           selectedId,
-          ov
+          { ...ov, preview: true }
         );
         const res = await fetch(url, {
           headers: token ? { Authorization: `Bearer ${token}` } : {},
@@ -617,13 +794,17 @@ export function ReleaseCampaignKitPanel({
           const blob = await res.blob();
           const objUrl = URL.createObjectURL(blob);
           setVariantBlobUrls((prev) => ({ ...prev, [cacheKey]: objUrl }));
+        } else if (!cancelled && isPrepPreview) {
+          setPrepPreviewErrorKey(cacheKey);
         }
       } catch {
-        /* fallback to previewItem.visualPreviewUrl */
+        if (!cancelled && isPrepPreview) {
+          setPrepPreviewErrorKey(cacheKey);
+        }
       } finally {
         if (!cancelled) setLoadingVariant(false);
       }
-    }, 240);
+    }, delayMs);
 
     return () => {
       cancelled = true;
@@ -636,6 +817,7 @@ export function ReleaseCampaignKitPanel({
     release.id,
     activeOverridesForItem,
     buildPreviewCacheKey,
+    resolveActiveVariant,
   ]);
 
   const isCoverPending =
@@ -758,6 +940,7 @@ export function ReleaseCampaignKitPanel({
     setRequesting(true);
     setUpgradingVisuals(Boolean(opts?.forceRegenerate && pkg));
     setSetupError(null);
+    setActionError(null);
     try {
       const res = await api.releases.requestCampaignKit(workspaceId, release.id, opts);
       setPkg(res.campaignPackage);
@@ -774,8 +957,15 @@ export function ReleaseCampaignKitPanel({
       );
       await onUpdated?.();
     } catch (err: any) {
-      setSetupError(err?.message || "Unable to prepare this release campaign kit.");
-      onNotify(err?.message || "Unable to prepare this release campaign kit.", "error");
+      const msg = err?.message || "Unable to prepare this release campaign kit.";
+      setSetupError(msg);
+      if (pkg) {
+        setActionError({
+          message: msg,
+          retry: () => void handleRequestKit(opts),
+        });
+      }
+      onNotify(msg, "error");
     } finally {
       setRequesting(false);
       setUpgradingVisuals(false);
@@ -817,6 +1007,20 @@ export function ReleaseCampaignKitPanel({
     overrideCaption?: string,
     variantId?: string
   ) => {
+    const isSeqLockedItem = item.sequenceState === "locked";
+    const isPrepLockedItem = item.sequenceState === "unlocked" && Boolean(item.dailyPaceLocked);
+    if (isSeqLockedItem || isPrepLockedItem) {
+      const unlockStr = item.nextPostEligibleDate
+        ? formatDropDate(item.nextPostEligibleDate)
+        : "tomorrow";
+      onNotify(
+        isSeqLockedItem
+          ? `Complete "${item.prerequisiteDeliverableTitle || "the previous step"}" before sharing.`
+          : `Ready to prep only — sharing is locked until ${unlockStr}.`,
+        "info"
+      );
+      return;
+    }
     const activeCaption = overrideCaption || item.caption;
     const canonicalLinks = resolveCanonicalReleaseLinks(release, item.stage);
     const resolvedLink = /^https?:\/\//i.test(item.smartLinkUrl || "")
@@ -897,30 +1101,82 @@ export function ReleaseCampaignKitPanel({
     artistStatus: "not_started" | "in_progress" | "posted"
   ) => {
     setUpdatingKey(key);
+    setActionError(null);
     try {
       const res = await api.releases.updateCampaignProgress(workspaceId, release.id, key, {
         artistStatus,
       });
-      setPkg(res.campaignPackage);
+      const updatedPkg = res.campaignPackage;
+      setPkg(updatedPkg);
+      const updatedDeliverables = Array.isArray(updatedPkg?.deliverables)
+        ? updatedPkg.deliverables
+        : [];
       setPreviewItem((prev) => {
         if (!prev || prev.key !== key) return prev;
-        const refreshed = res.campaignPackage?.deliverables?.find((d) => d.key === key);
+        const refreshed = updatedDeliverables.find((d) => d.key === key);
         return refreshed || prev;
       });
       if (artistStatus === "posted") {
-        const nextTitle = res.campaignPackage?.sequentialProgress?.currentDeliverableTitle;
-        onNotify(
-          nextTitle
-            ? `Marked posted. Next step unlocked: ${nextTitle}.`
-            : "Marked posted. All campaign steps completed!",
-          "success"
+        const postedItem = updatedDeliverables.find((d) => d.key === key);
+        const seq = updatedPkg?.sequentialProgress;
+        const nextKey = seq?.currentDeliverableKey || null;
+        const nextTitle = seq?.currentDeliverableTitle || null;
+        const totalSteps = seq?.total || updatedDeliverables.length;
+        const postedCountNext =
+          typeof seq?.postedCount === "number"
+            ? seq.postedCount
+            : updatedDeliverables.filter((d) => d.artistStatus === "posted").length;
+        const postedStepIndex =
+          typeof postedItem?.sequenceIndex === "number"
+            ? postedItem.sequenceIndex
+            : postedCountNext;
+        setLastUnlockedKey(nextKey);
+        if (previewItem?.key === key) {
+          setLastCompletedInModalKey(key);
+        }
+        // Auto-advance stage tab when the current stage has no remaining unlocked step
+        const currentStageHasMore = updatedDeliverables.some(
+          (d) =>
+            d.artistStatus !== "posted" &&
+            matchesStage(d, stageFilter) &&
+            d.sequenceState === "unlocked"
         );
+        if (nextKey && !currentStageHasMore) {
+          const nextItem = updatedDeliverables.find((d) => d.key === nextKey);
+          if (nextItem) {
+            const targetStage = findStageForDeliverable(nextItem);
+            if (targetStage && targetStage !== stageFilter) {
+              setStageFilter(targetStage);
+            }
+          }
+        }
+        // Show sharp, persistent, manually-dismissible confirmation modal (no auto-dismiss)
+        setPostedCelebration({
+          postedKey: key,
+          postedTitle: postedItem?.title || "Campaign Deliverable",
+          postedStepIndex,
+          totalSteps,
+          postedCount: postedCountNext,
+          nextKey,
+          nextTitle,
+          completedAll: Boolean(seq?.completedAll) || !nextKey,
+          dailyCapReached: Boolean(seq?.dailyCapReached),
+          nextPostEligibleDate: seq?.nextPostEligibleDate || null,
+          dailyLimit: seq?.dailyLimit ?? 1,
+          postedTodayCount: seq?.postedTodayCount ?? 1,
+        });
       } else {
+        if (lastCompletedInModalKey === key) setLastCompletedInModalKey(null);
         onNotify(`Updated step status to ${artistStatus.replace(/_/g, " ")}.`, "success");
       }
       await onUpdated?.();
     } catch (err: any) {
-      onNotify(err?.message || "Failed to update progress", "error");
+      const msg = err?.message || "Failed to update progress. Please try again.";
+      setActionError({
+        message: msg,
+        retry: () => void handleStatusChange(key, artistStatus),
+      });
+      onNotify(msg, "error");
     } finally {
       setUpdatingKey(null);
     }
@@ -931,7 +1187,31 @@ export function ReleaseCampaignKitPanel({
     format: "pdf" | "txt" | "json" | "png" | "mp4",
     variantId?: string
   ) => {
-    const busyId = `${item.key}_${format}_${variantId || "master"}`;
+    const isSeqLockedItem = item.sequenceState === "locked";
+    const isPrepLockedItem = item.sequenceState === "unlocked" && Boolean(item.dailyPaceLocked);
+    if ((format === "png" || format === "mp4") && (isSeqLockedItem || isPrepLockedItem)) {
+      const unlockStr = item.nextPostEligibleDate
+        ? formatDropDate(item.nextPostEligibleDate)
+        : "tomorrow";
+      onNotify(
+        isSeqLockedItem
+          ? `Complete "${item.prerequisiteDeliverableTitle || "the previous step"}" before downloading.`
+          : `Ready to prep only — clean artwork downloads unlock on ${unlockStr}.`,
+        "info"
+      );
+      return;
+    }
+    const requestedVar =
+      variantId && Array.isArray(item.platformVariants)
+        ? item.platformVariants.find((v) => v.id === variantId)
+        : undefined;
+    if (format === "png" && requestedVar && isLockedPlatformFormat(item, requestedVar)) {
+      onNotify("Instagram 4:5 and TikTok 9:16 export formats are currently locked.", "info");
+      return;
+    }
+    const safeVariantId =
+      format === "png" ? resolveActiveVariant(item, variantId)?.id : variantId;
+    const busyId = `${item.key}_${format}_${safeVariantId || "master"}`;
     setDownloadingKey(busyId);
     try {
       const overrides =
@@ -941,9 +1221,10 @@ export function ReleaseCampaignKitPanel({
         release.id,
         item.key,
         format,
-        variantId,
+        safeVariantId,
         overrides
       );
+      setExportedKeys((prev) => ({ ...prev, [item.key]: true }));
       onNotify(`Downloaded ${item.title} (${format.toUpperCase()}).`, "success");
     } catch (err: any) {
       onNotify(err?.message || "Failed to download campaign asset", "error");
@@ -956,17 +1237,9 @@ export function ReleaseCampaignKitPanel({
     if (exportingZip) return;
     setExportingZip(true);
     try {
-      const accentColor =
-        posterAccentOverride && /^#[0-9a-fA-F]{6}$/.test(posterAccentOverride)
-          ? posterAccentOverride.toUpperCase()
-          : undefined;
       await api.releases.downloadCampaignZipExport(workspaceId, release.id, {
         stage: stageFilter,
-        includeAllFormats: true,
-        overrides: {
-          themeMode: posterThemeMode !== "dna" ? posterThemeMode : undefined,
-          accentColor,
-        },
+        includeAllFormats: false,
       });
       const stageLabels: Record<typeof stageFilter, string> = {
         pre_release: "Pre-Release",
@@ -974,7 +1247,7 @@ export function ReleaseCampaignKitPanel({
         streaming_motion: "Streaming & Motion",
         post_release: "Post-Release",
       };
-      onNotify(`Downloaded ${stageLabels[stageFilter]} ZIP pack (all 3 formats).`, "success");
+      onNotify(`Downloaded ${stageLabels[stageFilter]} ZIP pack.`, "success");
     } catch (err: any) {
       onNotify(err?.message || "Failed to export ZIP archive", "error");
     } finally {
@@ -1010,6 +1283,36 @@ export function ReleaseCampaignKitPanel({
       );
     },
     []
+  );
+
+  const findStageForDeliverable = useCallback(
+    (
+      d: CampaignDeliverableItem
+    ): "pre_release" | "launch" | "streaming_motion" | "post_release" => {
+      if (matchesStage(d, "pre_release")) return "pre_release";
+      if (matchesStage(d, "launch")) return "launch";
+      if (matchesStage(d, "post_release")) return "post_release";
+      return "streaming_motion";
+    },
+    [matchesStage]
+  );
+
+  const handleJumpToActiveStep = useCallback(
+    (openPreview = false) => {
+      const targetKey = pkg?.sequentialProgress?.currentDeliverableKey;
+      if (!targetKey) return;
+      const target = deliverables.find((d) => d.key === targetKey);
+      if (!target) return;
+      const targetStage = findStageForDeliverable(target);
+      setStageFilter(targetStage);
+      setShowPostedHistory(false);
+      setLastUnlockedKey(target.key);
+      if (openPreview) {
+        setLastCompletedInModalKey(null);
+        setPreviewItem(target);
+      }
+    },
+    [pkg?.sequentialProgress?.currentDeliverableKey, deliverables, findStageForDeliverable]
   );
 
   const getPriorityRank = useCallback(
@@ -1138,17 +1441,23 @@ export function ReleaseCampaignKitPanel({
     }
   }, [isKitFullyUnlocked, unlockSeenStorageKey]);
 
-  // Allow dismissing the unlock overlay with Escape key (no auto-dismiss countdown)
+  // Allow dismissing overlays with Escape key (no auto-dismiss countdown)
   useEffect(() => {
-    if (!showUnlockOverlay) return;
+    if (!showUnlockOverlay && !postedCelebration) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") dismissUnlockOverlay();
+      if (e.key === "Escape") {
+        if (postedCelebration) {
+          setPostedCelebration(null);
+        } else {
+          dismissUnlockOverlay();
+        }
+      }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => {
       window.removeEventListener("keydown", onKeyDown);
     };
-  }, [showUnlockOverlay, dismissUnlockOverlay]);
+  }, [showUnlockOverlay, postedCelebration, dismissUnlockOverlay]);
 
   const isPackageLockedProjection = Boolean((pkg as any)?.locked === true);
 
@@ -1532,24 +1841,62 @@ export function ReleaseCampaignKitPanel({
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="space-y-0.5 min-w-0">
-              <p className="font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-[var(--accent-pill-text)]">
-                {seqSummary.completedAll
-                  ? "Sequence Complete"
-                  : `Step ${seqSummary.currentStepIndex ?? 1} of ${seqSummary.total} Unlocked`}
-              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-[var(--accent-pill-text)]">
+                  {seqSummary.completedAll
+                    ? "Sequence Complete"
+                    : seqSummary.dailyCapReached
+                    ? `Step ${seqSummary.currentStepIndex ?? 1} of ${seqSummary.total} · Prep for Tomorrow`
+                    : `Step ${seqSummary.currentStepIndex ?? 1} of ${seqSummary.total} Ready Today`}
+                </p>
+                {!seqSummary.completedAll && (
+                  <span
+                    className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 font-mono text-[9.5px] font-bold uppercase tracking-wider tabular-nums ${
+                      seqSummary.dailyCapReached
+                        ? "border border-amber-500/40 bg-amber-500/12 text-amber-300"
+                        : "border border-emerald-500/40 bg-emerald-500/12 text-emerald-300"
+                    }`}
+                  >
+                    {seqSummary.dailyCapReached ? (
+                      <>
+                        <Clock className="w-2.5 h-2.5" />
+                        <span>
+                          Today: {seqSummary.postedTodayCount ?? 1}/{seqSummary.dailyLimit ?? 1} Done
+                        </span>
+                      </>
+                    ) : (
+                      <span>
+                        Today: {seqSummary.postedTodayCount ?? 0}/{seqSummary.dailyLimit ?? 1} Posted
+                      </span>
+                    )}
+                  </span>
+                )}
+              </div>
               <p className="text-xs font-bold text-[var(--bento-text)] truncate">
                 {seqSummary.completedAll
                   ? `All ${seqSummary.total} campaign deliverables marked posted`
-                  : `Current step: ${seqSummary.currentDeliverableTitle || "Next deliverable"}`}
+                  : seqSummary.dailyCapReached && seqSummary.nextPostEligibleDate
+                  ? `Next up: ${seqSummary.currentDeliverableTitle || "Next deliverable"} — Posting opens ${formatDropDate(seqSummary.nextPostEligibleDate)}`
+                  : `Today's step: ${seqSummary.currentDeliverableTitle || "Next deliverable"}`}
               </p>
             </div>
-            <div className="flex items-center gap-3 text-[11px] font-mono tabular-nums shrink-0">
+            <div className="flex flex-wrap items-center gap-2.5 text-[11px] font-mono tabular-nums shrink-0">
               <span className="text-emerald-400 font-bold">{seqSummary.postedCount} Posted</span>
               <span className="text-[var(--accent-pill-text)] font-bold">{seqSummary.unlockedCount} Open</span>
               <span className="text-[var(--bento-muted)] flex items-center gap-1">
                 <Lock className="w-3 h-3" />
                 {seqSummary.lockedCount} Locked
               </span>
+              {!seqSummary.completedAll && seqSummary.currentDeliverableKey && (
+                <button
+                  type="button"
+                  onClick={() => handleJumpToActiveStep(false)}
+                  className="inline-flex items-center gap-1 rounded-lg bg-theme-accent px-2.5 py-1 text-[10.5px] font-sans font-bold text-white hover:opacity-90 cursor-pointer whitespace-nowrap"
+                >
+                  <span>{seqSummary.dailyCapReached ? "Prep Next" : "Jump to Active"}</span>
+                  <ArrowRight className="w-3 h-3" />
+                </button>
+              )}
             </div>
           </div>
           <div className="h-1.5 w-full rounded-full bg-[var(--bento-elevated)] overflow-hidden">
@@ -1559,84 +1906,205 @@ export function ReleaseCampaignKitPanel({
             />
           </div>
           <p className="text-[11px] text-[var(--bento-muted)]">
-            Campaign activation unlocks your kit; deliverables progress sequentially. Publish on your platform and select <strong className="text-[var(--bento-text)]">Mark Posted</strong> to unlock the next step.
+            {seqSummary.dailyCapReached && seqSummary.nextPostEligibleDate ? (
+              <>
+                Daily pace limit reached (<strong className="text-[var(--bento-text)]">{seqSummary.dailyLimit ?? 1} post per day</strong>). You can preview and prep tomorrow&apos;s step now — <strong className="text-amber-300">Mark Posted</strong> unlocks on <strong className="text-[var(--bento-text)]">{formatDropDate(seqSummary.nextPostEligibleDate)}</strong>.
+              </>
+            ) : (
+              <>
+                Daily campaign pace: <strong className="text-[var(--bento-text)]">{seqSummary.dailyLimit ?? 1} post per day</strong>. Publish on your platform and select <strong className="text-[var(--bento-text)]">Mark Posted</strong> to complete today&apos;s step and queue tomorrow&apos;s.
+              </>
+            )}
           </p>
         </div>
       )}
 
-      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-        <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Campaign rollout stages">
-            {(
-              [
-                { id: "pre_release", label: "Pre-Release", count: stageCounts.pre_release },
-                { id: "launch", label: "Release Day", count: stageCounts.launch },
-                { id: "streaming_motion", label: "Streaming & Motion", count: stageCounts.streaming_motion },
-                { id: "post_release", label: "Post-Release", count: stageCounts.post_release },
-              ] as const
-            ).map((cat) => (
-              <button
-                key={cat.id}
-                type="button"
-                role="tab"
-                aria-selected={stageFilter === cat.id}
-                onClick={() => setStageFilter(cat.id)}
-                className={`rounded-lg px-2 sm:px-2.5 py-1 text-[10.5px] sm:text-[11px] font-bold cursor-pointer whitespace-nowrap tabular-nums transition-colors ${
-                  stageFilter === cat.id
-                    ? "bg-theme-accent text-white"
-                    : "border border-[var(--bento-border)] bg-[var(--bento-bg)] text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
-                }`}
-              >
-                {cat.label} ({cat.count})
-              </button>
-            ))}
+      {/* Persistent Inline Error / Retry Banner */}
+      {actionError && (
+        <div
+          role="alert"
+          aria-live="assertive"
+          className="rounded-xl border border-red-500/40 bg-red-500/10 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-red-200"
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <AlertTriangle className="w-4 h-4 shrink-0 text-red-400" />
+            <span className="break-words">{actionError.message}</span>
           </div>
-
-          <div className="flex flex-wrap items-center gap-1.5">
-            {postedDeliverables.length > 0 && (
+          <div className="flex items-center gap-2 shrink-0">
+            {actionError.retry && (
               <button
                 type="button"
-                onClick={() => setShowPostedHistory((v) => !v)}
-                className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] px-2.5 py-1 text-[11px] font-bold text-[var(--bento-muted)] hover:text-[var(--bento-text)] cursor-pointer"
+                onClick={() => actionError.retry?.()}
+                className="rounded-lg bg-red-600 hover:bg-red-500 px-2.5 py-1 text-[11px] font-bold text-white cursor-pointer"
               >
-                {showPostedHistory
-                  ? "Hide Posted History"
-                  : `Posted History (${postedDeliverables.length})`}
+                Retry
               </button>
             )}
             <button
               type="button"
-              disabled={upgradingVisuals || requesting}
-              onClick={() => void handleRequestKit({ forceRegenerate: true })}
-              title="Re-render all campaign cards with the latest art direction and cover artwork"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] px-2.5 py-1 text-[11px] font-bold text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:border-[var(--accent-color)] cursor-pointer disabled:opacity-50 whitespace-nowrap"
+              onClick={() => setActionError(null)}
+              aria-label="Dismiss error"
+              className="p-1 rounded-lg text-red-300 hover:text-white cursor-pointer"
             >
-              {upgradingVisuals ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--accent-color)]" />
-              ) : (
-                <RotateCcw className="w-3.5 h-3.5" />
-              )}
-              <span>{upgradingVisuals ? "Updating Cards…" : "Refresh Designs"}</span>
-            </button>
-            <button
-              type="button"
-              disabled={exportingZip || !hasUnlockedInStage}
-              onClick={() => void handleDownloadZip()}
-              title={
-                hasUnlockedInStage
-                  ? "Download unlocked deliverables in this stage as a ZIP pack"
-                  : "Complete the previous step to unlock deliverables in this stage"
-              }
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-2.5 py-1 text-[11px] font-bold text-[var(--bento-text)] hover:border-[var(--accent-color)] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
-            >
-              {exportingZip ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--accent-color)]" />
-              ) : (
-                <Archive className="w-3.5 h-3.5 text-[var(--accent-color)]" />
-              )}
-              <span>{exportingZip ? "Building ZIP…" : "Export Unlocked ZIP"}</span>
+              <X className="w-3.5 h-3.5" />
             </button>
           </div>
         </div>
+      )}
+
+      {/* High-Contrast Stage Tabs & Campaign Actions Toolbar */}
+      <div className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-elevated)]/80 p-2.5 flex flex-col xl:flex-row xl:items-center justify-between gap-2.5 shadow-sm">
+        <div
+          className="flex flex-wrap items-center gap-1.5"
+          role="tablist"
+          aria-label="Campaign rollout stages"
+        >
+          {(
+            [
+              { id: "pre_release", label: "Pre-Release", count: stageCounts.pre_release },
+              { id: "launch", label: "Release Day", count: stageCounts.launch },
+              { id: "streaming_motion", label: "Streaming & Motion", count: stageCounts.streaming_motion },
+              { id: "post_release", label: "Post-Release", count: stageCounts.post_release },
+            ] as const
+          ).map((cat) => {
+            const isSelected = stageFilter === cat.id && !showPostedHistory;
+            return (
+              <button
+                key={cat.id}
+                type="button"
+                role="tab"
+                aria-selected={isSelected}
+                onClick={() => {
+                  setShowPostedHistory(false);
+                  setStageFilter(cat.id);
+                }}
+                className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 min-h-[36px] text-[11.5px] font-bold cursor-pointer whitespace-nowrap tabular-nums transition-colors ${
+                  isSelected
+                    ? "bg-theme-accent text-white shadow-sm"
+                    : "border border-[var(--bento-border)] bg-[var(--bento-bg)] text-[var(--bento-text)] hover:border-[var(--accent-color)]"
+                }`}
+              >
+                <span>{cat.label}</span>
+                <span
+                  className={`rounded-md px-1.5 py-0.5 text-[10px] font-mono leading-none ${
+                    isSelected
+                      ? "bg-black/25 text-white"
+                      : "bg-[var(--bento-elevated)] text-[var(--bento-muted)]"
+                  }`}
+                >
+                  {cat.count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5 xl:justify-end">
+          <button
+            type="button"
+            disabled={postedDeliverables.length === 0}
+            onClick={() => setShowPostedHistory((v) => !v)}
+            title={
+              postedDeliverables.length > 0
+                ? "View or undo previously posted deliverables"
+                : "Items appear here once you mark them as posted"
+            }
+            className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 min-h-[36px] text-[11.5px] font-bold cursor-pointer whitespace-nowrap tabular-nums transition-colors disabled:opacity-45 disabled:cursor-not-allowed ${
+              showPostedHistory
+                ? "border-emerald-500/60 bg-emerald-500/15 text-emerald-300"
+                : "border-[var(--bento-border)] bg-[var(--bento-bg)] text-[var(--bento-text)] hover:border-emerald-500/50"
+            }`}
+          >
+            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+            <span>
+              {showPostedHistory
+                ? "Hide Posted"
+                : `Posted History (${postedDeliverables.length})`}
+            </span>
+          </button>
+          <button
+            type="button"
+            disabled={upgradingVisuals || requesting}
+            onClick={() => void handleRequestKit({ forceRegenerate: true })}
+            title="Re-render all campaign cards with the latest art direction and cover artwork"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] px-3 py-2 min-h-[36px] text-[11.5px] font-bold text-[var(--bento-text)] hover:border-[var(--accent-color)] cursor-pointer disabled:opacity-50 whitespace-nowrap transition-colors"
+          >
+            {upgradingVisuals ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--accent-color)] shrink-0" />
+            ) : (
+              <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+            )}
+            <span>{upgradingVisuals ? "Updating Cards…" : "Refresh Designs"}</span>
+          </button>
+          <button
+            type="button"
+            disabled={exportingZip || !hasUnlockedInStage}
+            onClick={() => void handleDownloadZip()}
+            title={
+              hasUnlockedInStage
+                ? "Download unlocked deliverables in this stage as a ZIP pack"
+                : "Complete the previous step to unlock deliverables in this stage"
+            }
+            className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] px-3 py-2 min-h-[36px] text-[11.5px] font-bold text-[var(--bento-text)] hover:border-[var(--accent-color)] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap transition-colors"
+          >
+            {exportingZip ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--accent-color)] shrink-0" />
+            ) : (
+              <Archive className="w-3.5 h-3.5 text-[var(--accent-color)] shrink-0" />
+            )}
+            <span>{exportingZip ? "Building ZIP…" : "Export Unlocked ZIP"}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Posted History Panel (rendered immediately beneath toolbar when opened) */}
+      {showPostedHistory && postedDeliverables.length > 0 && (
+        <div className="rounded-2xl border border-emerald-500/30 bg-[var(--bento-bg)] p-4 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs font-bold text-[var(--bento-text)] flex items-center gap-1.5">
+              <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+              <span>Completed &amp; Posted History ({postedDeliverables.length})</span>
+            </p>
+            <span className="font-mono text-[10px] uppercase text-emerald-400 font-bold">
+              Auto-Archived From Active View
+            </span>
+          </div>
+          <div className="divide-y divide-[var(--bento-border)]">
+            {postedDeliverables.map((d) => (
+              <div key={d.key} className="py-2.5 flex items-center justify-between gap-3 text-xs">
+                <div className="min-w-0">
+                  <p className="font-bold text-[var(--bento-text)] truncate">{d.title}</p>
+                  <p className="text-[11px] font-mono text-[var(--bento-subtle)]">
+                    {d.stageLabel}
+                    {!isAfterReleaseDayDeliverable(d) ? ` · ${d.scheduledDate}` : ""}
+                  </p>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLastCompletedInModalKey(null);
+                      setPreviewItem(d);
+                    }}
+                    className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-2.5 py-1.5 text-[11px] font-bold text-[var(--bento-text)] cursor-pointer hover:border-[var(--accent-color)]"
+                  >
+                    Open
+                  </button>
+                  <button
+                    type="button"
+                    disabled={updatingKey === d.key}
+                    onClick={() => void handleStatusChange(d.key, "in_progress")}
+                    title="Undo posted status if you need to correct this step without deleting your notes"
+                    className="rounded-lg border border-[var(--bento-border)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--bento-muted)] hover:text-[var(--bento-text)] cursor-pointer disabled:opacity-50"
+                  >
+                    {updatingKey === d.key ? "Saving…" : "Undo Posted"}
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {upgradingVisuals && (
         <div
@@ -1652,16 +2120,85 @@ export function ReleaseCampaignKitPanel({
       )}
 
       {/* Compact Campaign Asset Entry Cards (Full captions, hashtags, variants, share & export live in Asset Preview modal) */}
+      {stageFilter === "streaming_motion" && !showPostedHistory && (
+        <div className="rounded-2xl border border-[#2A2A34] bg-[#0B0B0F] p-3.5 sm:p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="space-y-1 min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-[var(--accent-pill-text)]">
+                Streaming &amp; Motion Stage
+              </span>
+              <span className="font-mono text-[10px] text-zinc-400">
+                9:16 Reels · Canvas · DSP Storefront
+              </span>
+            </div>
+            <p className="text-xs text-zinc-300">
+              Live animated motion loops with spinning vinyl, frequency visualizers, and DSP platform lockups. Open any card to customize stage look, audio hook trim, or render video.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setGlobalStageThemeOverride(null)}
+              className={`rounded-lg px-2.5 py-1.5 text-[10.5px] font-bold border cursor-pointer whitespace-nowrap transition-colors ${
+                globalStageThemeOverride === null
+                  ? "bg-theme-accent border-transparent text-white"
+                  : "border-white/15 bg-white/[0.04] text-zinc-300 hover:text-white"
+              }`}
+            >
+              Auto Mix
+            </button>
+            {MOTION_STAGE_THEMES.map((st) => (
+              <button
+                key={st.id}
+                type="button"
+                title={st.tagline}
+                onClick={() => setGlobalStageThemeOverride(st.id)}
+                className={`rounded-lg px-2.5 py-1.5 text-[10.5px] font-bold border cursor-pointer whitespace-nowrap transition-colors ${
+                  globalStageThemeOverride === st.id
+                    ? "bg-theme-accent border-transparent text-white"
+                    : "border-white/15 bg-white/[0.04] text-zinc-300 hover:text-white"
+                }`}
+              >
+                {st.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
       <div className="space-y-4">
           {activeDeliverables.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-[var(--bento-border)] bg-[var(--bento-bg)] p-6 text-center space-y-2">
+            <div className="rounded-2xl border border-dashed border-[var(--bento-border)] bg-[var(--bento-bg)] p-6 text-center space-y-3">
               <CheckCircle2 className="w-7 h-7 text-emerald-400 mx-auto" />
-              <p className="text-sm font-bold text-[var(--bento-text)]">
-                All campaign deliverables in this category are marked posted
-              </p>
-              <p className="text-xs text-[var(--bento-muted)]">
-                Completed items automatically move out of active view into Posted History.
-              </p>
+              <div className="space-y-1">
+                <p className="text-sm font-bold text-[var(--bento-text)]">
+                  All campaign deliverables in this category are marked posted
+                </p>
+                <p className="text-xs text-[var(--bento-muted)]">
+                  Completed items automatically move out of active view into Posted History.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                {seqSummary && !seqSummary.completedAll && seqSummary.currentDeliverableKey && (
+                  <button
+                    type="button"
+                    onClick={() => handleJumpToActiveStep(false)}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-theme-accent px-3.5 py-2 text-xs font-bold text-white cursor-pointer hover:opacity-90"
+                  >
+                    <span>Go to Next Unlocked Step</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                )}
+                {postedDeliverables.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowPostedHistory(true)}
+                    className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-3.5 py-2 text-xs font-bold text-[var(--bento-text)] cursor-pointer hover:border-emerald-500/50"
+                  >
+                    View Posted History ({postedDeliverables.length})
+                  </button>
+                )}
+              </div>
             </div>
           ) : (
             <div className="grid grid-cols-2 lg:grid-cols-3 gap-2 sm:gap-4 items-stretch">
@@ -1682,29 +2219,42 @@ export function ReleaseCampaignKitPanel({
                 const isSeqLocked = d.sequenceState === "locked";
                 const isSeqUnlocked = d.sequenceState === "unlocked";
                 const stepNum = typeof d.sequenceIndex === "number" ? d.sequenceIndex : idx + 1;
+                const isDailyPaceLocked = isSeqUnlocked && Boolean(d.dailyPaceLocked);
+                const unlockDateLabel = d.nextPostEligibleDate
+                  ? formatDropDate(d.nextPostEligibleDate)
+                  : "tomorrow";
                 const statusText =
                   d.artistStatus === "posted"
                     ? "Posted"
                     : isSeqLocked
                     ? "Locked"
+                    : isDailyPaceLocked
+                    ? "Prep Next"
                     : d.artistStatus === "in_progress"
                     ? "In Progress"
-                    : "Unlocked";
+                    : "Ready Today";
                 const statusTextClass =
                   d.artistStatus === "posted"
                     ? "text-emerald-400"
                     : isSeqLocked
                     ? "text-[var(--bento-subtle)]"
+                    : isDailyPaceLocked
+                    ? "text-amber-300"
                     : d.artistStatus === "in_progress"
                     ? "text-amber-400"
+                    : isSeqUnlocked && lastUnlockedKey === d.key
+                    ? "text-emerald-400"
                     : "text-[var(--accent-pill-text)]";
+                const isJustUnlocked = isSeqUnlocked && lastUnlockedKey === d.key;
 
                 return (
                   <article
                     key={d.key}
-                    className={`group h-full rounded-2xl border p-2 sm:p-3.5 flex flex-col justify-between gap-2 sm:gap-2.5 min-w-0 transition-colors ${
+                    className={`group h-full rounded-2xl border p-2 sm:p-3.5 flex flex-col justify-between gap-2 sm:gap-2.5 min-w-0 transition-all duration-300 ${
                       isSeqLocked
                         ? "border-[var(--bento-border)] bg-[var(--bento-bg)]/60 opacity-75"
+                        : isJustUnlocked
+                        ? "border-emerald-500/80 bg-[var(--bento-bg)] ring-2 ring-emerald-500/35 shadow-[0_0_24px_-8px_rgba(16,185,129,0.55)]"
                         : isSeqUnlocked
                         ? "border-[var(--accent-border)] bg-[var(--bento-bg)] ring-1 ring-[var(--accent-color)]/20"
                         : "border-[var(--bento-border)] bg-[var(--bento-bg)] hover:border-[var(--accent-border)]"
@@ -1713,7 +2263,11 @@ export function ReleaseCampaignKitPanel({
                     <div className="space-y-2 min-w-0">
                       <button
                         type="button"
-                        onClick={() => setPreviewItem(d)}
+                        onClick={() => {
+                          if (lastUnlockedKey === d.key) setLastUnlockedKey(null);
+                          setLastCompletedInModalKey(null);
+                          setPreviewItem(d);
+                        }}
                         disabled={isSeqLocked}
                         className={`relative w-full aspect-square rounded-xl border border-[var(--bento-border)] bg-[#141418] overflow-hidden block ${
                           isSeqLocked ? "cursor-not-allowed" : "cursor-pointer"
@@ -1724,23 +2278,52 @@ export function ReleaseCampaignKitPanel({
                             : `Preview ${d.title}`
                         }
                       >
-                        <CampaignAssetImage
-                          key={d.visualPreviewUrl || d.key}
-                          src={d.visualPreviewUrl}
-                          alt={d.title}
-                          fallbackLabel="Preview refreshing"
-                          className={`w-full h-full object-contain transition-transform duration-700 ${
-                            isSeqLocked
-                              ? "grayscale opacity-45"
-                              : isMotionAsset
-                              ? "group-hover:scale-105"
-                              : ""
-                          }`}
-                        />
+                        {isStreamingMotionShowcaseItem(d) && (stageFilter === "streaming_motion" || isMotionAsset) ? (
+                          <div
+                            className={`w-full h-full ${
+                              isSeqLocked ? "grayscale opacity-45" : ""
+                            }`}
+                          >
+                            <MotionVectorLoopPreview
+                              src={d.visualPreviewUrl}
+                              coverUrl={isDailyPaceLocked ? d.visualPreviewUrl : release.coverUrl || d.visualPreviewUrl}
+                              alt={d.title}
+                              deliverableKey={d.key}
+                              releaseTitle={
+                                textOverridesByKey[d.key]?.headline?.trim() || release.title || d.title
+                              }
+                              artistName={release.artistName || "Artist"}
+                              ctaLabel={textOverridesByKey[d.key]?.cta?.trim() || d.cta}
+                              motionPreset={d.motionPreset || (d.key === "streaming_canvas_banners" ? "vinyl_spin_split" : "slow_push")}
+                              stageTheme={resolveStageThemeForItem(d)}
+                              dspPlatforms={resolveDspsForItem(d)}
+                              showDspLockup={showDspOverlayByKey[d.key] !== false}
+                              aspectRatio={primaryVar?.aspectRatio || d.primaryDimensions?.aspectRatio || "9:16"}
+                              durationSeconds={d.videoDurationSeconds || d.storyboard?.durationSeconds || 8}
+                              accentColor={dnaAccentHex}
+                              compactCardMode
+                              paused={isSeqLocked}
+                            />
+                          </div>
+                        ) : (
+                          <CampaignAssetImage
+                            key={d.visualPreviewUrl || d.key}
+                            src={d.visualPreviewUrl}
+                            alt={d.title}
+                            fallbackLabel="Preview refreshing"
+                            className={`w-full h-full object-contain transition-transform duration-700 ${
+                              isSeqLocked
+                                ? "grayscale opacity-45"
+                                : isMotionAsset
+                                ? "group-hover:scale-105"
+                                : ""
+                            }`}
+                          />
+                        )}
                         {isSeqLocked && (
                           <div
                             aria-hidden="true"
-                            className="absolute inset-0 bg-black/55 flex flex-col items-center justify-center gap-1 p-2 text-center"
+                            className="absolute inset-0 bg-black/55 flex flex-col items-center justify-center gap-1 p-2 text-center z-20"
                           >
                             <span className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-white/20 bg-black/75 text-zinc-200">
                               <Lock className="w-4 h-4" />
@@ -1750,17 +2333,17 @@ export function ReleaseCampaignKitPanel({
                             </span>
                           </div>
                         )}
-                        {!isSeqLocked && isMotionAsset && (
+                        {!isSeqLocked && (isMotionAsset || isStreamingMotionShowcaseItem(d)) && (
                           <>
                             <span
                               aria-hidden="true"
-                              className="absolute top-2 left-2 inline-flex items-center gap-1 rounded-md border border-purple-400/40 bg-black/80 px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase tracking-wider text-purple-200"
+                              className="absolute top-2 left-2 z-20 inline-flex items-center gap-1 rounded-md border border-purple-400/40 bg-black/80 px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase tracking-wider text-purple-200"
                             >
                               {d.videoStatus === "rendered_mp4" ? "MP4" : "Motion"}
                             </span>
                             <span
                               aria-hidden="true"
-                              className="absolute bottom-2 right-2 inline-flex h-7 w-7 items-center justify-center rounded-full bg-black/75 border border-white/25 text-white"
+                              className="absolute bottom-2 right-2 z-20 inline-flex h-7 w-7 items-center justify-center rounded-full bg-black/75 border border-white/25 text-white"
                             >
                               {d.videoStatus === "rendered_mp4" ? (
                                 <Play className="w-3 h-3 fill-current" />
@@ -1826,20 +2409,32 @@ export function ReleaseCampaignKitPanel({
                           <span>Preview</span>
                         </button>
                         {isSeqUnlocked && (
-                          <button
-                            type="button"
-                            disabled={updatingKey === d.key}
-                            onClick={() => void handleStatusChange(d.key, "posted")}
-                            title="Confirm you published this step on your platform to unlock the next deliverable"
-                            className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 px-2.5 py-1.5 min-h-[36px] sm:min-h-[40px] text-[11px] sm:text-xs font-bold text-white cursor-pointer disabled:opacity-50 whitespace-nowrap transition-colors"
-                          >
-                            {updatingKey === d.key ? (
-                              <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
-                            ) : (
-                              <Check className="w-3.5 h-3.5 shrink-0" />
-                            )}
-                            <span>Mark Posted</span>
-                          </button>
+                          isDailyPaceLocked ? (
+                            <button
+                              type="button"
+                              disabled
+                              title={`Daily pace reached (1 post per day). Posting unlocks on ${unlockDateLabel}.`}
+                              className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl border border-amber-500/35 bg-amber-500/10 px-2.5 py-1.5 min-h-[36px] sm:min-h-[40px] text-[10.5px] sm:text-[11px] font-bold text-amber-300 cursor-not-allowed whitespace-nowrap"
+                            >
+                              <Clock className="w-3.5 h-3.5 shrink-0" />
+                              <span className="truncate">Next: {unlockDateLabel.replace(/,\s*\d{4}$/, "")}</span>
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={updatingKey === d.key}
+                              onClick={() => void handleStatusChange(d.key, "posted")}
+                              title="Confirm you published today's step on your platform"
+                              className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 px-2.5 py-1.5 min-h-[36px] sm:min-h-[40px] text-[11px] sm:text-xs font-bold text-white cursor-pointer disabled:opacity-50 whitespace-nowrap transition-colors"
+                            >
+                              {updatingKey === d.key ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                              ) : (
+                                <Check className="w-3.5 h-3.5 shrink-0" />
+                              )}
+                              <span>Mark Posted</span>
+                            </button>
+                          )
                         )}
                       </div>
                     )}
@@ -1883,49 +2478,6 @@ export function ReleaseCampaignKitPanel({
             </div>
           )}
 
-          {showPostedHistory && postedDeliverables.length > 0 && (
-            <div className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-4 space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <p className="text-xs font-bold text-[var(--bento-text)]">
-                  Completed &amp; Posted History ({postedDeliverables.length})
-                </p>
-                <span className="font-mono text-[10px] uppercase text-emerald-400 font-bold">
-                  Auto-Archived From Active View
-                </span>
-              </div>
-              <div className="divide-y divide-[var(--bento-border)]">
-                {postedDeliverables.map((d) => (
-                  <div key={d.key} className="py-2 flex items-center justify-between gap-3 text-xs">
-                    <div className="min-w-0">
-                      <p className="font-bold text-[var(--bento-text)] truncate">{d.title}</p>
-                      <p className="text-[11px] font-mono text-[var(--bento-subtle)]">
-                        {d.stageLabel}
-                        {!isAfterReleaseDayDeliverable(d) ? ` · ${d.scheduledDate}` : ""}
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => setPreviewItem(d)}
-                        className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-2.5 py-1 text-[11px] font-bold text-[var(--bento-text)] cursor-pointer"
-                      >
-                        Open
-                      </button>
-                      <button
-                        type="button"
-                        disabled={updatingKey === d.key}
-                        onClick={() => void handleStatusChange(d.key, "in_progress")}
-                        title="Undo posted status if you need to correct this step without deleting your notes"
-                        className="rounded-lg border border-[var(--bento-border)] px-2.5 py-1 text-[11px] font-semibold text-[var(--bento-muted)] hover:text-[var(--bento-text)] cursor-pointer disabled:opacity-50"
-                      >
-                        Undo Posted
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
         </div>
 
       {/* Full Asset Detail & Preview Modal */}
@@ -1949,31 +2501,46 @@ export function ReleaseCampaignKitPanel({
                 )}
               </div>
               <div className="flex items-center gap-2 shrink-0">
-                <select
-                  aria-label="Deliverable status"
-                  disabled={updatingKey === previewItem.key || previewItem.sequenceState === "locked"}
-                  value={previewItem.artistStatus}
-                  onChange={(e) => {
-                    const nextStatus = e.target.value as "not_started" | "in_progress" | "posted";
-                    void handleStatusChange(previewItem.key, nextStatus);
-                  }}
-                  className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-input)] px-2.5 py-1.5 text-xs font-semibold text-[var(--bento-text)] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                  <option value="not_started">To Do</option>
-                  <option value="in_progress">In Progress</option>
-                  <option value="posted">Posted</option>
-                </select>
-                {previewItem.sequenceState === "unlocked" && (
+                {previewItem.artistStatus === "posted" && (
                   <button
                     type="button"
                     disabled={updatingKey === previewItem.key}
-                    onClick={() => void handleStatusChange(previewItem.key, "posted")}
-                    className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 px-2.5 py-1.5 text-xs font-bold text-white cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                    onClick={() => void handleStatusChange(previewItem.key, "in_progress")}
+                    title="Undo posted status if you need to correct this step without deleting your notes"
+                    className="inline-flex items-center gap-1 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-elevated)] hover:border-amber-500/50 px-2.5 py-1.5 text-[11px] font-bold text-[var(--bento-muted)] hover:text-[var(--bento-text)] cursor-pointer disabled:opacity-50 whitespace-nowrap"
                   >
-                    <Check className="w-3.5 h-3.5" />
-                    <span>Mark Posted</span>
+                    <RotateCcw className="w-3 h-3" />
+                    <span>{updatingKey === previewItem.key ? "Saving…" : "Undo Posted"}</span>
                   </button>
                 )}
+                {previewItem.sequenceState === "unlocked" &&
+                  (previewItem.dailyPaceLocked ? (
+                    <span
+                      title={
+                        previewItem.dailyPaceReason ||
+                        "Daily campaign limit reached — posting unlocks tomorrow."
+                      }
+                      className="inline-flex items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/12 px-2.5 py-1.5 text-[11px] font-bold text-amber-300 whitespace-nowrap"
+                    >
+                      <Clock className="w-3.5 h-3.5 shrink-0" />
+                      <span>
+                        Unlocks{" "}
+                        {previewItem.nextPostEligibleDate
+                          ? formatDropDate(previewItem.nextPostEligibleDate).replace(/,\s*\d{4}$/, "")
+                          : "Tomorrow"}
+                      </span>
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={updatingKey === previewItem.key}
+                      onClick={() => void handleStatusChange(previewItem.key, "posted")}
+                      className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 px-2.5 py-1.5 text-xs font-bold text-white cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                    >
+                      <Check className="w-3.5 h-3.5" />
+                      <span>Mark Posted</span>
+                    </button>
+                  ))}
                 <button
                   type="button"
                   onClick={() => setPreviewItem(null)}
@@ -1996,117 +2563,318 @@ export function ReleaseCampaignKitPanel({
               </div>
             )}
 
-            <div className="rounded-xl border border-[var(--bento-border)] bg-black p-3 flex flex-col items-center justify-center gap-3">
-              {previewItem.videoStatus === "rendered_mp4" && previewItem.videoPreviewUrl ? (
-                <div className="w-full flex flex-col items-center gap-2">
-                  <video
-                    key={previewItem.videoPreviewUrl}
-                    controls
-                    autoPlay
-                    muted
-                    playsInline
-                    loop
-                    preload="metadata"
-                    poster={previewItem.visualPreviewUrl}
-                    src={previewItem.videoPreviewUrl}
-                    className="max-h-80 w-auto max-w-full rounded border border-zinc-800 bg-zinc-950"
-                  />
-                  <div className="flex flex-wrap items-center justify-center gap-2 text-[10px] font-mono text-purple-300 tabular-nums">
-                    <Film className="w-3 h-3" />
-                    <span>
-                      Rendered MP4 · {previewItem.videoWidth || 720}×{previewItem.videoHeight || 1280}
-                      {previewItem.videoDurationSeconds ? ` · ${previewItem.videoDurationSeconds}s` : ""}
-                      {previewItem.audioSection ? ` · ${previewItem.audioSection.replace(/_/g, " ").toUpperCase()} @ ${formatSecondsTimecode(previewItem.audioStartSeconds || 0)}` : ""}
-                      {previewItem.videoHasAudio ? " · Track Audio Muxed" : " · Silent Motion Loop"}
-                    </span>
-                  </div>
+            {previewItem.sequenceState === "unlocked" && previewItem.dailyPaceLocked && (
+              <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-100 flex items-start gap-2.5">
+                <Clock className="w-4 h-4 shrink-0 text-amber-300 mt-0.5" />
+                <div className="space-y-0.5">
+                  <p className="font-bold text-amber-200">
+                    Ready to prep — watermarked preview only until{" "}
+                    {previewItem.nextPostEligibleDate
+                      ? formatDropDate(previewItem.nextPostEligibleDate)
+                      : "tomorrow"}
+                  </p>
+                  <p className="text-[11px] text-amber-100/85">
+                    You already completed today&apos;s expected campaign post (1 per day). Customize poster text and prep your caption now — clean artwork downloads and social sharing unlock tomorrow.
+                  </p>
                 </div>
-              ) : isMotionDeliverableItem(previewItem) ? (
-                (() => {
-                  const previewVariants = Array.isArray(previewItem.platformVariants)
-                    ? previewItem.platformVariants
-                    : [];
-                  const selId =
-                    selectedVariantByKey[previewItem.key] || previewVariants[0]?.id;
-                  const activeVar =
-                    previewVariants.find((v) => v.id === selId) ||
-                    previewVariants[0];
-                  const cacheKey = buildPreviewCacheKey(previewItem, selId);
+              </div>
+            )}
+
+            {lastCompletedInModalKey === previewItem.key &&
+              previewItem.artistStatus === "posted" &&
+              (() => {
+                const nextKey = pkg?.sequentialProgress?.currentDeliverableKey;
+                const nextDeliverable = nextKey
+                  ? deliverables.find((d) => d.key === nextKey)
+                  : undefined;
+                if (!nextDeliverable) {
                   return (
-                    <MotionVectorLoopPreview
-                      src={variantBlobUrls[cacheKey] || previewItem.visualPreviewUrl}
-                      alt={previewItem.title}
-                      motionPreset={hookMotionPreset}
-                      aspectRatio={activeVar?.aspectRatio || "9:16"}
-                      durationSeconds={hookDurationSec}
-                      accentColor={posterAccentOverride || dnaAccentHex}
-                      loading={loadingVariant}
-                    />
+                    <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3.5 py-2.5 text-xs text-emerald-200 flex items-center gap-2">
+                      <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-400" />
+                      <span>All campaign deliverables in this sequence are marked posted!</span>
+                    </div>
                   );
-                })()
-              ) : (
-                <div className="relative flex items-center justify-center min-h-[220px] max-h-80 w-full overflow-hidden">
-                  {loadingVariant && (
-                    <div className="absolute inset-0 bg-black/60 flex items-center justify-center z-10 backdrop-blur-xs">
-                      <div className="flex items-center gap-2 text-xs font-mono text-white/90">
-                        <Loader2 className="w-4 h-4 animate-spin text-[var(--accent-color)]" />
-                        <span>Rendering format preview…</span>
-                      </div>
+                }
+                return (
+                  <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-emerald-100">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-400" />
+                      <span className="truncate">
+                        Posted! Next unlocked: <strong>{nextDeliverable.title}</strong>
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLastCompletedInModalKey(null);
+                        setStageFilter(findStageForDeliverable(nextDeliverable));
+                        setPreviewItem(nextDeliverable);
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 px-3 py-1.5 text-[11px] font-bold text-white cursor-pointer whitespace-nowrap"
+                    >
+                      <span>Open Next Step</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                );
+              })()}
+
+            {(() => {
+              const isPrepPreview =
+                previewItem.sequenceState === "unlocked" && Boolean(previewItem.dailyPaceLocked);
+              const activeVar = resolveActiveVariant(
+                previewItem,
+                selectedVariantByKey[previewItem.key]
+              );
+              const cacheKey = buildPreviewCacheKey(previewItem, activeVar?.id);
+              const cachedBlobUrl = variantBlobUrls[cacheKey];
+              const awaitingPrepWatermark =
+                isPrepPreview && !cachedBlobUrl && prepPreviewErrorKey !== cacheKey;
+              const isShowcaseMotion = isStreamingMotionShowcaseItem(previewItem);
+              const hasRenderedMp4 = Boolean(
+                previewItem.videoStatus === "rendered_mp4" && previewItem.videoPreviewUrl
+              );
+              const selectedPreviewMode =
+                previewStageModeByKey[previewItem.key] ||
+                (hasRenderedMp4 ? "mp4" : isShowcaseMotion ? "stage" : "stage");
+              const ov = activeOverridesForItem(previewItem.key);
+              const liveProgressPctModal =
+                hookDurationSec > 0 && isPlayingHook
+                  ? Math.min(100, Math.max(4, ((hookCurrentSec - hookStartSec) / hookDurationSec) * 100))
+                  : 36;
+              return (
+                <div
+                  onContextMenu={(e) => {
+                    if (isPrepPreview) e.preventDefault();
+                  }}
+                  className="relative rounded-xl border border-[var(--bento-border)] bg-black p-3 flex flex-col items-center justify-center gap-3 overflow-hidden"
+                >
+                  {(hasRenderedMp4 || previewItem.key === "youtube_visualizer_thumb") && (
+                    <div className="flex items-center gap-1 rounded-lg border border-white/15 bg-[#121216] p-1 self-end z-20">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPreviewStageModeByKey((prev) => ({
+                            ...prev,
+                            [previewItem.key]: "stage",
+                          }))
+                        }
+                        className={`rounded-md px-2.5 py-1 text-[10px] font-bold cursor-pointer ${
+                          selectedPreviewMode === "stage"
+                            ? "bg-theme-accent text-white"
+                            : "text-zinc-400 hover:text-white"
+                        }`}
+                      >
+                        Live Animated Stage
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPreviewStageModeByKey((prev) => ({
+                            ...prev,
+                            [previewItem.key]: "mp4",
+                          }))
+                        }
+                        className={`rounded-md px-2.5 py-1 text-[10px] font-bold cursor-pointer ${
+                          selectedPreviewMode === "mp4"
+                            ? "bg-theme-accent text-white"
+                            : "text-zinc-400 hover:text-white"
+                        }`}
+                      >
+                        {hasRenderedMp4 ? "Rendered MP4" : "Poster Still"}
+                      </button>
                     </div>
                   )}
-                  <CampaignAssetImage
-                    src={(() => {
-                      const previewVariants = Array.isArray(previewItem.platformVariants)
-                        ? previewItem.platformVariants
-                        : [];
-                      const selId =
-                        selectedVariantByKey[previewItem.key] ||
-                        previewVariants[0]?.id;
-                      const cacheKey = buildPreviewCacheKey(previewItem, selId);
-                      return variantBlobUrls[cacheKey] || previewItem.visualPreviewUrl;
-                    })()}
-                    alt={previewItem.title}
-                    fallbackLabel="Preview unavailable"
-                    className="max-h-80 object-contain rounded transition-all duration-200"
-                  />
+
+                  {hasRenderedMp4 && selectedPreviewMode === "mp4" ? (
+                    <div className="w-full flex flex-col items-center gap-2">
+                      <div className="relative inline-flex items-center justify-center rounded overflow-hidden">
+                        <video
+                          key={previewItem.videoPreviewUrl}
+                          controls
+                          controlsList={isPrepPreview ? "nodownload" : undefined}
+                          autoPlay
+                          muted
+                          playsInline
+                          loop
+                          preload="metadata"
+                          poster={previewItem.visualPreviewUrl}
+                          src={previewItem.videoPreviewUrl}
+                          className="max-h-80 w-auto max-w-full rounded border border-zinc-800 bg-zinc-950"
+                        />
+                        {isPrepPreview && (
+                          <PrepWatermarkOverlay unlockDate={previewItem.nextPostEligibleDate} />
+                        )}
+                      </div>
+                      <div className="flex flex-wrap items-center justify-center gap-2 text-[10px] font-mono text-purple-300 tabular-nums">
+                        <Film className="w-3 h-3" />
+                        <span>
+                          Rendered MP4 · {previewItem.videoWidth || 720}×{previewItem.videoHeight || 1280}
+                          {previewItem.videoDurationSeconds ? ` · ${previewItem.videoDurationSeconds}s` : ""}
+                          {previewItem.audioSection ? ` · ${previewItem.audioSection.replace(/_/g, " ").toUpperCase()} @ ${formatSecondsTimecode(previewItem.audioStartSeconds || 0)}` : ""}
+                          {previewItem.videoHasAudio ? " · Track Audio Muxed" : " · Silent Motion Loop"}
+                        </span>
+                      </div>
+                    </div>
+                  ) : isShowcaseMotion && selectedPreviewMode === "stage" ? (
+                    <div className="relative w-full flex flex-col items-center justify-center">
+                      <MotionVectorLoopPreview
+                        src={
+                          awaitingPrepWatermark
+                            ? undefined
+                            : cachedBlobUrl || previewItem.visualPreviewUrl
+                        }
+                        coverUrl={
+                          isPrepPreview
+                            ? cachedBlobUrl || undefined
+                            : release.coverUrl || cachedBlobUrl || previewItem.visualPreviewUrl
+                        }
+                        alt={previewItem.title}
+                        deliverableKey={previewItem.key}
+                        releaseTitle={ov.headline || release.title || previewItem.title}
+                        artistName={release.artistName || "Artist"}
+                        ctaLabel={ov.cta || previewItem.cta}
+                        motionPreset={hookMotionPreset}
+                        stageTheme={resolveStageThemeForItem(previewItem)}
+                        dspPlatforms={resolveDspsForItem(previewItem)}
+                        showDspLockup={showDspOverlayByKey[previewItem.key] !== false}
+                        aspectRatio={activeVar?.aspectRatio || previewItem.primaryDimensions?.aspectRatio || "9:16"}
+                        durationSeconds={hookDurationSec}
+                        accentColor={dnaAccentHex}
+                        loading={loadingVariant || awaitingPrepWatermark}
+                        audioPlaying={isPlayingHook}
+                        audioProgressPct={liveProgressPctModal}
+                        audioTimeLabel={
+                          isPlayingHook
+                            ? formatSecondsTimecode(Math.max(0, hookCurrentSec - hookStartSec))
+                            : formatSecondsTimecode(Math.min(hookDurationSec, 3))
+                        }
+                      />
+                      {isPrepPreview && !cachedBlobUrl && prepPreviewErrorKey === cacheKey && (
+                        <PrepWatermarkOverlay unlockDate={previewItem.nextPostEligibleDate} />
+                      )}
+                    </div>
+                  ) : (
+                    <div className="relative flex items-center justify-center min-h-[220px] max-h-80 w-full overflow-hidden">
+                      {(loadingVariant || awaitingPrepWatermark) && (
+                        <div className="absolute inset-0 bg-black/60 flex items-center justify-center z-30 backdrop-blur-xs">
+                          <div className="flex items-center gap-2 text-xs font-mono text-white/90">
+                            <Loader2 className="w-4 h-4 animate-spin text-[var(--accent-color)]" />
+                            <span>
+                              {isPrepPreview ? "Loading prep preview…" : "Rendering format preview…"}
+                            </span>
+                          </div>
+                        </div>
+                      )}
+                      {!awaitingPrepWatermark && (
+                        <CampaignAssetImage
+                          src={cachedBlobUrl || previewItem.visualPreviewUrl}
+                          alt={previewItem.title}
+                          fallbackLabel="Preview unavailable"
+                          className={`max-h-80 object-contain rounded transition-all duration-200 ${
+                            isPrepPreview ? "select-none pointer-events-none" : ""
+                          }`}
+                        />
+                      )}
+                      {isPrepPreview && !cachedBlobUrl && prepPreviewErrorKey === cacheKey && (
+                        <PrepWatermarkOverlay unlockDate={previewItem.nextPostEligibleDate} />
+                      )}
+                    </div>
+                  )}
                 </div>
-              )}
-            </div>
+              );
+            })()}
 
             {Array.isArray(previewItem.platformVariants) && previewItem.platformVariants.length > 0 && (() => {
               const previewVariants = previewItem.platformVariants;
-              const selectedId =
-                selectedVariantByKey[previewItem.key] || previewVariants[0]?.id;
-              const selectedVariant =
-                previewVariants.find((v) => v.id === selectedId) ||
-                previewVariants[0];
+              const selectedVariant = resolveActiveVariant(
+                previewItem,
+                selectedVariantByKey[previewItem.key]
+              );
+              const selectedId = selectedVariant?.id;
+              const isExportRequirementFulfilled =
+                previewItem.artistStatus === "posted" ||
+                Boolean(exportedKeys[previewItem.key]) ||
+                previewItem.videoStatus === "rendered_mp4";
               return (
                 <div className="space-y-1.5">
-                  <p className="text-[11px] font-bold text-[var(--bento-text)]">
-                    {isMotionDeliverableItem(previewItem)
-                      ? "Motion Aspect Ratio & Framing"
-                      : "Platform Export Formats"}
-                  </p>
-                  <div className="flex flex-wrap gap-1.5">
-                    {previewVariants.map((v) => (
-                      <button
-                        key={v.id}
-                        type="button"
-                        onClick={() =>
-                          setSelectedVariantByKey((prev) => ({
-                            ...prev,
-                            [previewItem.key]: v.id,
-                          }))
-                        }
-                        className={`rounded-lg px-2.5 py-1 text-[10px] font-bold cursor-pointer ${
-                          selectedId === v.id
-                            ? "bg-theme-accent text-white"
-                            : "border border-[var(--bento-border)] bg-[var(--bento-elevated)] text-[var(--bento-muted)]"
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-[11px] font-bold text-[var(--bento-text)]">
+                      {isMotionDeliverableItem(previewItem)
+                        ? "Motion Aspect Ratio & Framing"
+                        : "Platform Export Formats"}
+                    </p>
+                    {!isMotionDeliverableItem(previewItem) && (
+                      <span
+                        className={`font-mono text-[9.5px] uppercase tracking-wider ${
+                          isExportRequirementFulfilled
+                            ? "text-emerald-400"
+                            : "text-[var(--bento-subtle)]"
                         }`}
                       >
-                        {v.platform} · {v.aspectRatio} ({v.width}×{v.height})
-                      </button>
-                    ))}
+                        {isExportRequirementFulfilled
+                          ? "1:1 Export Fulfilled · 4:5 & 9:16 Locked"
+                          : "1:1 Active · 4:5 & 9:16 Locked"}
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {previewVariants.map((v) => {
+                      const locked = isLockedPlatformFormat(previewItem, v);
+                      const isSelected = !locked && selectedId === v.id;
+                      const showFulfilledGlow = locked && isExportRequirementFulfilled;
+                      return (
+                        <button
+                          key={v.id}
+                          type="button"
+                          disabled={locked}
+                          aria-disabled={locked}
+                          title={
+                            showFulfilledGlow
+                              ? "Export requirement fulfilled — format remains locked while X · 1:1 (1080×1080) is active"
+                              : locked
+                              ? "Format locked — X · 1:1 (1080×1080) is currently active"
+                              : `${v.platform} · ${v.aspectRatio} (${v.width}×${v.height})`
+                          }
+                          onClick={() => {
+                            if (locked) return;
+                            setSelectedVariantByKey((prev) => ({
+                              ...prev,
+                              [previewItem.key]: v.id,
+                            }));
+                          }}
+                          className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[10px] font-bold transition-colors ${
+                            showFulfilledGlow
+                              ? "kh-locked-export-glow border border-emerald-500/45 bg-emerald-500/[0.08] text-emerald-300/90 opacity-90 cursor-not-allowed"
+                              : locked
+                              ? "border border-[var(--bento-border)] bg-[var(--bento-bg)] text-[var(--bento-subtle)] opacity-60 cursor-not-allowed"
+                              : isSelected
+                              ? "bg-theme-accent text-white cursor-pointer"
+                              : "border border-[var(--bento-border)] bg-[var(--bento-elevated)] text-[var(--bento-muted)] hover:text-[var(--bento-text)] cursor-pointer"
+                          }`}
+                        >
+                          {locked && (
+                            <Lock
+                              className={`w-3 h-3 shrink-0 ${
+                                showFulfilledGlow ? "text-emerald-400" : ""
+                              }`}
+                            />
+                          )}
+                          <span>
+                            {v.platform} · {v.aspectRatio} ({v.width}×{v.height})
+                          </span>
+                          {locked && (
+                            <span
+                              className={`font-mono text-[9px] uppercase tracking-wider ${
+                                showFulfilledGlow ? "text-emerald-400" : "opacity-80"
+                              }`}
+                            >
+                              Locked
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
                   </div>
                   {selectedVariant && (
                     <p className="text-[11px] font-mono text-[var(--bento-muted)]">
@@ -2117,111 +2885,58 @@ export function ReleaseCampaignKitPanel({
               );
             })()}
 
-            {/* Color, Theme & Inline Copy Customization */}
+            {/* DNA-Synced Poster Text Customization (no redundant theme/color selection) */}
             {(() => {
               const currentTextOverrides = textOverridesByKey[previewItem.key] || {};
               const hideReleaseDateField = isAfterReleaseDayDeliverable(previewItem);
-              const hasAnyOverride = Boolean(
-                posterThemeMode !== "dna" ||
-                  posterAccentOverride ||
-                  currentTextOverrides.headline ||
+              const hasTextOverride = Boolean(
+                currentTextOverrides.headline ||
                   (!hideReleaseDateField && currentTextOverrides.releaseDate) ||
                   currentTextOverrides.cta
               );
-              const swatches = [
-                { hex: dnaAccentHex, label: "Artist DNA" },
-                { hex: "#FF1E1E", label: "Signal Red" },
-                { hex: "#D97706", label: "Warm Amber" },
-                { hex: "#10B981", label: "Emerald" },
-                { hex: "#3B82F6", label: "Electric Blue" },
-                { hex: "#8B5CF6", label: "Studio Violet" },
-              ].filter((sw, idx, arr) => arr.findIndex((o) => o.hex === sw.hex) === idx);
-              const activeAccent = posterAccentOverride || dnaAccentHex;
+              const dnaPalette = Array.isArray(pkg?.contextBrief?.visualPalette)
+                ? pkg.contextBrief.visualPalette.filter(Boolean).slice(0, 4)
+                : [];
               return (
-                <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3 space-y-3">
+                <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3 space-y-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[var(--bento-text)]">
                       <Palette className="w-3.5 h-3.5 text-[var(--accent-color)]" />
-                      <span>Theme, Color &amp; Poster Text</span>
+                      <span>Poster Text</span>
                     </div>
-                    {hasAnyOverride && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setPosterThemeMode("dna");
-                          setPosterAccentOverride("");
-                          setTextOverridesByKey((prev) => {
-                            const next = { ...prev };
-                            delete next[previewItem.key];
-                            return next;
-                          });
-                        }}
-                        className="inline-flex items-center gap-1 text-[10px] font-bold text-[var(--bento-muted)] hover:text-[var(--bento-text)] cursor-pointer"
-                      >
-                        <RotateCcw className="w-3 h-3" />
-                        <span>Reset to DNA</span>
-                      </button>
-                    )}
-                  </div>
-
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {(
-                        [
-                          { id: "dna", label: "Artist DNA" },
-                          { id: "obsidian", label: "Hero Obsidian" },
-                          { id: "ivory", label: "Warm Ivory" },
-                        ] as const
-                      ).map((mode) => (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="inline-flex items-center gap-1.5 font-mono text-[9.5px] font-bold uppercase tracking-wider text-emerald-400">
+                        <ShieldCheck className="w-3 h-3 shrink-0" />
+                        <span>Synced with Artist DNA</span>
+                        {dnaPalette.length > 0 && (
+                          <span className="inline-flex items-center gap-0.5 ml-0.5">
+                            {dnaPalette.map((hex, i) => (
+                              <span
+                                key={`${hex}_${i}`}
+                                title={hex}
+                                className="w-2 h-2 rounded-full border border-white/25"
+                                style={{ backgroundColor: hex }}
+                              />
+                            ))}
+                          </span>
+                        )}
+                      </span>
+                      {hasTextOverride && (
                         <button
-                          key={mode.id}
                           type="button"
-                          onClick={() => setPosterThemeMode(mode.id)}
-                          className={`rounded-lg px-2.5 py-1 text-[10px] font-bold cursor-pointer ${
-                            posterThemeMode === mode.id
-                              ? "bg-theme-accent text-white"
-                              : "border border-[var(--bento-border)] bg-[var(--bento-elevated)] text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
-                          }`}
+                          onClick={() =>
+                            setTextOverridesByKey((prev) => {
+                              const next = { ...prev };
+                              delete next[previewItem.key];
+                              return next;
+                            })
+                          }
+                          className="inline-flex items-center gap-1 text-[10px] font-bold text-[var(--bento-muted)] hover:text-[var(--bento-text)] cursor-pointer"
                         >
-                          {mode.label}
+                          <RotateCcw className="w-3 h-3" />
+                          <span>Reset Text</span>
                         </button>
-                      ))}
-                    </div>
-
-                    <div className="flex items-center gap-1.5">
-                      {swatches.map((sw) => {
-                        const isSelected = activeAccent.toUpperCase() === sw.hex.toUpperCase();
-                        return (
-                          <button
-                            key={sw.hex}
-                            type="button"
-                            title={`${sw.label} (${sw.hex})`}
-                            aria-label={`${sw.label} accent color`}
-                            onClick={() =>
-                              setPosterAccentOverride(sw.hex === dnaAccentHex ? "" : sw.hex)
-                            }
-                            style={{ backgroundColor: sw.hex }}
-                            className={`h-5 w-5 rounded-full cursor-pointer transition-transform ${
-                              isSelected
-                                ? "ring-2 ring-white ring-offset-1 ring-offset-black scale-110"
-                                : "opacity-80 hover:opacity-100"
-                            }`}
-                          />
-                        );
-                      })}
-                      <label
-                        title="Custom accent color"
-                        className="relative inline-flex h-5 w-5 items-center justify-center rounded-full border border-[var(--bento-border)] bg-[var(--bento-elevated)] cursor-pointer overflow-hidden"
-                      >
-                        <input
-                          type="color"
-                          aria-label="Custom accent color"
-                          value={activeAccent}
-                          onChange={(e) => setPosterAccentOverride(e.target.value.toUpperCase())}
-                          className="absolute inset-0 h-full w-full opacity-0 cursor-pointer"
-                        />
-                        <span className="text-[10px] font-bold text-[var(--bento-text)]">+</span>
-                      </label>
+                      )}
                     </div>
                   </div>
 
@@ -2296,8 +3011,8 @@ export function ReleaseCampaignKitPanel({
               );
             })()}
 
-            {/* Audio Hook Preview & Motion Trim Studio for Motion Reels */}
-            {isMotionDeliverableItem(previewItem) && (() => {
+            {/* Motion Stage Design, DSP Logos & Audio Hook Studio */}
+            {isStreamingMotionShowcaseItem(previewItem) && (() => {
               const effectiveTotalDur = Math.max(
                 hookDurationSec + 5,
                 hookTrackDuration || primaryTrackDurationHint || 180
@@ -2309,17 +3024,112 @@ export function ReleaseCampaignKitPanel({
                 hookDurationSec > 0
                   ? Math.min(100, Math.max(0, ((hookCurrentSec - clampedStart) / hookDurationSec) * 100))
                   : 0;
+              const activeTheme = resolveStageThemeForItem(previewItem);
+              const activeDsps = resolveDspsForItem(previewItem);
+              const showDsps = showDspOverlayByKey[previewItem.key] !== false;
+              const isSeqLockedStudio = previewItem.sequenceState === "locked";
+              const isPrepLockedStudio =
+                previewItem.sequenceState === "unlocked" && Boolean(previewItem.dailyPaceLocked);
 
               return (
                 <div className="rounded-xl border border-[var(--accent-border)] bg-[var(--bento-bg)] p-3 sm:p-3.5 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[var(--bento-text)]">
                       <Sliders className="w-3.5 h-3.5 text-[var(--accent-color)]" />
-                      <span>Audio Hook &amp; Motion Reel Trim</span>
+                      <span>Motion Stage, DSP Logos &amp; Audio Hook</span>
                     </div>
                     <span className="font-mono text-[10px] font-bold text-[var(--accent-pill-text)] tabular-nums">
                       {formatSecondsTimecode(clampedStart)} → {formatSecondsTimecode(sliceEndSec)} · {hookDurationSec}s
                     </span>
+                  </div>
+
+                  {/* Stage Design Theme Switcher */}
+                  <div className="space-y-1.5">
+                    <span className="block font-mono text-[9px] uppercase tracking-wider text-[var(--bento-subtle)]">
+                      Animated Stage Style
+                    </span>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                      {MOTION_STAGE_THEMES.map((st) => (
+                        <button
+                          key={st.id}
+                          type="button"
+                          onClick={() => {
+                            setMotionStageByKey((prev) => ({
+                              ...prev,
+                              [previewItem.key]: st.id,
+                            }));
+                            setPreviewStageModeByKey((prev) => ({
+                              ...prev,
+                              [previewItem.key]: "stage",
+                            }));
+                          }}
+                          className={`rounded-lg px-2 py-1.5 text-[10.5px] font-bold border cursor-pointer transition-colors text-center whitespace-nowrap ${
+                            activeTheme === st.id
+                              ? "bg-theme-accent border-transparent text-white"
+                              : "border-[var(--bento-border)] bg-[var(--bento-elevated)] text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
+                          }`}
+                        >
+                          {st.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* DSP Platform Logos Bar */}
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-[9px] uppercase tracking-wider text-[var(--bento-subtle)]">
+                        DSP Platform Logos (Up to 4)
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setShowDspOverlayByKey((prev) => ({
+                            ...prev,
+                            [previewItem.key]: !showDsps,
+                          }))
+                        }
+                        className="text-[10px] font-semibold text-[var(--bento-muted)] hover:text-[var(--bento-text)] cursor-pointer"
+                      >
+                        {showDsps ? "Hide Logos" : "Show Logos"}
+                      </button>
+                    </div>
+                    {showDsps && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {STREAMING_DSP_CHOICES.map((dspId) => {
+                          const isSelected = activeDsps.includes(dspId);
+                          const meta = DSP_PLATFORM_CATALOG[dspId];
+                          return (
+                            <button
+                              key={dspId}
+                              type="button"
+                              onClick={() => {
+                                setMotionDspsByKey((prev) => {
+                                  const curr = prev[previewItem.key] || activeDsps;
+                                  if (curr.includes(dspId)) {
+                                    if (curr.length <= 1) return prev;
+                                    return {
+                                      ...prev,
+                                      [previewItem.key]: curr.filter((x) => x !== dspId),
+                                    };
+                                  }
+                                  const next = [...curr.slice(-3), dspId];
+                                  return { ...prev, [previewItem.key]: next };
+                                });
+                              }}
+                              className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 text-[10px] font-bold cursor-pointer transition-colors ${
+                                isSelected
+                                  ? "border-[var(--accent-border)] bg-[var(--accent-light)] text-[var(--bento-text)]"
+                                  : "border-[var(--bento-border)] bg-[var(--bento-elevated)] text-[var(--bento-muted)] opacity-75 hover:opacity-100"
+                              }`}
+                            >
+                              <DspPlatformIcon platform={dspId} className="w-3 h-3 shrink-0" />
+                              <span>{meta.shortLabel}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
 
                   {!primaryAudioAssetId ? (
@@ -2430,7 +3240,7 @@ export function ReleaseCampaignKitPanel({
                     </>
                   )}
 
-                  {/* Clip Length & Motion Style + Render Action */}
+                  {/* Clip Length & Motion Style + Render Actions */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
                     <div className="space-y-1">
                       <span className="block font-mono text-[9px] uppercase tracking-wider text-[var(--bento-subtle)]">
@@ -2477,31 +3287,51 @@ export function ReleaseCampaignKitPanel({
                     </label>
                   </div>
 
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-[var(--bento-border)]">
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--bento-border)]">
                     <span className="text-[10px] text-[var(--bento-muted)]">
-                      {previewItem.videoStatus === "rendered_mp4"
-                        ? "Re-render to apply your new audio timestamp or motion style."
-                        : "Generate a downloadable MP4 motion reel synced to this audio slice."}
+                      Export the live animated DSP stage clip or render an audio-muxed MP4.
                     </span>
-                    <button
-                      type="button"
-                      disabled={renderingMotion}
-                      onClick={() => void handleRenderMotionMp4(previewItem)}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-theme-accent px-3 py-1.5 text-[11px] font-bold text-white cursor-pointer disabled:opacity-50 whitespace-nowrap"
-                    >
-                      {renderingMotion ? (
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      ) : (
-                        <Film className="w-3.5 h-3.5" />
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={recordingLiveWebm || isSeqLockedStudio || isPrepLockedStudio}
+                        onClick={() => void handleRecordLiveStageClip(previewItem)}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-elevated)] hover:border-[var(--accent-color)] px-3 py-1.5 text-[11px] font-bold text-[var(--bento-text)] cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                      >
+                        {recordingLiveWebm ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--accent-color)]" />
+                        ) : (
+                          <Download className="w-3.5 h-3.5 text-[var(--accent-color)]" />
+                        )}
+                        <span>
+                          {recordingLiveWebm
+                            ? `Recording ${recordingProgressPct}%`
+                            : "Export Live Clip (.webm)"}
+                        </span>
+                      </button>
+
+                      {isMotionDeliverableItem(previewItem) && (
+                        <button
+                          type="button"
+                          disabled={renderingMotion}
+                          onClick={() => void handleRenderMotionMp4(previewItem)}
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-theme-accent px-3 py-1.5 text-[11px] font-bold text-white cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                        >
+                          {renderingMotion ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Film className="w-3.5 h-3.5" />
+                          )}
+                          <span>
+                            {renderingMotion
+                              ? "Rendering MP4…"
+                              : previewItem.videoStatus === "rendered_mp4"
+                              ? "Re-render Motion MP4"
+                              : "Render Motion MP4"}
+                          </span>
+                        </button>
                       )}
-                      <span>
-                        {renderingMotion
-                          ? "Rendering MP4…"
-                          : previewItem.videoStatus === "rendered_mp4"
-                          ? "Re-render Motion MP4"
-                          : "Render Motion MP4"}
-                      </span>
-                    </button>
+                    </div>
                   </div>
                 </div>
               );
@@ -2606,12 +3436,11 @@ export function ReleaseCampaignKitPanel({
 
                   {/* Direct Social Platform Sharing Panel (icon-first platform buttons) */}
                   {(() => {
-                    const previewVariants = Array.isArray(previewItem.platformVariants)
-                      ? previewItem.platformVariants
-                      : [];
-                    const activeVarId =
-                      selectedVariantByKey[previewItem.key] || previewVariants[0]?.id;
-                    const activeVar = previewVariants.find((v) => v.id === activeVarId);
+                    const activeVar = resolveActiveVariant(
+                      previewItem,
+                      selectedVariantByKey[previewItem.key]
+                    );
+                    const activeVarId = activeVar?.id;
                     const canonicalLinks = resolveCanonicalReleaseLinks(release, previewItem.stage);
                     const fallbackOrigin =
                       typeof window !== "undefined" ? window.location.origin : "https://keedohub.com";
@@ -2653,19 +3482,71 @@ export function ReleaseCampaignKitPanel({
                       ? `${activeVar.aspectRatio} PNG`
                       : "PNG";
 
+                    const isSeqLockedItem = previewItem.sequenceState === "locked";
+                    const isPrepLockedItem =
+                      previewItem.sequenceState === "unlocked" && Boolean(previewItem.dailyPaceLocked);
+                    const isShareLocked = isSeqLockedItem || isPrepLockedItem;
+                    const shareUnlockLabel = previewItem.nextPostEligibleDate
+                      ? formatDropDate(previewItem.nextPostEligibleDate)
+                      : "tomorrow";
+                    const shareLockedTitle = isSeqLockedItem
+                      ? `Locked — complete "${previewItem.prerequisiteDeliverableTitle || "the previous step"}" first`
+                      : `Ready to prep — sharing unlocks on ${shareUnlockLabel}`;
+
                     return (
                       <div className="mt-3 pt-3 border-t border-[var(--bento-border)] space-y-2.5">
-                        <div>
-                          <h4 className="font-['Space_Grotesk'] text-xs sm:text-sm font-extrabold tracking-tight text-[var(--bento-text)]">
-                            Share to Social Platforms
-                          </h4>
-                          <p className="text-[11px] text-[var(--bento-muted)] mt-0.5">
-                            {isMotionAsset && !hasMp4
-                              ? "Tap an icon to copy your caption and open the composer. Render Motion MP4 below before downloading your video loop for Instagram or TikTok."
-                              : `Tap an icon to copy your caption, download the ${mediaLabel} for Instagram or TikTok, and open the composer.`}
-                          </p>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <h4 className="font-['Space_Grotesk'] text-xs sm:text-sm font-extrabold tracking-tight text-[var(--bento-text)]">
+                              Share to Social Platforms
+                            </h4>
+                            <p className="text-[11px] text-[var(--bento-muted)] mt-0.5">
+                              {isPrepLockedItem
+                                ? `Sharing is locked while in Ready to Prep mode. Preview & prepare now — sharing unlocks on ${shareUnlockLabel}.`
+                                : isSeqLockedItem
+                                ? `Complete "${previewItem.prerequisiteDeliverableTitle || "the previous step"}" to unlock sharing.`
+                                : isMotionAsset && !hasMp4
+                                ? "Tap an icon to copy your caption and open the composer. Render Motion MP4 below before downloading your video loop for Instagram or TikTok."
+                                : `Tap an icon to copy your caption, download the ${mediaLabel} for Instagram or TikTok, and open the composer.`}
+                            </p>
+                          </div>
+                          {isShareLocked && (
+                            <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/10 px-2.5 py-1 font-mono text-[9.5px] font-bold uppercase tracking-wider text-amber-300 shrink-0">
+                              <Lock className="w-3 h-3 shrink-0" />
+                              <span>
+                                {isPrepLockedItem
+                                  ? `Unlocks ${shareUnlockLabel.replace(/,\s*\d{4}$/, "")}`
+                                  : "Locked"}
+                              </span>
+                            </span>
+                          )}
                         </div>
 
+                        {isShareLocked ? (
+                          <div className="grid grid-cols-6 gap-1.5 sm:gap-2">
+                            {[
+                              { id: "fb", label: "Facebook", icon: <svg viewBox="0 0 24 24" fill="currentColor" className="w-4 h-4" aria-hidden="true"><path d="M13.5 22v-8h2.7l.4-3.1h-3.1V8.9c0-.9.3-1.5 1.6-1.5h1.7V4.6c-.3 0-1.3-.1-2.5-.1-2.5 0-4.1 1.5-4.1 4.2v2.2H7.5V14h2.7v8h3.3Z" /></svg> },
+                              { id: "x", label: "X", icon: <svg viewBox="0 0 24 24" fill="currentColor" className="w-4 h-4" aria-hidden="true"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231 5.45-6.231Zm-1.161 17.52h1.833L7.084 4.126H5.117L17.083 19.77Z" /></svg> },
+                              { id: "ig", label: "Instagram", icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="w-4 h-4" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5" /><circle cx="12" cy="12" r="4" /><circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none" /></svg> },
+                              { id: "tt", label: "TikTok", icon: <svg viewBox="0 0 24 24" fill="currentColor" className="w-4 h-4" aria-hidden="true"><path d="M16.6 5.82s.51.5 0 0A4.28 4.28 0 0 1 15.54 3h-3.09v12.4a2.59 2.59 0 0 1-2.59 2.5c-1.42 0-2.6-1.16-2.6-2.6 0-1.72 1.66-3.01 3.37-2.48V9.66c-3.45-.46-6.47 2.22-6.47 5.64 0 3.33 2.76 5.7 5.69 5.7 3.14 0 5.69-2.55 5.69-5.7V9.01a7.35 7.35 0 0 0 4.3 1.38V7.3s-1.88.09-3.24-1.48Z" /></svg> },
+                              { id: "wa", label: "WhatsApp", icon: <svg viewBox="0 0 24 24" fill="currentColor" className="w-4 h-4" aria-hidden="true"><path d="M12.04 2a9.93 9.93 0 0 0-8.48 15.14L2 22l5-1.31a9.94 9.94 0 0 0 5.04 1.36h.01c5.48 0 9.95-4.47 9.95-9.95A9.95 9.95 0 0 0 12.04 2Zm5.79 14.12c-.24.68-1.41 1.3-1.95 1.38-.5.08-1.13.11-1.82-.11-.42-.13-.96-.31-1.65-.61-2.9-1.25-4.79-4.18-4.94-4.38-.14-.2-1.18-1.57-1.18-2.99 0-1.42.74-2.12 1-2.41.26-.29.58-.36.77-.36h.55c.18 0 .42-.07.65.5.24.58.82 2 .89 2.15.07.14.12.31.02.51-.1.2-.15.32-.29.49-.14.17-.3.38-.43.51-.14.14-.29.3-.12.59.17.29.74 1.22 1.6 1.98 1.1.98 2.02 1.29 2.31 1.43.29.14.46.12.63-.07.17-.2.72-.84.91-1.13.19-.29.39-.24.65-.14.27.1 1.68.79 1.97.94.29.14.48.21.55.34.07.12.07.72-.17 1.4Z" /></svg> },
+                              { id: "more", label: "More share options", icon: <Share2 className="w-4 h-4" /> },
+                            ].map((plat) => (
+                              <button
+                                key={plat.id}
+                                type="button"
+                                disabled
+                                aria-disabled="true"
+                                aria-label={`${plat.label} (Locked)`}
+                                title={shareLockedTitle}
+                                className="relative h-10 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] text-[var(--bento-subtle)] opacity-45 cursor-not-allowed inline-flex items-center justify-center"
+                              >
+                                {plat.icon}
+                                <Lock className="w-2.5 h-2.5 absolute bottom-1 right-1 text-amber-400" />
+                              </button>
+                            ))}
+                          </div>
+                        ) : (
                         <div className="grid grid-cols-6 gap-1.5 sm:gap-2">
                           <a
                             href={fbHref}
@@ -2796,6 +3677,7 @@ export function ReleaseCampaignKitPanel({
                             <Share2 className="w-4 h-4" />
                           </button>
                         </div>
+                        )}
                       </div>
                     );
                   })()}
@@ -2803,23 +3685,37 @@ export function ReleaseCampaignKitPanel({
               );
             })()}
 
+            {(() => {
+              const isSeqLockedFooter = previewItem.sequenceState === "locked";
+              const isPrepLockedFooter =
+                previewItem.sequenceState === "unlocked" && Boolean(previewItem.dailyPaceLocked);
+              const isExportLockedFooter = isSeqLockedFooter || isPrepLockedFooter;
+              const unlockShort = previewItem.nextPostEligibleDate
+                ? formatDropDate(previewItem.nextPostEligibleDate).replace(/,\s*\d{4}$/, "")
+                : "Tomorrow";
+              return (
             <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-2 pt-2 border-t border-[var(--bento-border)]">
               <div className="flex flex-wrap items-center gap-2">
                 {isMotionDeliverableItem(previewItem) ? (
                   previewItem.videoStatus === "rendered_mp4" ? (
                     <button
                       type="button"
-                      disabled={Boolean(downloadingKey) || previewItem.sequenceState === "locked"}
+                      disabled={Boolean(downloadingKey) || isExportLockedFooter}
+                      title={
+                        isPrepLockedFooter
+                          ? `Ready to prep only — MP4 download unlocks on ${unlockShort}`
+                          : undefined
+                      }
                       onClick={() => void handleDownloadExport(previewItem, "mp4")}
                       className="inline-flex items-center gap-1.5 rounded-xl bg-theme-accent px-3.5 py-2 text-xs font-bold text-white cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
                     >
-                      <Film className="w-3.5 h-3.5" />
-                      <span>Download MP4</span>
+                      {isExportLockedFooter ? <Lock className="w-3.5 h-3.5" /> : <Film className="w-3.5 h-3.5" />}
+                      <span>{isPrepLockedFooter ? `MP4 Locked (${unlockShort})` : "Download MP4"}</span>
                     </button>
                   ) : (
                     <button
                       type="button"
-                      disabled={renderingMotion || previewItem.sequenceState === "locked"}
+                      disabled={renderingMotion || isSeqLockedFooter}
                       onClick={() => void handleRenderMotionMp4(previewItem)}
                       className="inline-flex items-center gap-1.5 rounded-xl bg-theme-accent px-3.5 py-2 text-xs font-bold text-white cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
                     >
@@ -2834,27 +3730,29 @@ export function ReleaseCampaignKitPanel({
                 ) : (
                   <button
                     type="button"
-                    disabled={Boolean(downloadingKey) || previewItem.sequenceState === "locked"}
+                    disabled={Boolean(downloadingKey) || isExportLockedFooter}
+                    title={
+                      isPrepLockedFooter
+                        ? `Ready to prep only — clean artwork download unlocks on ${unlockShort}`
+                        : undefined
+                    }
                     onClick={() => {
-                      const previewVariants = Array.isArray(previewItem.platformVariants)
-                        ? previewItem.platformVariants
-                        : [];
-                      void handleDownloadExport(
+                      const activeVar = resolveActiveVariant(
                         previewItem,
-                        "png",
-                        selectedVariantByKey[previewItem.key] || previewVariants[0]?.id
+                        selectedVariantByKey[previewItem.key]
                       );
+                      void handleDownloadExport(previewItem, "png", activeVar?.id);
                     }}
                     className="inline-flex items-center gap-1.5 rounded-xl bg-theme-accent px-3.5 py-2 text-xs font-bold text-white cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
                   >
-                    <Download className="w-3.5 h-3.5" />
+                    {isExportLockedFooter ? <Lock className="w-3.5 h-3.5" /> : <Download className="w-3.5 h-3.5" />}
                     <span>
                       {(() => {
-                        const previewVariants = Array.isArray(previewItem.platformVariants)
-                          ? previewItem.platformVariants
-                          : [];
-                        const vId = selectedVariantByKey[previewItem.key] || previewVariants[0]?.id;
-                        const activeVar = previewVariants.find((v) => v.id === vId);
+                        if (isPrepLockedFooter) return `PNG Locked (${unlockShort})`;
+                        const activeVar = resolveActiveVariant(
+                          previewItem,
+                          selectedVariantByKey[previewItem.key]
+                        );
                         return activeVar ? `Download ${activeVar.aspectRatio} PNG` : "Download PNG";
                       })()}
                     </span>
@@ -2862,7 +3760,7 @@ export function ReleaseCampaignKitPanel({
                 )}
                 <button
                   type="button"
-                  disabled={Boolean(downloadingKey) || previewItem.sequenceState === "locked"}
+                  disabled={Boolean(downloadingKey) || isSeqLockedFooter}
                   onClick={() => void handleDownloadExport(previewItem, "pdf")}
                   className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-3 py-2 text-xs font-bold text-[var(--bento-text)] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
                 >
@@ -2878,6 +3776,8 @@ export function ReleaseCampaignKitPanel({
                 Close
               </button>
             </div>
+              );
+            })()}
           </div>
         </div>
       )}
@@ -2938,6 +3838,155 @@ export function ReleaseCampaignKitPanel({
                   type="button"
                   onClick={dismissUnlockOverlay}
                   className="w-full sm:w-auto inline-flex items-center justify-center rounded-xl border border-white/[0.16] bg-white/[0.04] hover:bg-white/[0.08] px-4 py-3 text-xs font-bold text-zinc-200 transition-colors cursor-pointer"
+                >
+                  <span>Dismiss</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Sharp, Persistent "Marked as Posted" Celebration Modal — Manual Dismiss Only (No Auto-Dismiss) */}
+      {postedCelebration && (
+        <div
+          className="fixed inset-0 z-[130] bg-black/82 backdrop-blur-md flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="marked-posted-modal-title"
+        >
+          <div className="relative w-full max-w-md rounded-xl border border-white/15 bg-[#09090B] shadow-[0_32px_90px_-16px_rgba(0,0,0,0.94)] overflow-hidden kh-toast-pop">
+            {/* Sharp dual-tone laser bar */}
+            <div className="h-1.5 w-full bg-gradient-to-r from-emerald-400 via-[#FF1E1E] to-emerald-400" />
+
+            <button
+              type="button"
+              onClick={() => setPostedCelebration(null)}
+              aria-label="Dismiss posted confirmation"
+              className="absolute top-3.5 right-3.5 rounded-lg p-1.5 text-zinc-400 hover:text-white hover:bg-white/[0.08] transition-colors cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="p-6 sm:p-7 space-y-5">
+              <div className="flex items-start gap-4 pr-6">
+                <div className="grid size-12 shrink-0 place-items-center rounded-lg border border-emerald-500/50 bg-emerald-500/15 text-emerald-400 shadow-[0_0_24px_-6px_rgba(16,185,129,0.6)]">
+                  <CheckCircle2 className="w-6 h-6" />
+                </div>
+                <div className="space-y-1 min-w-0">
+                  <p className="font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-emerald-400 tabular-nums">
+                    {postedCelebration.completedAll
+                      ? `Campaign Complete · ${postedCelebration.totalSteps}/${postedCelebration.totalSteps}`
+                      : `Step ${postedCelebration.postedStepIndex} of ${postedCelebration.totalSteps} · Locked In`}
+                  </p>
+                  <h2
+                    id="marked-posted-modal-title"
+                    className="font-['Space_Grotesk'] text-xl sm:text-2xl font-extrabold tracking-tight text-white leading-tight"
+                  >
+                    {postedCelebration.completedAll ? "All Steps Posted" : "Marked as Posted"}
+                  </h2>
+                  <p className="text-xs text-zinc-300 truncate">
+                    {postedCelebration.postedTitle}
+                  </p>
+                </div>
+              </div>
+
+              {/* Crisp Progress Meter */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-wider tabular-nums">
+                  <span className="text-zinc-400">Rollout Progress</span>
+                  <span className="text-[#F4EFE6] font-bold">
+                    {postedCelebration.postedCount} / {postedCelebration.totalSteps} (
+                    {postedCelebration.totalSteps > 0
+                      ? Math.round((postedCelebration.postedCount / postedCelebration.totalSteps) * 100)
+                      : 100}
+                    %)
+                  </span>
+                </div>
+                <div className="h-1.5 w-full rounded-sm bg-white/10 overflow-hidden">
+                  <div
+                    className="h-full bg-gradient-to-r from-emerald-500 to-emerald-300 transition-all duration-500"
+                    style={{
+                      width: `${
+                        postedCelebration.totalSteps > 0
+                          ? Math.round((postedCelebration.postedCount / postedCelebration.totalSteps) * 100)
+                          : 100
+                      }%`,
+                    }}
+                  />
+                </div>
+              </div>
+
+              {/* Next Unlocked Step Callout */}
+              {!postedCelebration.completedAll && postedCelebration.nextKey ? (
+                <div className="rounded-lg border border-amber-500/35 bg-amber-500/[0.08] p-3.5 space-y-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-amber-300">
+                    <span className="inline-flex items-center gap-1.5">
+                      <Clock className="w-3 h-3" />
+                      <span>
+                        Daily Pace: {postedCelebration.postedTodayCount}/{postedCelebration.dailyLimit} Done
+                      </span>
+                    </span>
+                    {postedCelebration.dailyCapReached && postedCelebration.nextPostEligibleDate && (
+                      <span className="text-emerald-300">
+                        Opens {formatDropDate(postedCelebration.nextPostEligibleDate).replace(/,\s*\d{4}$/, "")}
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-sm font-bold text-white leading-snug">
+                    {postedCelebration.nextTitle || "Next campaign deliverable"}
+                  </p>
+                  <p className="text-[11px] text-zinc-300 leading-relaxed">
+                    {postedCelebration.dailyCapReached && postedCelebration.nextPostEligibleDate
+                      ? `Preview & prep tomorrow's post now. Marking it posted unlocks automatically on ${formatDropDate(postedCelebration.nextPostEligibleDate)} to keep your campaign on schedule.`
+                      : "This step is now ready for you to execute."}
+                  </p>
+                </div>
+              ) : (
+                <div className="rounded-lg border border-[#FF1E1E]/35 bg-[#FF1E1E]/[0.08] p-3.5 space-y-1">
+                  <p className="font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-[#FF1E1E]">
+                    Sequence Finished
+                  </p>
+                  <p className="text-xs text-zinc-200 leading-relaxed">
+                    Every deliverable in this rollout kit is now marked posted and archived in Posted History.
+                  </p>
+                </div>
+              )}
+
+              {/* Actions — Manual Dismiss Only */}
+              <div className="flex flex-col sm:flex-row items-center gap-2.5 pt-1">
+                {!postedCelebration.completedAll && postedCelebration.nextKey ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const nextKey = postedCelebration.nextKey;
+                      setPostedCelebration(null);
+                      const nextItem = deliverables.find((d) => d.key === nextKey);
+                      if (nextItem) {
+                        setStageFilter(findStageForDeliverable(nextItem));
+                        setShowPostedHistory(false);
+                        setLastUnlockedKey(null);
+                        setLastCompletedInModalKey(null);
+                        setPreviewItem(nextItem);
+                      }
+                    }}
+                    className="w-full sm:flex-1 inline-flex items-center justify-center gap-2 rounded-lg bg-[#FF1E1E] hover:bg-[#e01919] px-4 py-2.5 text-xs font-black uppercase tracking-wider text-white transition-colors cursor-pointer"
+                  >
+                    <span>{postedCelebration.dailyCapReached ? "Prep Tomorrow's Step" : "Open Next Step"}</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setPostedCelebration(null)}
+                    className="w-full sm:flex-1 inline-flex items-center justify-center gap-2 rounded-lg bg-[#FF1E1E] hover:bg-[#e01919] px-4 py-2.5 text-xs font-black uppercase tracking-wider text-white transition-colors cursor-pointer"
+                  >
+                    <span>Done</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setPostedCelebration(null)}
+                  className="w-full sm:w-auto inline-flex items-center justify-center rounded-lg border border-white/[0.16] bg-white/[0.04] hover:bg-white/[0.09] px-4 py-2.5 text-xs font-bold text-zinc-200 transition-colors cursor-pointer"
                 >
                   <span>Dismiss</span>
                 </button>

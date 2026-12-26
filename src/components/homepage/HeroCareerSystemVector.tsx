@@ -77,6 +77,7 @@ export const HeroCareerSystemVector: React.FC<{ className?: string }> = ({
           strokeWidth="1.5"
           strokeDasharray="4 5"
           opacity="0.7"
+          className="kh-vector-dash"
         />
 
         {/* ============================================================
@@ -84,32 +85,36 @@ export const HeroCareerSystemVector: React.FC<{ className?: string }> = ({
            ============================================================ */}
         <g aria-hidden="true">
           {/* Disc emerging from sleeve */}
-          <circle
-            cx="132"
-            cy="228"
-            r="64"
-            fill="#171717"
-            stroke="#333333"
-            strokeWidth="1.5"
-          />
-          <circle
-            cx="132"
-            cy="228"
-            r="48"
-            fill="none"
-            stroke="#252525"
-            strokeWidth="1.2"
-          />
-          <circle
-            cx="132"
-            cy="228"
-            r="34"
-            fill="none"
-            stroke="#252525"
-            strokeWidth="1.2"
-          />
-          <circle cx="132" cy="228" r="18" fill="#FF1E1E" />
-          <circle cx="132" cy="228" r="4" fill="#080808" />
+          <g className="kh-vector-spin-slow">
+            <circle
+              cx="132"
+              cy="228"
+              r="64"
+              fill="#171717"
+              stroke="#333333"
+              strokeWidth="1.5"
+            />
+            <circle
+              cx="132"
+              cy="228"
+              r="48"
+              fill="none"
+              stroke="#252525"
+              strokeWidth="1.2"
+              strokeDasharray="18 8"
+            />
+            <circle
+              cx="132"
+              cy="228"
+              r="34"
+              fill="none"
+              stroke="#323232"
+              strokeWidth="1.2"
+              strokeDasharray="12 10"
+            />
+            <circle cx="132" cy="228" r="18" fill="#FF1E1E" />
+            <circle cx="132" cy="228" r="4" fill="#080808" />
+          </g>
 
           {/* Geometric 1:1 Cover Jacket */}
           <rect
@@ -131,13 +136,13 @@ export const HeroCareerSystemVector: React.FC<{ className?: string }> = ({
 
           {/* WAV stem waveform strip */}
           <g fill="#F1EEE7" opacity="0.85">
-            <rect x="44" y="324" width="4" height="14" />
-            <rect x="52" y="318" width="4" height="26" />
-            <rect x="60" y="322" width="4" height="18" />
-            <rect x="68" y="312" width="4" height="34" fill="#FF1E1E" />
-            <rect x="76" y="320" width="4" height="20" />
-            <rect x="84" y="316" width="4" height="28" />
-            <rect x="92" y="324" width="4" height="14" />
+            <rect x="44" y="324" width="4" height="14" className="kh-vector-bar" style={{ animationDelay: "0s" }} />
+            <rect x="52" y="318" width="4" height="26" className="kh-vector-bar" style={{ animationDelay: "0.18s" }} />
+            <rect x="60" y="322" width="4" height="18" className="kh-vector-bar" style={{ animationDelay: "0.36s" }} />
+            <rect x="68" y="312" width="4" height="34" fill="#FF1E1E" className="kh-vector-bar" style={{ animationDelay: "0.12s" }} />
+            <rect x="76" y="320" width="4" height="20" className="kh-vector-bar" style={{ animationDelay: "0.45s" }} />
+            <rect x="84" y="316" width="4" height="28" className="kh-vector-bar" style={{ animationDelay: "0.28s" }} />
+            <rect x="92" y="324" width="4" height="14" className="kh-vector-bar" style={{ animationDelay: "0.52s" }} />
           </g>
         </g>
 
@@ -210,6 +215,15 @@ export const HeroCareerSystemVector: React.FC<{ className?: string }> = ({
             cy="214"
             r="76"
             fill="none"
+            stroke="#FF1E1E"
+            strokeWidth="1.2"
+            className="kh-vector-radar"
+          />
+          <circle
+            cx="524"
+            cy="214"
+            r="76"
+            fill="none"
             stroke="#252525"
             strokeWidth="1.5"
           />
@@ -221,6 +235,7 @@ export const HeroCareerSystemVector: React.FC<{ className?: string }> = ({
             stroke="#333333"
             strokeWidth="1.5"
             strokeDasharray="4 6"
+            className="kh-vector-spin-slow"
           />
           <circle
             cx="524"
@@ -237,19 +252,19 @@ export const HeroCareerSystemVector: React.FC<{ className?: string }> = ({
           <line x1="524" y1="214" x2="578" y2="266" stroke="#F1EEE7" strokeWidth="1" opacity="0.65" />
           <line x1="524" y1="214" x2="468" y2="262" stroke="#F1EEE7" strokeWidth="1" opacity="0.65" />
 
-          <circle cx="524" cy="214" r="6" fill="#FF1E1E" />
+          <circle cx="524" cy="214" r="6" fill="#FF1E1E" className="kh-vector-node-glow" />
           <circle cx="466" cy="158" r="5" fill="#F1EEE7" />
           <circle cx="582" cy="164" r="5" fill="#F1EEE7" />
-          <circle cx="578" cy="266" r="5" fill="#FF1E1E" />
+          <circle cx="578" cy="266" r="5" fill="#FF1E1E" className="kh-vector-node-glow" style={{ animationDelay: "0.7s" }} />
           <circle cx="468" cy="262" r="4" fill="#A1A1AA" />
 
           {/* Rising Career Momentum Bars */}
           <g transform="translate(454, 304)">
-            <rect x="0" y="24" width="16" height="14" fill="#252525" />
-            <rect x="24" y="18" width="16" height="20" fill="#333333" />
-            <rect x="48" y="12" width="16" height="26" fill="#52525A" />
-            <rect x="72" y="6" width="16" height="32" fill="#F1EEE7" />
-            <rect x="96" y="0" width="16" height="38" fill="#FF1E1E" />
+            <rect x="0" y="24" width="16" height="14" fill="#252525" className="kh-vector-bar" style={{ animationDelay: "0s" }} />
+            <rect x="24" y="18" width="16" height="20" fill="#333333" className="kh-vector-bar" style={{ animationDelay: "0.2s" }} />
+            <rect x="48" y="12" width="16" height="26" fill="#52525A" className="kh-vector-bar" style={{ animationDelay: "0.4s" }} />
+            <rect x="72" y="6" width="16" height="32" fill="#F1EEE7" className="kh-vector-bar" style={{ animationDelay: "0.6s" }} />
+            <rect x="96" y="0" width="16" height="38" fill="#FF1E1E" className="kh-vector-bar" style={{ animationDelay: "0.8s" }} />
           </g>
         </g>
 
@@ -258,6 +273,7 @@ export const HeroCareerSystemVector: React.FC<{ className?: string }> = ({
            ============================================================ */}
         <line x1="52" y1="406" x2="588" y2="406" stroke="#252525" strokeWidth="2" />
         <line x1="52" y1="406" x2="466" y2="406" stroke="#F1EEE7" strokeWidth="1.5" opacity="0.45" />
+        <circle cx="64" cy="406" r="4" fill="#FF1E1E" className="kh-vector-travel" />
 
         {[
           { x: 64, label: "RELEASE", active: true },

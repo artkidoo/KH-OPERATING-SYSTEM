@@ -48,7 +48,8 @@ export const ArtistGrowthSystemVector: React.FC<{ className?: string }> = ({
             stroke="#F1EEE7"
             strokeWidth="1.5"
             strokeDasharray="4 5"
-            opacity="0.45"
+            opacity="0.55"
+            className="kh-vector-dash"
           />
 
           {/* Directional flow chevrons between stage centers */}
@@ -62,6 +63,8 @@ export const ArtistGrowthSystemVector: React.FC<{ className?: string }> = ({
                 strokeWidth="2"
                 strokeLinecap="round"
                 strokeLinejoin="round"
+                className="kh-vector-chevron"
+                style={{ animationDelay: `${i * 0.28}s` }}
               />
             </g>
           ))}
@@ -70,10 +73,12 @@ export const ArtistGrowthSystemVector: React.FC<{ className?: string }> = ({
               STAGE 01: RELEASE — Sleeve, Vinyl Master & Timeline Bars
              ========================================================== */}
           <g transform="translate(112, 128)" aria-hidden="true">
-            <circle cx="24" cy="-8" r="44" fill="#121212" stroke="#333333" strokeWidth="1.5" />
-            <circle cx="24" cy="-8" r="31" fill="none" stroke="#242424" strokeWidth="1.2" />
-            <circle cx="24" cy="-8" r="12" fill="#FF1E1E" />
-            <circle cx="24" cy="-8" r="3" fill="#080808" />
+            <g className="kh-vector-spin-slow">
+              <circle cx="24" cy="-8" r="44" fill="#121212" stroke="#333333" strokeWidth="1.5" />
+              <circle cx="24" cy="-8" r="31" fill="none" stroke="#2A2A2A" strokeWidth="1.2" strokeDasharray="14 7" />
+              <circle cx="24" cy="-8" r="12" fill="#FF1E1E" />
+              <circle cx="24" cy="-8" r="3" fill="#080808" />
+            </g>
 
             <rect
               x="-58"
@@ -150,13 +155,13 @@ export const ArtistGrowthSystemVector: React.FC<{ className?: string }> = ({
               strokeWidth="1.5"
             />
             {/* Waveform / Hook cadence bars */}
-            <rect x="-50" y="-10" width="8" height="32" fill="#2E2E2E" />
-            <rect x="-34" y="-26" width="8" height="48" fill="#52525A" />
-            <rect x="-18" y="-36" width="8" height="58" fill="#FF1E1E" />
-            <rect x="-2" y="-20" width="8" height="42" fill="#F1EEE7" />
-            <rect x="14" y="-30" width="8" height="52" fill="#F1EEE7" />
-            <rect x="30" y="-14" width="8" height="36" fill="#52525A" />
-            <rect x="46" y="-22" width="8" height="44" fill="#FF1E1E" />
+            <rect x="-50" y="-10" width="8" height="32" fill="#2E2E2E" className="kh-vector-bar" style={{ animationDelay: "0s" }} />
+            <rect x="-34" y="-26" width="8" height="48" fill="#52525A" className="kh-vector-bar" style={{ animationDelay: "0.18s" }} />
+            <rect x="-18" y="-36" width="8" height="58" fill="#FF1E1E" className="kh-vector-bar" style={{ animationDelay: "0.34s" }} />
+            <rect x="-2" y="-20" width="8" height="42" fill="#F1EEE7" className="kh-vector-bar" style={{ animationDelay: "0.12s" }} />
+            <rect x="14" y="-30" width="8" height="52" fill="#F1EEE7" className="kh-vector-bar" style={{ animationDelay: "0.42s" }} />
+            <rect x="30" y="-14" width="8" height="36" fill="#52525A" className="kh-vector-bar" style={{ animationDelay: "0.28s" }} />
+            <rect x="46" y="-22" width="8" height="44" fill="#FF1E1E" className="kh-vector-bar" style={{ animationDelay: "0.5s" }} />
             {/* Timeline anchor line */}
             <line x1="-54" y1="28" x2="54" y2="28" stroke="#F1EEE7" strokeWidth="1.5" opacity="0.6" />
           </g>
@@ -165,8 +170,9 @@ export const ArtistGrowthSystemVector: React.FC<{ className?: string }> = ({
               STAGE 04: DISCOVER — Curator Radar & Showcase Links
              ========================================================== */}
           <g transform="translate(784, 122)" aria-hidden="true">
+            <circle cx="0" cy="0" r="56" fill="none" stroke="#FF1E1E" strokeWidth="1.2" className="kh-vector-radar" />
             <circle cx="0" cy="0" r="56" fill="none" stroke="#262626" strokeWidth="1.5" />
-            <circle cx="0" cy="0" r="36" fill="none" stroke="#3B3B3B" strokeWidth="1.4" strokeDasharray="4 5" />
+            <circle cx="0" cy="0" r="36" fill="none" stroke="#3B3B3B" strokeWidth="1.4" strokeDasharray="4 5" className="kh-vector-spin-slow" />
             <circle cx="0" cy="0" r="16" fill="#141414" stroke="#FF1E1E" strokeWidth="2" />
 
             <line x1="0" y1="0" x2="-42" y2="-36" stroke="#F1EEE7" strokeWidth="1.2" opacity="0.65" />
@@ -174,10 +180,10 @@ export const ArtistGrowthSystemVector: React.FC<{ className?: string }> = ({
             <line x1="0" y1="0" x2="40" y2="38" stroke="#F1EEE7" strokeWidth="1.2" opacity="0.65" />
             <line x1="0" y1="0" x2="-40" y2="34" stroke="#F1EEE7" strokeWidth="1.2" opacity="0.65" />
 
-            <circle cx="0" cy="0" r="5" fill="#FF1E1E" />
+            <circle cx="0" cy="0" r="5" fill="#FF1E1E" className="kh-vector-node-glow" />
             <circle cx="-42" cy="-36" r="5" fill="#F1EEE7" />
             <circle cx="44" cy="-30" r="5" fill="#F1EEE7" />
-            <circle cx="40" cy="38" r="5" fill="#FF1E1E" />
+            <circle cx="40" cy="38" r="5" fill="#FF1E1E" className="kh-vector-node-glow" style={{ animationDelay: "0.7s" }} />
             <circle cx="-40" cy="34" r="4" fill="#A1A1AA" />
           </g>
 
@@ -205,6 +211,7 @@ export const ArtistGrowthSystemVector: React.FC<{ className?: string }> = ({
              ========================================================== */}
           <line x1="92" y1="264" x2="1028" y2="264" stroke="#262626" strokeWidth="2" />
           <line x1="92" y1="264" x2="1028" y2="264" stroke="#F1EEE7" strokeWidth="1.2" opacity="0.3" />
+          <circle cx="112" cy="264" r="4.5" fill="#FF1E1E" className="kh-vector-travel-wide" />
 
           {[
             { x: 112, code: "01 RELEASE", sub: "Masters & Metadata", accent: true },

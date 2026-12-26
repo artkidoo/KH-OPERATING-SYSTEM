@@ -4,19 +4,23 @@ import {
   ChevronDown,
   ChevronUp,
   Clock,
+  Compass,
   Edit3,
   ExternalLink,
   EyeOff,
   Globe,
   History,
+  Layers,
   Loader2,
   Lock,
   Music2,
   Palette,
+  RefreshCw,
   Save,
   Send,
   ShieldCheck,
   Sparkles,
+  Users,
   X,
 } from "lucide-react";
 import { api } from "../../services/api";
@@ -50,6 +54,7 @@ const IDENTITY_STATUS_LABEL: Record<CreativeIdentityStatus, string> = {
 const REVISION_EVENT_LABELS: Record<string, string> = {
   created: "Created Draft",
   updated_draft: "Updated Draft",
+  brief_submitted: "Artist Submitted 3D Brand Brief",
   submitted_internal_review: "Submitted for Internal Review",
   published: "Published to Artist",
   revision_requested: "Artist Requested Revisions",
@@ -142,6 +147,21 @@ export const AdminArtistDnaPanel: React.FC<AdminArtistDnaPanelProps> = ({
   const [publicEnabled, setPublicEnabled] = useState(false);
   const [publicSlug, setPublicSlug] = useState("");
 
+  // 3D Personal Brand editable fields (Admin view/refinement — preserved non-destructively)
+  const [pbArchetype, setPbArchetype] = useState("");
+  const [pbTagline, setPbTagline] = useState("");
+  const [pbCoreValues, setPbCoreValues] = useState("");
+  const [pbBrandMyth, setPbBrandMyth] = useState("");
+  const [pbManifesto, setPbManifesto] = useState("");
+  const [pbLivePromise, setPbLivePromise] = useState("");
+  const [pbBrandVoice, setPbBrandVoice] = useState("");
+  const [pbSonicAesthetic, setPbSonicAesthetic] = useState("");
+  const [pbMissionStatement, setPbMissionStatement] = useState("");
+  const [pbListenerCommunity, setPbListenerCommunity] = useState("");
+  const [pbBrandPromise, setPbBrandPromise] = useState("");
+  const [pbPartnerCollabs, setPbPartnerCollabs] = useState("");
+  const [showBrandEditFields, setShowBrandEditFields] = useState(false);
+
   // Admin Creative Identity Studio state
   const [ciReferences, setCiReferences] = useState("");
   const [ciFocusPrompt, setCiFocusPrompt] = useState("");
@@ -212,6 +232,22 @@ export const AdminArtistDnaPanel: React.FC<AdminArtistDnaPanelProps> = ({
       setYoutube(sl.youtube || "");
       setPublicEnabled(Boolean(s.publicEnabled));
       setPublicSlug(s.publicSlug || "");
+
+      const pbs = (s.personalBrandSystem && typeof s.personalBrandSystem === "object"
+        ? s.personalBrandSystem
+        : {}) as Record<string, any>;
+      setPbArchetype(pbs.humanBeing?.archetype || "");
+      setPbTagline(pbs.humanBeing?.tagline || s.tagline || "");
+      setPbCoreValues(pbs.humanBeing?.coreValues || "");
+      setPbBrandMyth(pbs.humanBeing?.brandMyth || "");
+      setPbManifesto(pbs.artist?.manifesto || "");
+      setPbLivePromise(pbs.artist?.livePromise || "");
+      setPbBrandVoice(pbs.artist?.brandVoice || s.voiceAndLanguage || "");
+      setPbSonicAesthetic(pbs.artist?.sonicAesthetic || s.soundDescription || "");
+      setPbMissionStatement(pbs.citizen?.missionStatement || "");
+      setPbListenerCommunity(pbs.citizen?.listenerCommunity || "");
+      setPbBrandPromise(pbs.citizen?.brandPromise || "");
+      setPbPartnerCollabs(pbs.citizen?.partnerCollabs || "");
     },
     [workspaceName]
   );
@@ -265,6 +301,31 @@ export const AdminArtistDnaPanel: React.FC<AdminArtistDnaPanelProps> = ({
       ? s.creativeIdentityRevisionHistory
       : [];
 
+    const pbs = (s.personalBrandSystem && typeof s.personalBrandSystem === "object"
+      ? s.personalBrandSystem
+      : {}) as Record<string, any>;
+    const seedColors = (s.preferredColours && typeof s.preferredColours === "object"
+      ? s.preferredColours
+      : {}) as Record<string, string>;
+    const seedType = (s.typographyPreferences && typeof s.typographyPreferences === "object"
+      ? s.typographyPreferences
+      : {}) as Record<string, string>;
+
+    const hasPersonalBrand = Boolean(
+      pbs.humanBeing?.archetype ||
+        pbs.humanBeing?.tagline ||
+        pbs.humanBeing?.coreValues ||
+        pbs.humanBeing?.brandMyth ||
+        pbs.artist?.manifesto ||
+        pbs.artist?.livePromise ||
+        pbs.artist?.brandVoice ||
+        pbs.artist?.sonicAesthetic ||
+        pbs.citizen?.missionStatement ||
+        pbs.citizen?.listenerCommunity ||
+        pbs.citizen?.brandPromise ||
+        pbs.citizen?.partnerCollabs
+    );
+
     return {
       s,
       activeLinks,
@@ -273,6 +334,13 @@ export const AdminArtistDnaPanel: React.FC<AdminArtistDnaPanelProps> = ({
       corrections,
       versionHistory,
       revisionHistory,
+      personalBrand: pbs,
+      seedColors,
+      seedType,
+      hasPersonalBrand,
+      brandBriefPendingReview: Boolean(s.brandBriefPendingReview),
+      brandBriefSubmittedAt: s.brandBriefSubmittedAt || "",
+      brandBriefNote: s.brandBriefNote || "",
     };
   }, [dna]);
 
@@ -318,6 +386,30 @@ export const AdminArtistDnaPanel: React.FC<AdminArtistDnaPanelProps> = ({
         },
         publicEnabled,
         publicSlug: publicSlug.trim(),
+        personalBrandSystem: {
+          ...(prev.personalBrandSystem || {}),
+          humanBeing: {
+            ...(prev.personalBrandSystem?.humanBeing || {}),
+            archetype: pbArchetype.trim(),
+            tagline: pbTagline.trim(),
+            coreValues: pbCoreValues.trim(),
+            brandMyth: pbBrandMyth.trim(),
+          },
+          artist: {
+            ...(prev.personalBrandSystem?.artist || {}),
+            manifesto: pbManifesto.trim(),
+            livePromise: pbLivePromise.trim(),
+            brandVoice: pbBrandVoice.trim(),
+            sonicAesthetic: pbSonicAesthetic.trim(),
+          },
+          citizen: {
+            ...(prev.personalBrandSystem?.citizen || {}),
+            missionStatement: pbMissionStatement.trim(),
+            listenerCommunity: pbListenerCommunity.trim(),
+            brandPromise: pbBrandPromise.trim(),
+            partnerCollabs: pbPartnerCollabs.trim(),
+          },
+        },
       };
 
       const res = await api.admin.updateWorkspaceArtistDna(workspaceId, payload);
@@ -455,6 +547,89 @@ export const AdminArtistDnaPanel: React.FC<AdminArtistDnaPanelProps> = ({
     }
   };
 
+  const handleLoadArtistSeedIntoDraft = () => {
+    if (!canEdit) return;
+    const pc = summary.seedColors || {};
+    const tp = summary.seedType || {};
+    const pbs = summary.personalBrand || {};
+    const artistTitle = summary.s.stageName || summary.s.artistName || workspaceName || "Artist";
+    const seedPalette = {
+      primary: pc.primary || draftDirection?.colorPalette?.primary || "#171717",
+      secondary: pc.secondary || draftDirection?.colorPalette?.secondary || "#262626",
+      accent: pc.accent || draftDirection?.colorPalette?.accent || "#FF1E1E",
+      canvas: pc.canvas || draftDirection?.colorPalette?.canvas || "#F1EEE7",
+      ink: pc.ink || draftDirection?.colorPalette?.ink || "#080808",
+    };
+    const nextHeading = tp.heading || draftDirection?.typographyDirection?.headingFont || "Space Grotesk";
+    const nextBody = tp.body || draftDirection?.typographyDirection?.bodyFont || "Plus Jakarta Sans";
+    const nextMood =
+      pbs.humanBeing?.archetype ||
+      pbs.artist?.sonicAesthetic ||
+      draftDirection?.visualMood ||
+      `${summary.s.primaryGenre || summary.s.genre || "Contemporary"} Editorial Identity`;
+    const nextSummary =
+      draftDirection?.directionSummary ||
+      [pbs.artist?.manifesto, pbs.artist?.livePromise, pbs.citizen?.missionStatement]
+        .filter(Boolean)
+        .join(" ")
+        .slice(0, 320) ||
+      `${artistTitle} visual identity grounded in Artist DNA and 3D Brand Pillars.`;
+
+    setDraftDirection((prev) => ({
+      id: prev?.id || `vi-seed-${Date.now()}`,
+      status: "proposed",
+      versionNumber: prev?.versionNumber || (summary.s.visualIdentity?.versionNumber || 0) + 1,
+      directionName:
+        prev?.directionName ||
+        (pbs.humanBeing?.archetype ? `${artistTitle} · ${pbs.humanBeing.archetype}` : `${artistTitle} Visual Direction`),
+      directionSummary: nextSummary,
+      visualMood: nextMood,
+      themeMode: prev?.themeMode || "dark",
+      colorPalette: seedPalette,
+      typographyDirection: {
+        headingFont: nextHeading,
+        bodyFont: nextBody,
+        mood: prev?.typographyDirection?.mood || nextMood,
+        treatmentNotes:
+          tp.notes ||
+          prev?.typographyDirection?.treatmentNotes ||
+          "Clean architectural display hierarchy balanced with readable editorial body typography.",
+      },
+      imageryRules:
+        prev?.imageryRules && prev.imageryRules.length > 0
+          ? prev.imageryRules
+          : [
+              pbs.artist?.sonicAesthetic || "Match artwork atmosphere to the artist's core sound and stage identity.",
+              "Maintain strong subject contrast and generous editorial breathing room.",
+            ],
+      compositionRules:
+        prev?.compositionRules && prev.compositionRules.length > 0
+          ? prev.compositionRules
+          : ["Keep title and artist lockups legible at thumbnail sizes."],
+      avoidRules:
+        prev?.avoidRules && prev.avoidRules.length > 0
+          ? prev.avoidRules
+          : ["Avoid generic stock collages or clashing uncalibrated neon colors."],
+      photographyTreatment: prev?.photographyTreatment || "Natural key light with cohesive palette toning.",
+      graphicElements: prev?.graphicElements || ["Crisp hairline borders", "Structured registration metadata"],
+      preferredVisualFamilies: prev?.preferredVisualFamilies || ["Editorial Portrait", "Minimalist Graphic Cover"],
+      genreCulturalInfluences: prev?.genreCulturalInfluences || [
+        summary.s.primaryGenre || summary.s.genre || "Independent Music",
+      ],
+      consistencyRules: prev?.consistencyRules || [
+        "Carry the 60-30-10 color balance across cover art, EPK, and motion kits.",
+      ],
+      referenceArtworkUrls: prev?.referenceArtworkUrls || [],
+      groundedSignalsUsed: [
+        "Artist 3D Brand Pillars (Human · Artist · Citizen)",
+        "Artist DNA Seed Palette & Typography",
+      ],
+      generatedAt: prev?.generatedAt || new Date().toISOString(),
+    }));
+    setStatusMsg("Synced Artist Seed Palette, Typography & 3D Brand cues into the Creative Identity draft. Save or Publish when ready.");
+    onNotify?.("Loaded Artist Seed & 3D Brand into draft.", "success");
+  };
+
   if (!dna && !editing) {
     return (
       <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)]/30 p-4 space-y-2.5 text-xs">
@@ -556,6 +731,46 @@ export const AdminArtistDnaPanel: React.FC<AdminArtistDnaPanelProps> = ({
       {error && (
         <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-[11px] text-rose-400 font-medium">
           {error}
+        </div>
+      )}
+
+      {/* Pending Artist 3D Brand Brief Submitted for Admin Studio Approval */}
+      {summary.brandBriefPendingReview && (
+        <div className="rounded-xl border border-amber-500/45 bg-amber-500/10 p-3.5 flex flex-wrap items-center justify-between gap-3">
+          <div className="space-y-1 min-w-0">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-amber-300 flex items-center gap-1.5">
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>Artist Submitted 3D Brand &amp; Visual Brief for Studio Review</span>
+            </div>
+            <p className="text-[11px] text-white/85">
+              {summary.brandBriefNote
+                ? `"${summary.brandBriefNote}"`
+                : "Artist updated their Human Being · Artist · Citizen pillars and requested Studio Creative Identity crafting."}
+              {summary.brandBriefSubmittedAt
+                ? ` · Submitted ${formatShortDate(summary.brandBriefSubmittedAt)}`
+                : ""}
+            </p>
+          </div>
+          {canEdit && (
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                disabled={ciBusy}
+                onClick={handleLoadArtistSeedIntoDraft}
+                className="rounded-lg border border-amber-400/40 bg-black/30 px-2.5 py-1.5 text-[11px] font-semibold text-amber-200 hover:bg-black/50 cursor-pointer"
+              >
+                Load Brief to Draft
+              </button>
+              <button
+                type="button"
+                disabled={ciBusy}
+                onClick={() => void handleGenerateProposal()}
+                className="rounded-lg bg-theme-accent px-3 py-1.5 text-[11px] font-bold text-white cursor-pointer disabled:opacity-50"
+              >
+                {ciBusy ? "Drafting…" : "Generate Studio Proposal"}
+              </button>
+            </div>
+          )}
         </div>
       )}
 
@@ -702,6 +917,37 @@ export const AdminArtistDnaPanel: React.FC<AdminArtistDnaPanelProps> = ({
             <input type="text" value={youtube} onChange={(e) => setYoutube(e.target.value)} placeholder="YouTube URL" className="px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] text-xs text-[var(--bento-text)]" />
           </div>
 
+          <div className="border-t border-[var(--bento-border)] pt-2.5">
+            <button
+              type="button"
+              onClick={() => setShowBrandEditFields((v) => !v)}
+              className="flex w-full items-center justify-between text-left text-[11px] font-semibold text-[var(--bento-text)] hover:text-[var(--accent-pill-text)] cursor-pointer"
+            >
+              <span>3D Brand Pillars (Human Being · Artist · Citizen)</span>
+              {showBrandEditFields ? (
+                <ChevronUp className="w-3.5 h-3.5 text-[var(--bento-muted)]" />
+              ) : (
+                <ChevronDown className="w-3.5 h-3.5 text-[var(--bento-muted)]" />
+              )}
+            </button>
+            {showBrandEditFields && (
+              <div className="mt-2.5 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <input type="text" value={pbArchetype} onChange={(e) => setPbArchetype(e.target.value)} placeholder="Archetype (e.g. The Storyteller)" className="px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] text-xs text-[var(--bento-text)]" />
+                <input type="text" value={pbTagline} onChange={(e) => setPbTagline(e.target.value)} placeholder="Signature Tagline" className="px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] text-xs text-[var(--bento-text)]" />
+                <textarea rows={2} value={pbCoreValues} onChange={(e) => setPbCoreValues(e.target.value)} placeholder="Human Being: Core Values & Beliefs" className="px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] text-xs text-[var(--bento-text)]" />
+                <textarea rows={2} value={pbBrandMyth} onChange={(e) => setPbBrandMyth(e.target.value)} placeholder="Human Being: Personal Myth / Origin Story" className="px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] text-xs text-[var(--bento-text)]" />
+                <textarea rows={2} value={pbManifesto} onChange={(e) => setPbManifesto(e.target.value)} placeholder="Artist: Art Manifesto" className="px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] text-xs text-[var(--bento-text)]" />
+                <textarea rows={2} value={pbLivePromise} onChange={(e) => setPbLivePromise(e.target.value)} placeholder="Artist: Live & Release Promise" className="px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] text-xs text-[var(--bento-text)]" />
+                <input type="text" value={pbBrandVoice} onChange={(e) => setPbBrandVoice(e.target.value)} placeholder="Artist: Brand Voice & Language" className="px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] text-xs text-[var(--bento-text)]" />
+                <input type="text" value={pbSonicAesthetic} onChange={(e) => setPbSonicAesthetic(e.target.value)} placeholder="Artist: Sonic & Stage Aesthetic" className="px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] text-xs text-[var(--bento-text)]" />
+                <textarea rows={2} value={pbMissionStatement} onChange={(e) => setPbMissionStatement(e.target.value)} placeholder="Citizen: Mission & Cultural Purpose" className="px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] text-xs text-[var(--bento-text)]" />
+                <textarea rows={2} value={pbListenerCommunity} onChange={(e) => setPbListenerCommunity(e.target.value)} placeholder="Citizen: Core Listener Community" className="px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] text-xs text-[var(--bento-text)]" />
+                <input type="text" value={pbBrandPromise} onChange={(e) => setPbBrandPromise(e.target.value)} placeholder="Citizen: Brand Promise to Fans" className="px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] text-xs text-[var(--bento-text)]" />
+                <input type="text" value={pbPartnerCollabs} onChange={(e) => setPbPartnerCollabs(e.target.value)} placeholder="Citizen: Aligned Partners & Collabs" className="px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] text-xs text-[var(--bento-text)]" />
+              </div>
+            )}
+          </div>
+
           <div className="flex justify-end gap-2 pt-2 border-t border-[var(--bento-border)]">
             <button
               type="button"
@@ -798,6 +1044,105 @@ export const AdminArtistDnaPanel: React.FC<AdminArtistDnaPanelProps> = ({
               <p className="text-[11px] text-[var(--bento-subtle)]">No streaming or social links saved yet.</p>
             )}
           </div>
+
+          {/* Artist-Authored 3D Personal Brand & Visual Seed (Synced from Visual Identity Page) */}
+          <div className={`rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)]/20 p-3.5 space-y-3 ${compact ? "" : "md:col-span-2"}`}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--bento-muted)] flex items-center gap-1.5">
+                <Layers className="w-3.5 h-3.5 text-[var(--accent-pill-text)]" />
+                Artist 3D Brand Identity &amp; Seed Aesthetics (Human · Artist · Citizen)
+              </p>
+              <div className="flex items-center gap-2 text-[10px] font-mono text-[var(--bento-subtle)]">
+                <span>
+                  Type: {summary.seedType.heading || "Space Grotesk"} / {summary.seedType.body || "Plus Jakarta Sans"}
+                </span>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 text-[11px]">
+              <div className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] p-2.5 space-y-1">
+                <div className="flex items-center gap-1 font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--accent-pill-text)]">
+                  <Compass className="w-3 h-3" /> 01 · Human Being
+                </div>
+                <div className="font-semibold text-[var(--bento-text)]">
+                  {summary.personalBrand.humanBeing?.archetype || "Archetype unset"}
+                </div>
+                {summary.personalBrand.humanBeing?.tagline && (
+                  <p className="text-[11px] italic text-[var(--bento-muted)]">
+                    “{summary.personalBrand.humanBeing.tagline}”
+                  </p>
+                )}
+                <p className="text-[10px] text-[var(--bento-subtle)] line-clamp-2">
+                  {summary.personalBrand.humanBeing?.coreValues ||
+                    summary.personalBrand.humanBeing?.brandMyth ||
+                    "No personal values or myth added yet."}
+                </p>
+              </div>
+
+              <div className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] p-2.5 space-y-1">
+                <div className="flex items-center gap-1 font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--accent-pill-text)]">
+                  <Music2 className="w-3 h-3" /> 02 · Artist
+                </div>
+                <div className="font-semibold text-[var(--bento-text)]">
+                  {summary.personalBrand.artist?.brandVoice || "Voice & Craft"}
+                </div>
+                <p className="text-[10px] text-[var(--bento-subtle)] line-clamp-3">
+                  {summary.personalBrand.artist?.manifesto ||
+                    summary.personalBrand.artist?.sonicAesthetic ||
+                    summary.personalBrand.artist?.livePromise ||
+                    "No art manifesto or sonic aesthetic saved yet."}
+                </p>
+              </div>
+
+              <div className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] p-2.5 space-y-1">
+                <div className="flex items-center gap-1 font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--accent-pill-text)]">
+                  <Users className="w-3 h-3" /> 03 · Citizen
+                </div>
+                <div className="font-semibold text-[var(--bento-text)] truncate">
+                  {summary.personalBrand.citizen?.listenerCommunity || "Listener Community"}
+                </div>
+                <p className="text-[10px] text-[var(--bento-subtle)] line-clamp-3">
+                  {summary.personalBrand.citizen?.missionStatement ||
+                    summary.personalBrand.citizen?.brandPromise ||
+                    "No cultural mission or fan promise saved yet."}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-[var(--bento-border)]/60">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[10px] font-mono uppercase tracking-wider text-[var(--bento-subtle)] mr-1">
+                  Artist Seed Palette:
+                </span>
+                {(["primary", "secondary", "accent", "canvas", "ink"] as const).map((k) => {
+                  const hex = summary.seedColors?.[k];
+                  if (!hex) return null;
+                  return (
+                    <span
+                      key={k}
+                      className="inline-flex items-center gap-1 rounded border border-[var(--bento-border)] bg-[var(--bento-bg)] px-1.5 py-0.5 text-[10px] font-mono text-[var(--bento-text)]"
+                    >
+                      <span
+                        className="w-2.5 h-2.5 rounded-xs border border-white/15"
+                        style={{ backgroundColor: hex }}
+                      />
+                      <span>{k}: {hex}</span>
+                    </span>
+                  );
+                })}
+              </div>
+              {canEdit && (
+                <button
+                  type="button"
+                  onClick={handleLoadArtistSeedIntoDraft}
+                  className="inline-flex items-center gap-1 rounded-md border border-[var(--bento-border)] bg-[var(--bento-card)] px-2.5 py-1 text-[10px] font-semibold text-[var(--bento-text)] hover:border-[var(--accent-border)] cursor-pointer"
+                >
+                  <RefreshCw className="w-3 h-3 text-[var(--accent-pill-text)]" />
+                  <span>Sync Seed &amp; Type to Draft</span>
+                </button>
+              )}
+            </div>
+          </div>
         </div>
       )}
 
@@ -827,17 +1172,79 @@ export const AdminArtistDnaPanel: React.FC<AdminArtistDnaPanelProps> = ({
               </button>
             )}
             {canEdit && (
-            <button
-              type="button"
-              disabled={ciBusy}
-              onClick={() => void handleGenerateProposal()}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-theme-accent px-3 py-1.5 text-[11px] font-bold text-white cursor-pointer disabled:opacity-50"
-            >
-              {ciBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
-              <span>Generate AI Proposal</span>
-            </button>
-          )}
+              <>
+                <button
+                  type="button"
+                  disabled={ciBusy}
+                  onClick={handleLoadArtistSeedIntoDraft}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--bento-text)] hover:border-[var(--accent-border)] cursor-pointer"
+                >
+                  <RefreshCw className="w-3 h-3" />
+                  <span>Sync Seed</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={ciBusy}
+                  onClick={() => void handleGenerateProposal()}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-theme-accent px-3 py-1.5 text-[11px] font-bold text-white cursor-pointer disabled:opacity-50"
+                >
+                  {ciBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
+                  <span>Generate AI Proposal</span>
+                </button>
+              </>
+            )}
           </div>
+        </div>
+
+        {/* 4-Stage Approval & Governance Pipeline Stepper */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[10px]">
+          {[
+            {
+              step: "01",
+              label: "Artist DNA & 3D Brief",
+              active: summary.ciStatus === "unassigned" || summary.brandBriefPendingReview,
+              done: summary.completeness >= 60 || summary.hasPersonalBrand || summary.ciStatus !== "unassigned",
+            },
+            {
+              step: "02",
+              label: "Studio Craft & Review",
+              active: summary.ciStatus === "draft_internal" || summary.ciStatus === "internal_review",
+              done:
+                summary.ciStatus === "pending_artist_approval" ||
+                summary.ciStatus === "approved" ||
+                summary.ciStatus === "changes_requested",
+            },
+            {
+              step: "03",
+              label: "Artist Sign-Off Gate",
+              active:
+                summary.ciStatus === "pending_artist_approval" ||
+                summary.ciStatus === "changes_requested",
+              done: summary.ciStatus === "approved",
+            },
+            {
+              step: "04",
+              label: "Active Synced Live",
+              active: summary.ciStatus === "approved",
+              done: Boolean(summary.s.visualIdentity?.status === "approved"),
+            },
+          ].map((stage) => (
+            <div
+              key={stage.step}
+              className={`rounded-lg border px-2.5 py-2 flex items-center justify-between gap-1.5 ${
+                stage.active
+                  ? "border-[var(--accent-color)]/60 bg-[var(--accent-light)] text-[var(--bento-text)] font-bold"
+                  : stage.done
+                  ? "border-emerald-500/30 bg-emerald-500/[0.06] text-emerald-300"
+                  : "border-[var(--bento-border)] bg-[var(--bento-bg)] text-[var(--bento-subtle)]"
+              }`}
+            >
+              <span className="truncate font-mono">
+                {stage.step}. {stage.label}
+              </span>
+              {stage.done && <Check className="w-3 h-3 shrink-0 text-emerald-400" />}
+            </div>
+          ))}
         </div>
 
         {/* Active vs Proposal Preservation Notice */}
@@ -1376,6 +1783,15 @@ export const AdminArtistDnaPanel: React.FC<AdminArtistDnaPanelProps> = ({
             </button>
           </div>
         )}
+        {/* Downstream Workspace Sync Telemetry */}
+        <div className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[10px] text-[var(--bento-subtle)]">
+          <span className="font-mono uppercase tracking-wider font-semibold text-[var(--bento-muted)]">
+            Synced Targets When Approved:
+          </span>
+          <span className="font-mono text-[var(--bento-text)]">
+            Artist ID Card · Visual Identity · Artwork Studio · Campaign Kits · Content Studio · Press EPK
+          </span>
+        </div>
       </div>
     </div>
   );

@@ -133,10 +133,12 @@ function resolveWorkspaceDnaPalette(workspaceId: string) {
       : "#A1A1AA");
   const secondaryHex =
     (SAFE_HEX_RE.test(colors?.secondary || "") && colors.secondary) ||
+    (SAFE_HEX_RE.test(prefs?.secondary || "") && prefs.secondary) ||
     "#F4EFE6";
   const bgHex =
     (SAFE_HEX_RE.test(colors?.canvas || "") && colors.canvas) ||
     (SAFE_HEX_RE.test(colors?.background || "") && colors.background) ||
+    (SAFE_HEX_RE.test(prefs?.canvas || "") && prefs.canvas) ||
     "#0B0B0E";
   return {
     artistName: String(dna?.stageName || dna?.artistName || db.getWorkspaceById(workspaceId)?.name || "Artist"),
@@ -145,7 +147,16 @@ function resolveWorkspaceDnaPalette(workspaceId: string) {
     accentHex: accentHex.toUpperCase(),
     secondaryHex: secondaryHex.toUpperCase(),
     bgHex: bgHex.toUpperCase(),
-    photoUrl: typeof dna?.avatarUrl === "string" ? dna.avatarUrl : "",
+    photoUrl:
+      typeof dna?.pressPhotoUrl === "string" && dna.pressPhotoUrl.trim()
+        ? dna.pressPhotoUrl.trim()
+        : typeof dna?.portraitUrl === "string" && dna.portraitUrl.trim()
+        ? dna.portraitUrl.trim()
+        : typeof dna?.logoUrl === "string" && dna.logoUrl.trim()
+        ? dna.logoUrl.trim()
+        : typeof dna?.avatarUrl === "string"
+        ? dna.avatarUrl
+        : "",
   };
 }
 

@@ -15,6 +15,12 @@ import {
 } from "./audio/campaignObjectStorage";
 import { getObjectStorageSummary } from "./audio/objectStorageClient";
 import { evaluateReleaseCampaignAccess } from "./domain/membershipBilling";
+import {
+  computeSequentialDeliverableProgression,
+  renderCampaignVariantPngBufferAsync,
+  renderPromoPackMediaBufferAsync,
+} from "./domain/releaseCampaignEngine";
+import { applyPrepWatermarkToPngBuffer } from "./audio/serverlessImageRenderer";
 import { isFullSystemAdmin } from "./security/guards";
 import { notificationService } from "./notifications/notificationService";
 import { getGeminiProviderSummary } from "./ai/geminiClient";
@@ -332,6 +338,9 @@ export function createApiApp(options: CreateApiAppOptions = {}) {
       }
     }
 
+    let isAdminRequest = false;
+    let tokenWantsWatermark = false;
+
     if (protectedOwner) {
       const { workspaceId, release } = protectedOwner;
       const access = evaluateReleaseCampaignAccess({ workspaceId, release });
@@ -340,16 +349,37 @@ export function createApiApp(options: CreateApiAppOptions = {}) {
 
       if (rawToken) {
         const verified = verifyCampaignMediaToken(rawToken, fileName, workspaceId, release.id);
-        if (verified.ok && access.unlocked) {
+        const isValidAdminToken = Boolean(
+          verified.ok &&
+            verified.payload?.a === 1 &&
+            verified.payload?.u &&
+            (() => {
+              const tokenUser = db.getUserById(verified.payload.u);
+              return Boolean(
+                tokenUser &&
+                  ["super_admin", "admin", "support"].includes(String(tokenUser.systemRole || ""))
+              );
+            })()
+        );
+        if (verified.ok && (access.unlocked || isValidAdminToken)) {
           authorized = true;
+          if (isValidAdminToken) {
+            isAdminRequest = true;
+          } else if (verified.payload?.wm === 1) {
+            tokenWantsWatermark = true;
+          }
         }
       }
 
       if (!authorized) {
         const optUser = resolveOptionalUser(req);
         if (optUser) {
-          if (isFullSystemAdmin(optUser.systemRole)) {
+          if (
+            isFullSystemAdmin(optUser.systemRole) ||
+            ["super_admin", "admin", "support"].includes(String(optUser.systemRole || ""))
+          ) {
             authorized = true;
+            isAdminRequest = true;
           } else {
             const ws = db.getWorkspaceById(workspaceId);
             const isMember =
@@ -380,22 +410,135 @@ export function createApiApp(options: CreateApiAppOptions = {}) {
       : lower.endsWith(".webp")
       ? "image/webp"
       : "image/jpeg";
-    const cacheControl = protectedOwner ? "private, max-age=300" : "private, max-age=86400, immutable";
 
-    const streamed = await streamCampaignMediaFromStorage(req, res, fileName, {
-      contentType: mime,
-      cacheControl,
-    });
-    if (streamed) {
-      return;
+    // Resolve matched deliverable + live sequential/daily-pace watermark state for non-admin PNG requests
+    let matchedDeliverable: any = undefined;
+    let matchedVariantId: string | undefined;
+    let shouldWatermark = false;
+    let watermarkUnlockDate: string | null = null;
+    if (protectedOwner) {
+      const pkg = protectedOwner.release?.campaignPackage as any;
+      const deliverables: any[] = Array.isArray(pkg?.deliverables) ? pkg.deliverables : [];
+      matchedDeliverable = deliverables.find((d) => d?.visualPreviewUrl === targetUrl);
+      if (!matchedDeliverable) {
+        for (const d of deliverables) {
+          const v = Array.isArray(d?.variants)
+            ? d.variants.find((item: any) => item?.previewUrl === targetUrl || item?.url === targetUrl)
+            : undefined;
+          if (v) {
+            matchedDeliverable = d;
+            matchedVariantId = v.id;
+            break;
+          }
+        }
+      }
+      if (!isAdminRequest && lower.endsWith(".png")) {
+        if (matchedDeliverable && deliverables.length > 0) {
+          const eligible =
+            pkg?.status === "delivered"
+              ? deliverables
+              : deliverables.filter((d) => d?.approvalStatus === "approved");
+          const progression = computeSequentialDeliverableProgression(eligible);
+          const seqMeta = progression.byKey.get(matchedDeliverable.key);
+          watermarkUnlockDate = seqMeta?.nextPostEligibleDate || null;
+        }
+        shouldWatermark = tokenWantsWatermark;
+      }
     }
+
+    const cacheControl = shouldWatermark
+      ? "private, no-store"
+      : protectedOwner
+      ? "private, max-age=300"
+      : "private, max-age=86400, immutable";
+
+    if (!shouldWatermark) {
+      const streamed = await streamCampaignMediaFromStorage(req, res, fileName, {
+        contentType: mime,
+        cacheControl,
+      });
+      if (streamed) {
+        return;
+      }
+    }
+
+    const sendPngBuffer = async (cleanPngBuffer: Buffer) => {
+      const outBuffer = shouldWatermark
+        ? await applyPrepWatermarkToPngBuffer(cleanPngBuffer, {
+            unlockDate: watermarkUnlockDate,
+          })
+        : cleanPngBuffer;
+      res.setHeader("Content-Type", "image/png");
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      res.setHeader("Cache-Control", cacheControl);
+      return res.send(outBuffer);
+    };
 
     let resolved = resolveStoredCoverPath(fileName);
     if (!resolved || !fs.existsSync(resolved)) {
       resolved = await hydrateCampaignMediaIfMissing(fileName);
     }
+    if ((!resolved || !fs.existsSync(resolved)) && protectedOwner && lower.endsWith(".png")) {
+      const rel = protectedOwner.release;
+      if (matchedDeliverable) {
+        try {
+          const rendered = await renderCampaignVariantPngBufferAsync({
+            release: rel,
+            deliverable: matchedDeliverable,
+            variantId: matchedVariantId,
+          });
+          if (rendered?.buffer?.length > 0) {
+            const targetPath = resolveStoredCoverPath(fileName);
+            if (targetPath) {
+              const dir = path.dirname(targetPath);
+              const safeBase = path.basename(targetPath);
+              try {
+                fs.mkdirSync(dir, { recursive: true });
+                const tmpPath = path.join(dir, `.${safeBase}.${process.pid}.${Date.now()}.tmp`);
+                fs.writeFileSync(tmpPath, rendered.buffer);
+                fs.renameSync(tmpPath, targetPath);
+              } catch {
+                /* still serve buffer even if disk cache write fails */
+              }
+            }
+            return await sendPngBuffer(rendered.buffer);
+          }
+        } catch (err) {
+          console.warn("[CampaignMedia] Self-heal render failed:", fileName, (err as any)?.message || err);
+        }
+      } else {
+        try {
+          const promoBuffer = await renderPromoPackMediaBufferAsync({
+            release: rel,
+            targetUrl,
+          });
+          if (promoBuffer && promoBuffer.length > 0) {
+            const targetPath = resolveStoredCoverPath(fileName);
+            if (targetPath) {
+              const dir = path.dirname(targetPath);
+              const safeBase = path.basename(targetPath);
+              try {
+                fs.mkdirSync(dir, { recursive: true });
+                const tmpPath = path.join(dir, `.${safeBase}.${process.pid}.${Date.now()}.tmp`);
+                fs.writeFileSync(tmpPath, promoBuffer);
+                fs.renameSync(tmpPath, targetPath);
+              } catch {
+                /* still serve buffer even if disk cache write fails */
+              }
+            }
+            return await sendPngBuffer(promoBuffer);
+          }
+        } catch (err) {
+          console.warn("[CampaignMedia] Promo pack self-heal failed:", fileName, (err as any)?.message || err);
+        }
+      }
+    }
     if (!resolved || !fs.existsSync(resolved)) {
       return res.status(404).end();
+    }
+    if (shouldWatermark && lower.endsWith(".png")) {
+      const cleanBuf = fs.readFileSync(resolved);
+      return await sendPngBuffer(cleanBuf);
     }
     res.setHeader("Content-Type", mime);
     res.setHeader("X-Content-Type-Options", "nosniff");

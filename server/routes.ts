@@ -23,6 +23,7 @@ import {
   streamCampaignMediaFromStorage,
 } from "./audio/campaignObjectStorage";
 import {
+  emitAdminNotificationChange,
   emitWorkspaceNotificationChange,
   subscribeAdminNotifications,
   subscribeWorkspaceNotifications,
@@ -239,6 +240,7 @@ import {
   attachSequentialProgressionToPackage,
   computeSequentialDeliverableProgression,
 } from "./domain/releaseCampaignEngine.js";
+import { applyPrepWatermarkToPngBuffer } from "./audio/serverlessImageRenderer.js";
 import {
   VALID_AUDIO_SECTIONS,
   VALID_IMAGE_CROP_MODES,
@@ -5535,7 +5537,8 @@ function signCampaignMediaUrl(
   rawUrl: unknown,
   workspaceId: string,
   releaseId: string,
-  userId?: string
+  userId?: string,
+  options?: { adminView?: boolean; watermarked?: boolean }
 ): string | undefined {
   if (typeof rawUrl !== "string" || !rawUrl.trim()) return undefined;
   const clean = rawUrl.trim();
@@ -5543,18 +5546,67 @@ function signCampaignMediaUrl(
   const basePath = clean.split("?")[0];
   const fileName = basePath.slice("/uploads/covers/".length);
   if (!fileName) return undefined;
+  const isWm = !options?.adminView && Boolean(options?.watermarked);
   try {
     const { token } = mintCampaignMediaToken({
       fileName,
       workspaceId,
       releaseId,
       userId,
+      adminView: options?.adminView,
+      watermarked: isWm,
       ttlSeconds: 3600,
     });
-    return `${basePath}?token=${encodeURIComponent(token)}`;
+    return `${basePath}?token=${encodeURIComponent(token)}${isWm ? "&wm=1" : ""}`;
   } catch {
     return basePath;
   }
+}
+
+function signCampaignPackageMediaUrls(
+  pkg: any,
+  workspaceId: string,
+  releaseId: string,
+  userId?: string,
+  options?: { adminView?: boolean }
+) {
+  if (!pkg) return pkg;
+  return {
+    ...pkg,
+    deliverables: Array.isArray(pkg.deliverables)
+      ? pkg.deliverables.map((d: any) => ({
+          ...d,
+          visualPreviewUrl: signCampaignMediaUrl(d.visualPreviewUrl, workspaceId, releaseId, userId, options),
+          videoPreviewUrl: signCampaignMediaUrl(d.videoPreviewUrl, workspaceId, releaseId, userId, options),
+          variants: Array.isArray(d.variants)
+            ? d.variants.map((v: any) => ({
+                ...v,
+                previewUrl: signCampaignMediaUrl(v.previewUrl, workspaceId, releaseId, userId, options),
+                url: signCampaignMediaUrl(v.url, workspaceId, releaseId, userId, options),
+              }))
+            : d.variants,
+        }))
+      : pkg.deliverables,
+    promoPack: pkg.promoPack
+      ? {
+          ...pkg.promoPack,
+          contactSheetUrl: signCampaignMediaUrl(
+            pkg.promoPack.contactSheetUrl,
+            workspaceId,
+            releaseId,
+            userId,
+            options
+          ),
+          posts: Array.isArray(pkg.promoPack.posts)
+            ? pkg.promoPack.posts.map((p: any) => ({
+                ...p,
+                visualPreviewUrl: signCampaignMediaUrl(p.visualPreviewUrl, workspaceId, releaseId, userId, options),
+                videoPreviewUrl: signCampaignMediaUrl(p.videoPreviewUrl, workspaceId, releaseId, userId, options),
+              }))
+            : pkg.promoPack.posts,
+        }
+      : pkg.promoPack,
+  };
 }
 
 function projectCampaignPackageForAccess(
@@ -5615,40 +5667,8 @@ function projectCampaignPackageForAccess(
   }
 
   return {
-    ...pkg,
+    ...signCampaignPackageMediaUrls(pkg, workspaceId, releaseId, userId),
     locked: false,
-    deliverables: Array.isArray(pkg.deliverables)
-      ? pkg.deliverables.map((d: any) => ({
-          ...d,
-          visualPreviewUrl: signCampaignMediaUrl(d.visualPreviewUrl, workspaceId, releaseId, userId),
-          videoPreviewUrl: signCampaignMediaUrl(d.videoPreviewUrl, workspaceId, releaseId, userId),
-          variants: Array.isArray(d.variants)
-            ? d.variants.map((v: any) => ({
-                ...v,
-                previewUrl: signCampaignMediaUrl(v.previewUrl, workspaceId, releaseId, userId),
-                url: signCampaignMediaUrl(v.url, workspaceId, releaseId, userId),
-              }))
-            : d.variants,
-        }))
-      : pkg.deliverables,
-    promoPack: pkg.promoPack
-      ? {
-          ...pkg.promoPack,
-          contactSheetUrl: signCampaignMediaUrl(
-            pkg.promoPack.contactSheetUrl,
-            workspaceId,
-            releaseId,
-            userId
-          ),
-          posts: Array.isArray(pkg.promoPack.posts)
-            ? pkg.promoPack.posts.map((p: any) => ({
-                ...p,
-                visualPreviewUrl: signCampaignMediaUrl(p.visualPreviewUrl, workspaceId, releaseId, userId),
-                videoPreviewUrl: signCampaignMediaUrl(p.videoPreviewUrl, workspaceId, releaseId, userId),
-              }))
-            : pkg.promoPack.posts,
-        }
-      : pkg.promoPack,
   };
 }
 
@@ -5804,19 +5824,30 @@ apiRouter.post(
       return res.status(400).json({ error: "Invalid artistStatus; expected not_started, in_progress, or posted" });
     }
     try {
+      const existingRelease = db.getReleases(workspaceId, { includeArchived: true }).find((r) => r.id === releaseId);
+      const access = existingRelease
+        ? evaluateReleaseCampaignAccess({ workspaceId, release: existingRelease })
+        : { unlocked: false };
+      const hasApprovedSubset = Boolean(
+        existingRelease?.campaignPackage &&
+          (existingRelease.campaignPackage as any).status !== "delivered" &&
+          Array.isArray((existingRelease.campaignPackage as any).deliverables) &&
+          (existingRelease.campaignPackage as any).deliverables.some((d: any) => d.approvalStatus === "approved")
+      );
       const updated = updateArtistDeliverableProgress({
         workspaceId,
         releaseId,
         deliverableKey,
         artistStatus,
         artistNote: typeof artistNote === "string" ? artistNote : undefined,
+        allowActivatedExecution: access.unlocked && !hasApprovedSubset,
       });
       await db.flushPersistence();
       const updatedRel = db.getReleases(workspaceId, { includeArchived: true }).find((r) => r.id === releaseId);
       return res.json({
         success: true,
         campaignPackage: updatedRel
-          ? projectReleaseCampaignPackage({ ...updatedRel, campaignPackage: updated }, req.user?.id)
+          ? projectReleaseCampaignPackage(updatedRel, req.user?.id)
           : updated,
       });
     } catch (err: any) {
@@ -5825,6 +5856,9 @@ apiRouter.post(
         ...(err?.code ? { code: err.code } : {}),
         ...(err?.prerequisiteDeliverableKey ? { prerequisiteDeliverableKey: err.prerequisiteDeliverableKey } : {}),
         ...(err?.prerequisiteDeliverableTitle ? { prerequisiteDeliverableTitle: err.prerequisiteDeliverableTitle } : {}),
+        ...(err?.nextPostEligibleDate ? { nextPostEligibleDate: err.nextPostEligibleDate } : {}),
+        ...(typeof err?.dailyLimit === "number" ? { dailyLimit: err.dailyLimit } : {}),
+        ...(typeof err?.postedTodayCount === "number" ? { postedTodayCount: err.postedTodayCount } : {}),
       });
     }
   }
@@ -5887,14 +5921,15 @@ apiRouter.get(
         });
       }
 
-      // Enforce sequential progression: export only currently unlocked or already-posted deliverables.
+      // Enforce sequential progression + daily pace gate: export only currently active or posted deliverables (exclude prep-locked).
       const progression = computeSequentialDeliverableProgression(approvedDeliverables);
-      const unlockedDeliverables = approvedDeliverables.filter(
-        (d) => progression.byKey.get(d.key)?.sequenceUnlocked
-      );
+      const unlockedDeliverables = approvedDeliverables.filter((d) => {
+        const meta = progression.byKey.get(d.key);
+        return Boolean(meta?.sequenceUnlocked) && !(meta?.dailyPaceLocked && d.artistStatus !== "posted");
+      });
 
       const stageFilter = typeof req.query.stage === "string" ? req.query.stage.trim().toLowerCase() : "all";
-      const filtered = unlockedDeliverables.filter((d) => {
+      const matchesStageFilter = (d: any) => {
         if (!stageFilter || stageFilter === "all") return true;
         const st = String(d.stage || "").toLowerCase();
         if (stageFilter === "pre_release") return st.includes("pre") || st.includes("foundation");
@@ -5911,8 +5946,20 @@ apiRouter.get(
           );
         }
         return true;
-      });
+      };
+      const filtered = unlockedDeliverables.filter(matchesStageFilter);
       if (filtered.length === 0) {
+        const hasDailyLockedInStage = approvedDeliverables.some((d) => {
+          const meta = progression.byKey.get(d.key);
+          return Boolean(meta?.sequenceUnlocked && meta?.dailyPaceLocked) && matchesStageFilter(d);
+        });
+        if (hasDailyLockedInStage) {
+          return res.status(409).json({
+            error: `Daily campaign pace reached (1 post per day). Clean asset exports for this stage unlock on ${progression.summary.nextPostEligibleDate || "tomorrow"}.`,
+            code: "DAILY_POST_LIMIT_REACHED",
+            nextPostEligibleDate: progression.summary.nextPostEligibleDate,
+          });
+        }
         const prereq = progression.summary.currentDeliverableTitle;
         return res.status(409).json({
           error: prereq
@@ -6007,6 +6054,20 @@ apiRouter.get(
       });
     }
 
+    const isPrepDailyLocked = Boolean(
+      seqMeta && seqMeta.dailyPaceLocked && deliverable.artistStatus !== "posted"
+    );
+    const isPreviewPngRequest =
+      format === "png" && (req.query.preview === "1" || req.query.preview === "true");
+    if (isPrepDailyLocked && ((format === "png" && !isPreviewPngRequest) || format === "mp4")) {
+      const nextDate = seqMeta?.nextPostEligibleDate || "tomorrow";
+      return res.status(409).json({
+        error: `"${deliverable.title}" is in Ready to Prep mode. Clean downloads and sharing unlock on ${nextDate}.`,
+        code: "DAILY_POST_LIMIT_REACHED",
+        nextPostEligibleDate: seqMeta?.nextPostEligibleDate || null,
+      });
+    }
+
     const safeFilePrefix = `${release.id}_${deliverable.key}`.replace(/[^a-zA-Z0-9_-]/g, "_");
     if (format === "mp4") {
       if (deliverable.videoStatus !== "rendered_mp4" || !deliverable.videoPreviewUrl) {
@@ -6041,14 +6102,21 @@ apiRouter.get(
         variantId,
         overrides,
       });
+      const pngBuffer = isPrepDailyLocked
+        ? await applyPrepWatermarkToPngBuffer(variantPng.buffer, {
+            unlockDate: seqMeta?.nextPostEligibleDate || null,
+          })
+        : variantPng.buffer;
       res.setHeader("Content-Type", "image/png");
       res.setHeader("X-Content-Type-Options", "nosniff");
-      res.setHeader("Cache-Control", "private, max-age=3600");
+      res.setHeader("Cache-Control", isPrepDailyLocked ? "private, no-store" : "private, max-age=3600");
       res.setHeader(
         "Content-Disposition",
-        `attachment; filename="${safeFilePrefix}_${variantPng.variantLabel}.png"`
+        isPreviewPngRequest
+          ? `inline; filename="${safeFilePrefix}_${variantPng.variantLabel}_preview.png"`
+          : `attachment; filename="${safeFilePrefix}_${variantPng.variantLabel}.png"`
       );
-      return res.send(variantPng.buffer);
+      return res.send(pngBuffer);
     }
 
     if (format === "json") {
@@ -6822,6 +6890,9 @@ const handleUpdateArtistDna = (req: AuthenticatedRequest, res: Response) => {
     delete safeArtistPatch.creativeIdentityHistory;
     delete safeArtistPatch.creativeIdentityRevisionHistory;
     delete safeArtistPatch.factualCorrectionRequests;
+    delete safeArtistPatch.brandBriefPendingReview;
+    delete safeArtistPatch.brandBriefSubmittedAt;
+    delete safeArtistPatch.brandBriefNote;
     if (safeArtistPatch.preferences && typeof safeArtistPatch.preferences === "object") {
       const pCopy = { ...safeArtistPatch.preferences };
       delete pCopy.creativeIdentityInternal;
@@ -6834,6 +6905,9 @@ const handleUpdateArtistDna = (req: AuthenticatedRequest, res: Response) => {
       delete pCopy.creativeIdentityHistory;
       delete pCopy.creativeIdentityRevisionHistory;
       delete pCopy.factualCorrectionRequests;
+      delete pCopy.brandBriefPendingReview;
+      delete pCopy.brandBriefSubmittedAt;
+      delete pCopy.brandBriefNote;
       safeArtistPatch.preferences = pCopy;
     }
 
@@ -7031,6 +7105,7 @@ const handleArtistCreativeIdentityResponse = async (req: AuthenticatedRequest, r
       `Artist requested Creative Identity revisions${feedback ? `: ${feedback}` : ""}`
     );
     await db.flushPersistence();
+    emitAdminNotificationChange();
     return res.json({
       success: true,
       artistDNA: sanitizeArtistDnaForClient(updatedRaw),
@@ -7079,6 +7154,7 @@ const handleArtistCreativeIdentityResponse = async (req: AuthenticatedRequest, r
       `Approved KeedoHub Creative Identity '${result.visualIdentity.directionName}'`
     );
     await db.flushPersistence();
+    emitAdminNotificationChange();
     return res.json({
       success: true,
       artistDNA: sanitizeArtistDnaForClient(finalizedRaw),
@@ -7104,6 +7180,60 @@ apiRouter.post(
   requireWorkspaceAccess,
   requireWorkspaceIdentity("artist"),
   handleArtistCreativeIdentityResponse
+);
+
+apiRouter.post(
+  "/workspaces/:workspaceId/artist-dna/creative-identity/submit-brief",
+  requireAuth,
+  requireWorkspaceAccess,
+  requireWorkspaceIdentity("artist"),
+  async (req: AuthenticatedRequest, res: Response) => {
+    const { workspaceId } = req.params;
+    if (!canEditWorkspaceContent(req.user!, workspaceId)) {
+      return res.status(403).json({ error: "Forbidden: Insufficient permissions to submit identity brief" });
+    }
+    const existingDna = db.getArtistDNA(workspaceId);
+    const note = String(req.body?.note || "").trim().slice(0, 600);
+    const now = new Date().toISOString();
+    const actorName = req.user!.fullName || req.user!.email || "Artist";
+
+    const prevEvents = Array.isArray(existingDna?.creativeIdentityRevisionHistory)
+      ? existingDna!.creativeIdentityRevisionHistory!
+      : [];
+    const nextEvents = [
+      buildRevisionHistoryEvent({
+        event: "brief_submitted",
+        actorName,
+        actorRole: "artist",
+        note: note || "Submitted updated 3D Brand & Visual Identity brief for Admin approval.",
+        at: now,
+      }),
+      ...prevEvents,
+    ].slice(0, 100);
+
+    // Note: Never mutates active visualIdentity or creativeIdentityStatus — strictly flags Admin HQ for review.
+    const updatedRaw = db.updateArtistDNA(workspaceId, {
+      brandBriefPendingReview: true,
+      brandBriefSubmittedAt: now,
+      brandBriefNote: note,
+      creativeIdentityRevisionHistory: nextEvents,
+    });
+    db.logActivity(
+      workspaceId,
+      req.user!.id,
+      req.user!.email,
+      "SUBMIT_CREATIVE_IDENTITY_BRIEF",
+      "artist_dna",
+      workspaceId,
+      `Submitted 3D Brand & Visual Identity brief for Admin Studio review${note ? `: ${note}` : ""}`
+    );
+    await db.flushPersistence();
+    emitAdminNotificationChange();
+    return res.json({
+      success: true,
+      artistDNA: sanitizeArtistDnaForClient(updatedRaw),
+    });
+  }
 );
 
 apiRouter.post(
@@ -7177,6 +7307,7 @@ apiRouter.post(
       `Submitted factual correction request for '${fieldCheck.value}'`
     );
     await db.flushPersistence();
+    emitAdminNotificationChange();
     return res.status(201).json({
       success: true,
       correctionRequest: reqRecord,
@@ -8841,7 +8972,7 @@ apiRouter.get(
             cta: deliv.cta,
             hashtags: deliv.hashtags,
             smartLinkUrl: deliv.smartLinkUrl,
-            previewUrl: deliv.visualPreviewUrl,
+            previewUrl: signCampaignMediaUrl(deliv.visualPreviewUrl, workspaceId, targetRel.id, req.user?.id),
             downloadUrl: `/api/workspaces/${encodeURIComponent(workspaceId)}/releases/${encodeURIComponent(targetRel.id)}/campaign-kit/${encodeURIComponent(deliv.key)}/export?format=png`,
             storyboard: deliv.storyboard,
             deliverableKey: deliv.key,
@@ -8870,14 +9001,17 @@ apiRouter.get(
           })
           .map((rel) => {
             const sanitized = sanitizeCampaignPackageForArtist(rel.campaignPackage as any);
-            return sanitized?.promoPack && (sanitized.promoPack.posts?.length || 0) > 0
+            const signed = sanitized
+              ? signCampaignPackageMediaUrls(sanitized, workspaceId, rel.id, req.user?.id)
+              : null;
+            return signed?.promoPack && (signed.promoPack.posts?.length || 0) > 0
               ? {
                   releaseId: rel.id,
                   releaseTitle: rel.title,
-                  artistName: sanitized.artistName,
+                  artistName: signed.artistName,
                   releaseDate: rel.releaseDate,
-                  deliveredAt: sanitized.deliveredAt,
-                  ...sanitized.promoPack,
+                  deliveredAt: signed.deliveredAt,
+                  ...signed.promoPack,
                 }
               : null;
           })
@@ -11511,6 +11645,7 @@ apiRouter.get(
   requireAuth,
   requireAdmin(["super_admin", "admin", "support"]),
   (_req: AuthenticatedRequest, res: Response) => {
+    const adminUserId = _req.user?.id;
     const allWorkspaces = db.getAllWorkspaces();
     const wsMap = new Map(allWorkspaces.map((w) => [w.id, w]));
     const allReleases = db.getAllReleases().filter((r: any) => !r.archived && r.status !== "archived");
@@ -11537,7 +11672,9 @@ apiRouter.get(
           hasCover: Boolean(r.coverUrl),
           coverUrl: r.coverUrl,
           hasPackage: Boolean(r.campaignPackage),
-          campaignPackage: r.campaignPackage || null,
+          campaignPackage: r.campaignPackage
+            ? signCampaignPackageMediaUrls(r.campaignPackage, r.workspaceId, r.id, adminUserId, { adminView: true })
+            : null,
           updatedAt: r.campaignPackage?.updatedAt || r.updatedAt || r.createdAt,
         };
       })
@@ -11620,7 +11757,13 @@ apiRouter.post(
       return res.json({
         success: true,
         reused: result.reused,
-        campaignPackage: result.campaignPackage,
+        campaignPackage: signCampaignPackageMediaUrls(
+          result.campaignPackage,
+          result.campaignPackage.workspaceId,
+          releaseId,
+          req.user?.id,
+          { adminView: true }
+        ),
         run: result.run,
       });
     } catch (err: any) {
@@ -11666,7 +11809,16 @@ apiRouter.post(
         { releaseId, deliverableKey, action }
       );
       await db.flushPersistence();
-      return res.json({ success: true, campaignPackage });
+      return res.json({
+        success: true,
+        campaignPackage: signCampaignPackageMediaUrls(
+          campaignPackage,
+          campaignPackage.workspaceId,
+          releaseId,
+          req.user?.id,
+          { adminView: true }
+        ),
+      });
     } catch (err: any) {
       return res.status(err?.statusCode || 400).json({ error: err?.message || "Review action failed" });
     }
@@ -11703,7 +11855,17 @@ apiRouter.post(
         }
       );
       await db.flushPersistence();
-      return res.json({ success: true, ...result });
+      return res.json({
+        success: true,
+        ...result,
+        campaignPackage: signCampaignPackageMediaUrls(
+          result.campaignPackage,
+          result.campaignPackage.workspaceId,
+          releaseId,
+          req.user?.id,
+          { adminView: true }
+        ),
+      });
     } catch (err: any) {
       return res.status(err?.statusCode || 400).json({ error: err?.message || "Approve all failed" });
     }
@@ -11738,7 +11900,17 @@ apiRouter.post(
         }
       );
       await db.flushPersistence();
-      return res.json({ success: true, ...result });
+      return res.json({
+        success: true,
+        ...result,
+        campaignPackage: signCampaignPackageMediaUrls(
+          result.campaignPackage,
+          result.campaignPackage.workspaceId,
+          releaseId,
+          req.user?.id,
+          { adminView: true }
+        ),
+      });
     } catch (err: any) {
       return res.status(err?.statusCode || 409).json({
         error: err?.message || "Campaign delivery blocked",
@@ -16678,6 +16850,18 @@ apiRouter.get(
         const pendingCorrectionsCount = Array.isArray(dna?.factualCorrectionRequests)
           ? dna!.factualCorrectionRequests!.filter((c) => c.status === "pending").length
           : 0;
+        const pbs = dna?.personalBrandSystem;
+        const hasPersonalBrand = Boolean(
+          pbs &&
+            (pbs.humanBeing?.archetype ||
+              pbs.humanBeing?.tagline ||
+              pbs.artist?.manifesto ||
+              pbs.artist?.sonicAesthetic ||
+              pbs.citizen?.missionStatement)
+        );
+        const brandBriefPendingReview = Boolean(
+          dna?.brandBriefPendingReview ?? dna?.preferences?.brandBriefPendingReview
+        );
 
         return {
           workspaceId: ws.id,
@@ -16695,6 +16879,10 @@ apiRouter.get(
             (Array.isArray(dna?.creativeIdentityHistory) ? dna!.creativeIdentityHistory!.length : 0),
           artistFeedback: dna?.artistIdentityFeedback || "",
           pendingCorrectionsCount,
+          brandBriefPendingReview,
+          brandBriefNote: dna?.brandBriefNote || dna?.preferences?.brandBriefNote || "",
+          likenessConsentApproved: Boolean(dna?.likenessConsentApproved),
+          hasPersonalBrand,
           updatedAt: dna?.updatedAt || ws.updatedAt,
           ...(fullAdmin
             ? {
@@ -16713,6 +16901,9 @@ apiRouter.get(
         approved: 5,
       };
       rows.sort((a, b) => {
+        if (a.brandBriefPendingReview !== b.brandBriefPendingReview) {
+          return a.brandBriefPendingReview ? -1 : 1;
+        }
         const pa = priorityOrder[a.status] ?? 9;
         const pb = priorityOrder[b.status] ?? 9;
         if (pa !== pb) return pa - pb;
@@ -16927,6 +17118,7 @@ apiRouter.put(
     const updated = db.updateArtistDNA(ws.id, {
       creativeIdentityStatus: nextStatus,
       creativeIdentityInternal: nextInternal,
+      ...(requestedInternalStage === "internal_review" ? { brandBriefPendingReview: false } : {}),
       ...(nextEvents !== prevEvents ? { creativeIdentityRevisionHistory: nextEvents } : {}),
     });
     db.createAdminAuditLog({
@@ -16950,6 +17142,7 @@ apiRouter.put(
       result: "success",
     });
     await db.flushPersistence();
+    emitAdminNotificationChange();
     return res.json({ success: true, artistDNA: updated });
   }
 );
@@ -17040,17 +17233,18 @@ apiRouter.post(
       creativeIdentityInternal: nextInternal,
       creativeIdentityRevisionHistory: nextEvents,
       artistIdentityFeedback: "",
+      brandBriefPendingReview: false,
     });
 
     db.emitOperationalNotification(ws.id, {
       eventType: "clarificationAlerts",
       fingerprint: `creative_identity_proposal:${publishedSpec.id}`,
       title: "Creative Identity Proposal Ready",
-      message: `KeedoHub Studio published '${publishedSpec.directionName}' (v${publishedSpec.versionNumber}) for your review and approval in Artist DNA.`,
+      message: `KeedoHub Studio published '${publishedSpec.directionName}' (v${publishedSpec.versionNumber}) for your review and approval in Creative Dept · Visual Identity.`,
       category: "studio",
       severity: "medium",
       type: "info",
-      actionTab: "brand-dna",
+      actionTab: "visual-identity",
       actionLabel: "Review Creative Identity",
       entityType: "artist_dna",
       entityId: ws.id,
@@ -17071,6 +17265,7 @@ apiRouter.post(
       result: "success",
     });
     await db.flushPersistence();
+    emitAdminNotificationChange();
 
     return res.json({
       success: true,
@@ -17139,6 +17334,7 @@ apiRouter.post(
       result: "success",
     });
     await db.flushPersistence();
+    emitAdminNotificationChange();
 
     return res.json({ success: true, artistDNA: updatedDna });
   }

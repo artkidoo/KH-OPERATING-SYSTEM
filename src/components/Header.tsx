@@ -270,9 +270,9 @@ export const Header: React.FC<HeaderProps> = ({
         }`}
       >
         <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8">
-          <div className="flex items-center justify-between h-15 sm:h-16 gap-1 sm:gap-3">
+          <div className="flex items-center justify-between lg:grid lg:grid-cols-[1fr_auto_1fr] h-15 sm:h-16 gap-1 sm:gap-3">
             {/* Left: Brand Logo & Active Workspace Switcher */}
-            <div className="flex min-w-0 items-center gap-2 sm:gap-3 shrink-0">
+            <div className="flex min-w-0 items-center justify-start lg:justify-self-start gap-2 sm:gap-3 shrink-0">
               <button
                 id="header-brand-logo-btn"
                 type="button"
@@ -300,10 +300,10 @@ export const Header: React.FC<HeaderProps> = ({
             </div>
 
             {/* Center: Desktop Primary Navigation (Public Marketing Only) */}
-            {!isWorkspaceTab(activeTab) && (
+            {!isWorkspaceTab(activeTab) ? (
             <nav
               aria-label="Public navigation"
-              className="hidden lg:flex items-center gap-1"
+              className="hidden lg:flex items-center justify-center justify-self-center gap-1"
             >
               <button
                 id="header-nav-home"
@@ -404,10 +404,12 @@ export const Header: React.FC<HeaderProps> = ({
                 Contact
               </button>
             </nav>
+            ) : (
+              <div className="hidden lg:block" aria-hidden="true" />
             )}
 
             {/* Right: Restrained Utilities + Auth / Workspace Actions */}
-            <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+            <div className="flex shrink-0 items-center justify-end lg:justify-self-end gap-1.5 sm:gap-2">
               {/* Notification Bell Trigger (honest auth-aware boundary) */}
               <button
                 id="header-notification-center-btn"
@@ -660,7 +662,7 @@ export const Header: React.FC<HeaderProps> = ({
 
         {/* Mobile / Tablet Scrollable Header Menu Bar (< lg, Public Marketing Only) */}
         {!isWorkspaceTab(activeTab) && (
-        <div className="lg:hidden border-t border-[var(--bento-border)] bg-[var(--bento-bg)] px-3.5 py-2 overflow-x-auto scrollbar-none flex items-center gap-1.5 whitespace-nowrap">
+        <div className="lg:hidden border-t border-[var(--bento-border)] bg-[var(--bento-bg)] px-3.5 py-2 overflow-x-auto scrollbar-none flex items-center justify-start sm:justify-center gap-1.5 whitespace-nowrap">
           <button
             type="button"
             onClick={() => setActiveTab("overview")}

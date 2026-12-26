@@ -2379,6 +2379,29 @@ export interface ArtistDNARecord {
   platforms: string[];
   preferences: Record<string, any>;
   thingsToAvoid: string[];
+  personalBrandSystem?: {
+    humanBeing?: {
+      archetype?: string;
+      coreValues?: string;
+      brandMyth?: string;
+      tagline?: string;
+    };
+    artist?: {
+      manifesto?: string;
+      livePromise?: string;
+      brandVoice?: string;
+      sonicAesthetic?: string;
+    };
+    citizen?: {
+      missionStatement?: string;
+      listenerCommunity?: string;
+      brandPromise?: string;
+      partnerCollabs?: string;
+    };
+  };
+  brandBriefPendingReview?: boolean;
+  brandBriefSubmittedAt?: string;
+  brandBriefNote?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -11672,6 +11695,93 @@ export class Database {
           read: readSet.has(id),
         });
       }
+
+      for (const dna of this.data.artist_dna || []) {
+        const ws = workspacesById.get(dna.workspaceId);
+        if (!ws || ws.identityType === "brand" || ws.status === "archived") continue;
+        const prefs = dna.preferences && typeof dna.preferences === "object" ? dna.preferences : {};
+        const wsName = prefs.stageName || prefs.artistName || dna.artistIdentity || ws.name || "Artist";
+        const ciStatus = dna.creativeIdentityStatus || prefs.creativeIdentityStatus || "unassigned";
+        const ts = dna.updatedAt || dna.createdAt || new Date().toISOString();
+
+        if (ciStatus === "changes_requested") {
+          const feedback = dna.artistIdentityFeedback || prefs.artistIdentityFeedback || "";
+          const id = `adm_ci_rev:${ws.id}:${dna.artistIdentityRespondedAt || ts}`;
+          items.push({
+            id,
+            title: `Creative Identity revision requested: ${wsName}`,
+            message: feedback || `${wsName} requested updates to the published Creative Identity proposal.`,
+            severity: "high",
+            category: "approval",
+            targetTab: "creative-identity",
+            actionLabel: "Review Identity",
+            workspaceId: ws.id,
+            workspaceName: ws.name,
+            entityId: ws.id,
+            createdAt: dna.artistIdentityRespondedAt || ts,
+            read: readSet.has(id),
+          });
+        } else if (ciStatus === "internal_review") {
+          const id = `adm_ci_internal:${ws.id}:${ts}`;
+          items.push({
+            id,
+            title: `Creative Identity awaits Admin review: ${wsName}`,
+            message: `${wsName} visual direction is staged in Internal Review before publishing to the artist.`,
+            severity: "medium",
+            category: "approval",
+            targetTab: "creative-identity",
+            actionLabel: "Approve & Publish",
+            workspaceId: ws.id,
+            workspaceName: ws.name,
+            entityId: ws.id,
+            createdAt: ts,
+            read: readSet.has(id),
+          });
+        }
+
+        const briefPending = Boolean(dna.brandBriefPendingReview ?? prefs.brandBriefPendingReview);
+        if (briefPending) {
+          const submittedAt = dna.brandBriefSubmittedAt || prefs.brandBriefSubmittedAt || ts;
+          const briefNote = dna.brandBriefNote || prefs.brandBriefNote || "";
+          const id = `adm_ci_brief:${ws.id}:${submittedAt}`;
+          items.push({
+            id,
+            title: `Artist Brand Brief awaiting Admin review: ${wsName}`,
+            message: briefNote || `${wsName} submitted their 3D Brand & Visual Identity brief for Admin approval.`,
+            severity: "medium",
+            category: "approval",
+            targetTab: "creative-identity",
+            actionLabel: "Review Brief",
+            workspaceId: ws.id,
+            workspaceName: ws.name,
+            entityId: ws.id,
+            createdAt: submittedAt,
+            read: readSet.has(id),
+          });
+        }
+
+        const pendingCorrections = Array.isArray(dna.factualCorrectionRequests)
+          ? dna.factualCorrectionRequests.filter((c) => c.status === "pending")
+          : [];
+        if (pendingCorrections.length > 0) {
+          const latest = pendingCorrections[0];
+          const id = `adm_dna_corr:${ws.id}:${latest.id}`;
+          items.push({
+            id,
+            title: `DNA correction request: ${wsName}`,
+            message: `${latest.field}: requested update to "${latest.requestedValue}".`,
+            severity: "medium",
+            category: "approval",
+            targetTab: "creative-identity",
+            actionLabel: "Resolve DNA",
+            workspaceId: ws.id,
+            workspaceName: ws.name,
+            entityId: latest.id,
+            createdAt: latest.requestedAt || ts,
+            read: readSet.has(id),
+          });
+        }
+      }
     }
 
     for (const docReq of this.data.document_requests || []) {
@@ -18589,6 +18699,67 @@ function applyArtistDnaProfilePatch(dna: ArtistDNARecord, patch: Record<string, 
   if (patch.preferredReleaseStyle !== undefined) prefs.preferredReleaseStyle = patch.preferredReleaseStyle;
   if (patch.recurringCreativePreferences !== undefined) prefs.recurringCreativePreferences = patch.recurringCreativePreferences;
 
+  if (patch.personalBrandSystem && typeof patch.personalBrandSystem === "object") {
+    const src = patch.personalBrandSystem as Record<string, any>;
+    const cleanField = (v: unknown, max = 500) =>
+      typeof v === "string" ? v.trim().slice(0, max) : "";
+    const prevBrand =
+      (dna.personalBrandSystem && typeof dna.personalBrandSystem === "object"
+        ? dna.personalBrandSystem
+        : prefs.personalBrandSystem && typeof prefs.personalBrandSystem === "object"
+        ? prefs.personalBrandSystem
+        : {}) as Record<string, any>;
+    const nextBrand = {
+      humanBeing: {
+        ...(prevBrand.humanBeing || {}),
+        ...(src.humanBeing && typeof src.humanBeing === "object"
+          ? {
+              archetype: cleanField(src.humanBeing.archetype, 120),
+              coreValues: cleanField(src.humanBeing.coreValues, 400),
+              brandMyth: cleanField(src.humanBeing.brandMyth, 600),
+              tagline: cleanField(src.humanBeing.tagline, 180),
+            }
+          : {}),
+      },
+      artist: {
+        ...(prevBrand.artist || {}),
+        ...(src.artist && typeof src.artist === "object"
+          ? {
+              manifesto: cleanField(src.artist.manifesto, 600),
+              livePromise: cleanField(src.artist.livePromise, 400),
+              brandVoice: cleanField(src.artist.brandVoice, 400),
+              sonicAesthetic: cleanField(src.artist.sonicAesthetic, 400),
+            }
+          : {}),
+      },
+      citizen: {
+        ...(prevBrand.citizen || {}),
+        ...(src.citizen && typeof src.citizen === "object"
+          ? {
+              missionStatement: cleanField(src.citizen.missionStatement, 500),
+              listenerCommunity: cleanField(src.citizen.listenerCommunity, 500),
+              brandPromise: cleanField(src.citizen.brandPromise, 400),
+              partnerCollabs: cleanField(src.citizen.partnerCollabs, 400),
+            }
+          : {}),
+      },
+    };
+    dna.personalBrandSystem = nextBrand;
+    prefs.personalBrandSystem = nextBrand;
+    if (nextBrand.humanBeing.tagline && patch.tagline === undefined) {
+      prefs.tagline = nextBrand.humanBeing.tagline.slice(0, 180);
+    }
+    if (nextBrand.artist.brandVoice && patch.voiceAndLanguage === undefined) {
+      dna.voiceAndLanguage = nextBrand.artist.brandVoice.slice(0, 400);
+    }
+    if (nextBrand.artist.sonicAesthetic && patch.visualPersonality === undefined && !prefs.visualPersonality) {
+      prefs.visualPersonality = nextBrand.artist.sonicAesthetic.slice(0, 400);
+    }
+    if (nextBrand.citizen.listenerCommunity && patch.audienceDemographics === undefined) {
+      dna.audienceDemographics = nextBrand.citizen.listenerCommunity.slice(0, 500);
+    }
+  }
+
   // Phase 26.1 simplified creative direction & discovery preferences (backward compatible)
   if (patch.creativeDirection && typeof patch.creativeDirection === "object") {
     const prevCd = prefs.creativeDirection && typeof prefs.creativeDirection === "object" ? prefs.creativeDirection : {};
@@ -18676,6 +18847,7 @@ function applyArtistDnaProfilePatch(dna: ArtistDNARecord, patch: Record<string, 
             secondary: vi.colorPalette.secondary || prefs.preferredColours?.secondary,
             accent: vi.colorPalette.accent || prefs.preferredColours?.accent,
             canvas: vi.colorPalette.canvas || prefs.preferredColours?.canvas,
+            ink: vi.colorPalette.ink || prefs.preferredColours?.ink,
           };
         }
         if (vi.typographyDirection && typeof vi.typographyDirection === "object") {
@@ -18777,6 +18949,18 @@ function applyArtistDnaProfilePatch(dna: ArtistDNARecord, patch: Record<string, 
   if (Array.isArray(patch.factualCorrectionRequests)) {
     dna.factualCorrectionRequests = patch.factualCorrectionRequests.slice(0, 50);
     prefs.factualCorrectionRequests = dna.factualCorrectionRequests;
+  }
+  if (patch.brandBriefPendingReview !== undefined) {
+    dna.brandBriefPendingReview = Boolean(patch.brandBriefPendingReview);
+    prefs.brandBriefPendingReview = Boolean(patch.brandBriefPendingReview);
+  }
+  if (patch.brandBriefSubmittedAt !== undefined) {
+    dna.brandBriefSubmittedAt = patch.brandBriefSubmittedAt;
+    prefs.brandBriefSubmittedAt = patch.brandBriefSubmittedAt;
+  }
+  if (patch.brandBriefNote !== undefined) {
+    dna.brandBriefNote = String(patch.brandBriefNote || "").trim().slice(0, 600);
+    prefs.brandBriefNote = dna.brandBriefNote;
   }
 
   dna.preferences = prefs;
@@ -18919,6 +19103,9 @@ function normalizeArtistDnaRecord(dna: ArtistDNARecord, ws?: WorkspaceRecord): A
       : Array.isArray(prefs.factualCorrectionRequests)
       ? prefs.factualCorrectionRequests
       : [],
+    brandBriefPendingReview: Boolean(dna.brandBriefPendingReview ?? prefs.brandBriefPendingReview),
+    brandBriefSubmittedAt: dna.brandBriefSubmittedAt ?? prefs.brandBriefSubmittedAt ?? undefined,
+    brandBriefNote: dna.brandBriefNote ?? prefs.brandBriefNote ?? "",
     recurringCreativePreferences: prefs.recurringCreativePreferences || (dna.recurringThemes || []).join("\n"),
     creativeDirection,
     allowPerReleaseVisualOverride:
@@ -18930,6 +19117,28 @@ function normalizeArtistDnaRecord(dna: ArtistDNARecord, ws?: WorkspaceRecord): A
     announcements: Array.isArray(prefs.announcements) ? prefs.announcements : [],
     featuredLinks: Array.isArray(prefs.featuredLinks) ? prefs.featuredLinks : [],
     supportCta: prefs.supportCta || null,
+    personalBrandSystem:
+      dna.personalBrandSystem ||
+      prefs.personalBrandSystem || {
+        humanBeing: {
+          archetype: "",
+          coreValues: "",
+          brandMyth: "",
+          tagline: prefs.tagline || "",
+        },
+        artist: {
+          manifesto: "",
+          livePromise: "",
+          brandVoice: dna.voiceAndLanguage || "",
+          sonicAesthetic: prefs.visualPersonality || dna.soundDescription || "",
+        },
+        citizen: {
+          missionStatement: "",
+          listenerCommunity: dna.audienceDemographics || "",
+          brandPromise: "",
+          partnerCollabs: "",
+        },
+      },
     careerInterests: Array.isArray(prefs.careerInterests) ? prefs.careerInterests : [],
     careerStage: prefs.careerStage || prefs.stage || "",
     openToCollaborations: Boolean(prefs.openToCollaborations),

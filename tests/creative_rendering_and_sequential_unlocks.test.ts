@@ -897,6 +897,39 @@ describe("PART B — Sequential Release-Kit Progression & Security Isolation", (
         post1.json.campaignPackage.deliverables.find((d: any) => d.key === "out_now_hero_poster").sequenceState,
         "locked"
       );
+      assert.equal(post1.json.campaignPackage.sequentialProgress.dailyCapReached, true);
+      assert.equal(post1.json.campaignPackage.sequentialProgress.postedTodayCount, 1);
+      assert.ok(post1.json.campaignPackage.sequentialProgress.nextPostEligibleDate);
+
+      // 7b. Daily pace cap: marking step 2 posted on the same day -> 409 DAILY_POST_LIMIT_REACHED
+      const sameDayStep2 = await apiJson(
+        baseUrl,
+        `/api/workspaces/${wsA}/releases/${releaseId}/campaign-kit/release_date_announcement/progress`,
+        { method: "POST", token: tokenA, body: { artistStatus: "posted" } }
+      );
+      assert.equal(sameDayStep2.status, 409);
+      assert.equal(sameDayStep2.json.code, "DAILY_POST_LIMIT_REACHED");
+      assert.ok(sameDayStep2.json.nextPostEligibleDate);
+
+      // 7c. Ready-to-Prep step 2 blocks clean PNG downloads (409 DAILY_POST_LIMIT_REACHED)
+      // while serving watermarked preview=1 PNG and watermark-signed preview URLs.
+      const prepCleanExport = await apiJson(
+        baseUrl,
+        `/api/workspaces/${wsA}/releases/${releaseId}/campaign-kit/release_date_announcement/export?format=png`,
+        { token: tokenA }
+      );
+      assert.equal(prepCleanExport.status, 409);
+      assert.equal(prepCleanExport.json.code, "DAILY_POST_LIMIT_REACHED");
+
+      const prepPreviewPng = await fetch(
+        `${baseUrl}/api/workspaces/${wsA}/releases/${releaseId}/campaign-kit/release_date_announcement/export?format=png&preview=1`,
+        { headers: { Authorization: `Bearer ${tokenA}` } }
+      );
+      assert.equal(prepPreviewPng.status, 200);
+      assert.equal(prepPreviewPng.headers.get("content-type"), "image/png");
+      assert.equal(prepPreviewPng.headers.get("cache-control"), "private, no-store");
+      const prepPreviewBuf = Buffer.from(await prepPreviewPng.arrayBuffer());
+      assert.equal(prepPreviewBuf.subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
 
       // 8. Reload persistence: reset store cache and re-read from disk
       resetActiveStore();
@@ -912,16 +945,25 @@ describe("PART B — Sequential Release-Kit Progression & Security Isolation", (
         reloaded.json.campaignPackage.deliverables.find((d: any) => d.key === "presave_smartlink_hero").artistNote,
         "Posted on IG"
       );
-      assert.equal(
-        reloaded.json.campaignPackage.deliverables.find((d: any) => d.key === "release_date_announcement").sequenceState,
-        "unlocked"
+      const reloadedStep2 = reloaded.json.campaignPackage.deliverables.find(
+        (d: any) => d.key === "release_date_announcement"
       );
+      assert.equal(reloadedStep2.sequenceState, "unlocked");
+      assert.equal(reloadedStep2.dailyPaceLocked, true);
+      assert.equal(reloadedStep2.canMarkPostedToday, false);
+      assert.ok(!String(reloadedStep2.visualPreviewUrl || "").includes("wm=1"));
+      const cardAssetRes = await fetch(`${baseUrl}${reloadedStep2.visualPreviewUrl}`, {
+        headers: { Authorization: `Bearer ${tokenA}` },
+      });
+      assert.equal(cardAssetRes.status, 200);
+      const cardAssetBuf = Buffer.from(await cardAssetRes.arrayBuffer());
+      assert.notDeepEqual(prepPreviewBuf, cardAssetBuf);
       assert.equal(
         reloaded.json.campaignPackage.deliverables.find((d: any) => d.key === "out_now_hero_poster").sequenceState,
         "locked"
       );
 
-      // 9. Legitimate correction: revert step 1 to in_progress — note preserved, step 1 unlocked, step 2 re-locked
+      // 9. Legitimate correction: revert step 1 to in_progress — note preserved, step 1 unlocked, step 2 re-locked, daily cap cleared
       const undo1 = await apiJson(
         baseUrl,
         `/api/workspaces/${wsA}/releases/${releaseId}/campaign-kit/presave_smartlink_hero/progress`,
@@ -933,6 +975,8 @@ describe("PART B — Sequential Release-Kit Progression & Security Isolation", (
       assert.equal(reverted1.sequenceState, "unlocked");
       assert.equal(reverted1.artistNote, "Posted on IG");
       assert.equal(relocked2.sequenceState, "locked");
+      assert.equal(undo1.json.campaignPackage.sequentialProgress.dailyCapReached, false);
+      assert.equal(undo1.json.campaignPackage.sequentialProgress.postedTodayCount, 0);
 
       // 10. Cover Art Brain catalog continuity check
       const catalog = await apiJson(baseUrl, `/api/ai/intelligence/catalog`, { token: tokenA });

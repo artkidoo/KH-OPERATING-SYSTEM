@@ -1198,3 +1198,49 @@ export async function renderMagickArgsWithSharp(
 
   return canvasBase.composite(overlays).png({ compressionLevel: 6 }).toBuffer();
 }
+
+/**
+ * Composites a protective diagonal + footer-pill watermark onto a PNG buffer
+ * for campaign deliverables in locked or "Ready to prep" state until unlocked.
+ */
+export async function applyPrepWatermarkToPngBuffer(
+  sourceBuffer: Buffer,
+  options?: {
+    unlockDate?: string | null;
+    label?: string;
+  }
+): Promise<Buffer> {
+  const meta = await sharp(sourceBuffer).metadata();
+  const w = Math.max(120, meta.width || 1080);
+  const h = Math.max(120, meta.height || 1080);
+  const minDim = Math.min(w, h);
+  const primaryText = escapeXml(options?.label || "PREP PREVIEW");
+  const secondaryText = escapeXml(
+    options?.unlockDate ? `UNLOCKS ${options.unlockDate}` : "PREP PREVIEW · LOCKED"
+  );
+
+  const diagSize = Math.max(22, Math.round(minDim * 0.052));
+  const cx = Math.round(w / 2);
+  const cy = Math.round(h / 2);
+
+  const pillW = Math.min(w - 64, Math.round(minDim * 0.48));
+  const pillH = Math.max(28, Math.round(minDim * 0.044));
+  const pillX = Math.round((w - pillW) / 2);
+  const pillY = Math.max(16, h - pillH - Math.round(minDim * 0.036));
+  const pillFont = Math.max(11, Math.round(pillH * 0.36));
+
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">
+  <g transform="rotate(-24 ${cx} ${cy})">
+    <text x="${cx}" y="${cy + Math.round(diagSize * 0.32)}" text-anchor="middle" font-family="DejaVu Sans" font-weight="700" font-size="${diagSize}" letter-spacing="6" fill="rgba(255,255,255,0.22)" stroke="rgba(0,0,0,0.26)" stroke-width="1.5" paint-order="stroke">${primaryText}</text>
+  </g>
+  <rect x="${pillX}" y="${pillY}" width="${pillW}" height="${pillH}" rx="${Math.round(pillH / 2)}" fill="rgba(10,10,14,0.72)" stroke="rgba(245,158,11,0.55)" stroke-width="1.5" />
+  <text x="${cx}" y="${pillY + Math.round(pillH * 0.64)}" text-anchor="middle" font-family="DejaVu Sans Mono" font-weight="700" font-size="${pillFont}" letter-spacing="1.6" fill="#FDE68A">${secondaryText}</text>
+</svg>`;
+
+  const overlayPng = renderSvgToPngBuffer(svg, w);
+  return sharp(sourceBuffer)
+    .composite([{ input: overlayPng, top: 0, left: 0 }])
+    .png({ compressionLevel: 6 })
+    .toBuffer();
+}
+

@@ -22,6 +22,7 @@ export type CreativeIdentityLifecycleStatus =
 export type CreativeIdentityRevisionEventType =
   | "created"
   | "submitted_internal_review"
+  | "brief_submitted"
   | "published"
   | "revision_requested"
   | "approved"
