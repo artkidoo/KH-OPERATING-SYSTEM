@@ -153,17 +153,50 @@ function formatIdentityDate(iso?: string): string {
   return d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
 }
 
+type IdentitySection = "profile" | "identity" | "approval";
+
+function resolveDefaultIdentitySection(
+  viewMode: "dna" | "identity" | "both",
+  defaultSection?: IdentitySection
+): IdentitySection {
+  if (defaultSection) return defaultSection;
+  if (viewMode === "identity") return "identity";
+  return "profile";
+}
+
 export function ArtistProfileView({
   onNotify,
   viewMode = "both",
+  defaultSection,
   onNavigateSection,
+  onActiveSectionChange,
 }: {
   onNotify: (m: string, t?: "success" | "info" | "error") => void;
   viewMode?: "dna" | "identity" | "both";
+  defaultSection?: IdentitySection;
   onNavigateSection?: (sec: string) => void;
+  onActiveSectionChange?: (sec: IdentitySection) => void;
 }) {
   const { activeWorkspace } = useAuth();
   const { loadArtistDNA, saveArtistDNA } = useWorkspace();
+  const [activeSection, setActiveSection] = useState<IdentitySection>(() =>
+    resolveDefaultIdentitySection(viewMode, defaultSection)
+  );
+
+  useEffect(() => {
+    if (defaultSection) {
+      setActiveSection(defaultSection);
+    } else if (viewMode === "identity") {
+      setActiveSection("identity");
+    } else if (viewMode === "dna") {
+      setActiveSection("profile");
+    }
+  }, [defaultSection, viewMode]);
+
+  const handleSelectSection = (next: IdentitySection) => {
+    setActiveSection(next);
+    onActiveSectionChange?.(next);
+  };
 
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
@@ -829,26 +862,51 @@ export function ArtistProfileView({
     ? activeDisplayIdentity!.referenceArtworkUrls!.filter((u) => isSafeReferencePreviewUrl(u))
     : [];
 
-  const showDnaSections = viewMode !== "identity";
-  const showIdentitySection = viewMode !== "dna";
+  const showDnaSections = activeSection === "profile";
+  const showIdentitySection = activeSection === "identity" || activeSection === "approval";
+
+  const identitySections: {
+    id: IdentitySection;
+    label: string;
+    subtitle: string;
+    icon: React.ReactNode;
+    attention?: boolean;
+  }[] = [
+    {
+      id: "profile",
+      label: "Artist Profile",
+      subtitle: "Who you are (DNA)",
+      icon: <User className="w-3.5 h-3.5 shrink-0" />,
+    },
+    {
+      id: "identity",
+      label: "Creative Identity",
+      subtitle: "Visual direction",
+      icon: <Palette className="w-3.5 h-3.5 shrink-0" />,
+    },
+    {
+      id: "approval",
+      label: "Approval",
+      subtitle: statusMeta.label,
+      icon: <ShieldCheck className="w-3.5 h-3.5 shrink-0" />,
+      attention: hasPendingProposal,
+    },
+  ];
 
   return (
-    <div className={`workspace-page space-y-6 mx-auto ${viewMode === "identity" ? "max-w-6xl" : "max-w-5xl"}`}>
-
-      {/* Header & 5 Essentials Readiness */}
-      {showDnaSections && (
-      <>
-      <header className="bento-card p-5 sm:p-7 space-y-5">
+    <div className="workspace-page space-y-6 mx-auto max-w-6xl">
+      {/* Unified Artist Profile & Creative Identity Header + 3-Section Switcher */}
+      <header className="bento-card p-5 sm:p-6 space-y-5">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="space-y-1 min-w-0">
             <p className="font-mono text-[10px] font-bold tracking-[0.18em] text-[var(--accent-pill-text)] uppercase">
-              Artist DNA
+              Artist Profile &amp; Creative Identity
             </p>
             <h1 className="text-2xl sm:text-3xl font-bold text-[var(--bento-text)] tracking-tight truncate">
               {stageName.trim() || artistName.trim() || "Your Artist Profile"}
             </h1>
             <p className="text-xs text-[var(--bento-muted)] leading-relaxed max-w-2xl">
-              Your essential factual artist profile used across Releases, EPKs, Opportunities, and KeedoHub&apos;s Creative Studio.
+              Manage your factual Artist DNA, review the Creative Department&apos;s visual direction, and approve proposals before production.
             </p>
           </div>
 
@@ -862,51 +920,101 @@ export function ArtistProfileView({
                 ? "Save paused"
                 : "Autosave on"}
             </span>
-            <button
-              type="button"
-              onClick={() => void persistDNA(false)}
-              disabled={isSaving}
-              className="inline-flex items-center gap-2 rounded-xl bg-theme-accent px-5 py-2.5 text-xs font-bold text-white shadow-sm transition-opacity hover:opacity-95 cursor-pointer disabled:opacity-50"
-            >
-              <Save className="w-3.5 h-3.5" />
-              <span>{isSaving ? "Saving..." : "Save Artist DNA"}</span>
-            </button>
+            {activeSection !== "approval" && (
+              <button
+                type="button"
+                onClick={() => void persistDNA(false)}
+                disabled={isSaving}
+                className="inline-flex items-center gap-2 rounded-xl bg-theme-accent px-5 py-2.5 text-xs font-bold text-white shadow-sm transition-opacity hover:opacity-95 cursor-pointer disabled:opacity-50"
+              >
+                <Save className="w-3.5 h-3.5" />
+                <span>{isSaving ? "Saving..." : "Save Artist DNA"}</span>
+              </button>
+            )}
           </div>
         </div>
 
-        <div className="pt-4 border-t border-[var(--bento-border)] space-y-2">
-          <div className="flex items-center justify-between text-xs">
-            <span className="font-semibold text-[var(--bento-text)]">
-              5 Required Artist Essentials
-            </span>
-            <span className="font-mono font-bold tabular-nums text-[var(--accent-pill-text)]">
-              {completionPct}% ({requiredDone}/{requiredSignals.length} complete)
-            </span>
-          </div>
-          <div className="h-1.5 w-full rounded-full bg-[var(--bento-elevated)] overflow-hidden">
-            <div
-              className={`h-full transition-all duration-300 ${
-                completionPct === 100
-                  ? "bg-emerald-500"
-                  : completionPct >= 60
-                  ? "bg-amber-500"
-                  : "bg-[var(--accent-color)]"
-              }`}
-              style={{ width: `${completionPct}%` }}
-            />
-          </div>
-          {missingRequired.length > 0 ? (
-            <p className="text-[11px] text-[var(--bento-muted)]">
-              Complete the required fields: {missingRequired.join(" · ")}.
-            </p>
-          ) : (
-            <p className="text-[11px] text-emerald-600 dark:text-emerald-400 inline-flex items-center gap-1.5">
-              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-              <span>All 5 core Artist DNA essentials are complete.</span>
-            </p>
-          )}
+        {/* 3 Logical Sections inside ONE destination */}
+        <div
+          role="tablist"
+          aria-label="Artist Profile and Creative Identity Sections"
+          className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-3 border-t border-[var(--bento-border)]"
+        >
+          {identitySections.map((tab) => {
+            const isActive = activeSection === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                onClick={() => handleSelectSection(tab.id)}
+                className={`relative flex items-center gap-2.5 rounded-xl border px-3.5 py-2.5 text-left transition-colors cursor-pointer ${
+                  isActive
+                    ? "bg-theme-accent border-transparent text-white"
+                    : "bg-[var(--bento-bg)] border-[var(--bento-border)] text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:border-[var(--accent-border)]"
+                }`}
+              >
+                <span className={isActive ? "text-white" : "text-[var(--accent-pill-text)]"}>
+                  {tab.icon}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-xs font-bold truncate">{tab.label}</span>
+                  <span
+                    className={`block text-[10px] truncate ${
+                      isActive ? "text-white/80" : "text-[var(--bento-subtle)]"
+                    }`}
+                  >
+                    {tab.subtitle}
+                  </span>
+                </span>
+                {tab.attention && (
+                  <span
+                    className="inline-block w-2 h-2 rounded-full bg-amber-400 shrink-0"
+                    title="Proposal awaiting your approval"
+                  />
+                )}
+              </button>
+            );
+          })}
         </div>
       </header>
+
+      {/* SECTION 1: ARTIST PROFILE (FACTUAL ARTIST DNA) */}
+      {showDnaSections && (
+      <>
+      <section className="bento-card p-5 space-y-2">
+        <div className="flex items-center justify-between text-xs">
+          <span className="font-semibold text-[var(--bento-text)]">
+            5 Required Artist Essentials
+          </span>
+          <span className="font-mono font-bold tabular-nums text-[var(--accent-pill-text)]">
+            {completionPct}% ({requiredDone}/{requiredSignals.length} complete)
+          </span>
+        </div>
+        <div className="h-1.5 w-full rounded-full bg-[var(--bento-elevated)] overflow-hidden">
+          <div
+            className={`h-full transition-all duration-300 ${
+              completionPct === 100
+                ? "bg-emerald-500"
+                : completionPct >= 60
+                ? "bg-amber-500"
+                : "bg-[var(--accent-color)]"
+            }`}
+            style={{ width: `${completionPct}%` }}
+          />
+        </div>
+        {missingRequired.length > 0 ? (
+          <p className="text-[11px] text-[var(--bento-muted)]">
+            Complete the required fields: {missingRequired.join(" · ")}.
+          </p>
+        ) : (
+          <p className="text-[11px] text-emerald-600 dark:text-emerald-400 inline-flex items-center gap-1.5">
+            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+            <span>All 5 core Artist DNA essentials are complete.</span>
+          </p>
+        )}
+      </section>
 
       {/* SECTION 1: ARTIST ESSENTIALS & PROFILE PHOTO (REQUIRED) */}
       <section className="bento-card p-5 sm:p-7 space-y-5">
@@ -1763,36 +1871,11 @@ export function ArtistProfileView({
       </>
       )}
 
-      {viewMode === "dna" && (
-        <section className="bento-card p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-[var(--accent-border)]/60">
-          <div className="flex items-start gap-3 min-w-0">
-            <div className="w-8 h-8 rounded-lg bg-[var(--accent-light)] border border-[var(--accent-border)] flex items-center justify-center text-[var(--accent-pill-text)] shrink-0">
-              <Palette className="w-4 h-4" />
-            </div>
-            <div className="space-y-0.5 min-w-0">
-              <h2 className="text-sm font-bold text-[var(--bento-text)]">
-                5. Creative Identity (Crafted by KeedoHub Studio)
-              </h2>
-              <p className="text-xs text-[var(--bento-muted)] leading-relaxed">
-                Status: <strong className="text-[var(--bento-text)]">{statusMeta.label}</strong>. Review proposals, approve visual direction, request revisions, and browse version history in Creative Dept → Visual Identity.
-              </p>
-            </div>
-          </div>
-          {onNavigateSection && (
-            <button
-              type="button"
-              onClick={() => onNavigateSection("visual-identity")}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-theme-accent px-4 py-2 text-xs font-bold text-white cursor-pointer shrink-0 whitespace-nowrap"
-            >
-              <span>{hasPendingProposal ? "Review Proposal" : "Open Visual Identity"}</span>
-            </button>
-          )}
-        </section>
-      )}
-
-      {/* SECTION 5: ARTIST VISUAL & BRAND IDENTITY STUDIO (VECTOR HERO + ID CARD + 3D PILLARS + STUDIO GOVERNANCE) */}
+      {/* SECTION 2 & SECTION 3: CREATIVE IDENTITY & APPROVAL (UNIFIED STUDIO) */}
       {showIdentitySection && (
         <ArtistVisualIdentityStudio
+          displayMode={activeSection === "approval" ? "approval" : "identity"}
+          onSelectSection={handleSelectSection}
           workspaceId={activeWorkspace?.id || ""}
           artistName={artistName}
           stageName={stageName}

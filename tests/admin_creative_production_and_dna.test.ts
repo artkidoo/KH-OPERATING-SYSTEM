@@ -631,6 +631,26 @@ describe("KeedoHub Product Refinement — Admin Creative Production & Simplified
     assert.equal(studioProj.status, 201, studioProj.text);
     const projectId = studioProj.json.project.id as string;
 
+    // Free-tier workspaces must be blocked by the intentional Pro/Premier artwork policy
+    const freeTierBlocked = await apiFetch(
+      `/api/admin/artwork-studio/workspaces/${artist.workspace.id}/projects/${projectId}/generate`,
+      {
+        method: "POST",
+        token: adminToken,
+        body: { prompt: "Minimalist terracotta lighting portrait", confirmCreditUsage: true },
+      }
+    );
+    assert.equal(freeTierBlocked.status, 403, freeTierBlocked.text);
+    assert.equal(freeTierBlocked.json.code, "PRO_TIER_REQUIRED");
+
+    // Upgrade workspace to Artist Pro via real admin membership route, then verify full export flow
+    const upgradeRes = await apiFetch(`/api/admin/workspaces/${artist.workspace.id}/membership`, {
+      method: "POST",
+      token: adminToken,
+      body: { tier: "pro", reason: "Phase 2.1 acceptance test" },
+    });
+    assert.equal(upgradeRes.status, 200, upgradeRes.text);
+
     const studioRev = await apiFetch(
       `/api/admin/artwork-studio/workspaces/${artist.workspace.id}/projects/${projectId}/generate`,
       {

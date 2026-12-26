@@ -297,7 +297,7 @@ export function deriveMemberBrandPalettes(
 
 const FALLBACK_KEEDO_KIT: BrandRoomBrandKit = {
   brandName: "KEEDOHUB",
-  tagline: "Creative Infrastructure for Artists & Businesses",
+  tagline: "Music Artist Operating System",
   officialEmail: "official_keedohub@gmail.com",
   emailConfirmedByOwner: false,
   phoneNumber: "+234-810-446-5924",

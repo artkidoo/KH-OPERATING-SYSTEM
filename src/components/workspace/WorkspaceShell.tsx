@@ -81,7 +81,6 @@ const ICONS: Record<string, React.ReactNode> = {
 
 const CREATIVE_SECTIONS = new Set<ShellSection>([
   "creative-department",
-  "visual-identity",
   "releases",
   "content-studio",
   "promotion-deliverables",
@@ -208,10 +207,9 @@ export function WorkspaceShell({
 
     if (CREATIVE_SECTIONS.has(section)) {
       const subLabel =
-        section === "visual-identity"
-          ? "Visual Identity"
+        section === "promotion-deliverables"
+          ? "Promotion & Deliverables"
           : section === "content-studio" ||
-            section === "promotion-deliverables" ||
             section === "asset-kits" ||
             section === "brand-kits" ||
             section === "presentations" ||
@@ -308,12 +306,20 @@ export function WorkspaceShell({
       return crumbs;
     }
 
-    if (section === "profile") {
+    if (section === "profile" || section === "visual-identity") {
       crumbs.push({
         id: "crumb-profile",
-        label: "Artist DNA & Settings",
-        active: true,
+        label: "Artist Profile & Identity",
+        onClick: section === "visual-identity" ? () => navTo("profile") : undefined,
+        active: section === "profile",
       });
+      if (section === "visual-identity") {
+        crumbs.push({
+          id: "crumb-profile-identity",
+          label: hasPendingIdentityApproval ? "Approval" : "Creative Identity",
+          active: true,
+        });
+      }
       return crumbs;
     }
 
@@ -321,7 +327,7 @@ export function WorkspaceShell({
   };
 
   const identityTarget: ShellSection = "profile";
-  const isIdentitySection = section === "profile";
+  const isIdentitySection = section === "profile" || section === "visual-identity";
 
   const openRequestsCount = creativeRequests.filter(
     (r: any) => !["DELIVERED", "COMPLETED", "CANCELLED"].includes(String(r.lifecycleStatus || r.status || "").toUpperCase())
@@ -454,6 +460,9 @@ export function WorkspaceShell({
                   {user?.fullName || activeWorkspace?.name || "Account & Settings"}
                 </p>
               </div>
+              {hasPendingIdentityApproval && (
+                <AttentionBeacon tone="amber" size="xs" />
+              )}
             </button>
           </div>
         </aside>
@@ -572,7 +581,7 @@ export function WorkspaceShell({
             </div>
           </div>
 
-          {/* Route Content (5 Canonical Destinations + Artist DNA via mobile bottom nav & toolbar) */}
+          {/* Route Content (5 Canonical Destinations + Artist DNA via sidebar footer & mobile toolbar) */}
 
           {/* Route Content */}
           {section === "home" && (
@@ -612,14 +621,23 @@ export function WorkspaceShell({
 
             {section === "membership" && <MembershipView onNotify={onNotify} />}
 
-            {(section === "profile") && (
+            {(section === "profile" || section === "visual-identity") && (
               <div className="space-y-6">
                 <ArtistProfileView
                   onNotify={onNotify}
-                  viewMode="dna"
+                  viewMode="both"
+                  defaultSection={
+                    section === "visual-identity"
+                      ? hasPendingIdentityApproval
+                        ? "approval"
+                        : "identity"
+                      : "profile"
+                  }
                   onNavigateSection={(s) => navTo(s as ShellSection)}
                 />
-                <ProfileView onNavigateSection={(s) => navTo(s as ShellSection)} />
+                {section === "profile" && (
+                  <ProfileView onNavigateSection={(s) => navTo(s as ShellSection)} />
+                )}
               </div>
             )}
           </Suspense>

@@ -35,7 +35,7 @@ export interface BrandRoomRenderSpec {
 const DEFAULT_KEEDO_IDENTITY = (brandKit?: BrandRoomBrandKit): ArtboardBrandIdentity => ({
   mode: "keedohub_brand_room",
   brandName: brandKit?.brandName || "KEEDOHUB",
-  tagline: brandKit?.tagline || "Creative Infrastructure for Artists & Businesses",
+  tagline: brandKit?.tagline || "Music Artist Operating System",
   logoUrl: brandKit?.customLogoUrl,
   website: brandKit?.websiteUrl || "https://keedohub.com.ng",
   market: brandKit?.location || "Lagos, Nigeria",

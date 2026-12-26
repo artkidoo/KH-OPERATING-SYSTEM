@@ -399,7 +399,8 @@ describe("KEEDOHUB — VISUAL IDENTITY CREATIVE BRAIN & MANDATORY RELEASE ASSET 
       "2. Music Genre &amp; Sound",
       "3. Artist Biography",
       "4. Streaming &amp; Social Links",
-      "5. Creative Identity (Crafted by KeedoHub Studio)",
+      'label: "Creative Identity"',
+      'label: "Approval"',
     ]) {
       assert.ok(dnaSrc.includes(heading), `Artist DNA missing section: ${heading}`);
     }

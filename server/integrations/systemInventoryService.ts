@@ -225,7 +225,7 @@ export async function getSystemInventory(): Promise<SystemInventoryReport> {
       category: "Core Platform",
       provider: "KeedoHub Billing Domain",
       purpose:
-        "Evaluates Free vs Pro entitlements, storage quotas, revision allowances, and admin grant overrides server-side.",
+        "Evaluates Pro and Premier entitlements, storage quotas, revision allowances, and admin grant overrides server-side.",
       configSource: "server/domain/membershipBilling.ts",
       backendModule: "server/domain/membershipBilling.ts",
       apiRoutes: ["/api/membership/catalog", "/api/workspaces/:workspaceId/membership"],
@@ -236,10 +236,10 @@ export async function getSystemInventory(): Promise<SystemInventoryReport> {
       healthCheckMethod: "db_query",
       capabilities: [
         "Server-authoritative plan catalog & quota calculations",
-        "Free vs Pro revision limit enforcement (2 vs 5 cycles)",
+        "Pro vs Premier revision limit enforcement (5 vs 8 cycles; unsubscribed fallback 2)",
         "Admin manual entitlement grant/revoke overrides",
       ],
-      remediationGuidance: "Automated self-serve checkout requires Paystack or Flutterwave credentials.",
+      remediationGuidance: "Automated self-serve checkout requires Paystack credentials.",
       canTestSafe: true,
       environmentMode: envName,
       credentialPresence: "Managed Internally",

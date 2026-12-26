@@ -86,6 +86,7 @@ import { registerGrowthEngineRoutes, sanitizeContentPerformancePayload } from ".
 import { registerKhSessionsRoutes } from "./routes/khSessionsRoutes";
 import { registerKhMarketingRoutes } from "./routes/khMarketingRoutes";
 import { registerArtistContentStudioRoutes } from "./routes/artistContentStudioRoutes";
+import { registerCreativeProductionRoutes } from "./routes/creativeProductionRoutes";
 import { registerAudienceDiscoveryRoutes } from "./routes/audienceDiscoveryRoutes";
 import { registerCareerNetworkRoutes } from "./routes/careerNetworkRoutes";
 import { registerArtistExperienceRoutes } from "./routes/artistExperienceRoutes";
@@ -5824,23 +5825,13 @@ apiRouter.post(
       return res.status(400).json({ error: "Invalid artistStatus; expected not_started, in_progress, or posted" });
     }
     try {
-      const existingRelease = db.getReleases(workspaceId, { includeArchived: true }).find((r) => r.id === releaseId);
-      const access = existingRelease
-        ? evaluateReleaseCampaignAccess({ workspaceId, release: existingRelease })
-        : { unlocked: false };
-      const hasApprovedSubset = Boolean(
-        existingRelease?.campaignPackage &&
-          (existingRelease.campaignPackage as any).status !== "delivered" &&
-          Array.isArray((existingRelease.campaignPackage as any).deliverables) &&
-          (existingRelease.campaignPackage as any).deliverables.some((d: any) => d.approvalStatus === "approved")
-      );
       const updated = updateArtistDeliverableProgress({
         workspaceId,
         releaseId,
         deliverableKey,
         artistStatus,
         artistNote: typeof artistNote === "string" ? artistNote : undefined,
-        allowActivatedExecution: access.unlocked && !hasApprovedSubset,
+        allowActivatedExecution: false,
       });
       await db.flushPersistence();
       const updatedRel = db.getReleases(workspaceId, { includeArchived: true }).find((r) => r.id === releaseId);
@@ -18135,7 +18126,7 @@ apiRouter.get(
         "Monotonic 1:1 request-to-production lifecycle with internal QC & confidential proof stripping",
         "Confined Private Audio Vault with HMAC-SHA256 Range streaming",
         "Scoped CSP (script-src allowlist), conditional HSTS & payload size limits",
-        "Server-authoritative billing entitlements with Paystack/Flutterwave webhook HMAC verification",
+        "Server-authoritative billing entitlements with Paystack webhook HMAC-SHA512 verification",
         "Portfolio clientApproval & confidentiality guards + dynamic /robots.txt & /sitemap.xml",
       ];
 
@@ -23120,6 +23111,11 @@ registerCreativeIntelligenceRoutes(apiRouter, {
   aiRateLimit,
   canEditWorkspaceContent,
   canApproveInWorkspace,
+});
+
+registerCreativeProductionRoutes(apiRouter, {
+  requireAuth,
+  requireSystemAdmin: requireAdmin,
 });
 
 

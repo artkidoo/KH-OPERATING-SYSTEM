@@ -83,6 +83,12 @@ import {
   deriveArtistStyleSignature,
 } from "./artistStyleEngine.js";
 import { promoteCampaignMediaRetention } from "../audio/campaignObjectStorage.js";
+import {
+  recordCampaignSelectionUsage,
+  selectCampaignDesignDirection,
+  type CampaignObjective,
+} from "./templateSelectionIntelligence.js";
+import type { DesignMasterFamilyId } from "./designMasterRegistry.js";
 import { getApprovedCreativeIdentity } from "./creativeIdentityGovernance.js";
 
 const execFileAsync = promisify(execFile);
@@ -149,6 +155,9 @@ export interface CampaignDeliverableRecord {
   deliveryNature: CampaignDeliveryNature;
   provenanceLabel: string;
   compositionFamilyId: string;
+  designMasterId?: string;
+  designMasterVersion?: string;
+  designFamily?: DesignMasterFamilyId;
   primaryDimensions: CampaignDeliverableTemplate["primaryDimensions"];
   platformVariants: CampaignPlatformVariantSpec[];
   headline: string;
@@ -347,6 +356,22 @@ export interface ReleaseCampaignPackageRecord {
     fallbackUsed: boolean;
     modelUsed?: string;
     summary: string;
+  };
+  templateIntelligence?: {
+    decisionId: string;
+    selectedFamily: DesignMasterFamilyId;
+    selectedFamilyName: string;
+    leadMasterId: string;
+    leadMasterName: string;
+    leadMasterVersion: string;
+    selectionMode: "intelligent_auto" | "admin_override" | "manual";
+    identityStatus: "approved" | "fallback_no_approved_identity";
+    identityNotice: string;
+    avoidedFamilies: DesignMasterFamilyId[];
+    avoidedTemplateIds: string[];
+    rationale: string[];
+    deterministicSignature: string;
+    decidedAt: string;
   };
   requestedAt: string;
   requestedByUserId?: string;
@@ -2483,6 +2508,9 @@ export async function assembleReleaseCampaignPackage(params: {
   runAiCopyEnrichment?: boolean;
   remixSeed?: number;
   autoApprove?: boolean;
+  overrideFamily?: DesignMasterFamilyId;
+  overrideTemplateId?: string;
+  campaignObjective?: CampaignObjective;
 }): Promise<{
   campaignPackage: ReleaseCampaignPackageRecord;
   run: BrainExecutionRunRecord;
@@ -2717,9 +2745,33 @@ export async function assembleReleaseCampaignPackage(params: {
 
     const ffmpegReady = isFfmpegAvailable();
 
+    // Phase 2: Deterministic campaign-level design family selection & repetition prevention
+    const campaignSelection = selectCampaignDesignDirection({
+      workspaceId: release.workspaceId,
+      releaseId: release.id,
+      productionType: "release_campaign",
+      objective:
+        params.campaignObjective ||
+        (String(release.releaseType || "").toLowerCase().includes("album") ||
+        String(release.releaseType || "").toLowerCase().includes("ep")
+          ? "album_rollout"
+          : "launch_single"),
+      genre,
+      hasReleaseArtwork: Boolean(verifiedCoverPath),
+      hasArtistPhoto: Boolean(verifiedArtistPhotoPath),
+      deliverableKeys: CAMPAIGN_TEMPLATES.map((t) => ({ key: t.key, stage: t.stage })),
+      overrideFamily: params.overrideFamily,
+      overrideTemplateId: params.overrideTemplateId,
+      seed: params.remixSeed || 0,
+    });
+    const assignmentByKey = new Map(
+      campaignSelection.deliverableAssignments.map((a) => [a.key, a])
+    );
+
     // Run campaign deliverables and promo pack sequentially (4 workers each) to prevent
     // ImageMagick + FFmpeg CPU oversubscription across 15+ simultaneous subprocesses.
     const renderedGroups = await mapWithConcurrency(CAMPAIGN_TEMPLATES, 4, async (tpl): Promise<CampaignDeliverableRecord[]> => {
+        const assignedMaster = assignmentByKey.get(tpl.key);
         const scheduledDate = addDaysToIsoDate(release.releaseDate, tpl.dayOffset) || release.releaseDate;
         const offsetLabel = resolveOffsetLabel(tpl.dayOffset);
         const stageSmartLinkUrl = resolveSmartLink(release, tpl.stage);
@@ -2804,6 +2856,9 @@ export async function assembleReleaseCampaignPackage(params: {
                 deliveryNature: tpl.deliveryNature,
                 provenanceLabel: "Individually Downloadable Carousel Slide Master",
                 compositionFamilyId: tpl.compositionFamilyId,
+                designMasterId: assignedMaster?.templateId || campaignSelection.leadMasterId,
+                designMasterVersion: assignedMaster?.templateVersion || campaignSelection.leadMasterVersion,
+                designFamily: assignedMaster?.family || campaignSelection.selectedFamily,
                 primaryDimensions: tpl.primaryDimensions,
                 platformVariants: tpl.platformVariants,
                 carouselSlide: {
@@ -3008,6 +3063,9 @@ export async function assembleReleaseCampaignPackage(params: {
             deliveryNature: tpl.deliveryNature,
             provenanceLabel,
             compositionFamilyId: tpl.compositionFamilyId,
+            designMasterId: assignedMaster?.templateId || campaignSelection.leadMasterId,
+            designMasterVersion: assignedMaster?.templateVersion || campaignSelection.leadMasterVersion,
+            designFamily: assignedMaster?.family || campaignSelection.selectedFamily,
             primaryDimensions: tpl.primaryDimensions,
             platformVariants: tpl.platformVariants,
             headline,
@@ -3270,6 +3328,22 @@ export async function assembleReleaseCampaignPackage(params: {
           ? `Gemini (${aiCopy.modelUsed}) enriched campaign narrative hooks; deterministic render engine assembled ${deliverables.length} multi-platform master graphics + 10-post 1080×1080 Promo Pack.`
           : `Deterministic Production Engine rendered all ${deliverables.length} PNG graphics, 10-post 1080×1080 Artist Promo Pack, storyboard packs, and structured captions cleanly from Artist DNA & Release metadata.`,
       },
+      templateIntelligence: {
+        decisionId: campaignSelection.decisionId,
+        selectedFamily: campaignSelection.selectedFamily,
+        selectedFamilyName: campaignSelection.selectedFamilyName,
+        leadMasterId: campaignSelection.leadMasterId,
+        leadMasterName: campaignSelection.leadMasterName,
+        leadMasterVersion: campaignSelection.leadMasterVersion,
+        selectionMode: campaignSelection.selectionMode,
+        identityStatus: campaignSelection.identityStatus,
+        identityNotice: campaignSelection.identityNotice,
+        avoidedFamilies: campaignSelection.avoidedFamilies,
+        avoidedTemplateIds: campaignSelection.avoidedTemplateIds,
+        rationale: campaignSelection.rationale,
+        deterministicSignature: campaignSelection.deterministicSignature,
+        decidedAt: campaignSelection.decidedAt,
+      },
       requestedAt: now,
       requestedByUserId: params.actor.id,
       requestedByName: params.actor.name,
@@ -3277,6 +3351,7 @@ export async function assembleReleaseCampaignPackage(params: {
       updatedAt: now,
     });
 
+    recordCampaignSelectionUsage(campaignSelection, params.actor.id);
     db.setReleaseCampaignPackage(release.id, release.workspaceId, pkg);
 
     run = db.updateBrainExecutionRun(run.id, {
@@ -3397,6 +3472,18 @@ export async function reviewCampaignDeliverable(params: {
   const now = new Date().toISOString();
 
   if (params.action === "approve") {
+    if (target.qcPassed === false) {
+      const failedChecks = (target.qcChecks || [])
+        .filter((c) => !c.passed)
+        .map((c) => c.label)
+        .slice(0, 4);
+      const err: any = new Error(
+        `Cannot approve "${target.title}" while deterministic QC has failed${failedChecks.length ? ` (${failedChecks.join(", ")})` : ""}. Regenerate or resolve QC checks first.`
+      );
+      err.statusCode = 409;
+      err.code = "QC_BLOCKED";
+      throw err;
+    }
     target.approvalStatus = "approved";
     target.adjustmentReason = undefined;
     target.reviewedAt = now;
@@ -3641,6 +3728,7 @@ export function approveAllCampaignDeliverables(params: {
   campaignPackage: ReleaseCampaignPackageRecord;
   approvedNowCount: number;
   remainingBlockedCount: number;
+  qcBlockedKeys: string[];
 } {
   const release = db.getReleaseByIdGlobal(params.releaseId);
   if (!release || !release.campaignPackage) {
@@ -3652,9 +3740,14 @@ export function approveAllCampaignDeliverables(params: {
   const pkg = release.campaignPackage as ReleaseCampaignPackageRecord;
   const now = new Date().toISOString();
   let approvedNowCount = 0;
+  const qcBlockedKeys: string[] = [];
 
   pkg.deliverables = pkg.deliverables.map((d) => {
     if (d.approvalStatus === "approved") return d;
+    if (d.qcPassed === false) {
+      qcBlockedKeys.push(d.key);
+      return d;
+    }
     if (d.approvalStatus === "adjustment_requested" && !params.resolveAdjustments) {
       return d;
     }
@@ -3703,6 +3796,7 @@ export function approveAllCampaignDeliverables(params: {
     campaignPackage: pkg,
     approvedNowCount,
     remainingBlockedCount,
+    qcBlockedKeys,
   };
 }
 
@@ -3740,6 +3834,20 @@ export function deliverCampaignPackageToArtist(params: {
   }
 
   const pkg = release.campaignPackage as ReleaseCampaignPackageRecord;
+  const qcFailed = pkg.deliverables.filter((d) => d.qcPassed === false);
+  if (qcFailed.length > 0) {
+    const err: any = new Error(
+      `Deterministic QC must pass before delivery: ${qcFailed.length} deliverable(s) currently fail QC (${qcFailed
+        .slice(0, 4)
+        .map((d) => d.title)
+        .join(", ")}).`
+    );
+    err.statusCode = 409;
+    err.code = "QC_BLOCKED";
+    err.blockingKeys = qcFailed.map((d) => d.key);
+    throw err;
+  }
+
   const unapproved = pkg.deliverables.filter((d) => d.approvalStatus !== "approved");
   if (unapproved.length > 0) {
     const err: any = new Error(
@@ -3813,6 +3921,9 @@ export function deliverCampaignPackageToArtist(params: {
           versionNumber: deliv.versionNumber,
           provenanceLabel: deliv.provenanceLabel,
           compositionFamilyId: deliv.compositionFamilyId,
+          designMasterId: deliv.designMasterId,
+          designMasterVersion: deliv.designMasterVersion,
+          designFamily: deliv.designFamily,
         },
       });
       next.deliveredAssetId = createdAsset.id;
@@ -4014,6 +4125,9 @@ function projectDeliverableForArtist(d: CampaignDeliverableRecord) {
     deliveryNature: d.deliveryNature,
     provenanceLabel: d.provenanceLabel,
     compositionFamilyId: d.compositionFamilyId,
+    designMasterId: d.designMasterId,
+    designMasterVersion: d.designMasterVersion,
+    designFamily: d.designFamily,
     primaryDimensions: d.primaryDimensions,
     platformVariants: ensureStandardPlatformVariants(d.key, d.platformVariants),
     headline: d.headline,
@@ -4193,6 +4307,17 @@ export function sanitizeCampaignPackageForArtist(
       pendingApprovalCount: pkg.qcSummary?.pendingApprovalCount ?? unapprovedDeliverables.length,
       adjustmentRequestedCount: pkg.qcSummary?.adjustmentRequestedCount ?? 0,
     },
+    templateIntelligence: pkg.templateIntelligence
+      ? {
+          selectedFamily: pkg.templateIntelligence.selectedFamily,
+          selectedFamilyName: pkg.templateIntelligence.selectedFamilyName,
+          leadMasterId: pkg.templateIntelligence.leadMasterId,
+          leadMasterName: pkg.templateIntelligence.leadMasterName,
+          leadMasterVersion: pkg.templateIntelligence.leadMasterVersion,
+          identityStatus: pkg.templateIntelligence.identityStatus,
+          identityNotice: pkg.templateIntelligence.identityNotice,
+        }
+      : undefined,
     requestedAt: pkg.requestedAt,
     deliveredAt: pkg.deliveredAt,
     updatedAt: pkg.updatedAt,

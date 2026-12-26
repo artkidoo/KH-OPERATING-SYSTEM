@@ -689,10 +689,10 @@ export function registerCareerNetworkRoutes(
         },
         {
           id: "payments",
-          name: "Membership Billing (Paystack / Flutterwave)",
+          name: "Membership Billing (Paystack)",
           category: "payments" as const,
           status: anyPaymentConnected ? ("Connected" as const) : ("Not connected" as const),
-          supportedWorkflow: "Paystack / Flutterwave Artist Pro checkout",
+          supportedWorkflow: "Paystack Artist Pro & Premier checkout",
           honestNote: anyPaymentConnected
             ? "Payment gateway checkout configured."
             : "Payment gateway keys are not configured in this environment.",

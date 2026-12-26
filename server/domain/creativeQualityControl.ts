@@ -770,3 +770,251 @@ export function validateCreativeCompositionQc(
       : `QC flagged ${failCount} blocking issue(s).`,
   };
 }
+
+export interface AssetProductionQcInput {
+  templateId?: string;
+  aspectRatio: string;
+  supportedAspectRatios?: string[];
+  expectedWidth: number;
+  expectedHeight: number;
+  renderedBuffer?: Buffer | null;
+  requiresAsset?: boolean;
+  hasAsset?: boolean;
+  sourceAssetBuffer?: Buffer | null;
+  artistName?: string;
+  releaseTitle?: string;
+  expectedReleaseTitle?: string;
+  headline?: string;
+  subline?: string;
+  maxHeadlineChars?: number;
+  maxSublineChars?: number;
+  bgHex?: string;
+  inkHex?: string;
+  minContrastRatio?: number;
+  safeMarginPct?: { top: number; right: number; bottom: number; left: number };
+  aiSuggestions?: string[];
+}
+
+export interface AssetProductionQcResult {
+  passed: boolean;
+  score: number;
+  checkedAt: string;
+  source: "deterministic";
+  autoApprovedByAi: false;
+  requiresHumanApproval: boolean;
+  blockersCount: number;
+  warningsCount: number;
+  checks: CreativeQualityControlCheck[];
+  aiSuggestions: string[];
+  summary: string;
+}
+
+/**
+ * Unified 11-category deterministic production quality gate.
+ * Covers: missing assets, dimensions, invalid exports, text overflow, typography readability,
+ * image distortion, contrast, safe areas, missing required copy, release info consistency,
+ * and unsupported output formats. AI suggestions are strictly advisory and never auto-approve.
+ */
+export function validateAssetProductionQc(input: AssetProductionQcInput): AssetProductionQcResult {
+  const checks: CreativeQualityControlCheck[] = [];
+
+  // 1. Unsupported output format
+  const formatSupported =
+    !input.supportedAspectRatios ||
+    input.supportedAspectRatios.length === 0 ||
+    input.supportedAspectRatios.includes(input.aspectRatio);
+  checks.push({
+    id: "prod_qc_format",
+    category: "dimensions",
+    label: "Supported Output Format",
+    status: formatSupported ? "pass" : "fail",
+    detail: formatSupported
+      ? `Aspect ratio ${input.aspectRatio} is supported.`
+      : `Unsupported output format "${input.aspectRatio}". Supported: ${(input.supportedAspectRatios || []).join(", ")}.`,
+  });
+
+  // 2. Missing assets
+  const missingAssetFail = Boolean(input.requiresAsset && !input.hasAsset);
+  checks.push({
+    id: "prod_qc_assets",
+    category: "content",
+    label: "Required Assets",
+    status: missingAssetFail ? "fail" : "pass",
+    detail: missingAssetFail
+      ? "Required visual asset is missing."
+      : input.hasAsset
+      ? "Visual asset attached."
+      : "No visual asset required (typographic fallback safe).",
+  });
+
+  // 3. Invalid export & 4. Incorrect dimensions
+  if (input.renderedBuffer) {
+    const inspected = inspectCoverImageBuffer(input.renderedBuffer, { declaredMime: "image/png" });
+    checks.push({
+      id: "prod_qc_export",
+      category: "resolution",
+      label: "Export Integrity",
+      status: inspected.ok ? "pass" : "fail",
+      detail: inspected.ok
+        ? `Valid PNG binary (${input.renderedBuffer.length} bytes).`
+        : inspected.technicalErrors[0] || "Invalid or corrupted image export.",
+    });
+    const dimOk = inspected.ok && inspected.width === input.expectedWidth && inspected.height === input.expectedHeight;
+    checks.push({
+      id: "prod_qc_dimensions",
+      category: "dimensions",
+      label: "Exact Canvas Dimensions",
+      status: dimOk ? "pass" : "fail",
+      detail: dimOk
+        ? `Verified ${inspected.width}×${inspected.height}px.`
+        : `Expected ${input.expectedWidth}×${input.expectedHeight}px, rendered ${inspected.width || 0}×${inspected.height || 0}px.`,
+    });
+  } else {
+    checks.push({
+      id: "prod_qc_export",
+      category: "resolution",
+      label: "Export Integrity",
+      status: "warn",
+      detail: "Pre-render check only — export binary not yet generated.",
+    });
+    checks.push({
+      id: "prod_qc_dimensions",
+      category: "dimensions",
+      label: "Exact Canvas Dimensions",
+      status: input.expectedWidth >= 320 && input.expectedHeight >= 320 ? "pass" : "fail",
+      detail: `Target ${input.expectedWidth}×${input.expectedHeight}px.`,
+    });
+  }
+
+  // 5. Image distortion
+  if (input.sourceAssetBuffer && input.expectedWidth > 0 && input.expectedHeight > 0) {
+    const src = inspectCoverImageBuffer(input.sourceAssetBuffer);
+    if (!src.ok || !src.width || !src.height) {
+      checks.push({
+        id: "prod_qc_distortion",
+        category: "crop",
+        label: "Image Aspect & Distortion",
+        status: "fail",
+        detail: "Source image could not be inspected cleanly.",
+      });
+    } else {
+      const srcAR = src.width / Math.max(1, src.height);
+      const dstAR = input.expectedWidth / Math.max(1, input.expectedHeight);
+      const factor = Number(Math.max(srcAR / dstAR, dstAR / srcAR).toFixed(2));
+      checks.push({
+        id: "prod_qc_distortion",
+        category: "crop",
+        label: "Image Aspect & Distortion",
+        status: factor > 2.5 ? "warn" : "pass",
+        detail:
+          factor > 2.5
+            ? `Significant crop ratio (${factor}x); use cover-fit focal positioning rather than stretching.`
+            : `Clean aspect fit (${factor}x).`,
+      });
+    }
+  } else {
+    checks.push({
+      id: "prod_qc_distortion",
+      category: "crop",
+      label: "Image Aspect & Distortion",
+      status: "pass",
+      detail: "No source photo stretch detected.",
+    });
+  }
+
+  // 6. Missing required copy
+  const missingCopy: string[] = [];
+  if (!String(input.artistName || "").trim()) missingCopy.push("artistName");
+  if (!String(input.headline || "").trim()) missingCopy.push("headline");
+  checks.push({
+    id: "prod_qc_copy",
+    category: "content",
+    label: "Required Copy Fields",
+    status: missingCopy.length === 0 ? "pass" : "fail",
+    detail: missingCopy.length === 0 ? "Required artist & headline copy present." : `Missing: ${missingCopy.join(", ")}.`,
+  });
+
+  // 7. Text overflow & 8. Typography readability
+  const maxH = input.maxHeadlineChars || 64;
+  const maxS = input.maxSublineChars || 160;
+  const hLen = String(input.headline || "").trim().length;
+  const sLen = String(input.subline || "").trim().length;
+  const overflowFail = hLen > maxH * 1.6 || sLen > maxS * 1.8;
+  const overflowWarn = !overflowFail && (hLen > maxH || sLen > maxS);
+  checks.push({
+    id: "prod_qc_overflow",
+    category: "overflow",
+    label: "Text Overflow",
+    status: overflowFail ? "fail" : overflowWarn ? "warn" : "pass",
+    detail: `Headline ${hLen}/${maxH}ch · Subline ${sLen}/${maxS}ch.`,
+  });
+  checks.push({
+    id: "prod_qc_readability",
+    category: "typography",
+    label: "Typography Readability",
+    status: hLen > 0 && hLen <= 96 ? "pass" : "warn",
+    detail: hLen <= 96 ? "Headline length suitable for mobile thumbnail readability." : "Headline is long for compact social feeds.",
+  });
+
+  // 9. Poor contrast
+  const bg = normalizeSafeHex(input.bgHex, "#111318");
+  const ink = normalizeSafeHex(input.inkHex, "#F6F3EC");
+  const ratio = wcagContrastRatio(ink, bg);
+  const floor = input.minContrastRatio || 4.5;
+  checks.push({
+    id: "prod_qc_contrast",
+    category: "contrast",
+    label: "WCAG Color Contrast",
+    status: ratio >= floor ? "pass" : ratio >= 3 ? "warn" : "fail",
+    detail: `Measured ${ratio}:1 (${ink} on ${bg}; target ≥ ${floor}:1).`,
+  });
+
+  // 10. Safe-area violations
+  const sm = input.safeMarginPct || { top: 6, right: 6, bottom: 6, left: 6 };
+  const isTall = input.aspectRatio === "9:16";
+  const safeOk = isTall ? sm.top >= 8 && sm.bottom >= 9 : sm.top >= 5 && sm.right >= 5 && sm.bottom >= 5 && sm.left >= 5;
+  checks.push({
+    id: "prod_qc_safe_area",
+    category: "margins",
+    label: "Safe-Area Compliance",
+    status: safeOk ? "pass" : "fail",
+    detail: `Safe margins T${sm.top}% R${sm.right}% B${sm.bottom}% L${sm.left}% for ${input.aspectRatio}.`,
+  });
+
+  // 11. Release info consistency
+  const expectedRel = String(input.expectedReleaseTitle || "").trim().toLowerCase();
+  const actualRel = String(input.releaseTitle || "").trim().toLowerCase();
+  const relMismatch = Boolean(expectedRel && actualRel && expectedRel !== actualRel);
+  checks.push({
+    id: "prod_qc_release_consistency",
+    category: "content",
+    label: "Release Metadata Consistency",
+    status: relMismatch ? "fail" : "pass",
+    detail: relMismatch
+      ? `Release title mismatch: expected "${input.expectedReleaseTitle}", received "${input.releaseTitle}".`
+      : "Release metadata consistent.",
+  });
+
+  const blockersCount = checks.filter((c) => c.status === "fail").length;
+  const warningsCount = checks.filter((c) => c.status === "warn").length;
+  const passCount = checks.filter((c) => c.status === "pass").length;
+  const score = Math.max(0, Math.min(100, Math.round((passCount / checks.length) * 100 - warningsCount * 4 - blockersCount * 20)));
+
+  return {
+    passed: blockersCount === 0,
+    score,
+    checkedAt: new Date().toISOString(),
+    source: "deterministic",
+    autoApprovedByAi: false,
+    requiresHumanApproval: true,
+    blockersCount,
+    warningsCount,
+    checks,
+    aiSuggestions: Array.isArray(input.aiSuggestions) ? input.aiSuggestions.slice(0, 8) : [],
+    summary:
+      blockersCount === 0
+        ? `Deterministic QC passed (${score}/100) across ${checks.length} checks. Human approval still required.`
+        : `Deterministic QC flagged ${blockersCount} blocker(s) across ${checks.length} checks.`,
+  };
+}
+

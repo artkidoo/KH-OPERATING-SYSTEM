@@ -93,6 +93,8 @@ export interface ArtistVisualIdentityStudioProps {
   formatIdentityDate: (iso?: string) => string;
   onNavigateSection?: (sec: string) => void;
   onNotify: (m: string, t?: "success" | "info" | "error") => void;
+  displayMode?: "all" | "identity" | "approval";
+  onSelectSection?: (sec: "profile" | "identity" | "approval") => void;
 }
 
 type BrandDimensionKey = "humanBeing" | "artist" | "citizen";
@@ -534,14 +536,19 @@ export const ArtistVisualIdentityStudio: React.FC<ArtistVisualIdentityStudioProp
   formatIdentityDate,
   onNavigateSection,
   onNotify,
+  displayMode = "all",
+  onSelectSection,
 }) => {
   const [activeDimension, setActiveDimension] = useState<BrandDimensionKey>("humanBeing");
   const [idCardFace, setIdCardFace] = useState<"front" | "back">("front");
   const [exportingCard, setExportingCard] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
-  const [showIdentityHistory, setShowIdentityHistory] = useState(false);
+  const [showIdentityHistory, setShowIdentityHistory] = useState(displayMode === "approval");
   const [imgError, setImgError] = useState(false);
   const [briefNoteDraft, setBriefNoteDraft] = useState("");
+
+  const showIdentityContent = displayMode === "all" || displayMode === "identity";
+  const showApprovalContent = displayMode === "all" || displayMode === "approval";
 
   const displayName = stageName.trim() || artistName.trim() || "Artist";
   const legalName = artistName.trim();
@@ -672,6 +679,8 @@ export const ArtistVisualIdentityStudio: React.FC<ArtistVisualIdentityStudioProp
       {/* =====================================================================
           HERO STAGE: 3D ARTIST BRAND VECTOR + COLLECTIBLE ARTIST ID CARD
           ===================================================================== */}
+      {showIdentityContent && (
+      <>
       <section className="rounded-xl border border-[#252525] bg-[#080808] text-[#F1EEE7] overflow-hidden">
         {/* Top Registration Masthead */}
         <div className="px-5 sm:px-7 py-3.5 border-b border-[#222226] bg-[#0B0B0D] flex flex-wrap items-center justify-between gap-3">
@@ -700,16 +709,29 @@ export const ArtistVisualIdentityStudio: React.FC<ArtistVisualIdentityStudioProp
                 ? "Save paused"
                 : "Autosave active"}
             </span>
-            {onNavigateSection && (
-              <button
-                type="button"
-                onClick={() => onNavigateSection("profile")}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[#2A2A2E] bg-[#141417] px-3 py-1.5 text-xs font-semibold text-[#F1EEE7] hover:border-[#F1EEE7]/40 cursor-pointer whitespace-nowrap shrink-0"
-              >
-                <span>Edit Artist DNA</span>
-              </button>
+            {onSelectSection ? (
+              hasPendingProposal && (
+                <button
+                  type="button"
+                  onClick={() => onSelectSection("approval")}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-xs font-semibold text-amber-300 hover:bg-amber-500/20 cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  <span>Review Proposal</span>
+                </button>
+              )
+            ) : (
+              onNavigateSection && (
+                <button
+                  type="button"
+                  onClick={() => onNavigateSection("profile")}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#2A2A2E] bg-[#141417] px-3 py-1.5 text-xs font-semibold text-[#F1EEE7] hover:border-[#F1EEE7]/40 cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <span>Edit Artist DNA</span>
+                </button>
+              )
             )}
-            {brandBriefPendingReview ? (
+            {displayMode === "all" && (brandBriefPendingReview ? (
               <span className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-[11px] font-semibold text-amber-300 whitespace-nowrap shrink-0">
                 <Clock className="w-3.5 h-3.5" />
                 <span>In Studio Review</span>
@@ -731,7 +753,7 @@ export const ArtistVisualIdentityStudio: React.FC<ArtistVisualIdentityStudioProp
                   <span>{submittingBrief ? "Sending..." : "Submit for Studio Approval"}</span>
                 </button>
               )
-            )}
+            ))}
             <button
               type="button"
               onClick={() => void onSaveIdentityChanges()}
@@ -1934,9 +1956,203 @@ export const ArtistVisualIdentityStudio: React.FC<ArtistVisualIdentityStudioProp
         </div>
       </section>
 
+      {/* Read-only Studio Visual Direction directives summary when in focused Identity section */}
+      {displayMode === "identity" && (
+        <section className="bento-card p-5 sm:p-7 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--bento-border)] pb-4">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-9 h-9 rounded-lg bg-[var(--accent-light)] border border-[var(--accent-border)] flex items-center justify-center text-[var(--accent-pill-text)] shrink-0">
+                <Award className="w-4 h-4" />
+              </div>
+              <div>
+                <h2 className="font-['Space_Grotesk'] text-lg font-bold text-[var(--bento-text)]">
+                  03. Art Direction, Boundaries &amp; References
+                </h2>
+                <p className="text-xs text-[var(--bento-muted)]">
+                  Creative Department visual standards governing photography, composition, consistency rules, and styles to avoid.
+                </p>
+              </div>
+            </div>
+            {onSelectSection && (
+              <button
+                type="button"
+                onClick={() => onSelectSection("approval")}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] px-3.5 py-2 text-xs font-bold text-[var(--bento-text)] hover:border-[var(--accent-border)] cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <ShieldCheck className="w-3.5 h-3.5 text-[var(--accent-pill-text)]" />
+                <span>{hasPendingProposal ? "Review & Approve Proposal" : "Approval & History"}</span>
+              </button>
+            )}
+          </div>
+
+          {!activeDisplayIdentity ? (
+            <div className="rounded-xl border border-dashed border-[var(--bento-border)] bg-[var(--bento-bg)] p-5 text-center space-y-2">
+              <p className="text-sm font-bold text-[var(--bento-text)]">
+                No Creative Direction Published Yet
+              </p>
+              <p className="text-xs text-[var(--bento-muted)] max-w-lg mx-auto">
+                Your visual preferences and 3D brand pillars above are saved for KeedoHub&apos;s Creative Department. Submit a brief or check status in the Approval section.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="font-mono text-[10px] uppercase tracking-wider text-[var(--accent-pill-text)] font-bold tabular-nums">
+                    {hasPendingProposal
+                      ? `Proposed Direction · v${activeDisplayIdentity.versionNumber || 1} (Pending Approval)`
+                      : `Approved Active Direction · v${activeDisplayIdentity.versionNumber || 1}`}
+                  </div>
+                  <h3 className="font-['Space_Grotesk'] text-base font-bold text-[var(--bento-text)]">
+                    {activeDisplayIdentity.directionName}
+                  </h3>
+                </div>
+                <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-bold text-[var(--accent-pill-text)]">
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  <span>{statusMeta.label}</span>
+                </span>
+              </div>
+              <p className="text-xs text-[var(--bento-muted)] leading-relaxed">
+                {activeDisplayIdentity.directionSummary}
+              </p>
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 border-t border-[var(--bento-border)] pt-4 text-xs">
+                <div className="space-y-3">
+                  {activeDisplayIdentity.photographyTreatment && (
+                    <div>
+                      <span className="block font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--bento-subtle)] mb-1">
+                        Photography &amp; Portrait Treatment
+                      </span>
+                      <p className="text-[var(--bento-text)] leading-relaxed">
+                        {activeDisplayIdentity.photographyTreatment}
+                      </p>
+                    </div>
+                  )}
+                  {Array.isArray(activeDisplayIdentity.imageryRules) &&
+                    activeDisplayIdentity.imageryRules.length > 0 && (
+                      <div>
+                        <span className="block font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--bento-subtle)] mb-1">
+                          Imagery Guidance
+                        </span>
+                        <ul className="space-y-1 text-[var(--bento-muted)]">
+                          {activeDisplayIdentity.imageryRules.map((rule, i) => (
+                            <li key={i}>— {rule}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                  {Array.isArray(activeDisplayIdentity.compositionRules) &&
+                    activeDisplayIdentity.compositionRules.length > 0 && (
+                      <div>
+                        <span className="block font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--bento-subtle)] mb-1">
+                          Composition &amp; Layout Principles
+                        </span>
+                        <ul className="space-y-1 text-[var(--bento-muted)]">
+                          {activeDisplayIdentity.compositionRules.map((rule, i) => (
+                            <li key={i}>— {rule}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                  {Array.isArray(activeDisplayIdentity.graphicElements) &&
+                    activeDisplayIdentity.graphicElements.length > 0 && (
+                      <div>
+                        <span className="block font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--bento-subtle)] mb-1">
+                          Graphic Elements &amp; Visual Language
+                        </span>
+                        <p className="text-[var(--bento-muted)]">
+                          {activeDisplayIdentity.graphicElements.join(" · ")}
+                        </p>
+                      </div>
+                    )}
+                </div>
+                <div className="space-y-3">
+                  {Array.isArray(activeDisplayIdentity.preferredVisualFamilies) &&
+                    activeDisplayIdentity.preferredVisualFamilies.length > 0 && (
+                      <div>
+                        <span className="block font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--bento-subtle)] mb-1">
+                          Preferred Visual Families
+                        </span>
+                        <p className="text-[var(--bento-text)]">
+                          {activeDisplayIdentity.preferredVisualFamilies.join(" · ")}
+                        </p>
+                      </div>
+                    )}
+                  {Array.isArray(activeDisplayIdentity.genreCulturalInfluences) &&
+                    activeDisplayIdentity.genreCulturalInfluences.length > 0 && (
+                      <div>
+                        <span className="block font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--bento-subtle)] mb-1">
+                          Genre &amp; Cultural Influences
+                        </span>
+                        <p className="text-[var(--bento-muted)]">
+                          {activeDisplayIdentity.genreCulturalInfluences.join(" · ")}
+                        </p>
+                      </div>
+                    )}
+                  {Array.isArray(activeDisplayIdentity.consistencyRules) &&
+                    activeDisplayIdentity.consistencyRules.length > 0 && (
+                      <div>
+                        <span className="block font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--bento-subtle)] mb-1">
+                          Visual Consistency Guide
+                        </span>
+                        <ul className="space-y-1 text-[var(--bento-muted)]">
+                          {activeDisplayIdentity.consistencyRules.map((rule, i) => (
+                            <li key={i}>— {rule}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                  {Array.isArray(activeDisplayIdentity.avoidRules) &&
+                    activeDisplayIdentity.avoidRules.length > 0 && (
+                      <div>
+                        <span className="block font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--bento-subtle)] mb-1">
+                          Styles to Avoid
+                        </span>
+                        <ul className="space-y-1 text-[var(--bento-muted)]">
+                          {activeDisplayIdentity.avoidRules.map((rule, i) => (
+                            <li key={i}>— {rule}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                </div>
+              </div>
+              {safeReferenceUrls.length > 0 && (
+                <div className="border-t border-[var(--bento-border)] pt-4 space-y-2">
+                  <span className="block font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--bento-subtle)]">
+                    Reference Artwork &amp; Imagery
+                  </span>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                    {safeReferenceUrls.slice(0, 4).map((url, idx) => (
+                      <a
+                        key={`${url}-${idx}`}
+                        href={url}
+                        target="_blank"
+                        rel="noreferrer noopener"
+                        className="block rounded-lg border border-[var(--bento-border)] bg-[var(--bento-card)] overflow-hidden hover:border-[var(--accent-border)]"
+                      >
+                        <img
+                          src={url}
+                          alt={`Creative reference ${idx + 1}`}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-24 object-cover"
+                          loading="lazy"
+                        />
+                      </a>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </section>
+      )}
+      </>
+      )}
+
       {/* =====================================================================
           SECTION 3: KEEDOHUB STUDIO CREATIVE DIRECTION & GOVERNANCE
           ===================================================================== */}
+      {showApprovalContent && (
       <section className="bento-card p-5 sm:p-7 space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--bento-border)] pb-4">
           <div className="flex items-center gap-3 min-w-0">
@@ -1945,10 +2161,14 @@ export const ArtistVisualIdentityStudio: React.FC<ArtistVisualIdentityStudioProp
             </div>
             <div>
               <h2 className="font-['Space_Grotesk'] text-lg font-bold text-[var(--bento-text)]">
-                03. KeedoHub Studio Creative Direction
+                {displayMode === "approval"
+                  ? "Identity Approval & Studio Review"
+                  : "03. KeedoHub Studio Creative Direction"}
               </h2>
               <p className="text-xs text-[var(--bento-muted)]">
-                Formal visual identity directions crafted by KeedoHub&apos;s creative directors from your Artist DNA and brand pillars.
+                {displayMode === "approval"
+                  ? "Preview the proposed visual direction, grant likeness consent, approve or request revisions, and inspect version history."
+                  : "Formal visual identity directions crafted by KeedoHub's creative directors from your Artist DNA and brand pillars."}
               </p>
             </div>
           </div>
@@ -2070,7 +2290,9 @@ export const ArtistVisualIdentityStudio: React.FC<ArtistVisualIdentityStudioProp
               Studio Creative Direction Proposal Pending
             </p>
             <p className="text-xs text-[var(--bento-muted)] max-w-lg mx-auto">
-              Your Three-Dimensional Brand Pillars and Artist ID Card above are synced live. Once KeedoHub Studio publishes a bespoke visual direction from your brief, you can review and approve it right here.
+              {displayMode === "approval"
+                ? "Your Artist Profile and Creative Identity preferences are synced live. Once KeedoHub Studio publishes a bespoke visual direction from your brief, you can preview and approve it right here."
+                : "Your Three-Dimensional Brand Pillars and Artist ID Card above are synced live. Once KeedoHub Studio publishes a bespoke visual direction from your brief, you can review and approve it right here."}
             </p>
           </div>
         ) : (
@@ -2167,6 +2389,44 @@ export const ArtistVisualIdentityStudio: React.FC<ArtistVisualIdentityStudioProp
             <p className="text-xs text-[var(--bento-muted)] leading-relaxed">
               {activeDisplayIdentity.directionSummary}
             </p>
+
+            {/* Compact Palette & Typography Preview Snapshot inside Approval view */}
+            {displayMode === "approval" && (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-3.5">
+                <div className="space-y-1.5">
+                  <span className="block font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--bento-subtle)]">
+                    Color Palette Snapshot
+                  </span>
+                  <div className="flex items-center gap-2">
+                    {(["primary", "secondary", "accent", "canvas", "ink"] as const).map((key) => (
+                      <div key={key} className="flex-1 min-w-0 text-center space-y-1">
+                        <span
+                          className="block h-7 rounded-md border border-black/15 dark:border-white/15"
+                          style={{ backgroundColor: activePalette[key] }}
+                          title={`${key}: ${activePalette[key]}`}
+                        />
+                        <span className="block font-mono text-[9px] text-[var(--bento-muted)] uppercase truncate">
+                          {key}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+                <div className="space-y-1 md:border-l md:border-[var(--bento-border)] md:pl-3.5 flex flex-col justify-center">
+                  <span className="block font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--bento-subtle)]">
+                    Typography Direction
+                  </span>
+                  <div className="text-xs font-bold text-[var(--bento-text)] truncate">
+                    {activeHeadingFont} <span className="font-normal text-[var(--bento-subtle)]">/</span> {activeBodyFont}
+                  </div>
+                  {(activeDisplayIdentity.typographyDirection?.treatmentNotes || typographyNotes) && (
+                    <p className="text-[11px] text-[var(--bento-muted)] line-clamp-2">
+                      {activeDisplayIdentity.typographyDirection?.treatmentNotes || typographyNotes}
+                    </p>
+                  )}
+                </div>
+              </div>
+            )}
 
             {/* Studio Visual & Composition Directives */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 border-t border-[var(--bento-border)] pt-4 text-xs">
@@ -2362,6 +2622,7 @@ export const ArtistVisualIdentityStudio: React.FC<ArtistVisualIdentityStudioProp
           </div>
         )}
       </section>
+      )}
     </div>
   );
 };

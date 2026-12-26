@@ -23,6 +23,7 @@ import {
 } from "./artistContentStudio";
 import { getGeminiProviderSummary } from "../ai/geminiClient";
 import { getPrivateArtworkStorageSummary } from "../audio/artworkStudioStorage";
+import { getDesignMasterRegistrySummary } from "./designMasterRegistry";
 
 /**
  * Canonical Content Studio 2.0 pillars for ongoing, non-release artist presence.
@@ -442,6 +443,13 @@ export interface ContentStudioFoundationReadiness {
     autoPublishSupported: false;
     liveExternalAnalyticsSupported: false;
   };
+  designMasterFoundation: {
+    version: string;
+    totalMasters: number;
+    activeMasters: number;
+    familyCount: number;
+    families: Array<{ id: string; name: string }>;
+  };
 }
 
 /**
@@ -451,6 +459,7 @@ export interface ContentStudioFoundationReadiness {
 export function getContentStudioFoundationReadiness(): ContentStudioFoundationReadiness {
   const gemini = getGeminiProviderSummary();
   const storage = getPrivateArtworkStorageSummary();
+  const registry = getDesignMasterRegistrySummary();
   return {
     phase: "phase_4_library_publishing",
     legacyCollectionsCount: ARTIST_CONTENT_STUDIO_COLLECTIONS.length,
@@ -478,6 +487,13 @@ export function getContentStudioFoundationReadiness(): ContentStudioFoundationRe
       downloadMarksPublished: false,
       autoPublishSupported: false,
       liveExternalAnalyticsSupported: false,
+    },
+    designMasterFoundation: {
+      version: registry.foundationVersion,
+      totalMasters: registry.totalMasters,
+      activeMasters: registry.countsByStatus.active,
+      familyCount: registry.families.length,
+      families: registry.families.map((f) => ({ id: f.id, name: f.name })),
     },
   };
 }

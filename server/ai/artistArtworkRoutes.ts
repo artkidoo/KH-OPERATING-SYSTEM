@@ -87,7 +87,7 @@ const DEFAULT_ARTWORK_STUDIO_CONFIG: AdminArtworkStudioConfigRecord = {
   activeProviderId: "gemini_image",
   preferredModel: "",
   allowReferenceUpload: true,
-  allowFreeTierGeneration: true,
+  allowFreeTierGeneration: false,
   maxRefUploadsPerProject: 4,
   dailyThrottlePerWorkspace: 40,
   blockedTerms: [],
@@ -278,7 +278,7 @@ function buildWorkspaceArtistArtworkQuota(workspaceId: string) {
     exportsLimit: limits.exports,
     storageBytesUsed: usage.storageBytesUsed,
     storageBytesLimit: limits.storageBytes,
-    canUseProDirections: tier === "pro",
+    canUseProDirections: tier === "pro" || tier === "premier",
     canExport3000: true,
     dailyRequestsUsed: artworkUsage.generationsToday,
     dailyThrottleLimit: Math.max(1, Number(config.dailyThrottlePerWorkspace || 40)),
@@ -1273,7 +1273,7 @@ export function registerArtistArtworkRoutes(
       const quota = buildWorkspaceArtistArtworkQuota(workspaceId);
       if (quota.tier === "free" && !config.allowFreeTierGeneration) {
         return res.status(403).json({
-          error: "Instant artwork development currently requires an Artist Pro membership.",
+          error: "Instant artwork development requires an Artist Pro or Premier membership.",
           code: "PRO_TIER_REQUIRED",
         });
       }

@@ -1992,23 +1992,23 @@ export function ReleasesView({
                 <div className="bg-[var(--bento-bg)]/60 px-2.5 sm:px-3 py-2 sm:py-2.5 flex items-center justify-between gap-2">
                   <div className="min-w-0">
                     <p className="font-mono text-[9px] uppercase tracking-[0.14em] text-[var(--bento-subtle)]">
-                      Distribution
+                      Release Links
                     </p>
                     <p className="mt-0.5 font-mono text-xs font-semibold text-[var(--bento-text)] truncate">
                       {selectedRelease.distributionStatus === "live"
-                        ? "Live on DSPs"
+                        ? "Marked Live"
                         : selectedRelease.distributionStatus === "submitted"
-                          ? "Submitted to DSPs"
+                          ? "Submitted (Self-Reported)"
                           : selectedRelease.distributionStatus === "pending_delivery"
-                            ? "Pending URI"
+                            ? "Pending Release Link"
                             : selectedRelease.preSaveUrl || selectedRelease.preSaveLink
-                              ? "Pre-Save Active"
+                              ? "Pre-Save Saved"
                               : selectedRelease.smartLinkUrl ||
                                   selectedRelease.streamingLink ||
                                   Object.values(selectedRelease.dspLinks || {}).some(Boolean) ||
                                   Object.values(selectedRelease.smartLinks || {}).some(Boolean)
-                                ? "Links Connected"
-                                : "Not Connected"}
+                                ? "Links Saved"
+                                : "No Links Added"}
                     </p>
                   </div>
                   {!selectedRelease.archived && selectedRelease.status !== "cancelled" && (
@@ -2286,10 +2286,10 @@ export function ReleasesView({
                 <div className="flex items-center justify-between gap-2">
                   <div>
                     <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--accent-pill-text)] font-bold">
-                      Release Destinations &amp; Status
+                      Release Links &amp; Self-Reported Status
                     </p>
                     <p className="text-[11px] text-[var(--bento-muted)]">
-                      Connect your live smart link or pre-save link so campaign posters and social share buttons point fans directly to your music.
+                      Save your streaming or pre-save links so campaign assets point fans directly to your music. Automated distributor submission is not connected yet.
                     </p>
                   </div>
                 </div>
@@ -2297,7 +2297,7 @@ export function ReleasesView({
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                   <label className="space-y-1">
                     <span className="block text-[10px] font-bold uppercase tracking-wider text-[var(--bento-subtle)]">
-                      Distribution Status
+                      Release Status (Manual)
                     </span>
                     <select
                       value={distStatusInput}
@@ -2333,7 +2333,7 @@ export function ReleasesView({
                       type="url"
                       value={preSaveLinkInput}
                       onChange={(e) => setPreSaveLinkInput(e.target.value)}
-                      placeholder="https://distrokid.com/hyperfollow/..."
+                      placeholder="https://your-presave-link.com/..."
                       className="w-full rounded-lg bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)]"
                     />
                   </label>

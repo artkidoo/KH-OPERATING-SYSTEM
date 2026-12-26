@@ -1195,7 +1195,7 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
                 Billing &amp; Payment Verification
               </h2>
               <p className="text-[11px] text-[var(--bento-muted)]">
-                Verify a Paystack or Flutterwave checkout reference and inspect gateway readiness
+                Verify a Paystack checkout reference and inspect gateway readiness
               </p>
             </div>
           </div>
@@ -1383,7 +1383,7 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
                   Upgrade to {checkoutPlan.name}
                 </h3>
                 <p className="text-xs text-[var(--bento-muted)]">
-                  Server-verified payment via Paystack or Flutterwave.
+                  Server-verified payment via Paystack.
                 </p>
               </div>
               <button

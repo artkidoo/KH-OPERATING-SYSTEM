@@ -1618,7 +1618,7 @@ export function runDomainMigrations(data: DatabaseSchema): MigrationReport {
       activeProviderId: "gemini_image",
       preferredModel: "",
       allowReferenceUpload: true,
-      allowFreeTierGeneration: true,
+      allowFreeTierGeneration: false,
       maxRefUploadsPerProject: 4,
       dailyThrottlePerWorkspace: 40,
       blockedTerms: [],

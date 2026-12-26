@@ -99,7 +99,7 @@ export function getTabFromPath(path: string): ActiveTab {
   // Removed/obsolete product tools — route to the explicit "removed" wall instead
   // of silently falling through to the customer workspace home. Covers DSP Pitcher
   // lineage, customer-facing Cover Studio / Mastering Inspector / Lyric Studio /
-  // Presave Hub / EPK Builder / Splits Calculator / Business Studio / Content
+  // Presave Hub / EPK Builder / Splits Calculator / Content
   // Engine, and the Programmed Brain / Artist Content Brain slide-over.
   if (
     normalized === "/removed" ||

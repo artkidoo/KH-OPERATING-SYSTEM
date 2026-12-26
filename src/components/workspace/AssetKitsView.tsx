@@ -293,7 +293,7 @@ export function AssetKitsView({
         briefDetails: `Artist requested reusable career & identity package: ${kit.name}.\nIncludes:\n- ${kit.deliverables.join(
           "\n- "
         )}\n\nCalibrate using Artist DNA and deliver finished files to workspace Library.`,
-        priority: kit.tierAccess === "pro_recommended" && tier === "pro" ? "high" : "medium",
+        priority: kit.tierAccess === "pro_recommended" && (tier === "pro" || tier === "premier") ? "high" : "medium",
         metadata: {
           kitId: kit.id,
           kitName: kit.name,
@@ -409,7 +409,7 @@ export function AssetKitsView({
                   <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] text-[var(--bento-subtle)] mt-2.5 sm:mt-3 pt-2 border-t border-[var(--bento-border)]">
                     <span className="tabular-nums">
                       {kit.deliverables.length} Deliverables ·{" "}
-                      {kit.tierAccess === "pro_recommended" && tier !== "pro" ? "Pro Priority" : "Included"}
+                      {kit.tierAccess === "pro_recommended" && tier !== "pro" && tier !== "premier" ? "Pro Priority" : "Included"}
                     </span>
                     {kit.isRecommended ? (
                       <span className="font-bold text-amber-600 dark:text-amber-300">Recommended</span>
@@ -437,12 +437,12 @@ export function AssetKitsView({
                   </span>
                   <span
                     className={`rounded-md px-2.5 py-0.5 text-[10px] font-mono font-bold border uppercase ${
-                      selectedKit.tierAccess === "pro_recommended" && tier !== "pro"
+                      selectedKit.tierAccess === "pro_recommended" && tier !== "pro" && tier !== "premier"
                         ? "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300"
                         : "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
                     }`}
                   >
-                    {selectedKit.tierAccess === "pro_recommended" && tier !== "pro"
+                    {selectedKit.tierAccess === "pro_recommended" && tier !== "pro" && tier !== "premier"
                       ? "Pro Recommended · Brief Eligible"
                       : "Included"}
                   </span>

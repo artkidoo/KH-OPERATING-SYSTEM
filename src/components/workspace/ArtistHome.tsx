@@ -708,9 +708,9 @@ export function ArtistHome({
         )}
       </section>
 
-      {/* 3. FOCUSED COMMAND STRIP (Artist Content Studio & Opportunity Highlight) */}
-      <section aria-label="Workspace Shortcuts" className="grid grid-cols-2 gap-3 sm:gap-4">
-        {/* Card A: Artist Content Studio Shortcut */}
+      {/* 3. FOCUSED COMMAND STRIP (Content Engine, Work Desk & Opportunity Highlight) */}
+      <section aria-label="Workspace Shortcuts" className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
+        {/* Card A: Content Engine (Artist Content Studio — Admin-controlled access) */}
         <div className="bento-card p-3.5 sm:p-5 flex flex-col justify-between gap-3 sm:gap-4 min-w-0">
           <div className="space-y-2 min-w-0">
             <div className="flex items-center gap-2">
@@ -718,7 +718,7 @@ export function ArtistHome({
                 <Sparkles className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
               </span>
               <p className="font-mono text-[9px] sm:text-[10px] font-bold uppercase tracking-[0.14em] text-[var(--accent-pill-text)] truncate">
-                Creative Dept
+                Content Engine
               </p>
             </div>
             <h2 className="font-['Space_Grotesk'] text-sm sm:text-base font-bold text-[var(--bento-text)] leading-snug">
@@ -726,13 +726,13 @@ export function ArtistHome({
             </h2>
             <p className="text-[11px] sm:text-xs text-[var(--bento-muted)] leading-relaxed line-clamp-3 sm:line-clamp-none">
               {catalogProducts.length === 0
-                ? "Ready-to-use artist promo collections, visual templates, and release packs."
+                ? "Admin-managed promo collections, visual templates, and release packs."
                 : (() => {
                     const unlocked = catalogProducts.filter((p) => (p as any).accessState === "available").length;
                     const upgrade = catalogProducts.filter((p) => (p as any).accessState === "upgrade_required").length;
                     if (unlocked > 0) return `${unlocked} content pack${unlocked === 1 ? "" : "s"} unlocked in your workspace.`;
                     if (upgrade > 0) return `${upgrade} studio pack${upgrade === 1 ? "" : "s"} available on Artist Pro.`;
-                    return "Preview collections now — downloads open once your studio access is active.";
+                    return "Access is enabled by KeedoHub Admin. Preview collections while access is pending.";
                   })()}
             </p>
           </div>
@@ -746,7 +746,53 @@ export function ArtistHome({
           </button>
         </div>
 
-        {/* Card B: Single Relevant Opportunity Highlight */}
+        {/* Card B: Work Desk Shortcut */}
+        {(() => {
+          const openWorkCount =
+            (creativeRequests || []).filter(
+              (r: any) =>
+                !r.releaseId &&
+                !(r as any).metadata?.evergreenEngine &&
+                !["DELIVERED", "COMPLETED", "CANCELLED"].includes(
+                  String(r.lifecycleStatus || r.status || "").toUpperCase()
+                )
+            ).length +
+            (projects || []).filter(
+              (p: any) => !p.releaseId && String(p.status || "").toLowerCase() !== "completed"
+            ).length;
+          return (
+            <div className="bento-card p-3.5 sm:p-5 flex flex-col justify-between gap-3 sm:gap-4 min-w-0">
+              <div className="space-y-2 min-w-0">
+                <div className="flex items-center gap-2">
+                  <span className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-[var(--accent-light)] border border-[var(--accent-border)] text-[var(--accent-pill-text)] flex items-center justify-center shrink-0">
+                    <Disc3 className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                  </span>
+                  <p className="font-mono text-[9px] sm:text-[10px] font-bold uppercase tracking-[0.14em] text-[var(--accent-pill-text)] truncate">
+                    My Work
+                  </p>
+                </div>
+                <h2 className="font-['Space_Grotesk'] text-sm sm:text-base font-bold text-[var(--bento-text)] leading-snug">
+                  Work Desk
+                </h2>
+                <p className="text-[11px] sm:text-xs text-[var(--bento-muted)] leading-relaxed line-clamp-3 sm:line-clamp-none">
+                  {openWorkCount > 0
+                    ? `${openWorkCount} active studio item${openWorkCount === 1 ? "" : "s"} in progress or awaiting review.`
+                    : "Track active studio requests, reviews, and delivered files in one place."}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => handleNavigateTarget("my-work")}
+                className="w-full inline-flex items-center justify-between rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] hover:border-[var(--accent-border)] px-3 py-2 text-[11px] sm:text-xs font-bold text-[var(--bento-text)] cursor-pointer transition-colors"
+              >
+                <span className="truncate">Open Work Desk</span>
+                <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+              </button>
+            </div>
+          );
+        })()}
+
+        {/* Card C: Single Relevant Opportunity Highlight */}
         <div className="bento-card p-3.5 sm:p-5 flex flex-col justify-between gap-3 sm:gap-4 min-w-0">
           <div className="space-y-2 min-w-0">
             <div className="flex items-center gap-2">

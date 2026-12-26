@@ -192,18 +192,19 @@ describe("Production Intelligence & 30-Day Release Campaign Engine", () => {
     assert.equal(storyboardItem.deliveryNature, "storyboard_and_visual_frame");
     assert.ok(storyboardItem.storyboard.shots.length >= 3);
 
-    // Verify real PNG binary files served & SVG data URI never emitted
+    // Verify real PNG binary files served via signed campaign media URL & SVG data URI never emitted
     const coverCard = pkg.deliverables[0];
-    assert.ok(coverCard.visualPreviewUrl.startsWith("/uploads/covers/"));
-    assert.ok(coverCard.visualPreviewUrl.endsWith(".png"));
+    const coverCardBasePath = String(coverCard.visualPreviewUrl).split("?")[0];
+    assert.ok(coverCardBasePath.startsWith("/uploads/covers/"));
+    assert.ok(coverCardBasePath.endsWith(".png"));
     assert.ok(!coverCard.visualPreviewUrl.includes("data:image/svg+xml"));
 
-    // Protected campaign media must reject unauthenticated requests (403)
-    const unauthPngFetch = await fetch(`${baseUrl}${coverCard.visualPreviewUrl}`);
+    // Unsigned protected campaign media path must reject unauthenticated requests (403)
+    const unauthPngFetch = await fetch(`${baseUrl}${coverCardBasePath}`);
     assert.equal(unauthPngFetch.status, 403, "Protected campaign media must require signed URL or authorized session");
 
     // Authorized admin session can inspect the real PNG bytes
-    const pngFetch = await fetch(`${baseUrl}${coverCard.visualPreviewUrl}`, {
+    const pngFetch = await fetch(`${baseUrl}${coverCardBasePath}`, {
       headers: { Authorization: `Bearer ${founder.token}` },
     });
     assert.equal(pngFetch.status, 200);
@@ -348,8 +349,12 @@ describe("Production Intelligence & 30-Day Release Campaign Engine", () => {
     assert.equal(lockedTxtExport.status, 409);
     assert.equal(lockedTxtExport.json.code, "SEQUENTIAL_UNLOCK_LOCKED");
 
-    // Advance sequentially up to out_now_hero_poster
-    for (const step of postDeliveryArtist.json.campaignPackage.deliverables) {
+    // Advance sequentially up to out_now_hero_poster, simulating one day passing per posted step
+    // to honor the server-enforced 1-post-per-day pacing limit.
+    const orderedDeliverables = postDeliveryArtist.json.campaignPackage.deliverables;
+    let priorSteps = 0;
+    for (let i = 0; i < orderedDeliverables.length; i++) {
+      const step = orderedDeliverables[i];
       if (step.key === "out_now_hero_poster") break;
       const adv = await apiFetch(
         `/api/workspaces/${artistA.workspace.id}/releases/${releaseId}/campaign-kit/${step.key}/progress`,
@@ -360,7 +365,30 @@ describe("Production Intelligence & 30-Day Release Campaign Engine", () => {
         }
       );
       assert.equal(adv.status, 200, `Failed to advance ${step.key}: ${adv.text}`);
+      if (i === 0 && orderedDeliverables[i + 1]) {
+        const sameDayCheck = await apiFetch(
+          `/api/workspaces/${artistA.workspace.id}/releases/${releaseId}/campaign-kit/${orderedDeliverables[i + 1].key}/progress`,
+          {
+            method: "POST",
+            token: artistA.token,
+            body: { artistStatus: "posted" },
+          }
+        );
+        assert.equal(sameDayCheck.status, 409);
+        assert.equal(sameDayCheck.json.code, "DAILY_POST_LIMIT_REACHED");
+      }
+      priorSteps += 1;
+      const relRec = db.getReleaseByIdGlobal(releaseId);
+      const savedPkg = relRec?.campaignPackage;
+      const savedStep = savedPkg?.deliverables?.find((d: any) => d.key === step.key);
+      if (savedPkg && savedStep) {
+        const pastIso = new Date(Date.now() - (orderedDeliverables.length - i + 1) * 86_400_000).toISOString();
+        savedStep.postedAt = pastIso;
+        savedStep.artistUpdatedAt = pastIso;
+        db.setReleaseCampaignPackage(releaseId, artistA.workspace.id, savedPkg);
+      }
     }
+    assert.ok(priorSteps > 0, "Expected at least one step prior to out_now_hero_poster");
 
     // Export .txt brief cleanly strips raw HTML tags cleanly or carries escaped safe text
     const txtExport = await apiFetch(

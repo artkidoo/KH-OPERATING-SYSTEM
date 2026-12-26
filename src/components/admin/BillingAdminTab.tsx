@@ -135,7 +135,7 @@ export const BillingAdminTab: React.FC<BillingAdminTabProps> = ({
     const txs = data?.transactions || [];
     return {
       totalSubs: subs.length,
-      activePro: subs.filter((s) => s.effectiveTier === "pro" && s.status === "active").length,
+      activePro: subs.filter((s) => (s.effectiveTier === "pro" || s.effectiveTier === "premier") && s.status === "active").length,
       graceOrPastDue: subs.filter((s) => s.status === "grace_period" || s.status === "past_due")
         .length,
       manualOverrides: subs.filter((s) => Boolean(s.manualOverride)).length,
@@ -321,8 +321,8 @@ export const BillingAdminTab: React.FC<BillingAdminTabProps> = ({
             Membership, Billing &amp; Entitlements Governance
           </h2>
           <p className="text-xs text-theme-muted mt-0.5">
-            Inspect payment gateway health, reconcile transactions with Paystack/Flutterwave, manage
-            audited Pro overrides, and configure catalog pricing.
+            Inspect Paystack gateway health, reconcile transactions, manage
+            audited Pro/Premier overrides, and configure catalog pricing.
           </p>
         </div>
 
@@ -555,8 +555,8 @@ export const BillingAdminTab: React.FC<BillingAdminTabProps> = ({
                       </td>
                       <td className="py-3 px-4 font-mono">
                         <div className="font-bold text-theme-main flex items-center gap-1.5">
-                          {sub.effectiveTier === "pro" && (
-                            <Crown className="w-3.5 h-3.5 text-amber-400" />
+                          {(sub.effectiveTier === "pro" || sub.effectiveTier === "premier") && (
+                            <Crown className={`w-3.5 h-3.5 ${sub.effectiveTier === "premier" ? "text-emerald-400" : "text-amber-400"}`} />
                           )}
                           <span>{sub.effectivePlanCode}</span>
                         </div>
@@ -720,7 +720,7 @@ export const BillingAdminTab: React.FC<BillingAdminTabProps> = ({
             <div>
               <h3 className="text-sm font-bold text-theme-main">Verified &amp; Rejected Gateway Webhooks</h3>
               <p className="text-[11px] text-theme-muted">
-                Every Paystack (HMAC-SHA512) and Flutterwave (verif-hash) delivery with replay deduplication.
+                Every Paystack (HMAC-SHA512) delivery with replay deduplication. Historical legacy gateway records remain read-only.
               </p>
             </div>
             <span className="text-[11px] font-mono text-theme-muted">

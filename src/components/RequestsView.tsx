@@ -122,7 +122,7 @@ export function RequestsView({
 
   const requestsUsed = details?.usage?.requestsUsedThisCycle ?? 0;
   const requestsLimit =
-    entitlements?.limits?.productionRequests ?? (tier === "pro" ? 12 : 2);
+    entitlements?.limits?.productionRequests ?? (tier === "premier" ? 30 : tier === "pro" ? 10 : 2);
   const includedRevisions =
     entitlements?.limits?.revisions ?? revisionLimitForPlan(plan);
   const isBriefQuotaReached = requestsLimit > 0 && requestsUsed >= requestsLimit;

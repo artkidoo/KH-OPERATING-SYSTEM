@@ -81,6 +81,7 @@ import { AdminGrowthDiscoveryTab } from "./AdminGrowthDiscoveryTab";
 import { CultureGrowthStudio } from "./CultureGrowthStudio";
 import { AdminKhSessionsPanel } from "./AdminKhSessionsPanel";
 import { CreativeIdentityHub } from "./CreativeIdentityHub";
+import { TemplateIntelligencePanel } from "./TemplateIntelligencePanel";
 import { KhMarketingStudio, type KhMarketingSection } from "./marketing/KhMarketingStudio";
 import { ProductionCenter } from "../ProductionCenter";
 import { hasAdminAccess, hasFullAdminAccess, getEffectiveAdminRole } from "../../utils/adminAccess";
@@ -124,17 +125,16 @@ export type AdminSubTab =
   | "marketing-seo"
   | "diagnostics"
   | "creative-identity"
+  | "templates-masters"
   | "content-engine"
   | "kh-sessions";
 
 export type AdminDomainId =
   | "overview"
   | "artists"
-  | "creative-identity"
-  | "creative-studio"
+  | "creative-department"
   | "production"
   | "culture"
-  | "marketing"
   | "finance-settings";
 
 const SUB_TAB_PATH: Record<AdminSubTab, string> = {
@@ -185,6 +185,7 @@ const SUB_TAB_PATH: Record<AdminSubTab, string> = {
   "marketing-seo": "marketing-seo",
   diagnostics: "diagnostics",
   "creative-identity": "creative-identity",
+  "templates-masters": "design-masters",
   "content-engine": "content-studio",
   "kh-sessions": "kh-sessions",
 };
@@ -517,7 +518,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   const alertsCount = stats?.operationalAlerts?.length || 0;
 
-  // CANONICAL 8-DESTINATION ADMIN HQ ARCHITECTURE
+  // CANONICAL 6-GROUP ADMIN HQ ARCHITECTURE
   const domainHubs: DomainHub[] = useMemo(
     () => [
       {
@@ -584,28 +585,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         ],
       },
       {
-        id: "creative-identity",
-        label: "Creative Identity",
+        id: "creative-department",
+        label: "Creative Department",
         icon: <Palette className="w-4 h-4" />,
-        summary: "Draft, review, and publish artist visual identities with full version history",
+        summary: "Creative Identity, Artwork Engine, Content Studio, Templates, KH Sessions, Audio QA, and Studio Config",
         defaultTab: "creative-identity",
         items: [
           {
             id: "creative-identity",
-            label: "Creative Identity Pipeline",
+            label: "Creative Identity",
             shortLabel: "Identity",
             icon: <Palette className="w-3.5 h-3.5" />,
             description: "Develop visual directions, manage private notes, and publish proposals to artists",
           },
-        ],
-      },
-      {
-        id: "creative-studio",
-        label: "Creative Studio",
-        icon: <Wand2 className="w-4 h-4" />,
-        summary: "Artwork Engine, Content Studio production, Document Templates, KH Sessions, and Audio QA",
-        defaultTab: "artist-artwork",
-        items: [
           {
             id: "artist-artwork",
             label: "Artwork Engine",
@@ -620,6 +612,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             icon: <Sparkles className="w-3.5 h-3.5" />,
             productionOnly: true,
             description: "Managed ongoing artist content queue, deliveries, and performance review",
+          },
+          {
+            id: "templates-masters",
+            label: "Design Masters",
+            shortLabel: "Masters",
+            icon: <Palette className="w-3.5 h-3.5" />,
+            description: "50 shared release campaign & content studio design masters, selection intelligence, and QC",
           },
           {
             id: "document-templates",
@@ -649,7 +648,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             shortLabel: "Config",
             icon: <Sliders className="w-3.5 h-3.5" />,
             productionOnly: true,
-            description: "Service presets, turnaround settings, and cross-link to plan catalog pricing",
+            description: "Creative production service presets, turnaround settings, and pricing links",
           },
         ],
       },
@@ -688,7 +687,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             icon: <Wrench className="w-3.5 h-3.5" />,
             badge: stats?.activeProjects ? `${stats.activeProjects}` : undefined,
             productionOnly: true,
-            description: "Active production jobs, art direction console, QC checklist, and proofs",
+            description: "Active creative production jobs, art direction console, QC checklist, and proofs",
           },
           {
             id: "deliveries",
@@ -707,7 +706,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         id: "culture",
         label: "KH Culture",
         icon: <Megaphone className="w-4 h-4" />,
-        summary: "Editorial Journal, Creative Radar & Opportunities, Community, and Promotions",
+        summary: "Editorial Journal, Opportunities & Radar, Community, Promotions, and KH Marketing",
         defaultTab: "cms",
         items: [
           {
@@ -738,56 +737,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             icon: <Megaphone className="w-3.5 h-3.5" />,
             description: "First-party native promotion campaigns and honest deduplicated reach",
           },
-        ],
-      },
-      {
-        id: "marketing",
-        label: "KH Marketing",
-        icon: <Sparkles className="w-4 h-4" />,
-        summary: "Internal marketing calendar, campaign kits, creative workshop, library, and canonical SEO",
-        defaultTab: "marketing-overview",
-        items: [
           {
             id: "marketing-overview",
-            label: "Overview",
-            shortLabel: "Overview",
-            icon: <LayoutDashboard className="w-3.5 h-3.5" />,
-            description: "Weekly schedule, active campaigns, visual variety balance, and publishing status",
-          },
-          {
-            id: "marketing-calendar",
-            label: "Content Calendar",
-            shortLabel: "Calendar",
-            icon: <Clock className="w-3.5 h-3.5" />,
-            description: "Week and Month planning with drag-and-drop rescheduling and franchise filters",
-          },
-          {
-            id: "marketing-kits",
-            label: "Marketing Kits",
-            shortLabel: "Kits",
-            icon: <Layers className="w-3.5 h-3.5" />,
-            description: "Coordinated multi-asset campaign kits linking posts, stories, carousels, and reels",
-          },
-          {
-            id: "marketing-workshop",
-            label: "Creative Workshop",
-            shortLabel: "Workshop",
-            icon: <Wand2 className="w-3.5 h-3.5" />,
-            description: "Live PNG preview, WhatsApp Status safe zones, anti-repetition alerts, and approvals",
-          },
-          {
-            id: "marketing-library",
-            label: "Content Library",
-            shortLabel: "Library",
-            icon: <FolderOpen className="w-3.5 h-3.5" />,
-            description: "All campaign posts, 9-pillar starter Idea Bank, and 5×4 contact sheet viewer",
-          },
-          {
-            id: "marketing-seo",
-            label: "SEO & Discoverability",
-            shortLabel: "SEO",
-            icon: <Globe className="w-3.5 h-3.5" />,
-            description: "Canonical platform meta audit, sitemap, and robots.txt controls",
+            label: "KH Marketing",
+            shortLabel: "Marketing",
+            icon: <Sparkles className="w-3.5 h-3.5" />,
+            description: "Marketing calendar, campaign kits, creative workshop, library, and canonical SEO",
           },
         ],
       },
@@ -869,11 +824,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     if (["users", "ws-mgmt", "lifecycle-command", "support"].includes(safeSubTab)) {
       return visibleDomains.find((h) => h.id === "artists") || visibleDomains[0];
     }
-    if (safeSubTab === "creative-identity") {
-      return visibleDomains.find((h) => h.id === "creative-identity") || visibleDomains[0];
-    }
     if (
       [
+        "creative-identity",
+        "templates-masters",
         "studio-tools",
         "artist-artwork",
         "content-engine",
@@ -883,7 +837,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         "production-config",
       ].includes(safeSubTab)
     ) {
-      return visibleDomains.find((h) => h.id === "creative-studio") || visibleDomains[0];
+      return visibleDomains.find((h) => h.id === "creative-department") || visibleDomains[0];
     }
     if (
       ["campaigns", "requests", "production-jobs", "deliveries", ...OPS_SECTIONS].includes(
@@ -893,12 +847,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       return visibleDomains.find((h) => h.id === "production") || visibleDomains[0];
     }
     if (
-      ["cms", "growth-discovery", "culture-community", "culture-promotions"].includes(safeSubTab)
-    ) {
-      return visibleDomains.find((h) => h.id === "culture") || visibleDomains[0];
-    }
-    if (
       [
+        "cms",
+        "growth-discovery",
+        "culture-community",
+        "culture-promotions",
         "marketing-overview",
         "marketing-calendar",
         "marketing-kits",
@@ -907,7 +860,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         "marketing-seo",
       ].includes(safeSubTab)
     ) {
-      return visibleDomains.find((h) => h.id === "marketing") || visibleDomains[0];
+      return visibleDomains.find((h) => h.id === "culture") || visibleDomains[0];
     }
     if (
       [
@@ -937,6 +890,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     if (exact) return exact;
     if (safeSubTab === "studio-tools") {
       return activeDomain.items.find((i) => i.id === "artist-artwork") || activeDomain.items[0];
+    }
+    if (safeSubTab.startsWith("marketing-")) {
+      return activeDomain.items.find((i) => i.id === "marketing-overview") || activeDomain.items[0];
     }
     if (["queue", "review", "attention"].includes(safeSubTab)) {
       return activeDomain.items.find((i) => i.id === "production-jobs") || activeDomain.items[0];
@@ -1027,6 +983,46 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         domainLabel: "Finance & Platform",
         icon: <Briefcase className="w-3.5 h-3.5" />,
       },
+      {
+        key: "sub-marketing-calendar",
+        id: "marketing-calendar",
+        label: "Marketing Content Calendar",
+        description: "Week and Month planning with drag-and-drop rescheduling and franchise filters",
+        domainLabel: "KH Culture · Marketing",
+        icon: <Clock className="w-3.5 h-3.5" />,
+      },
+      {
+        key: "sub-marketing-kits",
+        id: "marketing-kits",
+        label: "Marketing Kits",
+        description: "Coordinated multi-asset campaign kits linking posts, stories, carousels, and reels",
+        domainLabel: "KH Culture · Marketing",
+        icon: <Layers className="w-3.5 h-3.5" />,
+      },
+      {
+        key: "sub-marketing-workshop",
+        id: "marketing-workshop",
+        label: "Creative Workshop",
+        description: "Live PNG preview, WhatsApp Status safe zones, anti-repetition alerts, and approvals",
+        domainLabel: "KH Culture · Marketing",
+        icon: <Wand2 className="w-3.5 h-3.5" />,
+      },
+      {
+        key: "sub-marketing-library",
+        id: "marketing-library",
+        label: "Marketing Content Library",
+        description: "All campaign posts, 9-pillar starter Idea Bank, and 5×4 contact sheet viewer",
+        domainLabel: "KH Culture · Marketing",
+        icon: <FolderOpen className="w-3.5 h-3.5" />,
+      },
+      {
+        key: "sub-marketing-seo",
+        id: "marketing-seo",
+        label: "SEO & Discoverability",
+        description: "Canonical platform meta audit, sitemap, and robots.txt controls",
+        domainLabel: "KH Culture · Marketing",
+        icon: <Globe className="w-3.5 h-3.5" />,
+      },
     ];
 
     const entityEntries: QuickJumpEntry[] = quickArtists.flatMap((ws) => {
@@ -1045,7 +1041,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           id: "creative-identity",
           label: `${ws.name} — Creative Identity`,
           description: "Open artist visual identity proposal and version history",
-          domainLabel: "Creative Identity",
+          domainLabel: "Creative Department",
           icon: <Palette className="w-3.5 h-3.5" />,
           opts: { workspaceId: ws.id },
         },
@@ -1163,7 +1159,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 className="text-xs text-[var(--bento-muted)] hover:text-[var(--bento-text)] flex items-center justify-center gap-1.5 mx-auto transition-colors cursor-pointer"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
-                <span>Return to Customer Workspace</span>
+                <span>Return to Artist Workspace</span>
               </button>
             </div>
           )}
@@ -1349,14 +1345,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         </div>
       )}
 
-      {/* MAIN 8-DESTINATION OS LAYOUT */}
+      {/* MAIN 6-GROUP OS LAYOUT */}
       <div
         id="admin-container"
         className={`relative z-10 flex-1 w-full overflow-hidden grid transition-all duration-200 ${
           sidebarCollapsed ? "is-collapsed" : ""
         }`}
       >
-        {/* DESKTOP 8-DESTINATION SIDEBAR */}
+        {/* DESKTOP 6-GROUP SIDEBAR */}
         <aside
           id="admin-sidebar"
           className="w-full min-w-0 flex flex-col h-[calc(100vh-56px)] sticky top-[56px] overflow-hidden z-20 bg-[var(--bento-bg)] border-r border-[var(--bento-border)]"
@@ -1450,7 +1446,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         >
           {/* CONTEXTUAL ACTIVE DESTINATION HEADER */}
           <div className="border-b border-[var(--bento-border)] bg-[var(--bento-card)] px-4 sm:px-6 lg:px-8 pt-3.5 pb-3 space-y-3 shrink-0">
-            {/* Mobile 8-Destination Pill Strip (< md) */}
+            {/* Mobile 6-Group Pill Strip (< md) */}
             <div className="flex md:hidden items-center gap-1.5 overflow-x-auto pb-1 scrollbar-thin">
               {visibleDomains.map((hub) => {
                 const isHubActive = activeDomain.id === hub.id;
@@ -1518,6 +1514,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 {activeDomain.items.map((tab) => {
                   const isActive =
                     activeSubTab === tab.id ||
+                    (tab.id === "marketing-overview" &&
+                      activeSubTab.startsWith("marketing-")) ||
                     (tab.id === "production-jobs" &&
                       ["queue", "review", "attention"].includes(activeSubTab)) ||
                     (tab.id === "public-site" &&
@@ -1757,28 +1755,26 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </div>
             )}
 
-            {/* 3. CREATIVE IDENTITY DESTINATION */}
-            {activeDomain.id === "creative-identity" && (
-              <CreativeIdentityHub
-                currentUserRole={effectiveRole}
-                initialWorkspaceId={contextWorkspaceId}
-                onClearInitialWorkspace={() => setContextWorkspaceId(null)}
-                onOpenWorkspace={(wsName, wsId) =>
-                  navigateAdmin("ws-mgmt", { search: wsName, workspaceId: wsId })
-                }
-                onOpenArtworkStudio={(wsId) =>
-                  navigateAdmin("artist-artwork", { workspaceId: wsId })
-                }
-                onNotify={(m, t) =>
-                  setAdminNotice({ msg: m, type: t === "error" || t === "success" ? t : "info" })
-                }
-                onRefreshStats={fetchOverviewStats}
-              />
-            )}
-
-            {/* 4. CREATIVE STUDIO DESTINATION (Direct Artwork Engine, Content Studio, Templates, Sessions, Audio QA) */}
-            {activeDomain.id === "creative-studio" && (
+            {/* 3. CREATIVE DEPARTMENT DESTINATION (Identity, Artwork Engine, Content Studio, Templates, KH Sessions, Audio QA, Studio Config) */}
+            {activeDomain.id === "creative-department" && (
               <div className="space-y-5 animate-fadeIn">
+                {activeSubTab === "creative-identity" && (
+                  <CreativeIdentityHub
+                    currentUserRole={effectiveRole}
+                    initialWorkspaceId={contextWorkspaceId}
+                    onClearInitialWorkspace={() => setContextWorkspaceId(null)}
+                    onOpenWorkspace={(wsName, wsId) =>
+                      navigateAdmin("ws-mgmt", { search: wsName, workspaceId: wsId })
+                    }
+                    onOpenArtworkStudio={(wsId) =>
+                      navigateAdmin("artist-artwork", { workspaceId: wsId })
+                    }
+                    onNotify={(m, t) =>
+                      setAdminNotice({ msg: m, type: t === "error" || t === "success" ? t : "info" })
+                    }
+                    onRefreshStats={fetchOverviewStats}
+                  />
+                )}
                 {(activeSubTab === "artist-artwork" || activeSubTab === "studio-tools") && (
                   <ArtistArtworkAdminPanel
                     currentUserRole={effectiveRole}
@@ -1794,6 +1790,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     onRefreshStats={fetchOverviewStats}
                     initialWorkspaceId={contextWorkspaceId}
                     lockedSubTab="content-engine"
+                  />
+                )}
+                {activeSubTab === "templates-masters" && (
+                  <TemplateIntelligencePanel
+                    currentUserRole={effectiveRole}
+                    initialWorkspaceId={contextWorkspaceId}
+                    onNotify={(m, t) =>
+                      setAdminNotice({ msg: m, type: t === "error" || t === "success" ? t : "info" })
+                    }
                   />
                 )}
                 {activeSubTab === "document-templates" && (
@@ -1991,7 +1996,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   <div className="space-y-5">
                     <div className="flex items-center justify-between gap-3 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] px-4 py-2.5 text-xs">
                       <span className="text-[var(--bento-muted)]">
-                        KH Sessions production tools now live directly in <strong className="text-[var(--bento-text)]">Creative Studio</strong>.
+                        KH Sessions production tools now live directly in <strong className="text-[var(--bento-text)]">Creative Department</strong>.
                       </span>
                       <button
                         type="button"
@@ -2022,23 +2027,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     hideTabStrip={true}
                   />
                 )}
+                {safeSubTab.startsWith("marketing-") && (
+                  <KhMarketingStudio
+                    section={safeSubTab.replace("marketing-", "") as KhMarketingSection}
+                    onChangeSection={(nextSection) =>
+                      navigateAdmin(`marketing-${nextSection}` as AdminSubTab)
+                    }
+                    currentUserRole={effectiveRole}
+                    onRefreshStats={fetchOverviewStats}
+                  />
+                )}
               </div>
-            )}
-
-            {/* 4B. KH / MARKETING OPERATING SYSTEM */}
-            {activeDomain.id === "marketing" && (
-              <KhMarketingStudio
-                section={
-                  (safeSubTab.startsWith("marketing-")
-                    ? safeSubTab.replace("marketing-", "")
-                    : "overview") as KhMarketingSection
-                }
-                onChangeSection={(nextSection) =>
-                  navigateAdmin(`marketing-${nextSection}` as AdminSubTab)
-                }
-                currentUserRole={effectiveRole}
-                onRefreshStats={fetchOverviewStats}
-              />
             )}
 
             {/* 8. FINANCE & PLATFORM DESTINATION */}
@@ -2314,7 +2313,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         </div>
       )}
 
-      {/* MOBILE DRAWER (8 Primary Destinations) */}
+      {/* MOBILE DRAWER (6 Primary Groups) */}
       {isMobileDrawerOpen && (
         <div
           role="dialog"
@@ -2335,7 +2334,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   <h3 className="text-xs font-bold font-['Space_Grotesk'] text-[var(--bento-text)]">
                     ADMIN HQ
                   </h3>
-                  <p className="text-[10px] text-[var(--bento-muted)]">8 Primary Destinations</p>
+                  <p className="text-[10px] text-[var(--bento-muted)]">6 Primary Groups</p>
                 </div>
               </div>
               <button

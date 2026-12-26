@@ -23,12 +23,12 @@ KeedoHub replaces scattered toolsets with a unified artist career workspace and 
 
 ## 2. Core Artist Capabilities (RELEASE → CREATE → PROMOTE → DISCOVER → GROW)
 
-1. **Artist DNA & Profile:** Establish sonic identity, genre, bio, visual mood, press highlights, gallery photos, streaming/social links, and public showcase parameters (`ArtistProfileView`, accessible via profile/account triggers).
-2. **Releases (`ReleasesView`):** One canonical release experience consolidating cover-artwork-first gating (`ADR-006`), release metadata, tracklist & private audio attachment, smart-link pages (`/r/:slug`), promo rollout packs, readiness checks, and automatic **KH Culture** release announcement publishing when status becomes `released`.
+1. **Artist Profile & Creative Identity (`ArtistProfileView` & `ArtistVisualIdentityStudio`):** One unified 3-section destination combining factual Artist DNA (**Artist Profile**), Creative Department visual direction (**Creative Identity**), and artist review/sign-off (**Approval** with revision history and likeness consent).
+2. **Releases (`ReleasesView`):** One canonical release experience consolidating cover-artwork-first gating (`ADR-006`), release metadata, tracklist & private audio attachment, self-reported release links, promo rollout packs with sequential post unlocking, readiness checks, and automatic **KH Culture** release announcement publishing when status becomes `released`. Automated distributor submission (e.g., DistroKid) is not currently connected.
 3. **Artist Content Studio (`ArtistContentStudioView`) & Opportunities (`ArtistOpportunitiesPanel`):** Permanent artist content collections, migrated editorial templates, direct 1:1/4:5/9:16 customization & export, studio services, and curated discovery opportunities.
 4. **Documents (`DocumentsHub`):** Two clean destinations (**Artist Identity** and **Release Press Kits**) populated directly from Artist DNA and canonical releases, with editorial EPKs, press kits, status-aware workflows, and approved PDF/HTML/Print export.
-5. **Membership (`MembershipView`):** Collapsible billing and quota management across **Artist Pro** (`$14.99/mo` / `₦20,000/mo`) and **Artist Premier** (`$24.99/mo` / `₦34,000/mo`) tiers plus separate per-release campaign activation (`$10` / `$15` / `$20` / From `$30`), integrated with Paystack/Flutterwave server-verified checkout.
-6. **Home & Career Journey (`ArtistHome`, `ArtistCareerJourneyView`, `ArtistPersonalizedFeedView`):** Dismissible session welcome-back greeting, active release readiness, daily cadence signals, persisted next actions, and grid-first responsive layout.
+5. **Membership (`MembershipView`):** Collapsible billing and quota management across **Artist Pro** (`$14.99/mo` / `$149/yr` · `₦20,000/mo` / `₦200,000/yr`) and **Artist Premier** (`$24.99/mo` / `$249/yr` · `₦34,000/mo` / `₦340,000/yr`) tiers plus separate per-release campaign activation (`$10` / `$15` / `$20` / From `$30`), integrated with server-verified **Paystack** checkout (no selectable Free plan; legacy Flutterwave retired).
+6. **Home (`ArtistHome`):** Focused 3-card hub (**Content Engine**, **Work Desk**, **Opportunities**) alongside active release readiness and session welcome-back greeting.
 
 ---
 
@@ -36,13 +36,16 @@ KeedoHub replaces scattered toolsets with a unified artist career workspace and 
 
 ### Five Canonical Member Destinations (`WorkspaceShell`)
 Every member workspace renders inside a single unified workspace shell with 5 primary destinations:
-1. **Home** (`ArtistHome`, `ArtistCareerJourneyView`, `ArtistPersonalizedFeedView`, `ArtistCareerMapPanel`): Active release readiness, career objectives, milestones, persistent Next Actions, and culture pulse.
+1. **Home** (`ArtistHome`): Active release readiness, Content Engine, Work Desk, and Opportunities.
 2. **Creative Dept** (`CreativeDepartmentView`): Streamlined into 3 artist destinations — **Releases** (`ReleasesView`), **Artist Content Studio** (`ArtistContentStudioView`), and **Opportunities** (`ArtistOpportunitiesPanel`). Internal production/artwork tooling stays admin-only (`ArtistArtworkAdminPanel`).
 3. **My Work** (`MyWorkView`): Creative Requests, Review & Approvals, Projects, and Library (master audio and deliverables).
 4. **Documents** (`DocumentsHub`): Artist Identity EPKs & agreements alongside Release Press Kits synced from Artist DNA.
-5. **Membership** (`MembershipView`): Artist Pro & Premier tiers, per-release activation pricing, infrastructure usage meters, collapsible billing/history panels, and Paystack/Flutterwave billing.
+5. **Membership** (`MembershipView`): Artist Pro & Premier tiers, per-release activation pricing, infrastructure usage meters, collapsible billing/history panels, and Paystack billing.
 
-> **Artist DNA & Settings:** Reachable via profile, onboarding, and shell header/footer triggers without expanding top-level navigation tabs.
+> **Artist Profile & Creative Identity:** Reachable via profile, onboarding, notification, and shell footer `Artist DNA` triggers (also honors `/visual-identity` deep links) without expanding top-level navigation tabs.
+
+### Six Admin HQ Groups (`AdminDashboard`)
+Admin HQ is completely separate from artist navigation and organized into 6 operational groups: **Command Centre**, **Artists**, **Creative Department**, **Releases & Campaigns**, **KH Culture**, and **Finance & Platform**.
 
 ---
 
@@ -54,8 +57,8 @@ Every member workspace renders inside a single unified workspace shell with 5 pr
 | **Backend** | Express.js (`server.ts`, `server/app.ts`, `server/routes.ts`, `server/routes/*`) running on Node.js 22+ |
 | **Styling & UI** | Tailwind CSS v4, Lucide icons (`lucide-react`), canvas-confetti, html2canvas, jspdf |
 | **AI** | `@google/genai` (server-side only for Creative Brain & Artwork Studio, with deterministic non-AI fallbacks when `GEMINI_API_KEY` is unset) |
-| **Persistence** | PostgreSQL (`PostgresStore` via `pg` across `99` array collections + `platform_settings` JSONB `kh_*` tables when `DATABASE_URL` is configured) or isolated local `JsonStore` fallback in dev/test; `server/db/supabase_schema.sql` is an unwired historical SQL file |
-| **Audio & Artwork Storage** | Private local/POSIX disk (`KEEDOHUB_PRIVATE_AUDIO_DIR`) with HMAC-signed Byte-Range streaming (`server/audio/audioStorage.ts`) & ImageMagick `convert` optional for raster artwork export |
+| **Persistence** | PostgreSQL / Neon (`PostgresStore` via `pg` across `99` array collections + `platform_settings` JSONB `kh_*` tables when `DATABASE_URL` is configured) or isolated local `JsonStore` fallback in dev/test; `server/db/supabase_schema.sql` is an unwired historical SQL file |
+| **Audio & Media Storage** | Cloudflare R2 / S3-compatible object storage when `KEEDOHUB_OBJECT_STORAGE_DRIVER=r2` or `s3_compatible` is configured, with private local/POSIX disk (`KEEDOHUB_PRIVATE_AUDIO_DIR`) HMAC-signed Byte-Range fallback (`server/audio/audioStorage.ts`). Campaign raster/motion renderers use ImageMagick `convert` (PNG) and `ffmpeg` (MP4 motion loops) when installed on `$PATH`. |
 
 ---
 
@@ -88,10 +91,10 @@ KH-OPERATING-SYSTEM/
 │   ├── routes/                      # artistExperienceRoutes, audienceDiscoveryRoutes, careerNetworkRoutes, cultureRoutes, growthEngineRoutes, khMarketingRoutes, lifecycleRoutes
 │   ├── domain/                      # artistExperienceEngine, artistGrowthEngine, artistGrowthIntelligence, artistReleaseOS, khMarketingEngine, khMarketingRenderer, documentGovernance, lifecycleIntelligence, membershipBilling, productionLifecycle
 │   ├── ai/                          # aiRoutes, artistArtworkRoutes, creativeBrainService, illustratedArtworkEngine, geminiClient, memoryRetrievalService, productionOrchestrator
-│   ├── billing/                     # Paystack & Flutterwave checkout, verification & webhook routes
+│   ├── billing/                     # Paystack checkout, verification & HMAC-SHA512 webhook routes (legacy Flutterwave retired)
 │   ├── audio/                       # Private audio & artwork image inspection/storage
 │   ├── notifications/               # Outbox worker & Resend/SendGrid email adapter
-│   ├── db.ts & server/db/           # Database facade, PostgresStore/JsonStore & v35 domain migrations
+│   ├── db.ts & server/db/           # Database facade, PostgresStore/JsonStore & v36 domain migrations
 │   └── security/ & config/          # Tenant/RBAC guards, rate limits & production config validation
 ├── tests/                           # 77 Node test suites covering security, migrations, releases, KH Marketing, growth intelligence, career attribution & UI boundaries
 ├── server.ts                        # Express + Vite middleware entrypoint (port 3000)
@@ -141,7 +144,7 @@ Key variables from `.env.example`:
 ## 8. Database Setup & Migrations
 
 - Production persistence uses PostgreSQL (`PostgresStore`) across `99` array collections + `platform_settings` (`100` `kh_*` JSONB tables).
-- Startup domain migrations (`runDomainMigrations` in `server/db/migrations.ts`, currently at version **`v35`**) execute automatically and idempotently on server startup.
+- Startup domain migrations (`runDomainMigrations` in `server/db/migrations.ts`, currently at version **`v36`**) execute automatically and idempotently on server startup.
 - `JsonStore` (`data/keedohub_db.json`) is strictly a dev/test/unconfigured fallback and remains clean empty baseline in Git.
 
 ---
@@ -169,7 +172,9 @@ Key variables from `.env.example`:
 
 ## 11. External Integration Status
 
-- **Core Gateways (Credential-Gated):** Paystack and Flutterwave membership billing, Google Gemini (`@google/genai`), and Resend/SendGrid transactional email outbox are implemented with honest fallback/sandbox states when unconfigured.
+- **Core Gateways (Credential-Gated):** **Paystack** membership billing (sole active gateway; legacy Flutterwave retired with historical ledger records retained read-only), Google Gemini (`@google/genai`), Resend/SendGrid transactional email outbox, and optional Cloudflare R2 / S3-compatible media storage are implemented with honest fallback states when unconfigured.
+- **Paystack Recurring Billing Note:** Initial checkout uses Paystack transaction initialization; automated Paystack Plan API subscription enrollment is not wired in code—webhook renewal matching handles Cycle 2+ `charge.success` / `charge.failed` events when recurring plans are configured externally on Paystack.
+- **Distribution Status:** DistroKid is under consideration as a primary distribution provider, but no DistroKid partnership, API connection, or automated DSP submission exists today. Artists track manual release links and self-reported release status.
 - **Workspace Hub Connectors (25 Entries):** `src/integrations/providerRegistry.ts` operates strictly as a **metadata-only configuration registry** (`supportsAutoSync: false`). Saved links are references only; no live OAuth sync or automated social posting is claimed.
 
 ---

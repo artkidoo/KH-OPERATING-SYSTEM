@@ -146,7 +146,7 @@ export const KeedohubIconBadge: React.FC<{
 };
 
 /**
- * Full Horizontal & Stacked Lockup Component for Prominent Displays (EPK, Press Kit, Brand OS)
+ * Full Horizontal & Stacked Lockup Component for Prominent Displays (EPK, Press Kit, Artist OS)
  */
 export const KeedohubBrandCard: React.FC<{
   mode?: "dark" | "light";

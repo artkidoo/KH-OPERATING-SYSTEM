@@ -178,7 +178,7 @@ export const INTEL_ARTICLES: IntelArticle[] = [
     date: "Aug 2026",
     author: "Keedohub Brand Lab",
     summary: "How modern high-growth companies build modular, systematic design systems that scale across landing pages, pitch decks, and ad engines.",
-    tags: ["Brand OS", "Startups", "Design Systems", "Conversion"],
+    tags: ["Artist OS", "Independent Artists", "Design Systems", "Release Systems"],
     content: [
       "A logo is not a brand. A brand is an emotional promise codified into a repeatable visual, linguistic, and structural operating system.",
       "Top venture-backed startups and cultural leaders maintain strict Design Tokens: mathematical spacing scales (8pt grid), high-contrast neutral backgrounds (≤12% brightness differences), and a distinctive display-to-body font pairing.",

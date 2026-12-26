@@ -32,7 +32,7 @@ interface PageVectorHeroProps {
 
 const KIND_OS_PATH: Record<PageVectorKind, string> = {
   artists: "keedohub.os / artist-release",
-  businesses: "keedohub.os / brand-creative",
+  businesses: "keedohub.os / artist-creative",
   workflow: "keedohub.os / studio-pipeline",
   portfolio: "keedohub.os / approved-archive",
   resources: "keedohub.os / resource-vault",
