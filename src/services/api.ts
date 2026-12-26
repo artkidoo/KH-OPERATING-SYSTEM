@@ -9122,6 +9122,15 @@ export const api = {
             imageGenerationEnabled?: boolean;
           };
           workflowInsights?: import("../types").ContentStudioWorkflowInsights;
+          platformDestinations?: Array<{
+            id: import("../types").CreativeBrainPlatformDestination;
+            label: string;
+            aspectRatio: import("../types").ArtistContentStudioAspectRatio;
+            width: number;
+            height: number;
+            description: string;
+          }>;
+          designDna?: Record<string, unknown>;
           legacyTemplates?: Array<{ key: string; title: string; collectionId: string }>;
           requests: import("../types").ArtistContentRequestRecord[];
           plans: import("../types").ArtistContentPlanRecord[];
@@ -9152,6 +9161,15 @@ export const api = {
             description: string;
           }>;
           elementCatalog: Record<string, import("../types").CreativeBrainElementPreset[]>;
+          platformDestinations?: Array<{
+            id: import("../types").CreativeBrainPlatformDestination;
+            label: string;
+            aspectRatio: import("../types").ArtistContentStudioAspectRatio;
+            width: number;
+            height: number;
+            description: string;
+          }>;
+          designDna?: Record<string, unknown>;
         }>(`/api/admin/content-studio/v2/ai-config`);
       },
 
@@ -9177,6 +9195,8 @@ export const api = {
           useApprovedPhoto?: boolean;
           count?: number;
           seedOffset?: number;
+          deterministicSeed?: string;
+          variationSlotIndex?: number;
         }
       ) => {
         return request<{
@@ -9208,6 +9228,45 @@ export const api = {
           >;
         }>(
           `/api/admin/content-studio/v2/workspaces/${encodeURIComponent(workspaceId)}/items/${encodeURIComponent(itemId)}/variations`,
+          { method: "POST", body: JSON.stringify(payload || {}) }
+        );
+      },
+
+      previewItemComposition: async (
+        workspaceId: string,
+        itemId: string,
+        payload?: {
+          aspectRatio?: import("../types").ArtistContentStudioAspectRatio;
+          platformDestination?: import("../types").CreativeBrainPlatformDestination;
+          targetSquareSize?: number;
+          visualFamily?: import("../types").ContentStudioVisualFamily;
+          customHeadline?: string;
+          customSubline?: string;
+          customCta?: string;
+          useApprovedPhoto?: boolean;
+          compositionPlan?: import("../types").CreativeBrainCompositionPlan;
+          elementOverrides?: Partial<import("../types").CreativeBrainElementSelection>;
+          paletteOverrides?: Partial<{
+            primaryHex: string;
+            secondaryHex: string;
+            accentHex: string;
+            canvasHex: string;
+            inkHex: string;
+          }>;
+        }
+      ) => {
+        return request<{
+          success: boolean;
+          generationSource: "sharp_resvg";
+          estimatedCostUsd: number;
+          width: number;
+          height: number;
+          sha256: string;
+          previewDataUri: string;
+          compositionPlan: import("../types").CreativeBrainCompositionPlan;
+          qcReport: import("../types").CreativeQualityControlReport;
+        }>(
+          `/api/admin/content-studio/v2/workspaces/${encodeURIComponent(workspaceId)}/items/${encodeURIComponent(itemId)}/preview`,
           { method: "POST", body: JSON.stringify(payload || {}) }
         );
       },
@@ -9263,6 +9322,7 @@ export const api = {
           missingContextNote: string;
           internalAdminNotes: string;
           internalProductionRationale: string;
+          creativeBrainPlan: import("../types").CreativeBrainCompositionPlan;
           markRevisionAddressedId: string;
         }>
       ) => {
@@ -9291,8 +9351,17 @@ export const api = {
           revisionNote?: string;
           useApprovedPhoto?: boolean;
           idempotencyKey?: string;
+          platformDestination?: import("../types").CreativeBrainPlatformDestination;
+          targetSquareSize?: number;
           compositionPlan?: import("../types").CreativeBrainCompositionPlan;
           elementOverrides?: Partial<import("../types").CreativeBrainElementSelection>;
+          paletteOverrides?: Partial<{
+            primaryHex: string;
+            secondaryHex: string;
+            accentHex: string;
+            canvasHex: string;
+            inkHex: string;
+          }>;
         }
       ) => {
         return request<{

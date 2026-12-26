@@ -1,15 +1,19 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
+  ArrowDown,
+  ArrowUp,
   CalendarDays,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
   Cpu,
   ExternalLink,
+  Eye,
   Image as ImageIcon,
   Play,
   RefreshCw,
+  RotateCcw,
   Save,
   Send,
   Sparkles,
@@ -34,9 +38,13 @@ import type {
   CreativeBrainCompositionPlan,
   CreativeBrainElementPreset,
   CreativeBrainElementSelection,
+  CreativeBrainHeadlineScale,
   CreativeBrainIdentityState,
+  CreativeBrainLayerKey,
   CreativeBrainLayoutStructureId,
   CreativeBrainPaletteBalance,
+  CreativeBrainPhotoFocalPosition,
+  CreativeBrainPlatformDestination,
   CreativeQualityControlReport,
 } from "../../types";
 
@@ -333,6 +341,34 @@ export function ContentStudioV2AdminSection({
   const [variationSeedOffset, setVariationSeedOffset] = useState(0);
   const [elementOverrides, setElementOverrides] = useState<Partial<CreativeBrainElementSelection>>({});
   const [productionError, setProductionError] = useState<string | null>(null);
+  const [platformDestinations, setPlatformDestinations] = useState<
+    Array<{
+      id: CreativeBrainPlatformDestination;
+      label: string;
+      aspectRatio: ArtistContentStudioAspectRatio;
+      width: number;
+      height: number;
+      description: string;
+    }>
+  >([]);
+  const [selectedPlatformDest, setSelectedPlatformDest] =
+    useState<CreativeBrainPlatformDestination>("instagram_portrait");
+  const [useApprovedPhoto, setUseApprovedPhoto] = useState(true);
+  const [paletteOverrides, setPaletteOverrides] = useState<
+    Partial<{ primaryHex: string; secondaryHex: string; accentHex: string; canvasHex: string; inkHex: string }> | null
+  >(null);
+  const [livePreview, setLivePreview] = useState<{
+    previewDataUri: string;
+    width: number;
+    height: number;
+    sha256: string;
+    compositionPlan: CreativeBrainCompositionPlan;
+    qcReport: CreativeQualityControlReport;
+  } | null>(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [regeneratingSlotIdx, setRegeneratingSlotIdx] = useState<number | null>(null);
+  const [savingDraft, setSavingDraft] = useState(false);
+  const [openAdvancedControls, setOpenAdvancedControls] = useState(false);
 
   // Admin AI Usage & Budget Governance state
   const [aiConfigForm, setAiConfigForm] = useState<ContentStudioAiGovernanceConfig>({
@@ -375,6 +411,9 @@ export function ContentStudioV2AdminSection({
       }
       if (aiCfgRes?.elementCatalog) {
         setElementCatalog(aiCfgRes.elementCatalog);
+      }
+      if (aiCfgRes?.platformDestinations) {
+        setPlatformDestinations(aiCfgRes.platformDestinations);
       }
     } catch (err: any) {
       onNotice?.({ type: "error", text: err?.message || "Failed to load Content Studio overview." });
@@ -421,6 +460,7 @@ export function ContentStudioV2AdminSection({
       setApprovedPhotosCount((res.approvedPhotos || []).length);
       setAiUsageSummary(res.aiUsageSummary || null);
       setWorkflowInsights(res.workflowInsights || null);
+      if (res.platformDestinations) setPlatformDestinations(res.platformDestinations);
       setLegacyTemplates(res.legacyTemplates || []);
       setPlans(sortedPlans);
       setRequests(loadedRequests);
@@ -623,7 +663,19 @@ export function ContentStudioV2AdminSection({
     setVariations([]);
     setSelectedVariationId(null);
     setProductionError(null);
+    setLivePreview(null);
+    setPaletteOverrides(selectedItem.creativeBrainPlan?.palette || null);
     setElementOverrides(selectedItem.creativeBrainPlan?.elements || {});
+    setUseApprovedPhoto(selectedItem.creativeBrainPlan?.elements?.useApprovedPhoto !== false);
+    const savedDest = selectedItem.creativeBrainPlan?.elements?.platformDestination;
+    if (savedDest) {
+      setSelectedPlatformDest(savedDest);
+    } else {
+      const ratio0 = selectedItem.aspectRatios?.[0] || "4:5";
+      setSelectedPlatformDest(
+        ratio0 === "1:1" ? "instagram_square" : ratio0 === "9:16" ? "instagram_story" : "instagram_portrait"
+      );
+    }
   }, [selectedItem]);
 
   const selectedItemAssets = useMemo(
@@ -787,7 +839,165 @@ export function ContentStudioV2AdminSection({
   );
 
   const activeQcReport: CreativeQualityControlReport | null =
-    selectedVariation?.qcSummary || selectedItem?.lastQcReport || null;
+    livePreview?.qcReport || selectedVariation?.qcSummary || selectedItem?.lastQcReport || null;
+
+  const DEFAULT_LAYER_ORDER: CreativeBrainLayerKey[] = [
+    "background_geometry",
+    "graphic_texture",
+    "frame_border",
+    "decorative_detail",
+    "sticker_badge",
+    "music_motif",
+  ];
+
+  const LAYER_LABELS: Record<CreativeBrainLayerKey, string> = {
+    background_geometry: "Background Geometry",
+    graphic_texture: "Surface Texture",
+    frame_border: "Frame Border",
+    decorative_detail: "Decorative Marks",
+    sticker_badge: "Corner Badge",
+    music_motif: "Music Motif",
+  };
+
+  const activeLayerOrder: CreativeBrainLayerKey[] =
+    elementOverrides.layerOrder && elementOverrides.layerOrder.length > 0
+      ? elementOverrides.layerOrder
+      : DEFAULT_LAYER_ORDER;
+
+  const effectivePalette = {
+    primaryHex: paletteOverrides?.primaryHex || creativeBrainContext?.palette.primaryHex || "#3E627A",
+    secondaryHex: paletteOverrides?.secondaryHex || creativeBrainContext?.palette.secondaryHex || "#222B33",
+    accentHex: paletteOverrides?.accentHex || creativeBrainContext?.palette.accentHex || "#DFB87E",
+    canvasHex: paletteOverrides?.canvasHex || creativeBrainContext?.palette.canvasHex || "#0E1015",
+    inkHex: paletteOverrides?.inkHex || creativeBrainContext?.palette.inkHex || "#F5F2EB",
+  };
+
+  const isMaster3000 = selectedPlatformDest === "master_cover_3000" && editRatio === "1:1";
+
+  const filterCompatiblePresets = (presets: CreativeBrainElementPreset[] | undefined): CreativeBrainElementPreset[] => {
+    if (!presets || presets.length === 0) return [];
+    const hasPhoto = approvedPhotosCount > 0 && useApprovedPhoto;
+    return presets.filter((p) => {
+      if (p.supportedFamilies && p.supportedFamilies.length > 0 && !p.supportedFamilies.includes(editFamily)) {
+        return false;
+      }
+      if (p.supportedRatios && p.supportedRatios.length > 0 && !p.supportedRatios.includes(editRatio)) {
+        return false;
+      }
+      if (p.requiresPhoto && !hasPhoto) {
+        return false;
+      }
+      return true;
+    });
+  };
+
+  const handleMoveLayer = (idx: number, direction: -1 | 1) => {
+    const nextIdx = idx + direction;
+    if (nextIdx < 0 || nextIdx >= activeLayerOrder.length) return;
+    const next = [...activeLayerOrder];
+    const [moved] = next.splice(idx, 1);
+    next.splice(nextIdx, 0, moved);
+    setElementOverrides((prev) => ({ ...prev, layerOrder: next }));
+  };
+
+  const handleRefreshPreview = async (opts?: {
+    plan?: CreativeBrainCompositionPlan;
+    elements?: Partial<CreativeBrainElementSelection>;
+    family?: ContentStudioVisualFamily;
+    ratio?: ArtistContentStudioAspectRatio;
+    dest?: CreativeBrainPlatformDestination;
+    palette?: Partial<{ primaryHex: string; secondaryHex: string; accentHex: string; canvasHex: string; inkHex: string }> | null;
+    photo?: boolean;
+  }) => {
+    if (!selectedWorkspaceId || !selectedItem) return;
+    setPreviewLoading(true);
+    setProductionError(null);
+    const chosenDest = opts?.dest || selectedPlatformDest;
+    const chosenRatio = opts?.ratio || editRatio;
+    const chosenFamily = opts?.family || editFamily;
+    const chosenPhoto = opts?.photo !== undefined ? opts.photo : useApprovedPhoto;
+    const chosenPalette = opts?.palette !== undefined ? opts.palette : paletteOverrides;
+    const chosenElements = {
+      ...(opts?.elements || elementOverrides),
+      platformDestination: chosenDest,
+      useApprovedPhoto: chosenPhoto,
+    };
+    try {
+      const res = await api.contentStudio.adminV2.previewItemComposition(selectedWorkspaceId, selectedItem.id, {
+        aspectRatio: chosenRatio,
+        platformDestination: chosenDest,
+        targetSquareSize: chosenDest === "master_cover_3000" && chosenRatio === "1:1" ? 3000 : undefined,
+        visualFamily: chosenFamily,
+        customHeadline: editTitle.trim(),
+        customSubline: editConcept.trim(),
+        customCta: editCta.trim(),
+        useApprovedPhoto: chosenPhoto,
+        compositionPlan: opts?.plan || selectedVariation || undefined,
+        elementOverrides: chosenElements,
+        paletteOverrides: chosenPalette || undefined,
+      });
+      setLivePreview({
+        previewDataUri: res.previewDataUri,
+        width: res.width,
+        height: res.height,
+        sha256: res.sha256,
+        compositionPlan: res.compositionPlan,
+        qcReport: res.qcReport,
+      });
+    } catch (err: any) {
+      const msg = err?.message || "Could not refresh offline preview.";
+      setProductionError(msg);
+      onNotice?.({ type: "error", text: msg });
+    } finally {
+      setPreviewLoading(false);
+    }
+  };
+
+  const handleSaveCreativeDraft = async () => {
+    if (!selectedWorkspaceId || !selectedItem) return;
+    setSavingDraft(true);
+    setProductionError(null);
+    try {
+      const basePlan = livePreview?.compositionPlan || selectedVariation || selectedItem.creativeBrainPlan;
+      const draftPlan: CreativeBrainCompositionPlan = {
+        id: basePlan?.id || `cbplan_draft_${Date.now().toString(36)}`,
+        variationIndex: basePlan?.variationIndex || 1,
+        title: basePlan?.title || `${editFamily.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())} Draft`,
+        rationale: basePlan?.rationale || "Saved composition draft from Creative Editor.",
+        visualFamily: editFamily,
+        aspectRatio: editRatio,
+        identityState: creativeBrainContext?.identityState || "pending_identity",
+        ...(creativeBrainContext?.approvedIdentityVersionId
+          ? { approvedIdentityVersionId: creativeBrainContext.approvedIdentityVersionId }
+          : {}),
+        ...(creativeBrainContext?.approvedIdentityVersionNumber
+          ? { approvedIdentityVersionNumber: creativeBrainContext.approvedIdentityVersionNumber }
+          : {}),
+        elements: {
+          ...(basePlan?.elements || {}),
+          ...elementOverrides,
+          platformDestination: selectedPlatformDest,
+          useApprovedPhoto,
+        } as CreativeBrainElementSelection,
+        palette: effectivePalette,
+        diversityKey:
+          basePlan?.diversityKey ||
+          `${editFamily}:${elementOverrides.layoutStructureId || "split_editorial"}:${editRatio}`,
+        ...(activeQcReport ? { qcSummary: activeQcReport } : {}),
+      };
+      const res = await api.contentStudio.adminV2.updateItem(selectedWorkspaceId, selectedItem.id, {
+        visualFamily: editFamily,
+        aspectRatios: [editRatio],
+        creativeBrainPlan: draftPlan,
+      });
+      setItems((prev) => prev.map((i) => (i.id === res.item.id ? res.item : i)));
+      onNotice?.({ type: "success", text: "Saved creative composition draft." });
+    } catch (err: any) {
+      onNotice?.({ type: "error", text: err?.message || "Failed to save composition draft." });
+    } finally {
+      setSavingDraft(false);
+    }
+  };
 
   const handleGenerateVariations = async (nextSeedOffset?: number) => {
     if (!selectedWorkspaceId || !selectedItem) return;
@@ -801,15 +1011,19 @@ export function ContentStudioV2AdminSection({
         customHeadline: editTitle.trim(),
         customSubline: editConcept.trim(),
         customCta: editCta.trim(),
+        useApprovedPhoto,
         count: 4,
         seedOffset: seed,
       });
       setVariations(res.variations || []);
       if (res.variations?.[0]) {
-        setSelectedVariationId(res.variations[0].id);
-        setElementOverrides(res.variations[0].elements);
+        const first = res.variations[0];
+        setSelectedVariationId(first.id);
+        setElementOverrides({ ...first.elements, platformDestination: selectedPlatformDest, useApprovedPhoto });
+        setPaletteOverrides(first.palette);
+        setLivePreview(null);
       }
-      setVariationSeedOffset((seed + 1) % 12);
+      setVariationSeedOffset((seed + 1) % 500);
       onNotice?.({
         type: "success",
         text: `Generated ${res.variations.length} distinct Creative Brain compositions offline ($0.00).`,
@@ -820,6 +1034,45 @@ export function ContentStudioV2AdminSection({
       onNotice?.({ type: "error", text: msg });
     } finally {
       setGeneratingVariations(false);
+    }
+  };
+
+  const handleRegenerateSingleVariation = async (slotIdx: number) => {
+    if (!selectedWorkspaceId || !selectedItem) return;
+    setRegeneratingSlotIdx(slotIdx);
+    setProductionError(null);
+    const nextSeed = variationSeedOffset + slotIdx + 1;
+    try {
+      const res = await api.contentStudio.adminV2.generateVariations(selectedWorkspaceId, selectedItem.id, {
+        aspectRatio: editRatio,
+        visualFamily: editFamily,
+        customHeadline: editTitle.trim(),
+        customSubline: editConcept.trim(),
+        customCta: editCta.trim(),
+        useApprovedPhoto,
+        seedOffset: nextSeed,
+        variationSlotIndex: slotIdx,
+      });
+      const replacement = res.variations?.[0];
+      if (replacement) {
+        setVariations((prev) => prev.map((v, i) => (i === slotIdx ? replacement : v)));
+        setSelectedVariationId(replacement.id);
+        setEditFamily(replacement.visualFamily);
+        setElementOverrides({
+          ...replacement.elements,
+          platformDestination: selectedPlatformDest,
+          useApprovedPhoto,
+        });
+        setPaletteOverrides(replacement.palette);
+        setLivePreview(null);
+      }
+      setVariationSeedOffset((variationSeedOffset + 1) % 500);
+    } catch (err: any) {
+      const msg = err?.message || "Could not regenerate variation.";
+      setProductionError(msg);
+      onNotice?.({ type: "error", text: msg });
+    } finally {
+      setRegeneratingSlotIdx(null);
     }
   };
 
@@ -843,23 +1096,34 @@ export function ContentStudioV2AdminSection({
     if (!selectedWorkspaceId || !selectedItem) return;
     setProducingMode(mode);
     setProductionError(null);
-    const chosenPlan = explicitPlan || selectedVariation || undefined;
+    const chosenPlan = explicitPlan || livePreview?.compositionPlan || selectedVariation || undefined;
+    const chosenRatio = chosenPlan?.aspectRatio || editRatio;
+    const targetSquareSize =
+      selectedPlatformDest === "master_cover_3000" && chosenRatio === "1:1" ? 3000 : undefined;
     try {
       const res = await api.contentStudio.adminV2.produceItem(selectedWorkspaceId, selectedItem.id, {
         productionMethod: mode === "ai_copy" || mode === "ai_image" ? "AI_ASSISTED" : "SMART_TEMPLATE",
         mode,
         visualFamily: chosenPlan?.visualFamily || editFamily,
-        aspectRatio: chosenPlan?.aspectRatio || editRatio,
+        aspectRatio: chosenRatio,
+        platformDestination: selectedPlatformDest,
+        targetSquareSize,
         templateKey: mode === "secondary_template" ? editTemplateKey || undefined : undefined,
         customHeadline: editTitle.trim(),
         customSubline: editConcept.trim(),
         customCta: editCta.trim(),
         artDirectionPrompt: artDirectionPrompt.trim() || undefined,
         revisionNote: selectedItemOpenRevisions[0]?.message,
+        useApprovedPhoto,
         ...(mode === "creative_brain_composition"
           ? {
               compositionPlan: chosenPlan,
-              elementOverrides,
+              elementOverrides: {
+                ...elementOverrides,
+                platformDestination: selectedPlatformDest,
+                useApprovedPhoto,
+              },
+              paletteOverrides: paletteOverrides || undefined,
             }
           : {}),
       });
@@ -872,8 +1136,8 @@ export function ContentStudioV2AdminSection({
             : mode === "ai_image"
             ? `Generated AI artwork draft (v${res.asset?.version || 1}).`
             : mode === "creative_brain_composition"
-            ? `Rendered Creative Brain composition (${res.compositionPlan?.elements.layoutStructureId || editRatio}).`
-            : `Rendered ${editFamily.replace(/_/g, " ")} artwork (${editRatio}).`,
+            ? `Rendered final design (${res.asset?.width || 1080}×${res.asset?.height || 1350}) offline.`
+            : `Rendered ${editFamily.replace(/_/g, " ")} artwork (${chosenRatio}).`,
       });
     } catch (err: any) {
       const msg = err?.message || "Production run failed.";
@@ -1530,12 +1794,15 @@ export function ContentStudioV2AdminSection({
                             </div>
                           </div>
 
-                          {/* KeedoHub Creative Brain Studio (Intelligent Template Brain + QC) */}
+                          {/* KeedoHub Creative Brain Studio (Template-First Offline Editor + QC) */}
                           <div className="rounded-lg border border-white/[0.08] bg-[#111115] p-4 space-y-4">
-                            <div className="flex flex-wrap items-center justify-between gap-3">
-                              <div className="space-y-0.5 min-w-0">
+                            <div className="flex flex-wrap items-start justify-between gap-3">
+                              <div className="space-y-1 min-w-0">
                                 <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-white">
                                   <span>KeedoHub Creative Brain</span>
+                                  <span className="text-[11px] font-normal text-white/45">
+                                    · Template-First Offline Engine
+                                  </span>
                                   {creativeBrainContext && (
                                     <span
                                       className={`text-[11px] font-medium ${
@@ -1551,18 +1818,18 @@ export function ContentStudioV2AdminSection({
                                               ? ` (${creativeBrainContext.approvedIdentityDirectionName})`
                                               : ""
                                           }`
-                                        : "Identity Pending Artist Approval — Organic Artist DNA Styling Active"}
+                                        : "Identity Pending Artist Approval — Organic Artist DNA Active"}
                                     </span>
                                   )}
                                 </div>
                                 {creativeBrainContext && (
-                                  <div className="flex items-center gap-2 text-[11px] text-white/45">
-                                    <span>Palette:</span>
+                                  <div className="flex flex-wrap items-center gap-2 text-[11px] text-white/45">
+                                    <span>Active Palette:</span>
                                     {[
-                                      creativeBrainContext.palette.primaryHex,
-                                      creativeBrainContext.palette.secondaryHex,
-                                      creativeBrainContext.palette.accentHex,
-                                      creativeBrainContext.palette.canvasHex,
+                                      effectivePalette.primaryHex,
+                                      effectivePalette.secondaryHex,
+                                      effectivePalette.accentHex,
+                                      effectivePalette.canvasHex,
                                     ].map((hex, idx) => (
                                       <span
                                         key={`${hex}-${idx}`}
@@ -1579,6 +1846,24 @@ export function ContentStudioV2AdminSection({
                               <div className="flex flex-wrap items-center gap-2">
                                 <button
                                   type="button"
+                                  disabled={previewLoading || Boolean(producingMode)}
+                                  onClick={() => void handleRefreshPreview()}
+                                  className={secondaryBtnClass}
+                                >
+                                  <Eye className="w-3.5 h-3.5" />
+                                  <span>{previewLoading ? "Previewing…" : "Refresh Preview"}</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={savingDraft || Boolean(producingMode)}
+                                  onClick={() => void handleSaveCreativeDraft()}
+                                  className={secondaryBtnClass}
+                                >
+                                  <Save className="w-3.5 h-3.5" />
+                                  <span>{savingDraft ? "Saving…" : "Save Draft"}</span>
+                                </button>
+                                <button
+                                  type="button"
                                   disabled={generatingVariations || Boolean(producingMode)}
                                   onClick={() => void handleGenerateVariations()}
                                   className={secondaryBtnClass}
@@ -1588,8 +1873,8 @@ export function ContentStudioV2AdminSection({
                                     {generatingVariations
                                       ? "Composing…"
                                       : variations.length > 0
-                                      ? "Shuffle 4 Variations"
-                                      : "Generate 4 Offline Variations"}
+                                      ? "Shuffle 4"
+                                      : "Generate 4 Variations"}
                                   </span>
                                 </button>
                                 <button
@@ -1602,7 +1887,9 @@ export function ContentStudioV2AdminSection({
                                   <span>
                                     {producingMode === "creative_brain_composition"
                                       ? "Rendering…"
-                                      : "Render Creative Brain"}
+                                      : isMaster3000
+                                      ? "Render 3000×3000 Master"
+                                      : "Render Final Design"}
                                   </span>
                                 </button>
                               </div>
@@ -1617,80 +1904,268 @@ export function ContentStudioV2AdminSection({
                               </div>
                             )}
 
-                            {/* 4-Variation Visual Grid */}
-                            {variations.length > 0 && (
-                              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
-                                {variations.map((v) => {
-                                  const active = selectedVariationId === v.id;
-                                  return (
-                                    <div
-                                      key={v.id}
-                                      className={`rounded-lg border overflow-hidden transition-colors ${
-                                        active
-                                          ? "border-[#FF1E1E] bg-white/[0.04]"
-                                          : "border-white/[0.08] bg-[#0B0B0E]"
-                                      }`}
-                                    >
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          setSelectedVariationId(v.id);
-                                          setEditFamily(v.visualFamily);
-                                          setElementOverrides(v.elements);
-                                        }}
-                                        className="w-full text-left cursor-pointer"
-                                      >
-                                        <div className="aspect-[4/5] bg-black/50 flex items-center justify-center overflow-hidden">
-                                          {v.previewDataUri ? (
-                                            <img
-                                              src={v.previewDataUri}
-                                              alt={v.title}
-                                              className="w-full h-full object-contain"
-                                            />
-                                          ) : (
-                                            <ImageIcon className="w-5 h-5 text-white/25" />
-                                          )}
-                                        </div>
-                                        <div className="p-2.5 space-y-1 border-t border-white/[0.06]">
-                                          <div className="text-[11px] font-medium text-white truncate">
-                                            {v.title}
-                                          </div>
-                                          <div className="text-[10px] text-white/45 line-clamp-2 leading-snug">
-                                            {v.rationale}
-                                          </div>
-                                          <div className="flex items-center justify-between text-[10px] tabular-nums pt-0.5">
-                                            <span className="text-emerald-400">
-                                              QC {v.qcSummary?.score ?? 100}%
-                                            </span>
-                                            <span className="text-white/60">
-                                              {active ? "Selected" : "Select"}
-                                            </span>
-                                          </div>
-                                        </div>
-                                      </button>
-                                      <div className="px-2.5 pb-2.5">
-                                        <button
-                                          type="button"
-                                          disabled={Boolean(producingMode)}
-                                          onClick={() => {
-                                            setSelectedVariationId(v.id);
-                                            setEditFamily(v.visualFamily);
-                                            setElementOverrides(v.elements);
-                                            void handleProduce("creative_brain_composition", v);
-                                          }}
-                                          className={`${secondaryBtnClass} w-full py-1 text-[11px]`}
-                                        >
-                                          Use &amp; Render
-                                        </button>
-                                      </div>
-                                    </div>
-                                  );
-                                })}
+                            {/* Platform Destination & Photo Visibility Strip */}
+                            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 pt-2 border-t border-white/[0.06] items-end">
+                              <div className="sm:col-span-5">
+                                <label className="text-[11px] text-white/45 block mb-1">
+                                  Output Format &amp; Destination
+                                </label>
+                                <select
+                                  value={selectedPlatformDest}
+                                  onChange={(e) => {
+                                    const nextDest = e.target.value as CreativeBrainPlatformDestination;
+                                    const found = platformDestinations.find((d) => d.id === nextDest);
+                                    setSelectedPlatformDest(nextDest);
+                                    if (found) setEditRatio(found.aspectRatio);
+                                    setElementOverrides((prev) => ({ ...prev, platformDestination: nextDest }));
+                                  }}
+                                  className={inputBaseClass}
+                                >
+                                  {(platformDestinations.length > 0
+                                    ? platformDestinations
+                                    : [
+                                        { id: "instagram_square", label: "Instagram Square (1:1)", aspectRatio: "1:1" },
+                                        { id: "instagram_portrait", label: "Instagram Portrait (4:5)", aspectRatio: "4:5" },
+                                        { id: "instagram_story", label: "Instagram Story (9:16)", aspectRatio: "9:16" },
+                                        { id: "tiktok_vertical", label: "TikTok Vertical (9:16)", aspectRatio: "9:16" },
+                                        { id: "whatsapp_status", label: "WhatsApp Status (9:16)", aspectRatio: "9:16" },
+                                        { id: "facebook_promo", label: "Facebook Promo (1:1)", aspectRatio: "1:1" },
+                                        { id: "youtube_community", label: "YouTube Community (1:1)", aspectRatio: "1:1" },
+                                        { id: "x_feed", label: "X Feed Card (4:5)", aspectRatio: "4:5" },
+                                        { id: "master_cover_3000", label: "Master Square Print / DSP (3000×3000)", aspectRatio: "1:1" },
+                                      ]
+                                  ).map((dest) => (
+                                    <option key={dest.id} value={dest.id}>
+                                      {dest.label}
+                                    </option>
+                                  ))}
+                                </select>
                               </div>
-                            )}
 
-                            {/* Modular Element Customizer */}
-                            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 pt-2 border-t border-white/[0.06]">
+                              <div className="sm:col-span-4">
+                                <label className="text-[11px] text-white/45 block mb-1">Design Family</label>
+                                <select
+                                  value={editFamily}
+                                  onChange={(e) => {
+                                    const nextFam = e.target.value as ContentStudioVisualFamily;
+                                    setEditFamily(nextFam);
+                                    setLivePreview(null);
+                                  }}
+                                  className={inputBaseClass}
+                                >
+                                  {VISUAL_FAMILY_OPTIONS.map((fam) => (
+                                    <option key={fam.id} value={fam.id}>
+                                      {fam.label}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+
+                              <div className="sm:col-span-3 flex items-center justify-between gap-2 rounded-md border border-white/[0.08] bg-[#0B0B0E] px-3 py-2">
+                                <label className="flex items-center gap-2 text-[11px] text-white/75 cursor-pointer select-none">
+                                  <input
+                                    type="checkbox"
+                                    checked={useApprovedPhoto}
+                                    disabled={approvedPhotosCount === 0}
+                                    onChange={(e) => {
+                                      const checked = e.target.checked;
+                                      setUseApprovedPhoto(checked);
+                                      setElementOverrides((prev) => ({ ...prev, useApprovedPhoto: checked }));
+                                    }}
+                                    className="rounded border-white/20 accent-[#FF1E1E]"
+                                  />
+                                  <span>{approvedPhotosCount > 0 ? "Include Photo" : "Type-Only (No Photo)"}</span>
+                                </label>
+                              </div>
+                            </div>
+
+                            {/* Live Offline Preview + 4-Variation Comparison Grid */}
+                            <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 pt-1">
+                              {/* Live Preview Canvas */}
+                              <div className="lg:col-span-5 rounded-lg border border-white/[0.08] bg-[#0B0B0E] overflow-hidden flex flex-col">
+                                <div className="px-3 py-2 border-b border-white/[0.06] flex items-center justify-between text-[11px]">
+                                  <span className="font-medium text-white/80">Live Composition Preview</span>
+                                  <span className="text-white/45 tabular-nums">
+                                    {livePreview
+                                      ? `${livePreview.width}×${livePreview.height}`
+                                      : isMaster3000
+                                      ? "3000×3000"
+                                      : editRatio === "1:1"
+                                      ? "1080×1080"
+                                      : editRatio === "9:16"
+                                      ? "1080×1920"
+                                      : "1080×1350"}
+                                  </span>
+                                </div>
+                                <div className="flex-1 min-h-[260px] max-h-[380px] bg-black/50 flex items-center justify-center p-3 overflow-hidden">
+                                  {livePreview?.previewDataUri ? (
+                                    <img
+                                      src={livePreview.previewDataUri}
+                                      alt="Live Creative Brain composition preview"
+                                      className="max-h-[350px] w-auto object-contain rounded-sm shadow-lg"
+                                    />
+                                  ) : selectedVariation?.previewDataUri ? (
+                                    <img
+                                      src={selectedVariation.previewDataUri}
+                                      alt={selectedVariation.title}
+                                      className="max-h-[350px] w-auto object-contain rounded-sm shadow-lg"
+                                    />
+                                  ) : (
+                                    <div className="text-center space-y-2 px-4">
+                                      <ImageIcon className="w-7 h-7 text-white/20 mx-auto" />
+                                      <p className="text-[11px] text-white/45">
+                                        Click Refresh Preview or Generate 4 Variations to inspect this layout offline.
+                                      </p>
+                                    </div>
+                                  )}
+                                </div>
+                                <div className="px-3 py-2 border-t border-white/[0.06] flex items-center justify-between text-[10px] text-white/45">
+                                  <span>Offline Vector + Sharp Render · $0.00</span>
+                                  {activeQcReport && (
+                                    <span
+                                      className={
+                                        activeQcReport.passed
+                                          ? activeQcReport.warningsCount > 0
+                                            ? "text-amber-300 font-medium tabular-nums"
+                                            : "text-emerald-400 font-medium tabular-nums"
+                                          : "text-red-400 font-medium tabular-nums"
+                                      }
+                                    >
+                                      QC {activeQcReport.score}%
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+
+                              {/* 4-Variation Comparison Grid */}
+                              <div className="lg:col-span-7 flex flex-col gap-2">
+                                <div className="flex items-center justify-between text-[11px] text-white/50 px-0.5">
+                                  <span>Composition Variations</span>
+                                  <span>
+                                    {variations.length > 0
+                                      ? "Select to customize or regenerate any single card"
+                                      : "No variations generated yet"}
+                                  </span>
+                                </div>
+                                {variations.length > 0 ? (
+                                  <div className="grid grid-cols-2 gap-2.5">
+                                    {variations.map((v, idx) => {
+                                      const active = selectedVariationId === v.id;
+                                      const regenBusy = regeneratingSlotIdx === idx;
+                                      return (
+                                        <div
+                                          key={v.id}
+                                          className={`rounded-lg border overflow-hidden transition-colors flex flex-col ${
+                                            active
+                                              ? "border-[#FF1E1E] bg-white/[0.04]"
+                                              : "border-white/[0.08] bg-[#0B0B0E]"
+                                          }`}
+                                        >
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              setSelectedVariationId(v.id);
+                                              setEditFamily(v.visualFamily);
+                                              setElementOverrides({
+                                                ...v.elements,
+                                                platformDestination: selectedPlatformDest,
+                                                useApprovedPhoto,
+                                              });
+                                              setPaletteOverrides(v.palette);
+                                              setLivePreview(null);
+                                            }}
+                                            className="w-full text-left cursor-pointer flex-1"
+                                          >
+                                            <div className="aspect-[4/3] bg-black/50 flex items-center justify-center overflow-hidden p-1.5">
+                                              {v.previewDataUri ? (
+                                                <img
+                                                  src={v.previewDataUri}
+                                                  alt={v.title}
+                                                  className="w-full h-full object-contain"
+                                                />
+                                              ) : (
+                                                <ImageIcon className="w-5 h-5 text-white/25" />
+                                              )}
+                                            </div>
+                                            <div className="px-2.5 py-2 space-y-0.5 border-t border-white/[0.06]">
+                                              <div className="text-[11px] font-medium text-white truncate">
+                                                {v.title}
+                                              </div>
+                                              <div className="text-[10px] text-white/45 line-clamp-1 leading-snug">
+                                                {v.rationale}
+                                              </div>
+                                              <div className="flex items-center justify-between text-[10px] tabular-nums pt-0.5">
+                                                <span
+                                                  className={
+                                                    v.qcSummary?.passed === false
+                                                      ? "text-red-400"
+                                                      : "text-emerald-400"
+                                                  }
+                                                >
+                                                  QC {v.qcSummary?.score ?? 100}%
+                                                </span>
+                                                <span className="text-white/60">
+                                                  {active ? "Selected" : "Select"}
+                                                </span>
+                                              </div>
+                                            </div>
+                                          </button>
+                                          <div className="px-2 pb-2 flex items-center gap-1.5">
+                                            <button
+                                              type="button"
+                                              disabled={regenBusy || generatingVariations}
+                                              onClick={() => void handleRegenerateSingleVariation(idx)}
+                                              title="Regenerate only this variation"
+                                              className={`${secondaryBtnClass} px-2 py-1 text-[10px]`}
+                                            >
+                                              <RefreshCw className={`w-3 h-3 ${regenBusy ? "animate-spin" : ""}`} />
+                                              <span>{regenBusy ? "…" : "New"}</span>
+                                            </button>
+                                            <button
+                                              type="button"
+                                              disabled={Boolean(producingMode)}
+                                              onClick={() => {
+                                                setSelectedVariationId(v.id);
+                                                setEditFamily(v.visualFamily);
+                                                setElementOverrides({
+                                                  ...v.elements,
+                                                  platformDestination: selectedPlatformDest,
+                                                  useApprovedPhoto,
+                                                });
+                                                setPaletteOverrides(v.palette);
+                                                void handleProduce("creative_brain_composition", v);
+                                              }}
+                                              className={`${secondaryBtnClass} flex-1 py-1 text-[10px]`}
+                                            >
+                                              Use &amp; Render
+                                            </button>
+                                          </div>
+                                        </div>
+                                      );
+                                    })}
+                                  </div>
+                                ) : (
+                                  <div className="flex-1 rounded-lg border border-dashed border-white/[0.1] bg-[#0B0B0E]/60 flex flex-col items-center justify-center gap-2 p-6 text-center min-h-[220px]">
+                                    <Wand2 className="w-5 h-5 text-white/25" />
+                                    <div className="text-xs text-white/60">
+                                      Generate 4 distinct offline compositions built around this artist&apos;s DNA.
+                                    </div>
+                                    <button
+                                      type="button"
+                                      disabled={generatingVariations || Boolean(producingMode)}
+                                      onClick={() => void handleGenerateVariations()}
+                                      className={`${secondaryBtnClass} mt-1`}
+                                    >
+                                      <Wand2 className="w-3.5 h-3.5 text-[#FF1E1E]" />
+                                      <span>{generatingVariations ? "Composing…" : "Generate 4 Variations"}</span>
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+
+                            {/* Core Art Direction Controls */}
+                            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 pt-3 border-t border-white/[0.06]">
                               <div>
                                 <label className="text-[11px] text-white/45 block mb-1">Layout Structure</label>
                                 <select
@@ -1724,6 +2199,84 @@ export function ContentStudioV2AdminSection({
                               </div>
 
                               <div>
+                                <label className="text-[11px] text-white/45 block mb-1">Typography System</label>
+                                <select
+                                  value={elementOverrides.typographySystemId || "typo_editorial_serif"}
+                                  onChange={(e) =>
+                                    setElementOverrides((prev) => ({
+                                      ...prev,
+                                      typographySystemId: e.target.value,
+                                    }))
+                                  }
+                                  className={inputBaseClass}
+                                >
+                                  {(filterCompatiblePresets(elementCatalog.typography_system).length > 0
+                                    ? filterCompatiblePresets(elementCatalog.typography_system)
+                                    : [
+                                        { id: "typo_editorial_serif", label: "Editorial Serif & Mono" },
+                                        { id: "typo_brutal_display", label: "Bold Display Poster" },
+                                        { id: "typo_modern_sans_mono", label: "Modern Sans & Mono" },
+                                        { id: "typo_outlined_display", label: "Outlined Display" },
+                                        { id: "typo_layered_poster", label: "Layered Poster" },
+                                        { id: "typo_vertical_editorial", label: "Vertical Editorial Spine" },
+                                      ]
+                                  ).map((p) => (
+                                    <option key={p.id} value={p.id}>
+                                      {p.label}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+
+                              <div>
+                                <label className="text-[11px] text-white/45 block mb-1">Headline Treatment</label>
+                                <select
+                                  value={elementOverrides.headlineTreatmentId || "head_clean_editorial"}
+                                  onChange={(e) =>
+                                    setElementOverrides((prev) => ({
+                                      ...prev,
+                                      headlineTreatmentId: e.target.value,
+                                    }))
+                                  }
+                                  className={inputBaseClass}
+                                >
+                                  {(filterCompatiblePresets(elementCatalog.headline_treatment).length > 0
+                                    ? filterCompatiblePresets(elementCatalog.headline_treatment)
+                                    : [
+                                        { id: "head_clean_editorial", label: "Clean Editorial Serif" },
+                                        { id: "head_stacked_kinetic", label: "Stacked Kinetic Sans" },
+                                        { id: "head_boxed_plate", label: "Framed Headline Plate" },
+                                        { id: "head_outlined_stroke", label: "Outlined Stroke" },
+                                        { id: "head_layered_shadow", label: "Layered Offset Shadow" },
+                                        { id: "head_vertical_spine", label: "Vertical Spine Accent" },
+                                      ]
+                                  ).map((p) => (
+                                    <option key={p.id} value={p.id}>
+                                      {p.label}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+
+                              <div>
+                                <label className="text-[11px] text-white/45 block mb-1">Headline Scale</label>
+                                <select
+                                  value={elementOverrides.headlineScale || "balanced"}
+                                  onChange={(e) =>
+                                    setElementOverrides((prev) => ({
+                                      ...prev,
+                                      headlineScale: e.target.value as CreativeBrainHeadlineScale,
+                                    }))
+                                  }
+                                  className={inputBaseClass}
+                                >
+                                  <option value="compact">Compact (Long Copy)</option>
+                                  <option value="balanced">Balanced Standard</option>
+                                  <option value="display">Bold Display</option>
+                                </select>
+                              </div>
+
+                              <div>
                                 <label className="text-[11px] text-white/45 block mb-1">Palette Balance</label>
                                 <select
                                   value={elementOverrides.paletteBalance || "dark_dominant"}
@@ -1743,22 +2296,30 @@ export function ContentStudioV2AdminSection({
                               </div>
 
                               <div>
-                                <label className="text-[11px] text-white/45 block mb-1">Headline Treatment</label>
+                                <label className="text-[11px] text-white/45 block mb-1">Image Framing</label>
                                 <select
-                                  value={elementOverrides.headlineTreatmentId || "head_clean_editorial"}
+                                  value={elementOverrides.imageCompositionId || "img_comp_split_right"}
                                   onChange={(e) =>
                                     setElementOverrides((prev) => ({
                                       ...prev,
-                                      headlineTreatmentId: e.target.value,
+                                      imageCompositionId: e.target.value,
                                     }))
                                   }
                                   className={inputBaseClass}
                                 >
-                                  {(elementCatalog.headline_treatment || [
-                                    { id: "head_clean_editorial", label: "Clean Editorial Serif" },
-                                    { id: "head_stacked_kinetic", label: "Stacked Kinetic Sans" },
-                                    { id: "head_boxed_plate", label: "Framed Headline Plate" },
-                                  ]).map((p) => (
+                                  {(filterCompatiblePresets(elementCatalog.image_composition).length > 0
+                                    ? filterCompatiblePresets(elementCatalog.image_composition)
+                                    : [
+                                        { id: "img_comp_split_right", label: "Split Side Frame" },
+                                        { id: "img_comp_hero_aperture", label: "Hero Aperture" },
+                                        { id: "img_comp_centered_sleeve", label: "Centered Sleeve" },
+                                        { id: "img_comp_full_bleed", label: "Full-Bleed Backdrop" },
+                                        { id: "img_comp_circular_frame", label: "Circular Portrait" },
+                                        { id: "img_comp_arch_aperture", label: "Arch Gallery Window" },
+                                        { id: "img_comp_overlapping_split", label: "Overlapping Split Plate" },
+                                        { id: "img_comp_typographic_void", label: "Typography Only" },
+                                      ]
+                                  ).map((p) => (
                                     <option key={p.id} value={p.id}>
                                       {p.label}
                                     </option>
@@ -1767,23 +2328,26 @@ export function ContentStudioV2AdminSection({
                               </div>
 
                               <div>
-                                <label className="text-[11px] text-white/45 block mb-1">Music Motif</label>
+                                <label className="text-[11px] text-white/45 block mb-1">Photo Tone &amp; Crop</label>
                                 <select
-                                  value={elementOverrides.musicElementId || "music_waveform_cadence"}
+                                  value={elementOverrides.portraitCropId || "crop_editorial_natural"}
                                   onChange={(e) =>
                                     setElementOverrides((prev) => ({
                                       ...prev,
-                                      musicElementId: e.target.value,
+                                      portraitCropId: e.target.value,
                                     }))
                                   }
                                   className={inputBaseClass}
                                 >
-                                  {(elementCatalog.music_element || [
-                                    { id: "music_waveform_cadence", label: "Waveform Cadence" },
-                                    { id: "music_daw_timecode", label: "DAW Timecode Ruler" },
-                                    { id: "music_vinyl_grooves", label: "Vinyl Groove Arcs" },
-                                    { id: "music_none", label: "No Music Motif" },
-                                  ]).map((p) => (
+                                  {(filterCompatiblePresets(elementCatalog.portrait_crop).length > 0
+                                    ? filterCompatiblePresets(elementCatalog.portrait_crop)
+                                    : [
+                                        { id: "crop_editorial_natural", label: "Natural Editorial" },
+                                        { id: "crop_high_contrast_mono", label: "Monochrome Contrast" },
+                                        { id: "crop_true_duotone", label: "Artist Duotone" },
+                                        { id: "crop_editorial_warm", label: "Warm Film Wash" },
+                                      ]
+                                  ).map((p) => (
                                     <option key={p.id} value={p.id}>
                                       {p.label}
                                     </option>
@@ -1792,46 +2356,51 @@ export function ContentStudioV2AdminSection({
                               </div>
 
                               <div>
-                                <label className="text-[11px] text-white/45 block mb-1">Graphic Texture</label>
+                                <label className="text-[11px] text-white/45 block mb-1">Focal Position</label>
                                 <select
-                                  value={elementOverrides.graphicTextureId || "tex_film_grain"}
+                                  value={elementOverrides.photoFocalPosition || "centre"}
                                   onChange={(e) =>
                                     setElementOverrides((prev) => ({
                                       ...prev,
-                                      graphicTextureId: e.target.value,
+                                      photoFocalPosition: e.target.value as CreativeBrainPhotoFocalPosition,
                                     }))
                                   }
                                   className={inputBaseClass}
                                 >
-                                  {(elementCatalog.graphic_texture || [
-                                    { id: "tex_film_grain", label: "Fine Film Grain" },
-                                    { id: "tex_blueprint_grid", label: "Subtle Blueprint Grid" },
-                                    { id: "tex_halftone_dots", label: "Halftone Dot Matrix" },
-                                  ]).map((p) => (
-                                    <option key={p.id} value={p.id}>
-                                      {p.label}
-                                    </option>
-                                  ))}
+                                  <option value="centre">Center</option>
+                                  <option value="top">Top (Protect Headroom)</option>
+                                  <option value="bottom">Bottom</option>
+                                  <option value="left">Left</option>
+                                  <option value="right">Right</option>
+                                  <option value="attention">Smart Subject Focus</option>
                                 </select>
                               </div>
 
-                              <div>
-                                <label className="text-[11px] text-white/45 block mb-1">Sticker Badge</label>
+                              <div className="col-span-2">
+                                <label className="text-[11px] text-white/45 block mb-1">Background Treatment</label>
                                 <select
-                                  value={elementOverrides.stickerBadgeId || "badge_edition_stamp"}
+                                  value={elementOverrides.backgroundTreatmentId || "bg_solid_matte"}
                                   onChange={(e) =>
                                     setElementOverrides((prev) => ({
                                       ...prev,
-                                      stickerBadgeId: e.target.value,
+                                      backgroundTreatmentId: e.target.value,
                                     }))
                                   }
                                   className={inputBaseClass}
                                 >
-                                  {(elementCatalog.sticker_badge || [
-                                    { id: "badge_edition_stamp", label: "Edition Stamp" },
-                                    { id: "badge_circular_seal", label: "Circular Seal" },
-                                    { id: "badge_none", label: "Clean Margin (No Badge)" },
-                                  ]).map((p) => (
+                                  {(filterCompatiblePresets(elementCatalog.background_treatment).length > 0
+                                    ? filterCompatiblePresets(elementCatalog.background_treatment)
+                                    : [
+                                        { id: "bg_solid_matte", label: "Solid Matte Canvas" },
+                                        { id: "bg_radial_spotlight", label: "Radial Stage Spotlight" },
+                                        { id: "bg_diagonal_split", label: "Diagonal Split" },
+                                        { id: "bg_banded_heritage", label: "Banded Heritage" },
+                                        { id: "bg_editorial_paper", label: "Light Editorial Paper" },
+                                        { id: "bg_split_vertical", label: "Vertical Split Plane" },
+                                        { id: "bg_geometric_strata", label: "Geometric Strata" },
+                                        { id: "bg_image_backdrop", label: "Blurred Photo Backdrop" },
+                                      ]
+                                  ).map((p) => (
                                     <option key={p.id} value={p.id}>
                                       {p.label}
                                     </option>
@@ -1839,6 +2408,327 @@ export function ContentStudioV2AdminSection({
                                 </select>
                               </div>
                             </div>
+
+                            {/* Collapsible Elements, Layer Order & Approved Artist Colors */}
+                            <CollapsibleSection
+                              title="Graphic Elements, Layer Order &amp; Artist Colors"
+                              meta={openAdvancedControls ? "Hide details" : "Textures, motifs, stacking, palette"}
+                              open={openAdvancedControls}
+                              onToggle={() => setOpenAdvancedControls((v) => !v)}
+                            >
+                              <div className="space-y-4">
+                                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                                  <div>
+                                    <label className="text-[11px] text-white/45 block mb-1">Surface Texture</label>
+                                    <select
+                                      value={elementOverrides.graphicTextureId || "tex_film_grain"}
+                                      onChange={(e) =>
+                                        setElementOverrides((prev) => ({
+                                          ...prev,
+                                          graphicTextureId: e.target.value,
+                                        }))
+                                      }
+                                      className={inputBaseClass}
+                                    >
+                                      {(filterCompatiblePresets(elementCatalog.graphic_texture).length > 0
+                                        ? filterCompatiblePresets(elementCatalog.graphic_texture)
+                                        : [
+                                            { id: "tex_film_grain", label: "Fine Film Grain" },
+                                            { id: "tex_blueprint_grid", label: "Blueprint Grid" },
+                                            { id: "tex_halftone_dots", label: "Halftone Dots" },
+                                            { id: "tex_paper_fibers", label: "Tactile Paper Fibers" },
+                                          ]
+                                      ).map((p) => (
+                                        <option key={p.id} value={p.id}>
+                                          {p.label}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  </div>
+
+                                  <div>
+                                    <label className="text-[11px] text-white/45 block mb-1">Frame Border</label>
+                                    <select
+                                      value={elementOverrides.frameBorderId || "frame_hairline_margin"}
+                                      onChange={(e) =>
+                                        setElementOverrides((prev) => ({
+                                          ...prev,
+                                          frameBorderId: e.target.value,
+                                        }))
+                                      }
+                                      className={inputBaseClass}
+                                    >
+                                      {(filterCompatiblePresets(elementCatalog.frame_border).length > 0
+                                        ? filterCompatiblePresets(elementCatalog.frame_border)
+                                        : [
+                                            { id: "frame_hairline_margin", label: "Hairline Margin" },
+                                            { id: "frame_gallery_double", label: "Gallery Double Frame" },
+                                            { id: "frame_corner_ticks", label: "Corner Crop Marks" },
+                                            { id: "frame_none", label: "Open Bleed" },
+                                          ]
+                                      ).map((p) => (
+                                        <option key={p.id} value={p.id}>
+                                          {p.label}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  </div>
+
+                                  <div>
+                                    <label className="text-[11px] text-white/45 block mb-1">Geometry Motif</label>
+                                    <select
+                                      value={elementOverrides.geometricShapeId || "geo_none"}
+                                      onChange={(e) =>
+                                        setElementOverrides((prev) => ({
+                                          ...prev,
+                                          geometricShapeId: e.target.value,
+                                        }))
+                                      }
+                                      className={inputBaseClass}
+                                    >
+                                      {(filterCompatiblePresets(elementCatalog.geometric_shape).length > 0
+                                        ? filterCompatiblePresets(elementCatalog.geometric_shape)
+                                        : [
+                                            { id: "geo_none", label: "Clean Space" },
+                                            { id: "geo_concentric_rings", label: "Concentric Rings" },
+                                            { id: "geo_woven_diamonds", label: "Woven Diamonds" },
+                                            { id: "geo_bauhaus_blocks", label: "Architectural Blocks" },
+                                            { id: "geo_abstract_arcs", label: "Abstract Arcs" },
+                                            { id: "geo_editorial_grid_bars", label: "Editorial Grid Bars" },
+                                          ]
+                                      ).map((p) => (
+                                        <option key={p.id} value={p.id}>
+                                          {p.label}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  </div>
+
+                                  <div>
+                                    <label className="text-[11px] text-white/45 block mb-1">Music Motif</label>
+                                    <select
+                                      value={elementOverrides.musicElementId || "music_waveform_cadence"}
+                                      onChange={(e) =>
+                                        setElementOverrides((prev) => ({
+                                          ...prev,
+                                          musicElementId: e.target.value,
+                                        }))
+                                      }
+                                      className={inputBaseClass}
+                                    >
+                                      {(filterCompatiblePresets(elementCatalog.music_element).length > 0
+                                        ? filterCompatiblePresets(elementCatalog.music_element)
+                                        : [
+                                            { id: "music_waveform_cadence", label: "Waveform Cadence" },
+                                            { id: "music_daw_timecode", label: "DAW Timecode Ruler" },
+                                            { id: "music_vinyl_grooves", label: "Vinyl Groove Arcs" },
+                                            { id: "music_none", label: "No Music Motif" },
+                                          ]
+                                      ).map((p) => (
+                                        <option key={p.id} value={p.id}>
+                                          {p.label}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  </div>
+
+                                  <div>
+                                    <label className="text-[11px] text-white/45 block mb-1">Corner Badge</label>
+                                    <select
+                                      value={elementOverrides.stickerBadgeId || "badge_edition_stamp"}
+                                      onChange={(e) =>
+                                        setElementOverrides((prev) => ({
+                                          ...prev,
+                                          stickerBadgeId: e.target.value,
+                                        }))
+                                      }
+                                      className={inputBaseClass}
+                                    >
+                                      {(filterCompatiblePresets(elementCatalog.sticker_badge).length > 0
+                                        ? filterCompatiblePresets(elementCatalog.sticker_badge)
+                                        : [
+                                            { id: "badge_edition_stamp", label: "Edition Stamp" },
+                                            { id: "badge_circular_seal", label: "Circular Seal" },
+                                            { id: "badge_none", label: "Clean Margin" },
+                                          ]
+                                      ).map((p) => (
+                                        <option key={p.id} value={p.id}>
+                                          {p.label}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  </div>
+
+                                  <div>
+                                    <label className="text-[11px] text-white/45 block mb-1">Decorative Marks</label>
+                                    <select
+                                      value={elementOverrides.decorativeDetailId || "deco_none"}
+                                      onChange={(e) =>
+                                        setElementOverrides((prev) => ({
+                                          ...prev,
+                                          decorativeDetailId: e.target.value,
+                                        }))
+                                      }
+                                      className={inputBaseClass}
+                                    >
+                                      {(filterCompatiblePresets(elementCatalog.decorative_detail).length > 0
+                                        ? filterCompatiblePresets(elementCatalog.decorative_detail)
+                                        : [
+                                            { id: "deco_none", label: "Clean Margin" },
+                                            { id: "deco_archive_index", label: "Archive Index Lines" },
+                                            { id: "deco_track_numbering", label: "Track Rail Numbering" },
+                                          ]
+                                      ).map((p) => (
+                                        <option key={p.id} value={p.id}>
+                                          {p.label}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  </div>
+
+                                  <div>
+                                    <label className="text-[11px] text-white/45 block mb-1">Artist Accent</label>
+                                    <select
+                                      value={elementOverrides.artistAccentId || "accent_text_nameplate"}
+                                      onChange={(e) =>
+                                        setElementOverrides((prev) => ({
+                                          ...prev,
+                                          artistAccentId: e.target.value,
+                                        }))
+                                      }
+                                      className={inputBaseClass}
+                                    >
+                                      {(filterCompatiblePresets(elementCatalog.artist_accent).length > 0
+                                        ? filterCompatiblePresets(elementCatalog.artist_accent)
+                                        : [
+                                            { id: "accent_text_nameplate", label: "Text Nameplate" },
+                                            { id: "accent_initial_seal", label: "Initial Monogram Seal" },
+                                          ]
+                                      ).map((p) => (
+                                        <option key={p.id} value={p.id}>
+                                          {p.label}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  </div>
+
+                                  <div>
+                                    <label className="text-[11px] text-white/45 block mb-1">Footer Callout</label>
+                                    <select
+                                      value={elementOverrides.ctaBlockId || "cta_editorial_rule"}
+                                      onChange={(e) =>
+                                        setElementOverrides((prev) => ({
+                                          ...prev,
+                                          ctaBlockId: e.target.value,
+                                        }))
+                                      }
+                                      className={inputBaseClass}
+                                    >
+                                      {(filterCompatiblePresets(elementCatalog.cta_block).length > 0
+                                        ? filterCompatiblePresets(elementCatalog.cta_block)
+                                        : [
+                                            { id: "cta_editorial_rule", label: "Editorial Rule" },
+                                            { id: "cta_solid_plaque", label: "Solid Plaque" },
+                                            { id: "cta_centered_caption", label: "Centered Caption" },
+                                          ]
+                                      ).map((p) => (
+                                        <option key={p.id} value={p.id}>
+                                          {p.label}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  </div>
+                                </div>
+
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-white/[0.06]">
+                                  {/* Layer Stack Order */}
+                                  <div className="space-y-1.5">
+                                    <div className="text-[11px] font-medium text-white/70">Layer Stack Order (Back to Front)</div>
+                                    <div className="space-y-1">
+                                      {activeLayerOrder.map((lk, idx) => (
+                                        <div
+                                          key={lk}
+                                          className="flex items-center justify-between rounded border border-white/[0.06] bg-[#0B0B0E] px-2.5 py-1 text-[11px]"
+                                        >
+                                          <span className="text-white/75">{LAYER_LABELS[lk] || lk}</span>
+                                          <div className="flex items-center gap-1">
+                                            <button
+                                              type="button"
+                                              disabled={idx === 0}
+                                              onClick={() => handleMoveLayer(idx, -1)}
+                                              aria-label={`Move ${LAYER_LABELS[lk]} down`}
+                                              className="p-0.5 text-white/50 hover:text-white disabled:opacity-25 cursor-pointer"
+                                            >
+                                              <ArrowUp className="w-3 h-3" />
+                                            </button>
+                                            <button
+                                              type="button"
+                                              disabled={idx === activeLayerOrder.length - 1}
+                                              onClick={() => handleMoveLayer(idx, 1)}
+                                              aria-label={`Move ${LAYER_LABELS[lk]} up`}
+                                              className="p-0.5 text-white/50 hover:text-white disabled:opacity-25 cursor-pointer"
+                                            >
+                                              <ArrowDown className="w-3 h-3" />
+                                            </button>
+                                          </div>
+                                        </div>
+                                      ))}
+                                    </div>
+                                  </div>
+
+                                  {/* Artist Color Roles */}
+                                  <div className="space-y-2">
+                                    <div className="flex items-center justify-between">
+                                      <span className="text-[11px] font-medium text-white/70">
+                                        Artist Color Roles
+                                      </span>
+                                      <button
+                                        type="button"
+                                        onClick={() => setPaletteOverrides(creativeBrainContext?.palette || null)}
+                                        className="inline-flex items-center gap-1 text-[10px] text-white/50 hover:text-white cursor-pointer"
+                                      >
+                                        <RotateCcw className="w-3 h-3" />
+                                        <span>Reset to Artist Identity</span>
+                                      </button>
+                                    </div>
+                                    <div className="grid grid-cols-2 gap-2">
+                                      {(
+                                        [
+                                          ["primaryHex", "Primary"],
+                                          ["secondaryHex", "Secondary"],
+                                          ["accentHex", "Accent"],
+                                          ["canvasHex", "Canvas"],
+                                        ] as const
+                                      ).map(([key, label]) => (
+                                        <label
+                                          key={key}
+                                          className="flex items-center justify-between rounded border border-white/[0.06] bg-[#0B0B0E] px-2.5 py-1.5 text-[11px] text-white/70 cursor-pointer"
+                                        >
+                                          <span>{label}</span>
+                                          <div className="flex items-center gap-1.5">
+                                            <span className="text-[10px] text-white/40 font-mono uppercase">
+                                              {effectivePalette[key]}
+                                            </span>
+                                            <input
+                                              type="color"
+                                              value={effectivePalette[key]}
+                                              onChange={(e) =>
+                                                setPaletteOverrides((prev) => ({
+                                                  ...effectivePalette,
+                                                  ...(prev || {}),
+                                                  [key]: e.target.value.toUpperCase(),
+                                                }))
+                                              }
+                                              className="w-5 h-5 rounded border border-white/20 bg-transparent cursor-pointer"
+                                            />
+                                          </div>
+                                        </label>
+                                      ))}
+                                    </div>
+                                  </div>
+                                </div>
+                              </div>
+                            </CollapsibleSection>
 
                             {/* Live Quality Control Checks */}
                             {activeQcReport && (
@@ -1850,15 +2740,17 @@ export function ContentStudioV2AdminSection({
                                   <span
                                     className={
                                       activeQcReport.passed
-                                        ? "text-emerald-400 font-medium"
+                                        ? activeQcReport.warningsCount > 0
+                                          ? "text-amber-300 font-medium"
+                                          : "text-emerald-400 font-medium"
                                         : "text-red-400 font-medium"
                                     }
                                   >
                                     {activeQcReport.passed
                                       ? activeQcReport.warningsCount > 0
-                                        ? `Passed (${activeQcReport.warningsCount} note)`
+                                        ? `Passed (${activeQcReport.warningsCount} warning${activeQcReport.warningsCount === 1 ? "" : "s"})`
                                         : "All checks passed"
-                                      : `${activeQcReport.blockersCount} blocker(s)`}
+                                      : `${activeQcReport.blockersCount} blocker${activeQcReport.blockersCount === 1 ? "" : "s"}`}
                                   </span>
                                 </div>
                                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px]">
@@ -1869,7 +2761,9 @@ export function ContentStudioV2AdminSection({
                                     >
                                       <div className="min-w-0">
                                         <div className="text-white/80 font-medium truncate">{chk.label}</div>
-                                        <div className="text-white/45 truncate">{chk.detail}</div>
+                                        <div className="text-white/45 truncate" title={chk.detail}>
+                                          {chk.detail}
+                                        </div>
                                       </div>
                                       <span
                                         className={`shrink-0 font-medium ${

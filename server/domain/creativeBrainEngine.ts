@@ -6,6 +6,7 @@ import {
   ALL_CREATIVE_BRAIN_FAMILIES,
   getDefaultPlatformStructureForRatio,
   sanitizeElementOverrides,
+  validateElementCompatibility,
 } from "./templateBrainElements";
 import {
   normalizeSafeHex,
@@ -526,10 +527,315 @@ export function buildBlueprintElements(
   return sanitizeElementOverrides(overrides, base);
 }
 
+export const FAMILY_BLUEPRINT_VARIANTS: Record<ContentStudioVisualFamily, ReadonlyArray<Partial<FamilyBlueprint> & { label: string; rationale: string; noPhoto?: boolean }>> = {
+  editorial_luxury: [
+    {
+      label: "Broadsheet Feature",
+      rationale: "Asymmetric two-column editorial balance with serif display and cotton-rag restraint.",
+      layoutStructureId: "split_editorial",
+      typographySystemId: "typo_editorial_serif",
+      headlineTreatmentId: "head_clean_editorial",
+      imageCompositionId: "img_comp_split_right",
+      backgroundTreatmentId: "bg_editorial_paper",
+      frameBorderId: "frame_gallery_double",
+      paletteBalance: "light_editorial",
+    },
+    {
+      label: "Arch Gallery Portrait",
+      rationale: "Domed architectural frame elevating portrait storytelling with calm negative space.",
+      layoutStructureId: "portrait_aperture",
+      typographySystemId: "typo_vertical_editorial",
+      headlineTreatmentId: "head_vertical_spine",
+      imageCompositionId: "img_comp_arch_aperture",
+      portraitCropId: "crop_editorial_warm",
+      backgroundTreatmentId: "bg_solid_matte",
+      paletteBalance: "dark_dominant",
+    },
+    {
+      label: "Manifesto Type Column",
+      rationale: "Portrait-free literary statement anchored by section numeral and hairline rule.",
+      layoutStructureId: "type_column_promo",
+      typographySystemId: "typo_editorial_serif",
+      headlineTreatmentId: "head_clean_editorial",
+      imageCompositionId: "img_comp_typographic_void",
+      backgroundTreatmentId: "bg_editorial_paper",
+      decorativeDetailId: "deco_section_numeral",
+      paletteBalance: "light_editorial",
+      noPhoto: true,
+    },
+  ],
+  cinematic_portrait: [
+    {
+      label: "Atmospheric Aperture",
+      rationale: "Wide dramatic frame with lower tonal scrim protecting poised serif storytelling.",
+      layoutStructureId: "portrait_aperture",
+      typographySystemId: "typo_serif_grotesk",
+      headlineTreatmentId: "head_clean_editorial",
+      imageCompositionId: "img_comp_full_bleed",
+      portraitCropId: "crop_editorial_warm",
+      backgroundTreatmentId: "bg_radial_spotlight",
+      paletteBalance: "dark_dominant",
+    },
+    {
+      label: "Blurred Mood Backdrop",
+      rationale: "Atmospherically softened backdrop portrait supporting centered editorial sleeve.",
+      layoutStructureId: "listening_card",
+      typographySystemId: "typo_vertical_editorial",
+      headlineTreatmentId: "head_centered_sleeve",
+      imageCompositionId: "img_comp_arch_aperture",
+      backgroundTreatmentId: "bg_image_backdrop",
+      geometricShapeId: "geo_abstract_arcs",
+      paletteBalance: "dark_dominant",
+    },
+    {
+      label: "Monochrome Silhouette Split",
+      rationale: "Quiet spotlight composition built around geometric acoustic rings when no photo is used.",
+      layoutStructureId: "split_editorial",
+      typographySystemId: "typo_editorial_serif",
+      headlineTreatmentId: "head_vertical_spine",
+      imageCompositionId: "img_comp_typographic_void",
+      backgroundTreatmentId: "bg_radial_spotlight",
+      geometricShapeId: "geo_concentric_rings",
+      paletteBalance: "dark_dominant",
+      noPhoto: true,
+    },
+  ],
+  brutalist_typography: [
+    {
+      label: "Diagonal Poster Plate",
+      rationale: "High-impact angled split field with boxed impact headline and halftone matrix.",
+      layoutStructureId: "kinetic_poster",
+      typographySystemId: "typo_brutal_display",
+      headlineTreatmentId: "head_boxed_plate",
+      imageCompositionId: "img_comp_split_right",
+      portraitCropId: "crop_monochrome_contrast",
+      backgroundTreatmentId: "bg_diagonal_split",
+      paletteBalance: "accent_split",
+    },
+    {
+      label: "Layered Offset Monolith",
+      rationale: "Bold vertical split canvas with dual-pass layered shadow headline.",
+      layoutStructureId: "type_column_promo",
+      typographySystemId: "typo_layered_poster",
+      headlineTreatmentId: "head_layered_shadow",
+      imageCompositionId: "img_comp_typographic_void",
+      backgroundTreatmentId: "bg_split_vertical",
+      geometricShapeId: "geo_editorial_grid_bars",
+      paletteBalance: "dark_dominant",
+      noPhoto: true,
+    },
+    {
+      label: "Duotone Outlined Poster",
+      rationale: "Hollow display stroke headline paired with artist-palette duotone portrait card.",
+      layoutStructureId: "experimental_modular",
+      typographySystemId: "typo_outlined_display",
+      headlineTreatmentId: "head_outlined_stroke",
+      imageCompositionId: "img_comp_overlapping_split",
+      portraitCropId: "crop_true_duotone",
+      backgroundTreatmentId: "bg_solid_matte",
+      paletteBalance: "dark_dominant",
+    },
+  ],
+  creative_collage: [
+    {
+      label: "Archival Contact Sheet",
+      rationale: "Perforated film strip, taped matte card, and tactile studio note container.",
+      layoutStructureId: "archival_collage",
+      typographySystemId: "typo_serif_grotesk",
+      headlineTreatmentId: "head_clean_editorial",
+      imageCompositionId: "img_comp_overlapping_split",
+      portraitCropId: "crop_editorial_warm",
+      backgroundTreatmentId: "bg_solid_matte",
+      collageElementId: "col_taped_matte",
+      paletteBalance: "dark_dominant",
+    },
+    {
+      label: "Studio Paper Essay",
+      rationale: "Cotton paper ground layered with shadow matte card and catalogue index marks.",
+      layoutStructureId: "split_editorial",
+      typographySystemId: "typo_layered_poster",
+      headlineTreatmentId: "head_layered_shadow",
+      imageCompositionId: "img_comp_overlapping_split",
+      backgroundTreatmentId: "bg_editorial_paper",
+      graphicTextureId: "tex_paper_fibers",
+      decorativeDetailId: "deco_archive_index",
+      paletteBalance: "light_editorial",
+    },
+    {
+      label: "Typographic Tape Proof",
+      rationale: "Text-first studio proof sheet framed in dashed contact-sheet margins.",
+      layoutStructureId: "type_column_promo",
+      typographySystemId: "typo_modern_sans_mono",
+      headlineTreatmentId: "head_boxed_plate",
+      imageCompositionId: "img_comp_typographic_void",
+      backgroundTreatmentId: "bg_editorial_paper",
+      frameBorderId: "frame_dashed_archive",
+      decorativeDetailId: "deco_archive_index",
+      paletteBalance: "light_editorial",
+      noPhoto: true,
+    },
+  ],
+  minimalist_music: [
+    {
+      label: "Centered Listening Sleeve",
+      rationale: "Balanced sleeve centerpiece with calm waveform cadence and generous margins.",
+      layoutStructureId: "listening_card",
+      typographySystemId: "typo_modern_sans_mono",
+      headlineTreatmentId: "head_centered_sleeve",
+      imageCompositionId: "img_comp_centered_sleeve",
+      backgroundTreatmentId: "bg_solid_matte",
+      musicElementId: "music_waveform_cadence",
+      paletteBalance: "dark_dominant",
+    },
+    {
+      label: "Medallion Acoustic Card",
+      rationale: "Circular vinyl-inspired portrait medallion ringed by sweeping acoustic arcs.",
+      layoutStructureId: "listening_card",
+      typographySystemId: "typo_editorial_serif",
+      headlineTreatmentId: "head_centered_sleeve",
+      imageCompositionId: "img_comp_circular_frame",
+      geometricShapeId: "geo_abstract_arcs",
+      backgroundTreatmentId: "bg_editorial_paper",
+      musicElementId: "music_vinyl_grooves",
+      paletteBalance: "light_editorial",
+    },
+    {
+      label: "Quiet Grid Liner Note",
+      rationale: "Ultra-minimal pure typographic listening note on blueprint strata ground.",
+      layoutStructureId: "split_editorial",
+      typographySystemId: "typo_modern_sans_mono",
+      headlineTreatmentId: "head_clean_editorial",
+      imageCompositionId: "img_comp_typographic_void",
+      backgroundTreatmentId: "bg_geometric_strata",
+      decorativeDetailId: "deco_track_numbering",
+      paletteBalance: "dark_dominant",
+      noPhoto: true,
+    },
+  ],
+  african_music_culture: [
+    {
+      label: "Woven Horizon Stage",
+      rationale: "Top/bottom heritage bands and diamond lattice framing grounded cultural presence.",
+      layoutStructureId: "woven_horizon",
+      typographySystemId: "typo_brutal_display",
+      headlineTreatmentId: "head_stacked_kinetic",
+      imageCompositionId: "img_comp_centered_sleeve",
+      portraitCropId: "crop_duotone_tint",
+      backgroundTreatmentId: "bg_banded_heritage",
+      geometricShapeId: "geo_woven_diamonds",
+      paletteBalance: "warm_earth",
+    },
+    {
+      label: "Arch Heritage Monograph",
+      rationale: "Tall architectural arch window with warm exhibition framing and rhythmic ticks.",
+      layoutStructureId: "portrait_aperture",
+      typographySystemId: "typo_editorial_serif",
+      headlineTreatmentId: "head_layered_shadow",
+      imageCompositionId: "img_comp_arch_aperture",
+      portraitCropId: "crop_color_rich",
+      backgroundTreatmentId: "bg_geometric_strata",
+      frameBorderId: "frame_gallery_double",
+      paletteBalance: "warm_earth",
+    },
+    {
+      label: "Rhythmic Culture Broadside",
+      rationale: "Bold portrait-free heritage poster with woven diamond accents and duotone strata.",
+      layoutStructureId: "type_column_promo",
+      typographySystemId: "typo_layered_poster",
+      headlineTreatmentId: "head_layered_shadow",
+      imageCompositionId: "img_comp_typographic_void",
+      backgroundTreatmentId: "bg_banded_heritage",
+      geometricShapeId: "geo_woven_diamonds",
+      decorativeDetailId: "deco_track_numbering",
+      paletteBalance: "warm_earth",
+      noPhoto: true,
+    },
+  ],
+  contemporary_experimental: [
+    {
+      label: "Modular Index Matrix",
+      rationale: "Offset vertical index rail paired with dynamic aperture and blueprint mesh.",
+      layoutStructureId: "experimental_modular",
+      typographySystemId: "typo_modern_sans_mono",
+      headlineTreatmentId: "head_stacked_kinetic",
+      imageCompositionId: "img_comp_hero_aperture",
+      portraitCropId: "crop_monochrome_contrast",
+      backgroundTreatmentId: "bg_radial_spotlight",
+      paletteBalance: "accent_split",
+    },
+    {
+      label: "Duotone Orbit Study",
+      rationale: "Circular portrait study cut through sweeping arcs on controlled vertical split.",
+      layoutStructureId: "listening_card",
+      typographySystemId: "typo_outlined_display",
+      headlineTreatmentId: "head_outlined_stroke",
+      imageCompositionId: "img_comp_circular_frame",
+      portraitCropId: "crop_true_duotone",
+      backgroundTreatmentId: "bg_split_vertical",
+      geometricShapeId: "geo_abstract_arcs",
+      paletteBalance: "dark_dominant",
+    },
+    {
+      label: "Kinetic Blueprint Essay",
+      rationale: "Pure geometric studio composition led by vertical spine label and DAW timecode.",
+      layoutStructureId: "type_column_promo",
+      typographySystemId: "typo_vertical_editorial",
+      headlineTreatmentId: "head_vertical_spine",
+      imageCompositionId: "img_comp_typographic_void",
+      backgroundTreatmentId: "bg_geometric_strata",
+      musicElementId: "music_daw_timecode",
+      paletteBalance: "accent_split",
+      noPhoto: true,
+    },
+  ],
+  typography_led_promo: [
+    {
+      label: "Architectural Type Column",
+      rationale: "Oversized vertical typographic focal stack with crisp hairline discipline.",
+      layoutStructureId: "type_column_promo",
+      typographySystemId: "typo_brutal_display",
+      headlineTreatmentId: "head_boxed_plate",
+      imageCompositionId: "img_comp_typographic_void",
+      backgroundTreatmentId: "bg_editorial_paper",
+      paletteBalance: "light_editorial",
+      noPhoto: true,
+    },
+    {
+      label: "Outlined Split Promo",
+      rationale: "Dual-column split background pairing hollow stroke headline with bold action plaque.",
+      layoutStructureId: "kinetic_poster",
+      typographySystemId: "typo_outlined_display",
+      headlineTreatmentId: "head_outlined_stroke",
+      imageCompositionId: "img_comp_typographic_void",
+      backgroundTreatmentId: "bg_split_vertical",
+      geometricShapeId: "geo_editorial_grid_bars",
+      paletteBalance: "dark_dominant",
+      noPhoto: true,
+    },
+    {
+      label: "Layered Spine Announcement",
+      rationale: "Offset layered typography accompanied by vertical edition spine and waveform.",
+      layoutStructureId: "split_editorial",
+      typographySystemId: "typo_layered_poster",
+      headlineTreatmentId: "head_vertical_spine",
+      imageCompositionId: "img_comp_typographic_void",
+      backgroundTreatmentId: "bg_solid_matte",
+      decorativeDetailId: "deco_track_numbering",
+      paletteBalance: "dark_dominant",
+      noPhoto: true,
+    },
+  ],
+};
+
+function makeDeterministicPlanId(seed: string, index: number): string {
+  const hash = crypto.createHash("sha256").update(`${seed}::slot:${index}`).digest("hex").slice(0, 12);
+  return `cbplan_${hash}`;
+}
+
 /**
  * Generates genuinely distinct compositional variations (differing in layout structure,
- * typography pairing, graphic elements, music motifs, and color balance within the
- * artist's approved identity or organic DNA palette).
+ * typography pairing, headline treatment, image placement/frame, background treatment,
+ * graphic language, and color balance within the artist's approved identity or organic DNA palette).
  * Works 100% deterministically without any AI API dependency.
  */
 export function generateCreativeBrainVariations(params: {
@@ -546,6 +852,8 @@ export function generateCreativeBrainVariations(params: {
   pinnedIdentityVersionId?: string | null;
   count?: number;
   seedOffset?: number;
+  deterministicSeed?: string;
+  variationSlotIndex?: number;
 }): {
   context: CreativeBrainResolvedContext;
   variations: CreativeBrainCompositionPlan[];
@@ -645,45 +953,94 @@ export function generateCreativeBrainVariations(params: {
   const variations: CreativeBrainCompositionPlan[] = [];
   const usedLayoutSet = new Set<string>();
   const seed = Number(params.seedOffset || 0);
+  const baseSeed =
+    params.deterministicSeed ||
+    `${params.workspaceId}:${params.aspectRatio}:${primaryFamily}:${params.headline.slice(0, 60)}:${seed}`;
 
   for (let i = 0; i < requestedCount; i++) {
-    const mod = variationModifiers[(i + seed) % variationModifiers.length];
-    const fam = i === 0 ? primaryFamily : candidateFamilies[(i + seed) % candidateFamilies.length];
+    const slotIdx = typeof params.variationSlotIndex === "number" ? params.variationSlotIndex + i : i;
+    const mod = variationModifiers[(slotIdx + seed) % variationModifiers.length];
+    const fam = i === 0 && typeof params.variationSlotIndex !== "number"
+      ? primaryFamily
+      : candidateFamilies[(slotIdx + seed) % candidateFamilies.length];
     const bp = FAMILY_BLUEPRINTS[fam] || FAMILY_BLUEPRINTS.editorial_luxury;
+    const famVariants = FAMILY_BLUEPRINT_VARIANTS[fam] || [];
+    const chosenVariant =
+      famVariants.length > 0
+        ? famVariants[(slotIdx + seed) % famVariants.length]
+        : null;
 
     // Guarantee each variation uses a distinct layoutStructureId
-    let chosenLayout = mod.layoutStructureId;
+    let chosenLayout = chosenVariant?.layoutStructureId || mod.layoutStructureId;
     if (usedLayoutSet.has(chosenLayout)) {
       const alt = variationModifiers.find((m) => !usedLayoutSet.has(m.layoutStructureId));
       chosenLayout = alt ? alt.layoutStructureId : bp.layoutStructureId;
     }
     usedLayoutSet.add(chosenLayout);
 
+    // Choose headline scale automatically based on headline length so long headlines stay balanced
+    const autoHeadlineScale =
+      params.headline.length > 68 ? "compact" : params.headline.length <= 28 ? "display" : "balanced";
+
+    const allowPhotoForSlot = Boolean(params.hasArtistPhoto) && !chosenVariant?.noPhoto && chosenLayout !== "type_column_promo";
+    let imageCompositionId = chosenVariant?.imageCompositionId || mod.layoutStructureId;
+    if (!allowPhotoForSlot) {
+      imageCompositionId = "img_comp_typographic_void";
+    } else if (
+      imageCompositionId === "img_comp_typographic_void" ||
+      !["img_comp_split_right", "img_comp_hero_aperture", "img_comp_centered_sleeve", "img_comp_full_bleed", "img_comp_circular_frame", "img_comp_arch_aperture", "img_comp_overlapping_split"].includes(imageCompositionId)
+    ) {
+      imageCompositionId =
+        chosenLayout === "portrait_aperture" || chosenLayout === "experimental_modular"
+          ? "img_comp_hero_aperture"
+          : chosenLayout === "listening_card" || chosenLayout === "woven_horizon"
+          ? "img_comp_centered_sleeve"
+          : "img_comp_split_right";
+    }
+
+    // Avoid incompatible outlined-headline + image-backdrop pairing automatically
+    let chosenHeadlineStyle = chosenVariant?.headlineTreatmentId || mod.headlineStyle;
+    const chosenBg =
+      chosenVariant?.backgroundTreatmentId === "bg_image_backdrop" && !allowPhotoForSlot
+        ? "bg_solid_matte"
+        : chosenVariant?.backgroundTreatmentId || bp.backgroundTreatmentId;
+    if (chosenHeadlineStyle === "head_outlined_stroke" && chosenBg === "bg_image_backdrop") {
+      chosenHeadlineStyle = "head_clean_editorial";
+    }
+
     const elements = buildBlueprintElements(fam, params.aspectRatio, {
+      ...(chosenVariant
+        ? {
+            typographySystemId: chosenVariant.typographySystemId,
+            portraitCropId: chosenVariant.portraitCropId,
+            geometricShapeId: chosenVariant.geometricShapeId,
+            frameBorderId: chosenVariant.frameBorderId,
+            collageElementId: chosenVariant.collageElementId,
+            decorativeDetailId: chosenVariant.decorativeDetailId,
+          }
+        : {}),
       layoutStructureId: chosenLayout,
-      paletteBalance: mod.balance,
-      musicElementId: mod.music,
-      stickerBadgeId: mod.badge,
-      graphicTextureId: mod.texture,
-      headlineTreatmentId: mod.headlineStyle,
-      imageCompositionId:
-        params.hasArtistPhoto && chosenLayout !== "type_column_promo"
-          ? chosenLayout === "portrait_aperture" || chosenLayout === "experimental_modular"
-            ? "img_comp_hero_aperture"
-            : chosenLayout === "listening_card" || chosenLayout === "woven_horizon"
-            ? "img_comp_centered_sleeve"
-            : "img_comp_split_right"
-          : "img_comp_typographic_void",
+      paletteBalance: chosenVariant?.paletteBalance || mod.balance,
+      musicElementId: chosenVariant?.musicElementId || mod.music,
+      stickerBadgeId: chosenVariant?.stickerBadgeId || mod.badge,
+      graphicTextureId: chosenVariant?.graphicTextureId || mod.texture,
+      headlineTreatmentId: chosenHeadlineStyle,
+      backgroundTreatmentId: chosenBg,
+      imageCompositionId,
+      headlineScale: autoHeadlineScale,
+      useApprovedPhoto: allowPhotoForSlot,
     });
 
     const palette = resolvePaletteForBalance(context.palette, elements.paletteBalance);
-    const diversityKey = `${fam}:${elements.layoutStructureId}:${elements.paletteBalance}:${elements.musicElementId}`;
+    const diversityKey = `${fam}:${elements.layoutStructureId}:${elements.typographySystemId}:${elements.headlineTreatmentId}:${elements.backgroundTreatmentId}:${elements.imageCompositionId}:${elements.paletteBalance}`;
 
     const plan: CreativeBrainCompositionPlan = {
-      id: `cbplan_${Date.now().toString(36)}_${i}_${Math.random().toString(36).slice(2, 6)}`,
+      id: params.deterministicSeed
+        ? makeDeterministicPlanId(`${baseSeed}:s${seed}`, slotIdx)
+        : `cbplan_${crypto.createHash("sha256").update(`${baseSeed}:${slotIdx}:${Date.now()}`).digest("hex").slice(0, 12)}`,
       variationIndex: i + 1,
-      title: `${mod.label} · ${fam.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())}`,
-      rationale: mod.rationale,
+      title: `${chosenVariant?.label || mod.label} · ${fam.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())}`,
+      rationale: chosenVariant?.rationale || mod.rationale,
       visualFamily: fam,
       aspectRatio: params.aspectRatio,
       identityState: context.identityState,
@@ -698,20 +1055,69 @@ export function generateCreativeBrainVariations(params: {
       diversityKey,
     };
 
-    plan.qcSummary = validateCreativeCompositionQc({
+    const compatibilityWarnings = validateElementCompatibility(elements, {
+      hasPhoto: allowPhotoForSlot,
+      family: fam,
+      aspectRatio: params.aspectRatio,
+    });
+    const qc = validateCreativeCompositionQc({
       aspectRatio: params.aspectRatio,
       plan,
       identityState: context.identityState,
       approvedIdentityVersionId: context.approvedIdentityVersionId,
+      artistName: context.artistName,
       headline: params.headline,
       subline: params.subline,
       ctaText: params.ctaText,
-      hasArtistPhoto: params.hasArtistPhoto,
-      artistPhotoBuffer: params.artistPhotoBuffer,
+      hasArtistPhoto: allowPhotoForSlot,
+      artistPhotoBuffer: allowPhotoForSlot ? params.artistPhotoBuffer : null,
     });
+    if (compatibilityWarnings.length > 0) {
+      qc.warningsCount += compatibilityWarnings.length;
+      for (const msg of compatibilityWarnings) {
+        qc.checks.push({
+          id: `qc_compat_${qc.checks.length}`,
+          category: "bounds",
+          label: "Element Compatibility",
+          status: "warn",
+          detail: msg,
+        });
+      }
+    }
+    plan.qcSummary = qc;
 
     variations.push(plan);
   }
 
   return { context, variations };
+}
+
+/**
+ * Regenerates a single variation slot deterministically with a fresh layout & element
+ * pairing without replacing the operator's other choices.
+ */
+export function regenerateSingleVariation(params: {
+  workspaceId: string;
+  aspectRatio: ArtistContentStudioAspectRatio;
+  primaryFamily?: ContentStudioVisualFamily;
+  headline: string;
+  subline: string;
+  ctaText?: string;
+  hasArtistPhoto?: boolean;
+  artistPhotoBuffer?: Buffer | null;
+  pinnedIdentityVersionId?: string | null;
+  slotIndex: number;
+  seedOffset: number;
+  deterministicSeed?: string;
+}): {
+  context: CreativeBrainResolvedContext;
+  variation: CreativeBrainCompositionPlan;
+} {
+  const { context, variations } = generateCreativeBrainVariations({
+    ...params,
+    count: 2,
+    variationSlotIndex: params.slotIndex,
+    seedOffset: params.seedOffset + 1,
+  });
+  return { context, variation: { ...variations[0], variationIndex: params.slotIndex + 1 } };
 }

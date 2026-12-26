@@ -5,12 +5,18 @@ import { db } from "../db";
 import { getGeminiProviderSummary } from "../ai/geminiClient";
 import { getApprovedCreativeIdentity } from "../domain/creativeIdentityGovernance";
 import {
+  buildBlueprintElements,
   generateCreativeBrainVariations,
+  regenerateSingleVariation,
   resolveCreativeBrainContext,
 } from "../domain/creativeBrainEngine";
 import {
   ALL_LAYOUT_STRUCTURES,
+  KEEDOHUB_DESIGN_DNA,
+  PLATFORM_DESTINATIONS,
   getElementCatalogGrouped,
+  getPlatformDestinationSpec,
+  sanitizeElementOverrides,
 } from "../domain/templateBrainElements";
 import {
   ARTIST_CONTENT_STUDIO_COLLECTIONS,
@@ -87,6 +93,7 @@ import type {
   ContentStudioVisualFamily,
   CreativeBrainCompositionPlan,
   CreativeBrainElementSelection,
+  CreativeBrainPlatformDestination,
 } from "../../src/types";
 
 export interface ArtistContentStudioRouteDeps {
@@ -1863,6 +1870,8 @@ export function registerArtistContentStudioRoutes(
         approvedPhotos,
         aiUsageSummary: getWorkspaceDailyAiUsageSummary(wsId),
         workflowInsights: computeContentStudioWorkflowInsights(wsId),
+        platformDestinations: PLATFORM_DESTINATIONS,
+        designDna: KEEDOHUB_DESIGN_DNA,
         legacyTemplates: ARTIST_CONTENT_STUDIO_TEMPLATES.map((t) => ({
           key: t.key,
           title: t.title,
@@ -1897,6 +1906,8 @@ export function registerArtistContentStudioRoutes(
         visualFamilies: CONTENT_STUDIO_VISUAL_FAMILIES,
         layoutStructures: ALL_LAYOUT_STRUCTURES,
         elementCatalog: getElementCatalogGrouped(),
+        platformDestinations: PLATFORM_DESTINATIONS,
+        designDna: KEEDOHUB_DESIGN_DNA,
       });
     }
   );
@@ -1989,7 +2000,17 @@ export function registerArtistContentStudioRoutes(
         ? req.body.visualFamily
         : item.visualFamily || "editorial_luxury";
       const count = Math.max(2, Math.min(4, Number(req.body?.count || 4)));
-      const seedOffset = Math.max(0, Math.min(12, Number(req.body?.seedOffset || 0)));
+      const seedOffset = Math.max(0, Math.min(999, Number(req.body?.seedOffset || 0)));
+      const deterministicSeed =
+        typeof req.body?.deterministicSeed === "string" && req.body.deterministicSeed.trim()
+          ? cleanField(req.body.deterministicSeed, 120)
+          : undefined;
+      const singleSlotIndex =
+        req.body?.variationSlotIndex !== undefined &&
+        req.body?.variationSlotIndex !== null &&
+        Number.isFinite(Number(req.body.variationSlotIndex))
+          ? Math.max(0, Math.min(12, Math.floor(Number(req.body.variationSlotIndex))))
+          : undefined;
 
       const usePhoto = req.body?.useApprovedPhoto !== false && Boolean(item.likenessConsentGranted);
       const photoRes = usePhoto
@@ -2004,20 +2025,39 @@ export function registerArtistContentStudioRoutes(
       const ctaText = cleanField(req.body?.customCta || item.ctaText || "STAY CONNECTED", 40);
       const pillarLabel = CONTENT_STUDIO_PILLARS.find((p) => p.id === item.pillarId)?.shortLabel || "Studio";
 
-      const { context, variations } = generateCreativeBrainVariations({
-        workspaceId: wsId,
-        aspectRatio,
-        primaryFamily,
-        pillarId: item.pillarId,
-        targetPlatforms: item.targetPlatforms,
-        headline,
-        subline,
-        ctaText,
-        hasArtistPhoto: Boolean(photoRes?.buffer),
-        artistPhotoBuffer: photoRes?.buffer || null,
-        count,
-        seedOffset,
-      });
+      const { context, variations } =
+        typeof singleSlotIndex === "number"
+          ? (() => {
+              const single = regenerateSingleVariation({
+                workspaceId: wsId,
+                aspectRatio,
+                primaryFamily,
+                headline,
+                subline,
+                ctaText,
+                hasArtistPhoto: Boolean(photoRes?.buffer),
+                artistPhotoBuffer: photoRes?.buffer || null,
+                slotIndex: singleSlotIndex,
+                seedOffset,
+                deterministicSeed,
+              });
+              return { context: single.context, variations: [single.variation] };
+            })()
+          : generateCreativeBrainVariations({
+              workspaceId: wsId,
+              aspectRatio,
+              primaryFamily,
+              pillarId: item.pillarId,
+              targetPlatforms: item.targetPlatforms,
+              headline,
+              subline,
+              ctaText,
+              hasArtistPhoto: Boolean(photoRes?.buffer),
+              artistPhotoBuffer: photoRes?.buffer || null,
+              count,
+              seedOffset,
+              deterministicSeed,
+            });
 
       const withPreviews = await Promise.all(
         variations.map(async (plan) => {
@@ -2052,6 +2092,131 @@ export function registerArtistContentStudioRoutes(
           preferredVisualFamilies: context.preferredVisualFamilies,
         },
         variations: withPreviews,
+      });
+    }
+  );
+
+  // Admin HQ: Offline live composition preview ($0.00, Sharp + resvg only, no AI calls)
+  apiRouter.post(
+    "/admin/content-studio/v2/workspaces/:workspaceId/items/:itemId/preview",
+    requireAuth,
+    requireAdmin(["super_admin", "admin"]),
+    async (req: any, res: Response) => {
+      if (!isFullSystemAdmin(req.user?.systemRole)) {
+        return res.status(403).json({ error: "Full administrator access is required." });
+      }
+      const releaseKey = detectReleaseLinkageInPayload(req.body);
+      if (releaseKey) {
+        return res.status(400).json({
+          code: "CONTENT_STUDIO_RELEASE_LINK_FORBIDDEN",
+          error: `Creative Brain preview cannot include '${releaseKey}'.`,
+        });
+      }
+
+      const { workspaceId: wsId, itemId } = req.params;
+      const item = db.getArtistContentItemById(wsId, itemId);
+      if (!item) {
+        return res.status(404).json({ error: "Content Studio item not found." });
+      }
+
+      const brainCtx = resolveCreativeBrainContext({ workspaceId: wsId });
+      const dna = resolveWorkspaceDnaPalette(wsId);
+      const pillarLabel = CONTENT_STUDIO_PILLARS.find((p) => p.id === item.pillarId)?.shortLabel || "Studio";
+
+      const destSpec = req.body?.platformDestination
+        ? getPlatformDestinationSpec(String(req.body.platformDestination) as CreativeBrainPlatformDestination)
+        : null;
+      const aspectRatio: ArtistContentStudioAspectRatio = VALID_CONTENT_RATIOS.has(req.body?.aspectRatio)
+        ? req.body.aspectRatio
+        : destSpec?.aspectRatio || item.aspectRatios[0] || "4:5";
+      const visualFamily: ContentStudioVisualFamily = VALID_VISUAL_FAMILIES.has(req.body?.visualFamily)
+        ? req.body.visualFamily
+        : item.visualFamily || "editorial_luxury";
+
+      const safeHex = (val: unknown, fallback: string) =>
+        typeof val === "string" && /^#[0-9a-fA-F]{6}$/.test(val.trim()) ? val.trim().toUpperCase() : fallback;
+      const incomingPalette = req.body?.paletteOverrides && typeof req.body.paletteOverrides === "object"
+        ? req.body.paletteOverrides
+        : null;
+      const effectivePalette = {
+        primaryHex: safeHex(incomingPalette?.primaryHex, brainCtx.palette.primaryHex),
+        secondaryHex: safeHex(incomingPalette?.secondaryHex, brainCtx.palette.secondaryHex),
+        accentHex: safeHex(incomingPalette?.accentHex, brainCtx.palette.accentHex),
+        canvasHex: safeHex(incomingPalette?.canvasHex, brainCtx.palette.canvasHex),
+        inkHex: safeHex(incomingPalette?.inkHex, brainCtx.palette.inkHex),
+      };
+
+      const incomingPlan =
+        req.body?.compositionPlan && typeof req.body.compositionPlan === "object"
+          ? ({
+              ...(req.body.compositionPlan as CreativeBrainCompositionPlan),
+              palette: incomingPalette
+                ? effectivePalette
+                : (req.body.compositionPlan as CreativeBrainCompositionPlan).palette,
+            } as CreativeBrainCompositionPlan)
+          : undefined;
+
+      const baseElements = incomingPlan?.elements
+        ? incomingPlan.elements
+        : buildBlueprintElements(visualFamily, aspectRatio);
+      const elementOverrides = sanitizeElementOverrides(req.body?.elementOverrides, baseElements);
+      if (req.body?.platformDestination && destSpec) {
+        elementOverrides.platformDestination = destSpec.id;
+      }
+
+      const usePhoto =
+        req.body?.useApprovedPhoto !== false &&
+        elementOverrides.useApprovedPhoto !== false &&
+        Boolean(item.likenessConsentGranted);
+      const photoRes = usePhoto
+        ? await resolveApprovedPhotoBuffer({
+            workspaceId: wsId,
+            likenessConsentGranted: item.likenessConsentGranted,
+          })
+        : null;
+
+      const headline = cleanField(req.body?.customHeadline || item.title, 120);
+      const subline = cleanField(req.body?.customSubline || item.conceptSummary || item.captionDraft || "", 200);
+      const ctaText = cleanField(req.body?.customCta || item.ctaText || "STAY CONNECTED", 40);
+
+      const rendered = await renderContentStudioDirectionPng({
+        visualFamily,
+        aspectRatio,
+        artistName: brainCtx.artistName || dna.artistName,
+        genre: brainCtx.primaryGenre || dna.genre,
+        headline,
+        subline,
+        ctaText,
+        pillarLabel,
+        palette: effectivePalette,
+        artistPhotoBuffer: photoRes?.buffer || null,
+        compositionPlan: incomingPlan,
+        elementOverrides,
+        identityState: brainCtx.identityState,
+        approvedIdentityVersionId: brainCtx.approvedIdentityVersionId,
+        targetSquareSize:
+          aspectRatio === "1:1" &&
+          (Number(req.body?.targetSquareSize) === 3000 || destSpec?.id === "master_cover_3000")
+            ? 3000
+            : undefined,
+      });
+
+      const sharpModule = (await import("sharp")).default;
+      const previewBuf = await sharpModule(rendered.buffer)
+        .resize(720, null, { fit: "inside" })
+        .jpeg({ quality: 86 })
+        .toBuffer();
+
+      return res.json({
+        success: true,
+        generationSource: "sharp_resvg",
+        estimatedCostUsd: 0,
+        width: rendered.width,
+        height: rendered.height,
+        sha256: rendered.sha256,
+        previewDataUri: `data:image/jpeg;base64,${previewBuf.toString("base64")}`,
+        compositionPlan: rendered.compositionPlan,
+        qcReport: rendered.qcReport,
       });
     }
   );
@@ -2267,6 +2432,48 @@ export function registerArtistContentStudioRoutes(
       if (req.body?.internalAdminNotes !== undefined) patch.internalAdminNotes = cleanField(req.body.internalAdminNotes, 2000);
       if (req.body?.internalProductionRationale !== undefined) {
         patch.internalProductionRationale = cleanField(req.body.internalProductionRationale, 1500);
+      }
+      if (req.body?.creativeBrainPlan && typeof req.body.creativeBrainPlan === "object") {
+        const draftPlan = req.body.creativeBrainPlan as CreativeBrainCompositionPlan;
+        const safeFam = VALID_VISUAL_FAMILIES.has(draftPlan.visualFamily)
+          ? draftPlan.visualFamily
+          : existing.visualFamily || "editorial_luxury";
+        const safeRatio = VALID_CONTENT_RATIOS.has(draftPlan.aspectRatio)
+          ? draftPlan.aspectRatio
+          : existing.aspectRatios[0] || "4:5";
+        const safeHex = (val: unknown, fallback: string) =>
+          typeof val === "string" && /^#[0-9a-fA-F]{6}$/.test(val.trim()) ? val.trim().toUpperCase() : fallback;
+        const sanitizedDraft: CreativeBrainCompositionPlan = {
+          id: cleanField(draftPlan.id || `cbplan_draft_${Date.now().toString(36)}`, 80),
+          variationIndex: Math.max(1, Math.min(12, Math.floor(Number(draftPlan.variationIndex || 1)))),
+          title: cleanField(draftPlan.title || "Saved Creative Draft", 120),
+          rationale: cleanField(draftPlan.rationale || "Draft composition saved from Creative Editor.", 400),
+          visualFamily: safeFam,
+          aspectRatio: safeRatio,
+          identityState: draftPlan.identityState === "approved" ? "approved" : "pending_identity",
+          ...(draftPlan.approvedIdentityVersionId
+            ? { approvedIdentityVersionId: cleanField(draftPlan.approvedIdentityVersionId, 80) }
+            : {}),
+          ...(draftPlan.approvedIdentityVersionNumber
+            ? { approvedIdentityVersionNumber: Number(draftPlan.approvedIdentityVersionNumber) }
+            : {}),
+          elements: sanitizeElementOverrides(
+            draftPlan.elements,
+            buildBlueprintElements(safeFam, safeRatio)
+          ),
+          palette: {
+            primaryHex: safeHex(draftPlan.palette?.primaryHex, "#3E627A"),
+            secondaryHex: safeHex(draftPlan.palette?.secondaryHex, "#222B33"),
+            accentHex: safeHex(draftPlan.palette?.accentHex, "#DFB87E"),
+            canvasHex: safeHex(draftPlan.palette?.canvasHex, "#0E1015"),
+            inkHex: safeHex(draftPlan.palette?.inkHex, "#F5F2EB"),
+          },
+          diversityKey: cleanField(draftPlan.diversityKey || `${safeFam}:${safeRatio}`, 220),
+          ...(draftPlan.qcSummary ? { qcSummary: draftPlan.qcSummary } : {}),
+        };
+        patch.creativeBrainPlan = sanitizedDraft;
+        patch.creativeBrainPlanId = sanitizedDraft.id;
+        patch.visualFamily = safeFam;
       }
 
       if (req.body?.markRevisionAddressedId) {
@@ -2667,6 +2874,30 @@ export function registerArtistContentStudioRoutes(
           return res.json({ success: true, item: updatedItem || item, asset, job: completedJob });
         }
 
+        const safeHexProd = (val: unknown, fallback: string) =>
+          typeof val === "string" && /^#[0-9a-fA-F]{6}$/.test(val.trim()) ? val.trim().toUpperCase() : fallback;
+        const incomingPaletteProd =
+          req.body?.paletteOverrides && typeof req.body.paletteOverrides === "object"
+            ? req.body.paletteOverrides
+            : null;
+        const effectivePaletteProd = {
+          primaryHex: safeHexProd(incomingPaletteProd?.primaryHex, brainCtx.palette.primaryHex),
+          secondaryHex: safeHexProd(incomingPaletteProd?.secondaryHex, brainCtx.palette.secondaryHex),
+          accentHex: safeHexProd(incomingPaletteProd?.accentHex, brainCtx.palette.accentHex),
+          canvasHex: safeHexProd(incomingPaletteProd?.canvasHex, brainCtx.palette.canvasHex),
+          inkHex: safeHexProd(incomingPaletteProd?.inkHex, brainCtx.palette.inkHex),
+        };
+        const destSpecProd = req.body?.platformDestination
+          ? getPlatformDestinationSpec(String(req.body.platformDestination) as CreativeBrainPlatformDestination)
+          : null;
+        const targetSquareSize =
+          aspectRatio === "1:1" &&
+          (Number(req.body?.targetSquareSize) === 3000 ||
+            destSpecProd?.id === "master_cover_3000" ||
+            incomingOverrides?.platformDestination === "master_cover_3000")
+            ? 3000
+            : undefined;
+
         const rendered = await renderContentStudioDirectionPng({
           visualFamily,
           aspectRatio,
@@ -2676,12 +2907,18 @@ export function registerArtistContentStudioRoutes(
           subline,
           ctaText,
           pillarLabel,
-          palette: brainCtx.palette,
+          palette: effectivePaletteProd,
           artistPhotoBuffer: photoRes?.buffer || null,
-          compositionPlan: incomingPlan,
+          compositionPlan: incomingPlan
+            ? {
+                ...incomingPlan,
+                palette: incomingPaletteProd ? effectivePaletteProd : incomingPlan.palette,
+              }
+            : undefined,
           elementOverrides: incomingOverrides,
           identityState: brainCtx.identityState,
           approvedIdentityVersionId: brainCtx.approvedIdentityVersionId,
+          targetSquareSize,
         });
 
         const stored = await storePrivateArtworkBufferDurable({

@@ -17,7 +17,11 @@ import {
   pickContrastSafeInk,
   validateCreativeCompositionQc,
 } from "./creativeQualityControl.js";
-import { getAspectDimensions } from "./templateBrainElements.js";
+import {
+  getAspectDimensions,
+  KEEDOHUB_DESIGN_DNA,
+  validateElementCompatibility,
+} from "./templateBrainElements.js";
 import type {
   ArtistContentStudioAspectRatio,
   ArtistContentStudioThemeMode,
@@ -59,18 +63,51 @@ function drawTextLines(
   fontSize: number,
   lineHeight: number,
   fill: string,
-  opts?: { anchor?: "start" | "middle" | "end"; weight?: string; italic?: boolean; letterSpacing?: number }
+  opts?: {
+    anchor?: "start" | "middle" | "end";
+    weight?: string;
+    italic?: boolean;
+    letterSpacing?: number;
+    headlineTreatmentId?: string;
+    accentColor?: string;
+    primaryColor?: string;
+    spineLabel?: string;
+    spineX?: number;
+  }
 ): string {
   const anchor = opts?.anchor || "start";
   const weight = opts?.weight || (fontFamily.includes("Archivo") ? "400" : "700");
   const styleAttr = opts?.italic ? ` font-style="italic"` : "";
   const spacingAttr = opts?.letterSpacing ? ` letter-spacing="${opts.letterSpacing}"` : "";
-  return lines
+  const style = opts?.headlineTreatmentId;
+
+  const rendered = lines
     .map((line, i) => {
       const baseline = y + i * lineHeight + Math.round(fontSize * 0.85);
-      return `<text x="${x}" y="${baseline}" font-family="${escapeXml(fontFamily)}" font-size="${fontSize}" font-weight="${weight}"${styleAttr}${spacingAttr} fill="${fill}" text-anchor="${anchor}">${escapeXml(line)}</text>`;
+      const esc = escapeXml(line);
+      if (style === "head_outlined_stroke") {
+        return `<text x="${x}" y="${baseline}" font-family="${escapeXml(fontFamily)}" font-size="${fontSize}" font-weight="${weight}"${styleAttr}${spacingAttr} fill="none" stroke="${fill}" stroke-width="2.2" text-anchor="${anchor}">${esc}</text>`;
+      }
+      if (style === "head_layered_shadow") {
+        const shadowColor = opts?.primaryColor || opts?.accentColor || "#222222";
+        return (
+          `<text x="${x + 4}" y="${baseline + 4}" font-family="${escapeXml(fontFamily)}" font-size="${fontSize}" font-weight="${weight}"${styleAttr}${spacingAttr} fill="${shadowColor}" fill-opacity="0.72" text-anchor="${anchor}">${esc}</text>` +
+          `<text x="${x}" y="${baseline}" font-family="${escapeXml(fontFamily)}" font-size="${fontSize}" font-weight="${weight}"${styleAttr}${spacingAttr} fill="${fill}" text-anchor="${anchor}">${esc}</text>`
+        );
+      }
+      return `<text x="${x}" y="${baseline}" font-family="${escapeXml(fontFamily)}" font-size="${fontSize}" font-weight="${weight}"${styleAttr}${spacingAttr} fill="${fill}" text-anchor="${anchor}">${esc}</text>`;
     })
     .join("");
+
+  if (style === "head_vertical_spine" && opts?.spineLabel) {
+    const sx = opts.spineX ?? Math.max(28, x - 28);
+    const sy = y + Math.max(40, Math.round((lines.length * lineHeight) / 2));
+    return (
+      rendered +
+      `<text transform="translate(${sx},${sy}) rotate(-90)" font-family="DejaVu Sans Mono" font-size="11" font-weight="700" fill="${opts?.accentColor || fill}" fill-opacity="0.82" text-anchor="middle" letter-spacing="3">${escapeXml(opts.spineLabel.slice(0, 26))}</text>`
+    );
+  }
+  return rendered;
 }
 
 function renderGraphicTextureSvg(textureId: string, w: number, h: number, ink: string, primary: string): string {
@@ -92,6 +129,13 @@ function renderGraphicTextureSvg(textureId: string, w: number, h: number, ink: s
       }
     }
     return dots.join("");
+  }
+  if (textureId === "tex_paper_fibers") {
+    const fibers: string[] = [];
+    for (let fy = 40; fy < h; fy += 64) {
+      fibers.push(`<line x1="0" y1="${fy}" x2="${w}" y2="${fy + ((fy % 128 === 0) ? 14 : -10)}" stroke="${ink}" stroke-opacity="0.045" stroke-width="1"/>`);
+    }
+    return fibers.join("");
   }
   return "";
 }
@@ -119,6 +163,12 @@ function renderFrameBorderSvg(
   if (frameId === "frame_soft_card") {
     return `<rect x="52" y="52" width="${w - 104}" height="${h - 104}" rx="20" fill="none" stroke="${ink}" stroke-opacity="0.14" stroke-width="1.5"/>`;
   }
+  if (frameId === "frame_gallery_double") {
+    return (
+      `<rect x="32" y="32" width="${w - 64}" height="${h - 64}" fill="none" stroke="${ink}" stroke-opacity="0.2" stroke-width="1.2"/>` +
+      `<rect x="44" y="44" width="${w - 88}" height="${h - 88}" fill="none" stroke="${accent}" stroke-opacity="0.34" stroke-width="1"/>`
+    );
+  }
   return "";
 }
 
@@ -145,6 +195,24 @@ function renderDecorativeDetailSvg(
   }
   if (detailId === "deco_section_numeral") {
     return `<text x="${w - padX}" y="${topSafe + 150}" font-family="Georgia, serif" font-size="136" font-weight="700" fill="${primary}" opacity="0.16" text-anchor="end">01</text>`;
+  }
+  if (detailId === "deco_archive_index") {
+    return (
+      `<line x1="26" y1="${topSafe + 40}" x2="26" y2="${h - topSafe - 40}" stroke="${ink}" stroke-opacity="0.18" stroke-width="1"/>` +
+      `<text transform="translate(19,${Math.round(h / 2)}) rotate(-90)" font-family="DejaVu Sans Mono" font-size="10" font-weight="700" fill="${ink}" fill-opacity="0.45" text-anchor="middle" letter-spacing="3">ARCHIVE EDITION · KH-02</text>`
+    );
+  }
+  if (detailId === "deco_track_numbering") {
+    const marks: string[] = [];
+    for (let idx = 0; idx < 4; idx++) {
+      const my = topSafe + 220 + idx * 110;
+      if (my > h - 220) break;
+      marks.push(
+        `<text x="${w - 28}" y="${my}" font-family="DejaVu Sans Mono" font-size="10" font-weight="700" fill="${primary}" fill-opacity="0.5" text-anchor="end">0${idx + 1}</text>` +
+        `<line x1="${w - 50}" y1="${my - 3}" x2="${w - 34}" y2="${my - 3}" stroke="${ink}" stroke-opacity="0.2" stroke-width="1"/>`
+      );
+    }
+    return marks.join("");
   }
   return "";
 }
@@ -250,6 +318,8 @@ export interface RenderDirectionArtworkParams {
   elementOverrides?: Partial<CreativeBrainElementSelection>;
   identityState?: CreativeBrainIdentityState;
   approvedIdentityVersionId?: string;
+  /** Optional explicit square master export resolution (e.g., 3000 for 3000×3000 vector-scaled export). */
+  targetSquareSize?: number;
 }
 
 export interface RenderedDirectionArtwork {
@@ -318,17 +388,42 @@ export async function renderContentStudioDirectionPng(
   const cta = String(params.ctaText || "LISTEN & CONNECT").trim().toUpperCase().slice(0, 34);
   const pillarTag = String(params.pillarLabel || "ARTIST STUDIO").trim().toUpperCase().slice(0, 24);
 
+  const isHighResMaster3000 =
+    ratio === "1:1" &&
+    (params.targetSquareSize === 3000 || elements.platformDestination === "master_cover_3000");
+  const outW = isHighResMaster3000 ? 3000 : w;
+  const outH = isHighResMaster3000 ? 3000 : h;
+
   const fontDisplay = getBundledFontFamilyForStyle("comic_display");
   const fontSerif = getBundledFontFamilyForStyle("classic_serif");
   const fontMono = getBundledFontFamilyForStyle("mono_street");
   const fontSans = getBundledFontFamilyForStyle("editorial_bold");
 
   const headlineFont =
-    elements.typographySystemId === "typo_brutal_display"
+    elements.typographySystemId === "typo_brutal_display" ||
+    elements.typographySystemId === "typo_outlined_display" ||
+    elements.typographySystemId === "typo_layered_poster"
       ? fontDisplay
       : elements.typographySystemId === "typo_modern_sans_mono"
       ? fontSans
       : fontSerif;
+
+  // Derive effective headline styling (allowing typography_system or headline_treatment to drive outlined/layered/vertical)
+  const effectiveHeadlineStyle =
+    elements.headlineTreatmentId === "head_outlined_stroke" ||
+    elements.typographySystemId === "typo_outlined_display"
+      ? "head_outlined_stroke"
+      : elements.headlineTreatmentId === "head_layered_shadow" ||
+        elements.typographySystemId === "typo_layered_poster"
+      ? "head_layered_shadow"
+      : elements.headlineTreatmentId === "head_vertical_spine" ||
+        elements.typographySystemId === "typo_vertical_editorial"
+      ? "head_vertical_spine"
+      : elements.headlineTreatmentId;
+
+  const headlineScaleMult =
+    KEEDOHUB_DESIGN_DNA.typographyHierarchy.scaleMultipliers[elements.headlineScale || "balanced"] || 1.0;
+  const scaleHead = (basePx: number) => Math.max(36, Math.round(basePx * headlineScaleMult));
 
   const layers: OverlayOptions[] = [];
   const bgSvgEls: string[] = [];
@@ -342,9 +437,15 @@ export async function renderContentStudioDirectionPng(
     cropStyle: string;
     borderColor?: string;
     borderWidth?: number;
+    maskShape?: "rect" | "circle" | "arch";
+    overlappingPlate?: boolean;
   } | null = null;
 
   // 1. Background Treatment
+  const bgPaperTone = elements.backgroundTreatmentId === "bg_editorial_paper" ? "#EFEAE0" : canvas;
+  if (elements.backgroundTreatmentId === "bg_editorial_paper") {
+    canvas = bgPaperTone;
+  }
   bgSvgEls.push(`<rect width="${w}" height="${h}" fill="${canvas}"/>`);
   if (elements.backgroundTreatmentId === "bg_radial_spotlight") {
     bgSvgEls.push(
@@ -360,36 +461,87 @@ export async function renderContentStudioDirectionPng(
       `<rect x="0" y="0" width="${w}" height="26" fill="${accent}"/>`,
       `<rect x="0" y="${h - 26}" width="${w}" height="26" fill="${primary}"/>`
     );
+  } else if (elements.backgroundTreatmentId === "bg_editorial_paper") {
+    bgSvgEls.push(
+      `<line x1="${padX - 24}" y1="0" x2="${padX - 24}" y2="${h}" stroke="${primary}" stroke-opacity="0.22" stroke-width="1.5"/>`
+    );
+  } else if (elements.backgroundTreatmentId === "bg_split_vertical") {
+    bgSvgEls.push(
+      `<rect x="0" y="0" width="${Math.round(w * 0.44)}" height="${h}" fill="${primary}" fill-opacity="0.88"/>`
+    );
+  } else if (elements.backgroundTreatmentId === "bg_geometric_strata") {
+    bgSvgEls.push(
+      `<rect x="0" y="${Math.round(h * 0.14)}" width="${w}" height="${Math.round(h * 0.16)}" fill="${secondary}" fill-opacity="0.35"/>`,
+      `<rect x="0" y="${Math.round(h * 0.56)}" width="${w}" height="${Math.round(h * 0.18)}" fill="${primary}" fill-opacity="0.2"/>`
+    );
   }
 
-  // 2. Graphic Texture & Frame Border
-  bgSvgEls.push(renderGraphicTextureSvg(elements.graphicTextureId, w, h, ink, primary));
-  bgSvgEls.push(renderFrameBorderSvg(elements.frameBorderId, w, h, primary, accent, ink));
-  bgSvgEls.push(renderDecorativeDetailSvg(elements.decorativeDetailId, w, h, padX, topSafe, ink, primary));
+  // 2. Ordered Background Layers (Graphic Texture, Frame Border, Decorative Detail, Geometry)
+  const effectiveInk =
+    elements.backgroundTreatmentId === "bg_editorial_paper"
+      ? "#171412"
+      : ink;
+  const effectiveMutedInk =
+    elements.backgroundTreatmentId === "bg_editorial_paper"
+      ? "#4A433B"
+      : mutedInk;
 
-  // 3. Geometric Shapes Layer
-  if (elements.geometricShapeId === "geo_concentric_rings") {
-    const cx = Math.round(w * 0.5);
-    const cy = Math.round(h * 0.44);
-    bgSvgEls.push(
-      `<circle cx="${cx}" cy="${cy}" r="${Math.round(w * 0.34)}" fill="none" stroke="${primary}" stroke-opacity="0.42" stroke-width="2"/>`,
-      `<circle cx="${cx}" cy="${cy}" r="${Math.round(w * 0.23)}" fill="none" stroke="${accent}" stroke-opacity="0.28" stroke-width="1.5"/>`
-    );
-  } else if (elements.geometricShapeId === "geo_woven_diamonds") {
-    const cy = topSafe + 46;
-    for (let dx = padX; dx < w - padX; dx += 64) {
-      bgSvgEls.push(
-        `<polygon points="${dx},${cy - 14} ${dx + 14},${cy} ${dx},${cy + 14} ${dx - 14},${cy}" fill="none" stroke="${accent}" stroke-opacity="0.52" stroke-width="2"/>`
+  const renderGeometrySvg = () => {
+    if (elements.geometricShapeId === "geo_concentric_rings") {
+      const cx = Math.round(w * 0.5);
+      const cy = Math.round(h * 0.44);
+      return (
+        `<circle cx="${cx}" cy="${cy}" r="${Math.round(w * 0.34)}" fill="none" stroke="${primary}" stroke-opacity="0.42" stroke-width="2"/>` +
+        `<circle cx="${cx}" cy="${cy}" r="${Math.round(w * 0.23)}" fill="none" stroke="${accent}" stroke-opacity="0.28" stroke-width="1.5"/>`
       );
     }
-  } else if (elements.geometricShapeId === "geo_bauhaus_blocks") {
-    bgSvgEls.push(
-      `<rect x="${w - padX - 180}" y="${topSafe + 40}" width="180" height="18" fill="${accent}"/>`,
-      `<rect x="${padX}" y="${h - bottomSafe - 130}" width="64" height="12" fill="${primary}"/>`
-    );
+    if (elements.geometricShapeId === "geo_woven_diamonds") {
+      const cy = topSafe + 46;
+      const els: string[] = [];
+      for (let dx = padX; dx < w - padX; dx += 64) {
+        els.push(
+          `<polygon points="${dx},${cy - 14} ${dx + 14},${cy} ${dx},${cy + 14} ${dx - 14},${cy}" fill="none" stroke="${accent}" stroke-opacity="0.52" stroke-width="2"/>`
+        );
+      }
+      return els.join("");
+    }
+    if (elements.geometricShapeId === "geo_bauhaus_blocks") {
+      return (
+        `<rect x="${w - padX - 180}" y="${topSafe + 40}" width="180" height="18" fill="${accent}"/>` +
+        `<rect x="${padX}" y="${h - bottomSafe - 130}" width="64" height="12" fill="${primary}"/>`
+      );
+    }
+    if (elements.geometricShapeId === "geo_abstract_arcs") {
+      return (
+        `<path d="M${padX} ${Math.round(h * 0.6)} A360 360 0 0 1 ${w - padX} ${Math.round(h * 0.22)}" fill="none" stroke="${accent}" stroke-opacity="0.28" stroke-width="2"/>` +
+        `<path d="M${w - padX} ${Math.round(h * 0.78)} A280 280 0 0 1 ${padX} ${Math.round(h * 0.38)}" fill="none" stroke="${primary}" stroke-opacity="0.34" stroke-width="1.5"/>`
+      );
+    }
+    if (elements.geometricShapeId === "geo_editorial_grid_bars") {
+      return (
+        `<rect x="${padX}" y="${topSafe + 34}" width="84" height="6" fill="${accent}"/>` +
+        `<rect x="${w - padX - 84}" y="${topSafe + 34}" width="84" height="6" fill="${primary}"/>`
+      );
+    }
+    return "";
+  };
+
+  const layerOrder =
+    elements.layerOrder && elements.layerOrder.length > 0
+      ? elements.layerOrder
+      : KEEDOHUB_DESIGN_DNA.defaultLayerOrder;
+  for (const lk of layerOrder) {
+    if (lk === "background_geometry") bgSvgEls.push(renderGeometrySvg());
+    else if (lk === "graphic_texture") bgSvgEls.push(renderGraphicTextureSvg(elements.graphicTextureId, w, h, effectiveInk, primary));
+    else if (lk === "frame_border") bgSvgEls.push(renderFrameBorderSvg(elements.frameBorderId, w, h, primary, accent, effectiveInk));
+    else if (lk === "decorative_detail") bgSvgEls.push(renderDecorativeDetailSvg(elements.decorativeDetailId, w, h, padX, topSafe, effectiveInk, primary));
   }
 
   // 4. Header Artist Nameplate + Accent Monogram + Sticker Badge
+  const headerAccentInk =
+    elements.backgroundTreatmentId === "bg_editorial_paper" || elements.paletteBalance === "light_editorial"
+      ? primary
+      : accent;
   if (elements.artistAccentId === "accent_initial_seal") {
     const initials = safeArtist
       .split(/\s+/)
@@ -400,24 +552,43 @@ export async function renderContentStudioDirectionPng(
     fgSvgEls.push(
       `<circle cx="${padX + 18}" cy="${topSafe + 10}" r="18" fill="${primary}"/>`,
       `<text x="${padX + 18}" y="${topSafe + 15}" font-family="${escapeXml(fontMono)}" font-size="13" font-weight="700" fill="#FFFFFF" text-anchor="middle">${escapeXml(initials)}</text>`,
-      `<text x="${padX + 46}" y="${topSafe + 15}" font-family="${escapeXml(fontMono)}" font-size="14" font-weight="700" fill="${accent}" letter-spacing="2">${escapeXml(safeArtist)}</text>`
+      `<text x="${padX + 46}" y="${topSafe + 15}" font-family="${escapeXml(fontMono)}" font-size="14" font-weight="700" fill="${headerAccentInk}" letter-spacing="2">${escapeXml(safeArtist)}</text>`
     );
   } else {
     fgSvgEls.push(
-      `<text x="${padX}" y="${topSafe + 15}" font-family="${escapeXml(fontMono)}" font-size="14" font-weight="700" fill="${accent}" letter-spacing="2">${escapeXml(safeArtist)}  //  ${escapeXml(safeGenre)}</text>`
+      `<text x="${padX}" y="${topSafe + 15}" font-family="${escapeXml(fontMono)}" font-size="14" font-weight="700" fill="${headerAccentInk}" letter-spacing="2">${escapeXml(safeArtist)}  //  ${escapeXml(safeGenre)}</text>`
     );
   }
   fgSvgEls.push(
-    renderBadgeSvg(elements.stickerBadgeId, w - padX, topSafe + 16, pillarTag, accent, ink, fontMono) ||
-      `<text x="${w - padX}" y="${topSafe + 15}" font-family="${escapeXml(fontMono)}" font-size="13" font-weight="700" fill="${mutedInk}" text-anchor="end">${escapeXml(pillarTag)}</text>`
+    renderBadgeSvg(elements.stickerBadgeId, w - padX, topSafe + 16, pillarTag, headerAccentInk, effectiveInk, fontMono) ||
+      `<text x="${w - padX}" y="${topSafe + 15}" font-family="${escapeXml(fontMono)}" font-size="13" font-weight="700" fill="${effectiveMutedInk}" text-anchor="end">${escapeXml(pillarTag)}</text>`
   );
 
   const layout = elements.layoutStructureId;
-  const allowPhoto = Boolean(params.artistPhotoBuffer) && elements.imageCompositionId !== "img_comp_typographic_void";
+  const allowPhoto =
+    Boolean(params.artistPhotoBuffer) &&
+    elements.useApprovedPhoto !== false &&
+    elements.imageCompositionId !== "img_comp_typographic_void";
+  const resolvedMaskShape: "rect" | "circle" | "arch" =
+    elements.imageCompositionId === "img_comp_circular_frame"
+      ? "circle"
+      : elements.imageCompositionId === "img_comp_arch_aperture"
+      ? "arch"
+      : "rect";
+  const overlapPlate = elements.imageCompositionId === "img_comp_overlapping_split";
+  const textInk = effectiveInk;
+  const textMutedInk = effectiveMutedInk;
+  const headlineStyleOpts = {
+    headlineTreatmentId: effectiveHeadlineStyle,
+    accentColor: accent,
+    primaryColor: primary,
+    spineLabel: `${safeArtist} · ${pillarTag}`,
+    spineX: Math.max(30, padX - 30),
+  };
 
   // 5. Render Chosen Layout Architecture
   if (layout === "split_editorial") {
-    fgSvgEls.push(`<line x1="${padX}" y1="${topSafe + 38}" x2="${w - padX}" y2="${topSafe + 38}" stroke="${ink}" stroke-opacity="0.24" stroke-width="1.5"/>`);
+    fgSvgEls.push(`<line x1="${padX}" y1="${topSafe + 38}" x2="${w - padX}" y2="${topSafe + 38}" stroke="${textInk}" stroke-opacity="0.24" stroke-width="1.5"/>`);
     if (allowPhoto) {
       const pw = isSquare ? 400 : 460;
       const ph = isTall ? 520 : isSquare ? 400 : 480;
@@ -427,54 +598,64 @@ export async function renderContentStudioDirectionPng(
         pw,
         ph,
         cropStyle: elements.portraitCropId,
-        borderColor: ink,
+        borderColor: textInk,
         borderWidth: 2,
+        maskShape: resolvedMaskShape,
+        overlappingPlate: overlapPlate,
       };
+      const hSize = scaleHead(isSquare ? 46 : 54);
       const headLines = wrapLines(headline, 13, 4);
       fgSvgEls.push(
-        drawTextLines(padX, topSafe + 78, headLines, headlineFont, isSquare ? 46 : 54, isSquare ? 54 : 62, ink),
+        drawTextLines(padX, topSafe + 78, headLines, headlineFont, hSize, Math.round(hSize * 1.14), textInk, headlineStyleOpts),
         `<line x1="${padX}" y1="${topSafe + (isTall ? 640 : 576)}" x2="${w - padX}" y2="${topSafe + (isTall ? 640 : 576)}" stroke="${primary}" stroke-width="4"/>`,
-        drawTextLines(padX, topSafe + (isTall ? 672 : 604), wrapLines(subline, 38, 4), fontSans, 24, 34, mutedInk)
+        drawTextLines(padX, topSafe + (isTall ? 672 : 604), wrapLines(subline, 38, 4), fontSans, 24, 34, textMutedInk)
       );
     } else {
       const headLines = wrapLines(headline, 17, 4);
-      const headSize = isSquare ? 58 : 66;
+      const headSize = scaleHead(isSquare ? 58 : 66);
       const headY = topSafe + (isTall ? 280 : 185);
       fgSvgEls.push(
-        drawTextLines(padX, headY, headLines, headlineFont, headSize, Math.round(headSize * 1.12), ink),
+        drawTextLines(padX, headY, headLines, headlineFont, headSize, Math.round(headSize * 1.12), textInk, headlineStyleOpts),
         `<line x1="${padX}" y1="${headY + headLines.length * Math.round(headSize * 1.12) + 28}" x2="${padX + 160}" y2="${headY + headLines.length * Math.round(headSize * 1.12) + 28}" stroke="${primary}" stroke-width="5"/>`,
-        drawTextLines(padX, headY + headLines.length * Math.round(headSize * 1.12) + 60, wrapLines(subline, 38, 4), fontSans, 26, 38, mutedInk)
+        drawTextLines(padX, headY + headLines.length * Math.round(headSize * 1.12) + 60, wrapLines(subline, 38, 4), fontSans, 26, 38, textMutedInk)
       );
     }
     fgSvgEls.push(
-      renderMusicMotifSvg(elements.musicElementId, padX, h - bottomSafe - 134, w - padX * 2, primary, accent, ink, fontMono)
+      renderMusicMotifSvg(elements.musicElementId, padX, h - bottomSafe - 134, w - padX * 2, primary, accent, textInk, fontMono)
     );
   } else if (layout === "portrait_aperture") {
-    const frameY = topSafe + 54;
-    const frameH = isTall ? 920 : isSquare ? 530 : 700;
+    const isFullBleed = elements.imageCompositionId === "img_comp_full_bleed";
+    const frameX = isFullBleed ? 0 : padX;
+    const frameW = isFullBleed ? w : w - padX * 2;
+    const frameY = isFullBleed ? 0 : topSafe + 54;
+    const frameH = isFullBleed ? h : isTall ? 920 : isSquare ? 530 : 700;
     if (allowPhoto) {
       photoSlot = {
-        x: padX,
+        x: frameX,
         y: frameY,
-        pw: w - padX * 2,
+        pw: frameW,
         ph: frameH,
         cropStyle: elements.portraitCropId,
-        borderColor: ink,
-        borderWidth: 1.5,
+        borderColor: isFullBleed ? undefined : textInk,
+        borderWidth: isFullBleed ? 0 : 1.5,
+        maskShape: isFullBleed ? "rect" : resolvedMaskShape,
+        overlappingPlate: !isFullBleed && overlapPlate,
       };
     } else {
       bgSvgEls.push(
-        `<rect x="${padX}" y="${frameY}" width="${w - padX * 2}" height="${frameH}" fill="${secondary}" fill-opacity="0.55" stroke="${ink}" stroke-opacity="0.16" stroke-width="1.5"/>`
+        `<rect x="${padX}" y="${topSafe + 54}" width="${w - padX * 2}" height="${isTall ? 920 : isSquare ? 530 : 700}" fill="${secondary}" fill-opacity="0.55" stroke="${textInk}" stroke-opacity="0.16" stroke-width="1.5"/>`
       );
     }
-    const scrimY = frameY + frameH - 72;
+    const scrimY = isFullBleed ? Math.round(h * 0.56) : frameY + frameH - 72;
     const scrimColor = elements.paletteBalance === "light_editorial" ? "rgba(243,239,230,0.92)" : "rgba(11,11,14,0.88)";
+    const hSize = scaleHead(isSquare ? 46 : 52);
+    const hLH = Math.round(hSize * 1.15);
     const headLines = wrapLines(headline, 20, 3);
     fgSvgEls.push(
       `<rect x="0" y="${scrimY}" width="${w}" height="${h - scrimY}" fill="${scrimColor}"/>`,
       `<line x1="${padX}" y1="${scrimY + 14}" x2="${padX + 100}" y2="${scrimY + 14}" stroke="${primary}" stroke-width="4"/>`,
-      drawTextLines(padX, scrimY + 34, headLines, headlineFont, isSquare ? 46 : 52, isSquare ? 54 : 60, ink),
-      drawTextLines(padX, scrimY + 34 + headLines.length * (isSquare ? 54 : 60) + 12, wrapLines(subline, 40, 2), fontSans, 22, 30, mutedInk)
+      drawTextLines(padX, scrimY + 34, headLines, headlineFont, hSize, hLH, textInk, headlineStyleOpts),
+      drawTextLines(padX, scrimY + 34 + headLines.length * hLH + 12, wrapLines(subline, 40, 2), fontSans, 22, 30, textMutedInk)
     );
   } else if (layout === "kinetic_poster") {
     const photoSize = isSquare ? 240 : 300;
@@ -484,19 +665,21 @@ export async function renderContentStudioDirectionPng(
         y: topSafe + 42,
         pw: photoSize,
         ph: photoSize,
-        cropStyle: "crop_monochrome_contrast",
-        borderColor: ink,
+        cropStyle: elements.portraitCropId || "crop_monochrome_contrast",
+        borderColor: textInk,
         borderWidth: 4,
+        maskShape: resolvedMaskShape,
+        overlappingPlate: overlapPlate,
       };
     }
     const maxHeadChars = isSquare && allowPhoto ? 18 : 14;
     const headLines = wrapLines(headline.toUpperCase(), maxHeadChars, 4);
-    const headSize = isSquare ? (allowPhoto ? 48 : 60) : isTall ? 74 : 64;
+    const headSize = scaleHead(isSquare ? (allowPhoto ? 48 : 60) : isTall ? 74 : 64);
     const headLineHeight = Math.round(headSize * 1.06);
     const platePadV = isSquare && allowPhoto ? 34 : 52;
     const plateY = allowPhoto ? topSafe + photoSize + (isSquare ? 58 : 66) : topSafe + (isTall ? 230 : 120);
     const plateH = headLines.length * headLineHeight + platePadV;
-    const plateBg = elements.paletteBalance === "light_editorial" ? "#111216" : "#0B0B0E";
+    const plateBg = elements.paletteBalance === "light_editorial" || elements.backgroundTreatmentId === "bg_editorial_paper" ? "#111216" : "#0B0B0E";
     const subGap = isSquare && allowPhoto ? 20 : 28;
     const subY = plateY + plateH + subGap;
     const hasMusicMotif = elements.musicElementId !== "music_none";
@@ -508,14 +691,14 @@ export async function renderContentStudioDirectionPng(
     const subLineHeight = isSquare && allowPhoto ? 30 : 34;
     fgSvgEls.push(
       `<rect x="${padX - 14}" y="${plateY}" width="${w - padX * 2 + 12}" height="${plateH}" fill="${plateBg}" stroke="${accent}" stroke-width="3"/>`,
-      drawTextLines(padX + 16, plateY + Math.round(platePadV / 2), headLines, fontDisplay, headSize, headLineHeight, "#FAFAFA"),
-      `<rect x="${padX - 14}" y="${subY}" width="${w - padX * 2 + 12}" height="${subH}" fill="${ink}"/>`,
+      drawTextLines(padX + 16, plateY + Math.round(platePadV / 2), headLines, fontDisplay, headSize, headLineHeight, "#FAFAFA", headlineStyleOpts),
+      `<rect x="${padX - 14}" y="${subY}" width="${w - padX * 2 + 12}" height="${subH}" fill="${textInk}"/>`,
       drawTextLines(padX + 14, subY + 20, wrapLines(subline, 36, maxSubLines), fontSans, subFontSize, subLineHeight, canvas),
-      renderMusicMotifSvg(elements.musicElementId, padX, h - bottomSafe - 134, w - padX * 2, primary, accent, ink, fontMono)
+      renderMusicMotifSvg(elements.musicElementId, padX, h - bottomSafe - 134, w - padX * 2, primary, accent, textInk, fontMono)
     );
   } else if (layout === "archival_collage") {
     for (let sy = 88; sy < h - 88; sy += 72) {
-      bgSvgEls.push(`<rect x="14" y="${sy}" width="12" height="28" rx="2" fill="${ink}" fill-opacity="0.18"/>`);
+      bgSvgEls.push(`<rect x="14" y="${sy}" width="12" height="28" rx="2" fill="${textInk}" fill-opacity="0.18"/>`);
     }
     const cardW = isSquare ? 420 : 470;
     const cardH = isSquare ? 420 : 500;
@@ -533,6 +716,8 @@ export async function renderContentStudioDirectionPng(
         cropStyle: elements.portraitCropId,
         borderColor: "#0B0B0E",
         borderWidth: 2,
+        maskShape: resolvedMaskShape,
+        overlappingPlate: overlapPlate,
       };
     } else {
       bgSvgEls.push(
@@ -540,11 +725,12 @@ export async function renderContentStudioDirectionPng(
         `<text x="${cardX + 24}" y="${cardY + cardH - 36}" font-family="${escapeXml(fontDisplay)}" font-size="60" fill="#0B0B0E" opacity="0.34">SESSION</text>`
       );
     }
+    const hSize = scaleHead(48);
     fgSvgEls.push(
       `<rect x="${cardX + cardW / 2 - 74}" y="${cardY - 32}" width="148" height="32" fill="${accent}" opacity="0.9"/>`,
       `<text x="${cardX + 6}" y="${cardY + cardH + 34}" font-family="${escapeXml(fontMono)}" font-size="13" font-weight="700" fill="#0B0B0E">${escapeXml(safeArtist)}  ·  ARCHIVE</text>`,
-      drawTextLines(padX, topSafe + 84, wrapLines(headline, allowPhoto || !isTall ? 13 : 16, 4), headlineFont, 48, 56, ink),
-      `<rect x="${padX}" y="${h - bottomSafe - 245}" width="${w - padX * 2}" height="156" fill="${secondary}" stroke="${ink}" stroke-opacity="0.22" stroke-width="1.5"/>`,
+      drawTextLines(padX, topSafe + 84, wrapLines(headline, allowPhoto || !isTall ? 13 : 16, 4), headlineFont, hSize, Math.round(hSize * 1.16), textInk, headlineStyleOpts),
+      `<rect x="${padX}" y="${h - bottomSafe - 245}" width="${w - padX * 2}" height="156" fill="${secondary}" stroke="${textInk}" stroke-opacity="0.22" stroke-width="1.5"/>`,
       drawTextLines(padX + 24, h - bottomSafe - 220, wrapLines(subline, 38, 3), fontSans, 23, 33, "#F5F2EB")
     );
   } else if (layout === "listening_card") {
@@ -558,21 +744,25 @@ export async function renderContentStudioDirectionPng(
         pw: coverSize,
         ph: coverSize,
         cropStyle: elements.portraitCropId,
-        borderColor: ink,
+        borderColor: textInk,
         borderWidth: 2,
+        maskShape: resolvedMaskShape,
+        overlappingPlate: overlapPlate,
       };
     } else {
       bgSvgEls.push(
         `<rect x="${coverX}" y="${coverY}" width="${coverSize}" height="${coverSize}" rx="12" fill="${secondary}" stroke="${primary}" stroke-width="2"/>`,
-        `<circle cx="${w / 2}" cy="${coverY + coverSize / 2}" r="${Math.round(coverSize * 0.34)}" fill="none" stroke="${ink}" stroke-opacity="0.24" stroke-width="2"/>`,
+        `<circle cx="${w / 2}" cy="${coverY + coverSize / 2}" r="${Math.round(coverSize * 0.34)}" fill="none" stroke="${textInk}" stroke-opacity="0.24" stroke-width="2"/>`,
         `<circle cx="${w / 2}" cy="${coverY + coverSize / 2}" r="${Math.round(coverSize * 0.14)}" fill="${primary}"/>`
       );
     }
     const headY = coverY + coverSize + 40;
     const headLines = wrapLines(headline, 24, 3);
-    const motifY = headY + headLines.length * 52 + 24;
+    const hSize = scaleHead(44);
+    const hLH = Math.round(hSize * 1.18);
+    const motifY = headY + headLines.length * hLH + 24;
     fgSvgEls.push(
-      drawTextLines(w / 2, headY, headLines, headlineFont, 44, 52, ink, { anchor: "middle" }),
+      drawTextLines(w / 2, headY, headLines, headlineFont, hSize, hLH, textInk, { ...headlineStyleOpts, anchor: "middle" }),
       renderMusicMotifSvg(
         elements.musicElementId === "music_none" ? "music_waveform_cadence" : elements.musicElementId,
         padX + 48,
@@ -580,10 +770,10 @@ export async function renderContentStudioDirectionPng(
         w - (padX + 48) * 2,
         primary,
         accent,
-        ink,
+        textInk,
         fontMono
       ),
-      drawTextLines(w / 2, motifY + 76, wrapLines(subline, 38, 3), fontSans, 22, 32, mutedInk, { anchor: "middle" })
+      drawTextLines(w / 2, motifY + 76, wrapLines(subline, 38, 3), fontSans, 22, 32, textMutedInk, { anchor: "middle" })
     );
   } else if (layout === "woven_horizon") {
     if (allowPhoto) {
@@ -597,6 +787,8 @@ export async function renderContentStudioDirectionPng(
         cropStyle: elements.portraitCropId,
         borderColor: accent,
         borderWidth: 4,
+        maskShape: resolvedMaskShape,
+        overlappingPlate: overlapPlate,
       };
     } else {
       const ry = topSafe + 98;
@@ -607,13 +799,14 @@ export async function renderContentStudioDirectionPng(
     }
     const headY = allowPhoto ? topSafe + (isTall ? 680 : 532) : topSafe + (isTall ? 510 : 416);
     const headLines = wrapLines(headline.toUpperCase(), 18, 3);
+    const hSize = scaleHead(isSquare ? 50 : 58);
+    const hLH = Math.round(hSize * 1.12);
     fgSvgEls.push(
-      drawTextLines(padX, headY, headLines, headlineFont, isSquare ? 50 : 58, isSquare ? 56 : 64, ink),
-      `<line x1="${padX}" y1="${headY + headLines.length * (isSquare ? 56 : 64) + 18}" x2="${padX + 180}" y2="${headY + headLines.length * (isSquare ? 56 : 64) + 18}" stroke="${accent}" stroke-width="5"/>`,
-      drawTextLines(padX, headY + headLines.length * (isSquare ? 56 : 64) + 42, wrapLines(subline, 38, 3), fontSans, 24, 34, mutedInk)
+      drawTextLines(padX, headY, headLines, headlineFont, hSize, hLH, textInk, headlineStyleOpts),
+      `<line x1="${padX}" y1="${headY + headLines.length * hLH + 18}" x2="${padX + 180}" y2="${headY + headLines.length * hLH + 18}" stroke="${accent}" stroke-width="5"/>`,
+      drawTextLines(padX, headY + headLines.length * hLH + 42, wrapLines(subline, 38, 3), fontSans, 24, 34, textMutedInk)
     );
   } else if (layout === "experimental_modular") {
-    // Asymmetric Contemporary Experimental Layout
     const modX = padX;
     const modY = topSafe + 72;
     const modW = w - padX * 2;
@@ -627,6 +820,8 @@ export async function renderContentStudioDirectionPng(
         cropStyle: elements.portraitCropId,
         borderColor: accent,
         borderWidth: 2,
+        maskShape: resolvedMaskShape,
+        overlappingPlate: overlapPlate,
       };
     } else {
       bgSvgEls.push(
@@ -635,69 +830,107 @@ export async function renderContentStudioDirectionPng(
         `<circle cx="${modX + 70 + (modW - 70) * 0.55}" cy="${modY + modH * 0.5}" r="${Math.round(modH * 0.18)}" fill="none" stroke="${accent}" stroke-width="3"/>`
       );
     }
-    // Vertical index strip on left
     fgSvgEls.push(
       `<rect x="${modX}" y="${modY}" width="54" height="${modH}" fill="${primary}"/>`,
       `<text x="${modX + 27}" y="${modY + 52}" font-family="${escapeXml(fontMono)}" font-size="16" font-weight="700" fill="#FFFFFF" text-anchor="middle">01</text>`,
       `<text x="${modX + 27}" y="${modY + modH - 24}" font-family="${escapeXml(fontMono)}" font-size="12" font-weight="700" fill="#FFFFFF" text-anchor="middle">${escapeXml(ratio)}</text>`
     );
     const scrimY = modY + modH + 28;
+    const hSize = scaleHead(isSquare ? 48 : 56);
+    const hLH = Math.round(hSize * 1.15);
     const headLines = wrapLines(headline, 20, 3);
     fgSvgEls.push(
-      drawTextLines(padX, scrimY, headLines, headlineFont, isSquare ? 48 : 56, isSquare ? 56 : 64, ink),
-      drawTextLines(padX, scrimY + headLines.length * (isSquare ? 56 : 64) + 14, wrapLines(subline, 40, 2), fontSans, 22, 32, mutedInk),
-      renderMusicMotifSvg(elements.musicElementId, padX, h - bottomSafe - 134, w - padX * 2, primary, accent, ink, fontMono)
+      drawTextLines(padX, scrimY, headLines, headlineFont, hSize, hLH, textInk, headlineStyleOpts),
+      drawTextLines(padX, scrimY + headLines.length * hLH + 14, wrapLines(subline, 40, 2), fontSans, 22, 32, textMutedInk),
+      renderMusicMotifSvg(elements.musicElementId, padX, h - bottomSafe - 134, w - padX * 2, primary, accent, textInk, fontMono)
     );
   } else {
     // type_column_promo: Pure typographic architectural promo layout
     const headLines = wrapLines(headline.toUpperCase(), 14, 5);
-    const headSize = isSquare ? 64 : isTall ? 78 : 70;
+    const headSize = scaleHead(isSquare ? 64 : isTall ? 78 : 70);
+    const hLH = Math.round(headSize * 1.08);
     const headY = topSafe + (isTall ? 150 : 96);
     fgSvgEls.push(
-      `<line x1="${padX}" y1="${topSafe + 42}" x2="${w - padX}" y2="${topSafe + 42}" stroke="${ink}" stroke-opacity="0.25" stroke-width="1.5"/>`,
-      `<rect x="${padX}" y="${headY - 12}" width="12" height="${headLines.length * Math.round(headSize * 1.08)}" fill="${primary}"/>`,
-      drawTextLines(padX + 30, headY, headLines, headlineFont, headSize, Math.round(headSize * 1.08), ink),
-      `<line x1="${padX}" y1="${headY + headLines.length * Math.round(headSize * 1.08) + 28}" x2="${w - padX}" y2="${headY + headLines.length * Math.round(headSize * 1.08) + 28}" stroke="${accent}" stroke-width="3"/>`,
+      `<line x1="${padX}" y1="${topSafe + 42}" x2="${w - padX}" y2="${topSafe + 42}" stroke="${textInk}" stroke-opacity="0.25" stroke-width="1.5"/>`,
+      `<rect x="${padX}" y="${headY - 12}" width="12" height="${headLines.length * hLH}" fill="${primary}"/>`,
+      drawTextLines(padX + 30, headY, headLines, headlineFont, headSize, hLH, textInk, headlineStyleOpts),
+      `<line x1="${padX}" y1="${headY + headLines.length * hLH + 28}" x2="${w - padX}" y2="${headY + headLines.length * hLH + 28}" stroke="${accent}" stroke-width="3"/>`,
       drawTextLines(
         padX,
-        headY + headLines.length * Math.round(headSize * 1.08) + 56,
+        headY + headLines.length * hLH + 56,
         wrapLines(subline, 38, 4),
         fontSans,
         26,
         38,
-        mutedInk
+        textMutedInk
       ),
-      renderMusicMotifSvg(elements.musicElementId, padX, h - bottomSafe - 142, w - padX * 2, primary, accent, ink, fontMono)
+      renderMusicMotifSvg(elements.musicElementId, padX, h - bottomSafe - 142, w - padX * 2, primary, accent, textInk, fontMono)
     );
   }
 
-  // 6. CTA Block Rendering
+  // 6. CTA Block Rendering (paper/light-safe accent selection)
+  const ctaAccentInk =
+    elements.backgroundTreatmentId === "bg_editorial_paper" || elements.paletteBalance === "light_editorial"
+      ? primary
+      : accent;
   if (elements.ctaBlockId === "cta_solid_plaque") {
-    const plaqueTextColor = pickContrastSafeInk(accent, "#0E1015", "#FFFFFF");
+    const plaqueFill = elements.backgroundTreatmentId === "bg_editorial_paper" ? primary : accent;
+    const plaqueTextColor = pickContrastSafeInk(plaqueFill, "#0E1015", "#FFFFFF");
     fgSvgEls.push(
-      `<rect x="${padX}" y="${h - bottomSafe - 58}" width="380" height="48" rx="4" fill="${accent}"/>`,
+      `<rect x="${padX}" y="${h - bottomSafe - 58}" width="380" height="48" rx="4" fill="${plaqueFill}"/>`,
       `<text x="${padX + 22}" y="${h - bottomSafe - 28}" font-family="${escapeXml(fontMono)}" font-size="15" font-weight="700" fill="${plaqueTextColor}">${escapeXml(cta)}  &gt;</text>`
     );
   } else if (elements.ctaBlockId === "cta_centered_caption") {
     fgSvgEls.push(
-      `<text x="${w / 2}" y="${h - bottomSafe - 26}" font-family="${escapeXml(fontMono)}" font-size="15" font-weight="700" fill="${accent}" text-anchor="middle">${escapeXml(cta)}</text>`
+      `<text x="${w / 2}" y="${h - bottomSafe - 26}" font-family="${escapeXml(fontMono)}" font-size="15" font-weight="700" fill="${ctaAccentInk}" text-anchor="middle">${escapeXml(cta)}</text>`
     );
   } else {
     fgSvgEls.push(
-      `<line x1="${padX}" y1="${h - bottomSafe - 58}" x2="${w - padX}" y2="${h - bottomSafe - 58}" stroke="${ink}" stroke-opacity="0.2" stroke-width="1.5"/>`,
-      `<text x="${padX}" y="${h - bottomSafe - 24}" font-family="${escapeXml(fontMono)}" font-size="15" font-weight="700" fill="${accent}">${escapeXml(safeGenre)}  ·  ${escapeXml(cta)}</text>`
+      `<line x1="${padX}" y1="${h - bottomSafe - 58}" x2="${w - padX}" y2="${h - bottomSafe - 58}" stroke="${textInk}" stroke-opacity="0.2" stroke-width="1.5"/>`,
+      `<text x="${padX}" y="${h - bottomSafe - 24}" font-family="${escapeXml(fontMono)}" font-size="15" font-weight="700" fill="${ctaAccentInk}">${escapeXml(safeGenre)}  ·  ${escapeXml(cta)}</text>`
     );
   }
 
   const baseSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${bgSvgEls.join("")}</svg>`;
-  const basePng = renderSvgToPngBuffer(baseSvg, w);
+  const basePng = renderSvgToPngBuffer(baseSvg, outW);
 
+  // Optional image-led blurred backdrop layer (bg_image_backdrop) beneath foreground typography
+  if (elements.backgroundTreatmentId === "bg_image_backdrop" && params.artistPhotoBuffer) {
+    const backdropBuf = await sharp(params.artistPhotoBuffer, { failOn: "none" })
+      .rotate()
+      .resize(outW, outH, { fit: "cover", position: elements.photoFocalPosition || "centre" })
+      .blur(22)
+      .modulate({ brightness: 0.42, saturation: 0.78 })
+      .png()
+      .toBuffer();
+    layers.push({ input: backdropBuf, left: 0, top: 0 });
+  }
+
+  const scaleRatio = outW / w;
   if (photoSlot && params.artistPhotoBuffer) {
+    const px = Math.round(photoSlot.x * scaleRatio);
+    const py = Math.round(photoSlot.y * scaleRatio);
+    const pw = Math.round(photoSlot.pw * scaleRatio);
+    const ph = Math.round(photoSlot.ph * scaleRatio);
+    const focalPos = elements.photoFocalPosition || "centre";
+    const sharpPos =
+      focalPos === "top"
+        ? "top"
+        : focalPos === "bottom"
+        ? "bottom"
+        : focalPos === "left"
+        ? "left"
+        : focalPos === "right"
+        ? "right"
+        : focalPos === "attention"
+        ? sharp.strategy.attention
+        : "centre";
+
     const croppedPhoto = await sharp(params.artistPhotoBuffer, { failOn: "none" })
       .rotate()
-      .resize(photoSlot.pw, photoSlot.ph, {
+      .resize(pw, ph, {
         fit: "cover",
-        position: "centre",
+        position: sharpPos,
         kernel: sharp.kernel.lanczos3,
       })
       .toBuffer();
@@ -705,22 +938,72 @@ export async function renderContentStudioDirectionPng(
     let finalPhoto: Buffer;
     if (photoSlot.cropStyle === "crop_monochrome_contrast") {
       finalPhoto = await sharp(croppedPhoto).grayscale().linear(1.22, -14).png().toBuffer();
+    } else if (photoSlot.cropStyle === "crop_true_duotone") {
+      // True two-tone print duotone mapped to artist palette (shadows -> secondary, highlights -> primary/accent blend)
+      const pHex = primary.slice(1);
+      const sHex = secondary.slice(1);
+      const pR = parseInt(pHex.slice(0, 2), 16), pG = parseInt(pHex.slice(2, 4), 16), pB = parseInt(pHex.slice(4, 6), 16);
+      const sR = parseInt(sHex.slice(0, 2), 16), sG = parseInt(sHex.slice(2, 4), 16), sB = parseInt(sHex.slice(4, 6), 16);
+      const aHex = accent.slice(1);
+      const aR = parseInt(aHex.slice(0, 2), 16), aG = parseInt(aHex.slice(2, 4), 16), aB = parseInt(aHex.slice(4, 6), 16);
+      const hiR = Math.round(pR * 0.45 + aR * 0.55);
+      const hiG = Math.round(pG * 0.45 + aG * 0.55);
+      const hiB = Math.round(pB * 0.45 + aB * 0.55);
+      const { data: grayRaw, info: gInfo } = await sharp(croppedPhoto).grayscale().raw().toBuffer({ resolveWithObject: true });
+      const rgbOut = Buffer.alloc(gInfo.width * gInfo.height * 3);
+      for (let i = 0; i < gInfo.width * gInfo.height; i++) {
+        const t = grayRaw[i * gInfo.channels] / 255;
+        rgbOut[i * 3] = Math.round(sR + (hiR - sR) * t);
+        rgbOut[i * 3 + 1] = Math.round(sG + (hiG - sG) * t);
+        rgbOut[i * 3 + 2] = Math.round(sB + (hiB - sB) * t);
+      }
+      finalPhoto = await sharp(rgbOut, { raw: { width: gInfo.width, height: gInfo.height, channels: 3 } }).png().toBuffer();
+    } else if (photoSlot.cropStyle === "crop_editorial_warm") {
+      finalPhoto = await sharp(croppedPhoto).modulate({ saturation: 0.78, brightness: 0.96 }).linear(0.95, 10).png().toBuffer();
     } else if (photoSlot.cropStyle === "crop_duotone_tint") {
       finalPhoto = await sharp(croppedPhoto).modulate({ saturation: 0.9, brightness: 0.98 }).png().toBuffer();
     } else {
       finalPhoto = await sharp(croppedPhoto).modulate({ saturation: 1.06 }).png().toBuffer();
     }
 
-    layers.push({ input: finalPhoto, left: photoSlot.x, top: photoSlot.y });
+    // Optional overlapping offset backing plate
+    if (photoSlot.overlappingPlate) {
+      const off = Math.round(14 * scaleRatio);
+      const plateSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="${outW}" height="${outH}" viewBox="0 0 ${w} ${h}"><rect x="${photoSlot.x + Math.round(off / scaleRatio)}" y="${photoSlot.y + Math.round(off / scaleRatio)}" width="${photoSlot.pw}" height="${photoSlot.ph}" fill="${accent}" fill-opacity="0.72"/></svg>`;
+      layers.push({ input: renderSvgToPngBuffer(plateSvg, outW), left: 0, top: 0 });
+    }
+
+    // Apply SVG shape masks for circle and arch frames cleanly
+    if (photoSlot.maskShape === "circle") {
+      const cx = Math.round(pw / 2);
+      const cy = Math.round(ph / 2);
+      const r = Math.floor(Math.min(pw, ph) / 2);
+      const maskSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="${pw}" height="${ph}"><circle cx="${cx}" cy="${cy}" r="${r}" fill="#FFFFFF"/></svg>`;
+      finalPhoto = await sharp(finalPhoto).ensureAlpha().composite([{ input: Buffer.from(maskSvg), blend: "dest-in" }]).png().toBuffer();
+    } else if (photoSlot.maskShape === "arch") {
+      const r = Math.floor(pw / 2);
+      const maskSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="${pw}" height="${ph}"><path d="M0 ${ph} V${r} A${r} ${r} 0 0 1 ${pw} ${r} V${ph} Z" fill="#FFFFFF"/></svg>`;
+      finalPhoto = await sharp(finalPhoto).ensureAlpha().composite([{ input: Buffer.from(maskSvg), blend: "dest-in" }]).png().toBuffer();
+    }
+
+    layers.push({ input: finalPhoto, left: px, top: py });
     if (photoSlot.borderWidth && photoSlot.borderColor) {
-      const borderSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect x="${photoSlot.x}" y="${photoSlot.y}" width="${photoSlot.pw}" height="${photoSlot.ph}" fill="none" stroke="${photoSlot.borderColor}" stroke-width="${photoSlot.borderWidth}"/></svg>`;
-      layers.push({ input: renderSvgToPngBuffer(borderSvg, w), left: 0, top: 0 });
+      let shapeEl = `<rect x="${photoSlot.x}" y="${photoSlot.y}" width="${photoSlot.pw}" height="${photoSlot.ph}" fill="none" stroke="${photoSlot.borderColor}" stroke-width="${photoSlot.borderWidth}"/>`;
+      if (photoSlot.maskShape === "circle") {
+        const r = Math.min(photoSlot.pw, photoSlot.ph) / 2;
+        shapeEl = `<circle cx="${photoSlot.x + photoSlot.pw / 2}" cy="${photoSlot.y + photoSlot.ph / 2}" r="${r}" fill="none" stroke="${photoSlot.borderColor}" stroke-width="${photoSlot.borderWidth}"/>`;
+      } else if (photoSlot.maskShape === "arch") {
+        const r = photoSlot.pw / 2;
+        shapeEl = `<path d="M${photoSlot.x} ${photoSlot.y + photoSlot.ph} V${photoSlot.y + r} A${r} ${r} 0 0 1 ${photoSlot.x + photoSlot.pw} ${photoSlot.y + r} V${photoSlot.y + photoSlot.ph} Z" fill="none" stroke="${photoSlot.borderColor}" stroke-width="${photoSlot.borderWidth}"/>`;
+      }
+      const borderSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="${outW}" height="${outH}" viewBox="0 0 ${w} ${h}">${shapeEl}</svg>`;
+      layers.push({ input: renderSvgToPngBuffer(borderSvg, outW), left: 0, top: 0 });
     }
   }
 
   if (fgSvgEls.length > 0) {
-    const fgSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${fgSvgEls.join("")}</svg>`;
-    layers.push({ input: renderSvgToPngBuffer(fgSvg, w), left: 0, top: 0 });
+    const fgSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="${outW}" height="${outH}" viewBox="0 0 ${w} ${h}">${fgSvgEls.join("")}</svg>`;
+    layers.push({ input: renderSvgToPngBuffer(fgSvg, outW), left: 0, top: 0 });
   }
 
   if (elements.graphicTextureId === "tex_film_grain" || !elements.graphicTextureId) {
@@ -744,7 +1027,7 @@ export async function renderContentStudioDirectionPng(
         visualFamily: family,
         aspectRatio: ratio,
         elements,
-        palette: { primaryHex: primary, secondaryHex: secondary, accentHex: accent, canvasHex: canvas, inkHex: ink },
+        palette: { primaryHex: primary, secondaryHex: secondary, accentHex: accent, canvasHex: canvas, inkHex: textInk },
       }
     : {
         id: `cbplan_render_${Date.now().toString(36)}`,
@@ -756,22 +1039,43 @@ export async function renderContentStudioDirectionPng(
         identityState: params.identityState || "pending_identity",
         ...(params.approvedIdentityVersionId ? { approvedIdentityVersionId: params.approvedIdentityVersionId } : {}),
         elements,
-        palette: { primaryHex: primary, secondaryHex: secondary, accentHex: accent, canvasHex: canvas, inkHex: ink },
-        diversityKey: `${family}:${elements.layoutStructureId}:${elements.paletteBalance}:${elements.musicElementId}`,
+        palette: { primaryHex: primary, secondaryHex: secondary, accentHex: accent, canvasHex: canvas, inkHex: textInk },
+        diversityKey: `${family}:${elements.layoutStructureId}:${elements.typographySystemId}:${elements.headlineTreatmentId}:${elements.backgroundTreatmentId}:${elements.paletteBalance}`,
       };
 
   const qcReport = validateCreativeCompositionQc({
     aspectRatio: ratio,
+    targetDimensions: { width: outW, height: outH },
     plan: resolvedPlan,
     identityState: params.identityState || resolvedPlan.identityState,
     approvedIdentityVersionId: params.approvedIdentityVersionId || resolvedPlan.approvedIdentityVersionId,
+    artistName: safeArtist,
     headline,
     subline,
     ctaText: cta,
-    hasArtistPhoto: Boolean(params.artistPhotoBuffer),
-    artistPhotoBuffer: params.artistPhotoBuffer,
+    hasArtistPhoto: allowPhoto,
+    artistPhotoBuffer: allowPhoto ? params.artistPhotoBuffer : null,
+    photoSlotDimensions: photoSlot ? { width: photoSlot.pw, height: photoSlot.ph } : undefined,
     renderedBuffer: outBuf,
   });
+
+  const compatWarnings = validateElementCompatibility(elements, {
+    hasPhoto: Boolean(params.artistPhotoBuffer),
+    family,
+    aspectRatio: ratio,
+  });
+  if (compatWarnings.length > 0) {
+    qcReport.warningsCount += compatWarnings.length;
+    for (const msg of compatWarnings) {
+      qcReport.checks.push({
+        id: `qc_compat_${qcReport.checks.length}`,
+        category: "bounds",
+        label: "Element Compatibility",
+        status: "warn",
+        detail: msg,
+      });
+    }
+  }
 
   resolvedPlan.qcSummary = qcReport;
 

@@ -8648,6 +8648,35 @@ export type CreativeBrainPaletteBalance =
   | 'accent_split'
   | 'warm_earth';
 
+export type CreativeBrainPhotoFocalPosition =
+  | 'centre'
+  | 'top'
+  | 'bottom'
+  | 'left'
+  | 'right'
+  | 'attention';
+
+export type CreativeBrainHeadlineScale = 'compact' | 'balanced' | 'display';
+
+export type CreativeBrainLayerKey =
+  | 'background_geometry'
+  | 'graphic_texture'
+  | 'frame_border'
+  | 'decorative_detail'
+  | 'sticker_badge'
+  | 'music_motif';
+
+export type CreativeBrainPlatformDestination =
+  | 'instagram_square'
+  | 'instagram_portrait'
+  | 'instagram_story'
+  | 'tiktok_vertical'
+  | 'facebook_promo'
+  | 'whatsapp_status'
+  | 'youtube_community'
+  | 'x_feed'
+  | 'master_cover_3000';
+
 export interface CreativeBrainElementPreset {
   id: string;
   category: CreativeBrainElementCategory;
@@ -8655,6 +8684,9 @@ export interface CreativeBrainElementPreset {
   description: string;
   supportedFamilies: ContentStudioVisualFamily[];
   supportedRatios: ArtistContentStudioAspectRatio[];
+  requiresPhoto?: boolean;
+  incompatibleWith?: string[];
+  useCase?: string;
 }
 
 export interface CreativeBrainElementSelection {
@@ -8676,6 +8708,11 @@ export interface CreativeBrainElementSelection {
   ctaBlockId: string;
   platformStructureId: string;
   paletteBalance: CreativeBrainPaletteBalance;
+  photoFocalPosition?: CreativeBrainPhotoFocalPosition;
+  headlineScale?: CreativeBrainHeadlineScale;
+  layerOrder?: CreativeBrainLayerKey[];
+  useApprovedPhoto?: boolean;
+  platformDestination?: CreativeBrainPlatformDestination;
 }
 
 export interface CreativeQualityControlCheck {
@@ -8687,7 +8724,11 @@ export interface CreativeQualityControlCheck {
     | 'contrast'
     | 'resolution'
     | 'bounds'
-    | 'identity';
+    | 'identity'
+    | 'crop'
+    | 'hierarchy'
+    | 'overflow'
+    | 'content';
   label: string;
   status: 'pass' | 'warn' | 'fail';
   detail: string;

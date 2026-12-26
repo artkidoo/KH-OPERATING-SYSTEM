@@ -1,5 +1,5 @@
 import { inspectCoverImageBuffer } from "../audio/imageInspector";
-import { getAspectDimensions } from "./templateBrainElements";
+import { getAspectDimensions, KEEDOHUB_DESIGN_DNA } from "./templateBrainElements";
 import type {
   ArtistContentStudioAspectRatio,
   CreativeBrainCompositionPlan,
@@ -74,6 +74,7 @@ export interface CreativeQcValidationInput {
   identityState: CreativeBrainIdentityState;
   approvedIdentityVersionId?: string | null;
   unapprovedIdentityTokens?: string[];
+  artistName?: string;
   headline?: string;
   subline?: string;
   ctaText?: string;
@@ -82,6 +83,10 @@ export interface CreativeQcValidationInput {
   renderedBuffer?: Buffer | null;
   /** Optional explicit element bounding boxes for overlap/bounds verification. */
   elementBoxes?: CreativeElementBox[];
+  /** Optional explicit headline/subline sizes (px) for hierarchy ratio check. */
+  typographyMetrics?: { headlineFontSizePx: number; sublineFontSizePx: number };
+  /** Optional photo slot dimensions (px) for aspect-ratio crop check. */
+  photoSlotDimensions?: { width: number; height: number };
 }
 
 function countWrappedLines(text: string, maxChars: number, maxLines: number): number {
@@ -119,6 +124,7 @@ export function computeLayoutBoundingBoxes(params: {
   headline: string;
   subline: string;
   hasArtistPhoto: boolean;
+  headlineScale?: "compact" | "balanced" | "display";
 }): CreativeElementBox[] {
   const { aspectRatio: ratio, layoutStructureId: layout } = params;
   const { width: w, height: h, padX, topSafe, bottomSafe } = getAspectDimensions(ratio);
@@ -537,6 +543,131 @@ export function validateCreativeCompositionQc(
     });
   }
 
+  // 5b. Required Content Check
+  const missingFields: string[] = [];
+  if (!headline) missingFields.push("headline");
+  if (input.artistName !== undefined && !String(input.artistName || "").trim()) missingFields.push("artist name");
+  if (input.ctaText !== undefined && !cta) missingFields.push("call-to-action");
+  if (missingFields.length > 0) {
+    checks.push({
+      id: "qc_required_content",
+      category: "content",
+      label: "Required Content",
+      status: missingFields.includes("headline") ? "fail" : "warn",
+      detail: `Missing required content field(s): ${missingFields.join(", ")}.`,
+    });
+  } else {
+    checks.push({
+      id: "qc_required_content",
+      category: "content",
+      label: "Required Content",
+      status: "pass",
+      detail: "All required artist, headline, and CTA content fields present.",
+    });
+  }
+
+  // 5c. Headline / Subline Overflow & Truncation Risk Check
+  const layoutMaxHeadChars = layoutId === "kinetic_poster" || layoutId === "type_column_promo" ? 14 : 18;
+  const layoutMaxHeadLines = layoutId === "portrait_aperture" || layoutId === "listening_card" || layoutId === "woven_horizon" ? 3 : 4;
+  const estimatedHeadWords = headline.split(/\s+/).filter(Boolean);
+  const fullHeadCapacityChars = layoutMaxHeadChars * layoutMaxHeadLines;
+  const overflowRatio = headline.length > 0 ? headline.length / Math.max(1, fullHeadCapacityChars) : 0;
+  const hasOversizedWord = estimatedHeadWords.some((w) => w.length > layoutMaxHeadChars + 3);
+  if (overflowRatio > 1.35 || subline.length > 260) {
+    checks.push({
+      id: "qc_text_overflow",
+      category: "overflow",
+      label: "Text Overflow & Truncation",
+      status: "fail",
+      detail: `Copy exceeds safe layout capacity (${headline.length}ch headline vs ~${fullHeadCapacityChars}ch max, ${subline.length}ch subline). Shorten copy or select compact headline scale.`,
+    });
+  } else if (overflowRatio > 1.05 || hasOversizedWord || subline.length > 190) {
+    checks.push({
+      id: "qc_text_overflow",
+      category: "overflow",
+      label: "Text Overflow & Truncation",
+      status: "warn",
+      detail: `Copy nears layout wrap limits (${headline.length}ch headline${hasOversizedWord ? " · long word" : ""}).`,
+    });
+  } else {
+    checks.push({
+      id: "qc_text_overflow",
+      category: "overflow",
+      label: "Text Overflow & Truncation",
+      status: "pass",
+      detail: "Headline and subline fit comfortably within layout wrap capacity.",
+    });
+  }
+
+  // 5d. Typography Hierarchy Ratio Check (Design DNA)
+  const scaleMult =
+    KEEDOHUB_DESIGN_DNA.typographyHierarchy.scaleMultipliers[input.plan?.elements?.headlineScale || "balanced"] || 1.0;
+  const inferredHeadPx =
+    input.typographyMetrics?.headlineFontSizePx ??
+    Math.round((ratio === "1:1" ? 50 : ratio === "9:16" ? 64 : 56) * scaleMult);
+  const inferredSubPx = input.typographyMetrics?.sublineFontSizePx ?? (ratio === "1:1" ? 22 : 24);
+  const hierarchyRatio = Number((inferredHeadPx / Math.max(1, inferredSubPx)).toFixed(2));
+  const hierarchyStatus: "pass" | "warn" | "fail" =
+    hierarchyRatio >= KEEDOHUB_DESIGN_DNA.typographyHierarchy.minHeadlineToSublineRatio
+      ? "pass"
+      : hierarchyRatio >= KEEDOHUB_DESIGN_DNA.typographyHierarchy.warnHeadlineToSublineRatio
+      ? "warn"
+      : "fail";
+  checks.push({
+    id: "qc_hierarchy",
+    category: "hierarchy",
+    label: "Typography Hierarchy",
+    status: hierarchyStatus,
+    detail:
+      hierarchyStatus === "pass"
+        ? `Clear display-to-body ratio (${hierarchyRatio}:1 · ${inferredHeadPx}px / ${inferredSubPx}px).`
+        : hierarchyStatus === "warn"
+        ? `Moderate headline hierarchy (${hierarchyRatio}:1). Consider raising headline scale.`
+        : `Weak typography hierarchy (${hierarchyRatio}:1 · ${inferredHeadPx}px / ${inferredSubPx}px) — headline must lead clearly.`,
+  });
+
+  // 5e. Photo Aspect-Ratio Crop Distortion Check
+  if (input.hasArtistPhoto && input.artistPhotoBuffer) {
+    const photoMeta = inspectCoverImageBuffer(input.artistPhotoBuffer);
+    if (photoMeta.ok && photoMeta.width && photoMeta.height) {
+      const slotFromInput = input.photoSlotDimensions;
+      const defaultBoxes =
+        slotFromInput ||
+        computeLayoutBoundingBoxes({
+          aspectRatio: ratio,
+          layoutStructureId: layoutId,
+          musicElementId: input.plan?.elements?.musicElementId,
+          imageCompositionId: input.plan?.elements?.imageCompositionId,
+          headline,
+          subline,
+          hasArtistPhoto: true,
+        }).find((b) => b.id === "photo");
+      const slotW = defaultBoxes?.width || targetWidth;
+      const slotH = defaultBoxes?.height || Math.round(targetHeight * 0.5);
+      const srcAR = photoMeta.width / Math.max(1, photoMeta.height);
+      const dstAR = slotW / Math.max(1, slotH);
+      const distortion = Number(Math.max(srcAR / dstAR, dstAR / srcAR).toFixed(2));
+      const cropStatus: "pass" | "warn" | "fail" =
+        distortion > KEEDOHUB_DESIGN_DNA.photoTreatment.failCropDistortionRatio
+          ? "fail"
+          : distortion > KEEDOHUB_DESIGN_DNA.photoTreatment.warnCropDistortionRatio
+          ? "warn"
+          : "pass";
+      checks.push({
+        id: "qc_crop_aspect",
+        category: "crop",
+        label: "Photo Crop Fit",
+        status: cropStatus,
+        detail:
+          cropStatus === "pass"
+            ? `Natural crop fit (${distortion}x aspect difference for ${photoMeta.width}×${photoMeta.height}px source).`
+            : cropStatus === "warn"
+            ? `Heavy crop (${distortion}x aspect difference). Adjust focal position or pick a matching layout frame.`
+            : `Severe crop distortion (${distortion}x aspect mismatch between ${photoMeta.width}×${photoMeta.height}px photo and ${slotW}×${slotH}px slot).`,
+      });
+    }
+  }
+
   // 6. Real Element Bounding-Box Intersection & Canvas Overflow Check
   const boxes =
     Array.isArray(input.elementBoxes) && input.elementBoxes.length > 0
@@ -549,14 +680,18 @@ export function validateCreativeCompositionQc(
           headline,
           subline,
           hasArtistPhoto: Boolean(input.hasArtistPhoto),
+          headlineScale: input.plan?.elements?.headlineScale,
         });
 
   const collisions: string[] = [];
   const overflows: string[] = [];
+  // Boxes are computed in logical layout space (dims.width × dims.height) even for 3000×3000 vector master exports
+  const logicalW = Array.isArray(input.elementBoxes) && input.elementBoxes.length > 0 ? targetWidth : dims.width;
+  const logicalH = Array.isArray(input.elementBoxes) && input.elementBoxes.length > 0 ? targetHeight : dims.height;
   for (let i = 0; i < boxes.length; i++) {
     const a = boxes[i];
-    if (a.x < 0 || a.y < 0 || a.x + a.width > targetWidth || a.y + a.height > targetHeight) {
-      overflows.push(`${a.label} exceeds ${targetWidth}×${targetHeight}`);
+    if (a.x < 0 || a.y < 0 || a.x + a.width > logicalW || a.y + a.height > logicalH) {
+      overflows.push(`${a.label} exceeds ${logicalW}×${logicalH}`);
     }
     for (let j = i + 1; j < boxes.length; j++) {
       const b = boxes[j];

@@ -4,9 +4,146 @@ import type {
   CreativeBrainElementCategory,
   CreativeBrainElementPreset,
   CreativeBrainElementSelection,
+  CreativeBrainHeadlineScale,
+  CreativeBrainLayerKey,
   CreativeBrainLayoutStructureId,
   CreativeBrainPaletteBalance,
+  CreativeBrainPhotoFocalPosition,
+  CreativeBrainPlatformDestination,
 } from "../../src/types";
+
+/**
+ * KeedoHub Phase 2 Design DNA — Reusable art-direction standards governing
+ * offline Template Brain compositions across every visual family.
+ */
+export const KEEDOHUB_DESIGN_DNA = {
+  version: "2.0",
+  typographyHierarchy: {
+    minHeadlineToSublineRatio: 1.6,
+    warnHeadlineToSublineRatio: 1.35,
+    maxHeadlineLines: 5,
+    maxSublineLines: 4,
+    scaleMultipliers: {
+      compact: 0.88,
+      balanced: 1.0,
+      display: 1.12,
+    } as Record<CreativeBrainHeadlineScale, number>,
+  },
+  spacingAndNegativeSpace: {
+    baseGridPx: 8,
+    minPerimeterPadPx: 72,
+    storyTopSafePx: 185,
+    storyBottomSafePx: 195,
+    minElementGapPx: 16,
+    targetNegativeSpacePct: 24,
+  },
+  photoTreatment: {
+    minRecommendedSourcePx: 420,
+    warnCropDistortionRatio: 2.2,
+    failCropDistortionRatio: 3.2,
+    supportedFocalPositions: ["centre", "top", "bottom", "left", "right", "attention"] as const,
+  },
+  contrastAndColor: {
+    wcagBodyMinRatio: 4.5,
+    wcagLargeMinRatio: 3.0,
+    neverDefaultCorporateRed: "#FF1E1E",
+    allowMultiColorGradientSpam: false,
+  },
+  defaultLayerOrder: [
+    "background_geometry",
+    "graphic_texture",
+    "frame_border",
+    "decorative_detail",
+    "sticker_badge",
+    "music_motif",
+  ] as readonly CreativeBrainLayerKey[],
+} as const;
+
+export const PLATFORM_DESTINATIONS: ReadonlyArray<{
+  id: CreativeBrainPlatformDestination;
+  label: string;
+  aspectRatio: ArtistContentStudioAspectRatio;
+  width: number;
+  height: number;
+  description: string;
+}> = [
+  {
+    id: "instagram_square",
+    label: "Instagram Square (1:1)",
+    aspectRatio: "1:1",
+    width: 1080,
+    height: 1080,
+    description: "Balanced square feed graphic for Instagram grids and carousels.",
+  },
+  {
+    id: "instagram_portrait",
+    label: "Instagram Portrait (4:5)",
+    aspectRatio: "4:5",
+    width: 1080,
+    height: 1350,
+    description: "Tall feed frame maximizing mobile vertical presence.",
+  },
+  {
+    id: "instagram_story",
+    label: "Instagram Story (9:16)",
+    aspectRatio: "9:16",
+    width: 1080,
+    height: 1920,
+    description: "Protected top/bottom buffers clear of Story chrome and reply bar.",
+  },
+  {
+    id: "tiktok_vertical",
+    label: "TikTok Vertical (9:16)",
+    aspectRatio: "9:16",
+    width: 1080,
+    height: 1920,
+    description: "Vertical poster safe zone designed around TikTok interface rails.",
+  },
+  {
+    id: "whatsapp_status",
+    label: "WhatsApp Status (9:16)",
+    aspectRatio: "9:16",
+    width: 1080,
+    height: 1920,
+    description: "Full-screen status update safe from caption and reply controls.",
+  },
+  {
+    id: "facebook_promo",
+    label: "Facebook Promo (1:1)",
+    aspectRatio: "1:1",
+    width: 1080,
+    height: 1080,
+    description: "High-legibility square promotional card for Facebook pages and feeds.",
+  },
+  {
+    id: "youtube_community",
+    label: "YouTube Community (1:1)",
+    aspectRatio: "1:1",
+    width: 1080,
+    height: 1080,
+    description: "Square announcement card tailored for YouTube Community posts.",
+  },
+  {
+    id: "x_feed",
+    label: "X Feed Card (4:5)",
+    aspectRatio: "4:5",
+    width: 1080,
+    height: 1350,
+    description: "Compact portrait visual built for clean timeline scanning.",
+  },
+  {
+    id: "master_cover_3000",
+    label: "Master Square Print / DSP (3000×3000)",
+    aspectRatio: "1:1",
+    width: 3000,
+    height: 3000,
+    description: "High-resolution vector-scaled square master output for archival/DSP use.",
+  },
+];
+
+export function getPlatformDestinationSpec(destination?: CreativeBrainPlatformDestination) {
+  return PLATFORM_DESTINATIONS.find((d) => d.id === destination) || null;
+}
 
 export const ALL_CREATIVE_BRAIN_FAMILIES: readonly ContentStudioVisualFamily[] = [
   "editorial_luxury",
@@ -111,6 +248,42 @@ export const CREATIVE_BRAIN_ELEMENT_CATALOG: readonly CreativeBrainElementPreset
     supportedFamilies: ["minimalist_music", "contemporary_experimental", "typography_led_promo"],
     supportedRatios: ["1:1", "4:5", "9:16"],
   },
+  {
+    id: "typo_editorial_serif",
+    category: "typography_system",
+    label: "Gallery Editorial Serif",
+    description: "Refined high-contrast literary serif headlines with airy sans sublines.",
+    supportedFamilies: ["editorial_luxury", "cinematic_portrait", "minimalist_music", "african_music_culture"],
+    supportedRatios: ["1:1", "4:5", "9:16"],
+    useCase: "Press quotes, acoustic releases, and artist manifestos.",
+  },
+  {
+    id: "typo_outlined_display",
+    category: "typography_system",
+    label: "Outlined Display Stroke",
+    description: "Hollow architectural display letterforms for kinetic poster impact.",
+    supportedFamilies: ["brutalist_typography", "contemporary_experimental", "typography_led_promo"],
+    supportedRatios: ["1:1", "4:5", "9:16"],
+    useCase: "Bold announcements and typographic focal cards.",
+  },
+  {
+    id: "typo_layered_poster",
+    category: "typography_system",
+    label: "Layered Offset Display",
+    description: "Solid foreground headline anchored over subtle offset shadow ink.",
+    supportedFamilies: ["brutalist_typography", "african_music_culture", "creative_collage", "typography_led_promo"],
+    supportedRatios: ["1:1", "4:5", "9:16"],
+    useCase: "High-energy live show and drop callouts.",
+  },
+  {
+    id: "typo_vertical_editorial",
+    category: "typography_system",
+    label: "Vertical Index + Serif",
+    description: "Vertical editorial rail marker paired with poised display headline.",
+    supportedFamilies: ["editorial_luxury", "contemporary_experimental", "cinematic_portrait", "typography_led_promo"],
+    supportedRatios: ["4:5", "9:16", "1:1"],
+    useCase: "Visual essays and narrative story slides.",
+  },
 
   // 2. Headline Treatments
   {
@@ -118,7 +291,7 @@ export const CREATIVE_BRAIN_ELEMENT_CATALOG: readonly CreativeBrainElementPreset
     category: "headline_treatment",
     label: "Editorial Flush Left",
     description: "Measured line breaks with understated accent rule underneath.",
-    supportedFamilies: ["editorial_luxury", "cinematic_portrait", "minimalist_music"],
+    supportedFamilies: ["editorial_luxury", "cinematic_portrait", "minimalist_music", "creative_collage"],
     supportedRatios: ["1:1", "4:5", "9:16"],
   },
   {
@@ -134,7 +307,7 @@ export const CREATIVE_BRAIN_ELEMENT_CATALOG: readonly CreativeBrainElementPreset
     category: "headline_treatment",
     label: "Oversized Stacked Index",
     description: "Tight-leading display stack paired with vertical index numeral.",
-    supportedFamilies: ["typography_led_promo", "contemporary_experimental", "african_music_culture"],
+    supportedFamilies: ["typography_led_promo", "contemporary_experimental", "african_music_culture", "brutalist_typography"],
     supportedRatios: ["1:1", "4:5", "9:16"],
   },
   {
@@ -142,8 +315,36 @@ export const CREATIVE_BRAIN_ELEMENT_CATALOG: readonly CreativeBrainElementPreset
     category: "headline_treatment",
     label: "Centered Liner Note",
     description: "Centered title lockup balanced cleanly beneath square focal frame.",
-    supportedFamilies: ["minimalist_music", "editorial_luxury"],
+    supportedFamilies: ["minimalist_music", "editorial_luxury", "african_music_culture"],
     supportedRatios: ["1:1", "4:5", "9:16"],
+  },
+  {
+    id: "head_outlined_stroke",
+    category: "headline_treatment",
+    label: "Outlined Accent Headline",
+    description: "Stroke-rendered hollow display headline with solid accent backing line.",
+    supportedFamilies: ["brutalist_typography", "contemporary_experimental", "typography_led_promo"],
+    supportedRatios: ["1:1", "4:5", "9:16"],
+    incompatibleWith: ["bg_image_backdrop"],
+    useCase: "Minimal text-forward posters on solid matte or split grounds.",
+  },
+  {
+    id: "head_layered_shadow",
+    category: "headline_treatment",
+    label: "Layered Offset Shadow",
+    description: "Crisp dual-pass offset shadow creating tactile screen-print depth.",
+    supportedFamilies: ["brutalist_typography", "african_music_culture", "creative_collage", "typography_led_promo"],
+    supportedRatios: ["1:1", "4:5", "9:16"],
+    useCase: "Event promos and memorable single titles.",
+  },
+  {
+    id: "head_vertical_spine",
+    category: "headline_treatment",
+    label: "Headline + Vertical Spine Tag",
+    description: "Primary headline paired with vertical rotated edition label along outer spine.",
+    supportedFamilies: ["editorial_luxury", "contemporary_experimental", "cinematic_portrait", "typography_led_promo"],
+    supportedRatios: ["1:1", "4:5", "9:16"],
+    useCase: "Editorial covers and session series.",
   },
 
   // 3. Image Compositions
@@ -178,6 +379,48 @@ export const CREATIVE_BRAIN_ELEMENT_CATALOG: readonly CreativeBrainElementPreset
     description: "No photo required — builds structural focal art from geometry and motif.",
     supportedFamilies: ALL_CREATIVE_BRAIN_FAMILIES as unknown as ContentStudioVisualFamily[],
     supportedRatios: ["1:1", "4:5", "9:16"],
+    requiresPhoto: false,
+    incompatibleWith: ["bg_image_backdrop"],
+  },
+  {
+    id: "img_comp_full_bleed",
+    category: "image_composition",
+    label: "Full-Bleed Portrait Stage",
+    description: "Edge-to-edge photographic canvas protected by controlled tonal gradient scrim.",
+    supportedFamilies: ["cinematic_portrait", "editorial_luxury", "african_music_culture", "contemporary_experimental"],
+    supportedRatios: ["1:1", "4:5", "9:16"],
+    requiresPhoto: true,
+    useCase: "Dramatic portrait releases and intimate stories.",
+  },
+  {
+    id: "img_comp_circular_frame",
+    category: "image_composition",
+    label: "Circular Medallion Crop",
+    description: "Precision circular aperture highlighting artist silhouette and symmetry.",
+    supportedFamilies: ["minimalist_music", "african_music_culture", "editorial_luxury", "contemporary_experimental"],
+    supportedRatios: ["1:1", "4:5", "9:16"],
+    requiresPhoto: true,
+    useCase: "Single spotlights, listening cards, and heritage emblems.",
+  },
+  {
+    id: "img_comp_arch_aperture",
+    category: "image_composition",
+    label: "Architectural Arch Window",
+    description: "Tall domed gallery arch frame creating sculpted editorial depth.",
+    supportedFamilies: ["editorial_luxury", "cinematic_portrait", "african_music_culture", "minimalist_music"],
+    supportedRatios: ["1:1", "4:5", "9:16"],
+    requiresPhoto: true,
+    useCase: "Luxury press announcements and acoustic showcases.",
+  },
+  {
+    id: "img_comp_overlapping_split",
+    category: "image_composition",
+    label: "Overlapping Offset Frame",
+    description: "Offset layered portrait card paired with contrasting solid backing plate.",
+    supportedFamilies: ["creative_collage", "brutalist_typography", "contemporary_experimental", "editorial_luxury"],
+    supportedRatios: ["1:1", "4:5", "9:16"],
+    requiresPhoto: true,
+    useCase: "Behind-the-scenes features and multi-layered posters.",
   },
 
   // 4. Portrait Crops
@@ -188,14 +431,16 @@ export const CREATIVE_BRAIN_ELEMENT_CATALOG: readonly CreativeBrainElementPreset
     description: "Rich tonal balance preserving authentic skin tones and studio lighting.",
     supportedFamilies: ["editorial_luxury", "cinematic_portrait", "african_music_culture", "minimalist_music"],
     supportedRatios: ["1:1", "4:5", "9:16"],
+    requiresPhoto: true,
   },
   {
     id: "crop_monochrome_contrast",
     category: "portrait_crop",
     label: "Silver Gelatin Monochrome",
     description: "Crisp high-contrast grayscale portrait treatment for editorial depth.",
-    supportedFamilies: ["brutalist_typography", "creative_collage", "contemporary_experimental"],
+    supportedFamilies: ["brutalist_typography", "creative_collage", "contemporary_experimental", "editorial_luxury"],
     supportedRatios: ["1:1", "4:5", "9:16"],
+    requiresPhoto: true,
   },
   {
     id: "crop_duotone_tint",
@@ -204,6 +449,27 @@ export const CREATIVE_BRAIN_ELEMENT_CATALOG: readonly CreativeBrainElementPreset
     description: "Subtle warm saturation lift tuned to blend naturally with canvas palette.",
     supportedFamilies: ["african_music_culture", "cinematic_portrait", "creative_collage"],
     supportedRatios: ["1:1", "4:5", "9:16"],
+    requiresPhoto: true,
+  },
+  {
+    id: "crop_true_duotone",
+    category: "portrait_crop",
+    label: "Artist Palette Duotone",
+    description: "Two-tone print duotone mapping shadows and highlights to approved artist colors.",
+    supportedFamilies: ["brutalist_typography", "contemporary_experimental", "african_music_culture", "typography_led_promo"],
+    supportedRatios: ["1:1", "4:5", "9:16"],
+    requiresPhoto: true,
+    useCase: "Cohesive campaign graphics and poster series.",
+  },
+  {
+    id: "crop_editorial_warm",
+    category: "portrait_crop",
+    label: "Muted Editorial Film",
+    description: "Gentle matte contrast and understated warmth like medium-format film.",
+    supportedFamilies: ["editorial_luxury", "cinematic_portrait", "creative_collage", "minimalist_music"],
+    supportedRatios: ["1:1", "4:5", "9:16"],
+    requiresPhoto: true,
+    useCase: "Long-form story moments and acoustic sessions.",
   },
 
   // 5. Background Treatments
@@ -212,7 +478,7 @@ export const CREATIVE_BRAIN_ELEMENT_CATALOG: readonly CreativeBrainElementPreset
     category: "background_treatment",
     label: "Archival Matte Canvas",
     description: "Clean single-tone matte paper or deep obsidian ground.",
-    supportedFamilies: ["editorial_luxury", "minimalist_music", "typography_led_promo"],
+    supportedFamilies: ["editorial_luxury", "minimalist_music", "typography_led_promo", "creative_collage"],
     supportedRatios: ["1:1", "4:5", "9:16"],
   },
   {
@@ -238,6 +504,44 @@ export const CREATIVE_BRAIN_ELEMENT_CATALOG: readonly CreativeBrainElementPreset
     description: "Top and bottom chromatic horizon bars anchoring center stage.",
     supportedFamilies: ["african_music_culture", "editorial_luxury"],
     supportedRatios: ["1:1", "4:5", "9:16"],
+  },
+  {
+    id: "bg_editorial_paper",
+    category: "background_treatment",
+    label: "Warm Editorial Paper",
+    description: "Fine cotton-rag paper surface with restrained ruled margin accents.",
+    supportedFamilies: ["editorial_luxury", "creative_collage", "minimalist_music", "typography_led_promo"],
+    supportedRatios: ["1:1", "4:5", "9:16"],
+    useCase: "Press statements, lyrics, and contact-sheet essays.",
+  },
+  {
+    id: "bg_split_vertical",
+    category: "background_treatment",
+    label: "Controlled Vertical Split",
+    description: "Two-column architectural split balancing deep canvas with primary field.",
+    supportedFamilies: ["editorial_luxury", "brutalist_typography", "contemporary_experimental", "typography_led_promo"],
+    supportedRatios: ["1:1", "4:5", "9:16"],
+    useCase: "High-contrast announcements and dual-focus layouts.",
+  },
+  {
+    id: "bg_geometric_strata",
+    category: "background_treatment",
+    label: "Geometric Strata Layers",
+    description: "Subtle layered tonal bands providing quiet spatial rhythm behind type.",
+    supportedFamilies: ["african_music_culture", "contemporary_experimental", "minimalist_music"],
+    supportedRatios: ["1:1", "4:5", "9:16"],
+    useCase: "Cultural stories and modular experimental posts.",
+  },
+  {
+    id: "bg_image_backdrop",
+    category: "background_treatment",
+    label: "Blurred Portrait Backdrop",
+    description: "Atmospherically softened artist portrait filling the canvas beneath dark scrim.",
+    supportedFamilies: ["cinematic_portrait", "editorial_luxury", "contemporary_experimental"],
+    supportedRatios: ["1:1", "4:5", "9:16"],
+    requiresPhoto: true,
+    incompatibleWith: ["img_comp_typographic_void", "head_outlined_stroke"],
+    useCase: "Intimate mood visuals where artist photo sets the whole tone.",
   },
 
   // 6. Geometric Shapes
@@ -270,7 +574,23 @@ export const CREATIVE_BRAIN_ELEMENT_CATALOG: readonly CreativeBrainElementPreset
     category: "geometric_shape",
     label: "Hairline Dividers Only",
     description: "Ultra-restrained horizontal/vertical rules without heavy geometric shapes.",
-    supportedFamilies: ["editorial_luxury", "typography_led_promo"],
+    supportedFamilies: ["editorial_luxury", "typography_led_promo", "minimalist_music"],
+    supportedRatios: ["1:1", "4:5", "9:16"],
+  },
+  {
+    id: "geo_abstract_arcs",
+    category: "geometric_shape",
+    label: "Sweeping Acoustic Arcs",
+    description: "Fine open quarter-arcs echoing sound projection and gallery balance.",
+    supportedFamilies: ["cinematic_portrait", "african_music_culture", "minimalist_music", "contemporary_experimental"],
+    supportedRatios: ["1:1", "4:5", "9:16"],
+  },
+  {
+    id: "geo_editorial_grid_bars",
+    category: "geometric_shape",
+    label: "Modular Proportion Bars",
+    description: "Restrained architectural bar markers dividing composition axes cleanly.",
+    supportedFamilies: ["editorial_luxury", "brutalist_typography", "typography_led_promo"],
     supportedRatios: ["1:1", "4:5", "9:16"],
   },
 
@@ -297,6 +617,14 @@ export const CREATIVE_BRAIN_ELEMENT_CATALOG: readonly CreativeBrainElementPreset
     label: "Fine Studio Grid Mesh",
     description: "Architectural subtle hairline coordinate lines behind content.",
     supportedFamilies: ["typography_led_promo", "minimalist_music", "contemporary_experimental"],
+    supportedRatios: ["1:1", "4:5", "9:16"],
+  },
+  {
+    id: "tex_paper_fibers",
+    category: "graphic_texture",
+    label: "Cotton Paper Fiber Lines",
+    description: "Delicate archival fiber striations lending tactile print realism.",
+    supportedFamilies: ["editorial_luxury", "creative_collage", "african_music_culture", "minimalist_music"],
     supportedRatios: ["1:1", "4:5", "9:16"],
   },
 
@@ -331,6 +659,14 @@ export const CREATIVE_BRAIN_ELEMENT_CATALOG: readonly CreativeBrainElementPreset
     label: "Rounded Sleeve Card",
     description: "Clean rounded container card isolating content safely from edge bleed.",
     supportedFamilies: ["minimalist_music", "cinematic_portrait"],
+    supportedRatios: ["1:1", "4:5", "9:16"],
+  },
+  {
+    id: "frame_gallery_double",
+    category: "frame_border",
+    label: "Double Exhibition Mat",
+    description: "Nested dual hairline frame mimicking museum monograph plating.",
+    supportedFamilies: ["editorial_luxury", "cinematic_portrait", "african_music_culture"],
     supportedRatios: ["1:1", "4:5", "9:16"],
   },
 
@@ -464,6 +800,22 @@ export const CREATIVE_BRAIN_ELEMENT_CATALOG: readonly CreativeBrainElementPreset
     supportedRatios: ["1:1", "4:5", "9:16"],
   },
   {
+    id: "deco_archive_index",
+    category: "decorative_detail",
+    label: "Archive Catalogue Index",
+    description: "Subtle vertical catalogue reference line marking artist edition series.",
+    supportedFamilies: ["creative_collage", "editorial_luxury", "contemporary_experimental", "minimalist_music"],
+    supportedRatios: ["1:1", "4:5", "9:16"],
+  },
+  {
+    id: "deco_track_numbering",
+    category: "decorative_detail",
+    label: "Rhythmic Sequence Ticks",
+    description: "Minimal numbered margin ticks echoing vinyl tracklist cues.",
+    supportedFamilies: ["minimalist_music", "african_music_culture", "brutalist_typography", "typography_led_promo"],
+    supportedRatios: ["1:1", "4:5", "9:16"],
+  },
+  {
     id: "deco_clean",
     category: "decorative_detail",
     label: "Zero Extra Ornament",
@@ -589,6 +941,111 @@ const VALID_PALETTE_BALANCES = new Set<CreativeBrainPaletteBalance>([
   "warm_earth",
 ]);
 
+const VALID_FOCAL_POSITIONS = new Set<CreativeBrainPhotoFocalPosition>([
+  "centre",
+  "top",
+  "bottom",
+  "left",
+  "right",
+  "attention",
+]);
+
+const VALID_HEADLINE_SCALES = new Set<CreativeBrainHeadlineScale>(["compact", "balanced", "display"]);
+
+const VALID_LAYER_KEYS = new Set<CreativeBrainLayerKey>([
+  "background_geometry",
+  "graphic_texture",
+  "frame_border",
+  "decorative_detail",
+  "sticker_badge",
+  "music_motif",
+]);
+
+const VALID_PLATFORM_DESTINATIONS = new Set<CreativeBrainPlatformDestination>(
+  PLATFORM_DESTINATIONS.map((d) => d.id)
+);
+
+const ELEMENT_BY_ID = new Map<string, CreativeBrainElementPreset>(
+  CREATIVE_BRAIN_ELEMENT_CATALOG.map((p) => [p.id, p])
+);
+
+export function getElementPresetById(id: string): CreativeBrainElementPreset | undefined {
+  return ELEMENT_BY_ID.get(id);
+}
+
+/**
+ * Returns compatible presets for a given family, aspect ratio, and photo availability.
+ */
+export function getCompatibleElementsForContext(params: {
+  family: ContentStudioVisualFamily;
+  aspectRatio: ArtistContentStudioAspectRatio;
+  hasPhoto: boolean;
+}): Record<CreativeBrainElementCategory, CreativeBrainElementPreset[]> {
+  const grouped = {} as Record<CreativeBrainElementCategory, CreativeBrainElementPreset[]>;
+  for (const cat of ALL_ELEMENT_CATEGORIES) {
+    grouped[cat] = CREATIVE_BRAIN_ELEMENT_CATALOG.filter((e) => {
+      if (e.category !== cat) return false;
+      if (!e.supportedFamilies.includes(params.family)) return false;
+      if (!e.supportedRatios.includes(params.aspectRatio)) return false;
+      if (e.requiresPhoto && !params.hasPhoto) return false;
+      return true;
+    });
+  }
+  return grouped;
+}
+
+/**
+ * Validates compatibility rules between selected design elements and photo availability.
+ * Returns human-readable warnings suitable for Admin Creative Editor display.
+ */
+export function validateElementCompatibility(
+  selection: CreativeBrainElementSelection,
+  params: { hasPhoto: boolean; family?: ContentStudioVisualFamily; aspectRatio?: ArtistContentStudioAspectRatio }
+): string[] {
+  const warnings: string[] = [];
+  const chosenIds = [
+    selection.typographySystemId,
+    selection.headlineTreatmentId,
+    selection.imageCompositionId,
+    selection.portraitCropId,
+    selection.backgroundTreatmentId,
+    selection.geometricShapeId,
+    selection.graphicTextureId,
+    selection.frameBorderId,
+    selection.editorialGridId,
+    selection.collageElementId,
+    selection.stickerBadgeId,
+    selection.musicElementId,
+    selection.decorativeDetailId,
+    selection.artistAccentId,
+    selection.ctaBlockId,
+  ];
+  const chosenSet = new Set(chosenIds);
+  const seenPairs = new Set<string>();
+
+  for (const id of chosenIds) {
+    const preset = ELEMENT_BY_ID.get(id);
+    if (!preset) continue;
+    if (preset.requiresPhoto && !params.hasPhoto) {
+      warnings.push(`"${preset.label}" requires an approved photo; falling back cleanly to typographic composition.`);
+    }
+    if (params.aspectRatio && !preset.supportedRatios.includes(params.aspectRatio)) {
+      warnings.push(`"${preset.label}" is not tuned for ${params.aspectRatio}.`);
+    }
+    for (const conflictId of preset.incompatibleWith || []) {
+      if (!chosenSet.has(conflictId)) continue;
+      const pairKey = [id, conflictId].sort().join("::");
+      if (seenPairs.has(pairKey)) continue;
+      seenPairs.add(pairKey);
+      const conflictPreset = ELEMENT_BY_ID.get(conflictId);
+      warnings.push(
+        `"${preset.label}" conflicts with "${conflictPreset?.label || conflictId}" — choose one or switch background/frame.`
+      );
+    }
+  }
+  return warnings;
+}
+
 export function sanitizeElementOverrides(
   overrides: Partial<CreativeBrainElementSelection> | undefined,
   base: CreativeBrainElementSelection
@@ -598,6 +1055,13 @@ export function sanitizeElementOverrides(
     const val = String(candidate || "").trim();
     return VALID_ELEMENT_IDS_BY_CATEGORY.get(cat)?.has(val) ? val : fallback;
   };
+  const layerOrder = Array.isArray(overrides.layerOrder)
+    ? Array.from(
+        new Set(
+          overrides.layerOrder.filter((k): k is CreativeBrainLayerKey => VALID_LAYER_KEYS.has(k))
+        )
+      )
+    : base.layerOrder;
   return {
     layoutStructureId: VALID_LAYOUT_IDS.has(overrides.layoutStructureId as CreativeBrainLayoutStructureId)
       ? (overrides.layoutStructureId as CreativeBrainLayoutStructureId)
@@ -621,5 +1085,22 @@ export function sanitizeElementOverrides(
     paletteBalance: VALID_PALETTE_BALANCES.has(overrides.paletteBalance as CreativeBrainPaletteBalance)
       ? (overrides.paletteBalance as CreativeBrainPaletteBalance)
       : base.paletteBalance,
+    photoFocalPosition: VALID_FOCAL_POSITIONS.has(overrides.photoFocalPosition as CreativeBrainPhotoFocalPosition)
+      ? (overrides.photoFocalPosition as CreativeBrainPhotoFocalPosition)
+      : base.photoFocalPosition || "centre",
+    headlineScale: VALID_HEADLINE_SCALES.has(overrides.headlineScale as CreativeBrainHeadlineScale)
+      ? (overrides.headlineScale as CreativeBrainHeadlineScale)
+      : base.headlineScale || "balanced",
+    ...(layerOrder && layerOrder.length > 0 ? { layerOrder } : {}),
+    ...(typeof overrides.useApprovedPhoto === "boolean"
+      ? { useApprovedPhoto: overrides.useApprovedPhoto }
+      : base.useApprovedPhoto !== undefined
+      ? { useApprovedPhoto: base.useApprovedPhoto }
+      : {}),
+    ...(VALID_PLATFORM_DESTINATIONS.has(overrides.platformDestination as CreativeBrainPlatformDestination)
+      ? { platformDestination: overrides.platformDestination as CreativeBrainPlatformDestination }
+      : base.platformDestination
+      ? { platformDestination: base.platformDestination }
+      : {}),
   };
 }
