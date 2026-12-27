@@ -6,7 +6,6 @@ import {
   Download,
   Mail,
   Plus,
-  Search,
   Send,
   Tag,
   Trash2,
@@ -41,9 +40,6 @@ export const ArtistFanRelationshipPanel: React.FC<{
   const [freeLimit, setFreeLimit] = useState(250);
   const [hasPaidEntitlement, setHasPaidEntitlement] = useState(false);
 
-  const [search, setSearch] = useState("");
-  const [selectedTag, setSelectedTag] = useState("");
-  const [includeUnsubscribed, setIncludeUnsubscribed] = useState(false);
 
   // Add subscriber state
   const [showAddForm, setShowAddForm] = useState(false);
@@ -80,11 +76,7 @@ export const ArtistFanRelationshipPanel: React.FC<{
     if (!workspaceId) return;
     setLoading(true);
     try {
-      const res = await api.fans.list(workspaceId, {
-        search: search.trim() || undefined,
-        tag: selectedTag || undefined,
-        includeUnsubscribed,
-      });
+      const res = await api.fans.list(workspaceId, {});
       setFans(res.fans || []);
       setTotalActive(res.totalActive || 0);
       setTotalUnsubscribed(res.totalUnsubscribed || 0);
@@ -99,7 +91,7 @@ export const ArtistFanRelationshipPanel: React.FC<{
     } finally {
       setLoading(false);
     }
-  }, [workspaceId, search, selectedTag, includeUnsubscribed, notify]);
+  }, [workspaceId, notify]);
 
   useEffect(() => {
     void loadFans();
@@ -509,47 +501,8 @@ export const ArtistFanRelationshipPanel: React.FC<{
         </form>
       )}
 
-      {/* Search & Segment Filters + Subscriber List */}
+      {/* Subscriber List */}
       <section className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-5 space-y-4">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-          <div className="relative flex-1">
-            <Search className="w-3.5 h-3.5 text-[var(--bento-subtle)] absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search subscribers by email, name, city, or source..."
-              className="w-full rounded-xl border border-[var(--bento-border)] bg-[var(--bento-input)] pl-9 pr-3 py-2 text-xs text-[var(--bento-text)]"
-            />
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2 text-xs">
-            {distinctTags.length > 0 && (
-              <select
-                value={selectedTag}
-                onChange={(e) => setSelectedTag(e.target.value)}
-                aria-label="Filter subscribers by tag"
-                className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-input)] px-3 py-2 text-xs text-[var(--bento-text)]"
-              >
-                <option value="">All Tags ({distinctTags.length})</option>
-                {distinctTags.map((item) => (
-                  <option key={item.tag} value={item.tag}>
-                    #{item.tag} ({item.count})
-                  </option>
-                ))}
-              </select>
-            )}
-            <label className="inline-flex items-center gap-1.5 text-xs text-[var(--bento-muted)] cursor-pointer px-2">
-              <input
-                type="checkbox"
-                checked={includeUnsubscribed}
-                onChange={(e) => setIncludeUnsubscribed(e.target.checked)}
-              />
-              <span>Show unsubscribed ({totalUnsubscribed})</span>
-            </label>
-          </div>
-        </div>
-
         {loading ? (
           <p className="text-xs text-[var(--bento-muted)] py-6 text-center">Loading fan records...</p>
         ) : fans.length === 0 ? (

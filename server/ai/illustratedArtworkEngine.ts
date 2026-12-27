@@ -44,6 +44,90 @@ export const CANONICAL_ARTWORK_DIRECTIONS: IllustratedVisualDirection[] = [
     sortOrder: 1,
   },
   {
+    id: "hand-inked-comic-style",
+    name: "Hand-Inked Comic Style",
+    familyLabel: "Hand-Drawn Comic Line Art",
+    tagline: "Bold ink outlines, expressive characters, dynamic perspective, and detailed hand-drawn clothing.",
+    visualLanguage:
+      "Authentic hand-inked underground comic cover illustration drawn with bold black dip-pen and brush outlines, dynamic wide-angle foreshortened perspective (extended hands, sneakers, hooded or masked protagonist, dense city skyline, cables, crowd backdrop, and intricate fabric folds). Looks unmistakably hand-drawn on illustration board rather than synthetic glossy AI airbrushing.",
+    lineworkAndShading:
+      "Heavy weighted black ink contour outlines, tight nib-pen crosshatching in shadow recesses, expressive anatomical linework, intricate clothing seams, and crisp comic cel shading",
+    colorStrategy:
+      "Vibrant underground comic inks balancing neon lime focal glow, deep violet shadows, and warm tangerine skyline washes calibrated to Artist DNA tones",
+    textureNotes:
+      "Cold-press Bristol paper tooth, authentic black India ink bleed, subtle halftone dot print grain, zero plastic 3D gloss",
+    typographyPairing: "comic_display",
+    avoidNotes: "glossy AI airbrushing, plastic 3D CGI sheen, smooth blur gradients, generic stock clip-art",
+    swatchHexes: ["#140F2D", "#84CC16", "#F97316", "#A855F7"],
+    tierAccess: "free",
+    enabled: true,
+    featured: true,
+    sortOrder: 2,
+  },
+  {
+    id: "underground-hip-hop-art",
+    name: "Underground Hip-Hop Art",
+    familyLabel: "Street Culture Line Art",
+    tagline: "Street culture, charismatic character attitude, graffiti alleys, and authentic hand-drawn illustration.",
+    visualLanguage:
+      "Hand-inked underground hip-hop album cover illustration starring a charismatic, expressive street protagonist with bold stylized proportions (knit beanie, heavy chain, detailed sneakers, expressive hands) anchored in a brick alleyway lined with hand-tagged graffiti walls, power lines, and dusk sky.",
+    lineworkAndShading:
+      "Crisp bold black pen-and-ink outlines, expressive character caricature linework, hand-inked brickwork and alley props, and clean two-tone cel shadow planes",
+    colorStrategy:
+      "Warm twilight street coral and dusk slate balancing weathered brick reds, denim blue, gold jewelry highlights, and deep alleyway ink shadows",
+    textureNotes:
+      "Matte comic-board ink linework, weathered street mural grain, crisp chalk and ink contour clarity, zero glossy CGI sheen",
+    typographyPairing: "comic_display",
+    avoidNotes: "3D Pixar-style plastic rendering, photorealistic stock lighting, generic neon cyber grids, blurred faces",
+    swatchHexes: ["#1C1917", "#EA580C", "#FACC15", "#38BDF8"],
+    tierAccess: "free",
+    enabled: true,
+    featured: true,
+    sortOrder: 3,
+  },
+  {
+    id: "indie-graphic-novel-line-art",
+    name: "Indie Graphic Novel Line Art",
+    familyLabel: "Clean Pen & Ink Realism",
+    tagline: "Clean black pen-and-ink contours, candid ensemble characters, and classic flat editorial comic color.",
+    visualLanguage:
+      "Authentic indie graphic novel and ligne-claire pen-and-ink illustration featuring candid human facial expressions, vintage street jackets and collars, crisp architectural street corners, and honest non-commercial character staging drawn strictly like classic hand-inked alternative comics.",
+    lineworkAndShading:
+      "Uniform black fine-liner and dip-pen contour lines, fine anatomical line hatching on faces and fabric folds, flat un-blurred ink color blocks, zero airbrush smoothing",
+    colorStrategy:
+      "Flat editorial comic print palette pairing crisp lime and coral garments with muted concrete slate and banded pink-to-blue dusk skies",
+    textureNotes:
+      "Vintage newsprint and cotton comic paper tooth, crisp black ink registration, authentic hand-drawn line variation",
+    typographyPairing: "editorial_bold",
+    avoidNotes: "glossy AI digital painting, airbrushed skin gradients, 3D CGI lighting, plastic anime gloss",
+    swatchHexes: ["#18181B", "#4ADE80", "#FB7185", "#F59E0B"],
+    tierAccess: "free",
+    enabled: true,
+    featured: true,
+    sortOrder: 4,
+  },
+  {
+    id: "editorial-panorama-line-art",
+    name: "Editorial Panorama Line Art",
+    familyLabel: "Dense Storytelling Ink",
+    tagline: "Intricate hand-drawn pen-and-ink worldbuilding packed with storytelling vignettes and wash color.",
+    visualLanguage:
+      "Richly detailed hand-drawn editorial comic illustration crafted with fine-nib black ink linework and transparent watercolor/marker washes, weaving layered urban landmarks, transit, expressive crowds, and narrative micro-scenes across crisp light Bristol paper.",
+    lineworkAndShading:
+      "Fine technical fountain-pen and crowquill black ink line art across every character, vehicle, and facade, paired with crisp ink hatching and delicate line weight detail",
+    colorStrategy:
+      "Bright editorial illustration board balanced with lively hand-tinted watercolor and marker washes — cobalt blue, terracotta, ochre, and vermilion accents",
+    textureNotes:
+      "Hand-tinted watercolor wash texture, fine black ink nib tooth on heavyweight illustration paper, zero synthetic 3D depth blur",
+    typographyPairing: "classic_serif",
+    avoidNotes: "glossy AI plastic highlights, dark muddy gradients, blurry backgrounds, generic 3D renders",
+    swatchHexes: ["#F8FAFC", "#1E293B", "#2563EB", "#EA580C"],
+    tierAccess: "free",
+    enabled: true,
+    featured: true,
+    sortOrder: 5,
+  },
+  {
     id: "surreal-comic-universe",
     name: "Surreal Comic Universe",
     familyLabel: "Expressive Illustration",
@@ -62,7 +146,7 @@ export const CANONICAL_ARTWORK_DIRECTIONS: IllustratedVisualDirection[] = [
     tierAccess: "free",
     enabled: true,
     featured: true,
-    sortOrder: 2,
+    sortOrder: 6,
   },
   {
     id: "illustrated-rap-character",
@@ -83,7 +167,7 @@ export const CANONICAL_ARTWORK_DIRECTIONS: IllustratedVisualDirection[] = [
     tierAccess: "free",
     enabled: true,
     featured: true,
-    sortOrder: 2,
+    sortOrder: 7,
   },
   {
     id: "graphic-novel-cinematic",
@@ -103,7 +187,7 @@ export const CANONICAL_ARTWORK_DIRECTIONS: IllustratedVisualDirection[] = [
     tierAccess: "free",
     enabled: true,
     featured: false,
-    sortOrder: 3,
+    sortOrder: 8,
   },
   {
     id: "psychedelic-fantasy",
@@ -123,7 +207,7 @@ export const CANONICAL_ARTWORK_DIRECTIONS: IllustratedVisualDirection[] = [
     tierAccess: "pro",
     enabled: true,
     featured: true,
-    sortOrder: 4,
+    sortOrder: 9,
   },
   {
     id: "neo-graffiti-illustration",
@@ -143,7 +227,7 @@ export const CANONICAL_ARTWORK_DIRECTIONS: IllustratedVisualDirection[] = [
     tierAccess: "free",
     enabled: true,
     featured: false,
-    sortOrder: 5,
+    sortOrder: 10,
   },
   {
     id: "cartoon-pop-surrealism",
@@ -163,7 +247,7 @@ export const CANONICAL_ARTWORK_DIRECTIONS: IllustratedVisualDirection[] = [
     tierAccess: "free",
     enabled: true,
     featured: false,
-    sortOrder: 6,
+    sortOrder: 11,
   },
   {
     id: "dark-illustrated-mythology",
@@ -183,7 +267,7 @@ export const CANONICAL_ARTWORK_DIRECTIONS: IllustratedVisualDirection[] = [
     tierAccess: "pro",
     enabled: true,
     featured: false,
-    sortOrder: 7,
+    sortOrder: 12,
   },
   {
     id: "experimental-afrofuturist",
@@ -203,7 +287,7 @@ export const CANONICAL_ARTWORK_DIRECTIONS: IllustratedVisualDirection[] = [
     tierAccess: "free",
     enabled: true,
     featured: true,
-    sortOrder: 8,
+    sortOrder: 13,
   },
   {
     id: "hand-inked-underground",
@@ -223,7 +307,7 @@ export const CANONICAL_ARTWORK_DIRECTIONS: IllustratedVisualDirection[] = [
     tierAccess: "free",
     enabled: true,
     featured: false,
-    sortOrder: 9,
+    sortOrder: 14,
   },
   {
     id: "dreamlike-illustrated-worlds",
@@ -243,7 +327,7 @@ export const CANONICAL_ARTWORK_DIRECTIONS: IllustratedVisualDirection[] = [
     tierAccess: "pro",
     enabled: true,
     featured: false,
-    sortOrder: 10,
+    sortOrder: 15,
   },
 ];
 
@@ -308,6 +392,168 @@ export interface StructuredPromptCompilation {
   providerPrompt: string;
 }
 
+export const RELEASE_COVER_DIRECTIONS: IllustratedVisualDirection[] = [
+  {
+    id: "editorial-portrait-cover",
+    name: "Editorial Portrait & Lighting",
+    familyLabel: "Release Photography & Key Art",
+    tagline: "Sculpted artist portraiture with dramatic studio key-light and clean streaming readability.",
+    visualLanguage:
+      "Iconic contemporary music album cover anchored in high-fashion editorial portraiture or silhouetted stage presence, balanced negative space, and atmospheric depth calibrated for Spotify, Apple Music, and vinyl pressings.",
+    lineworkAndShading:
+      "Cinematic three-point key and rim lighting, deep shadow falloff, crisp micro-contrast, and subtle optical lens bokeh",
+    colorStrategy:
+      "Controlled moody base harmonized with Artist DNA accent warmth or nocturnal cobalt highlights",
+    textureNotes: "Medium-format 120 film grain, tactile matte sleeve finish, zero cheesy stock lens flares",
+    typographyPairing: "editorial_bold",
+    avoidNotes: "cartoon exaggeration, cluttered collages, synthetic plastic skin smoothing",
+    swatchHexes: ["#0B0D12", "#E11D48", "#F59E0B", "#E2E8F0"],
+    tierAccess: "free",
+    enabled: true,
+    featured: true,
+    sortOrder: 1,
+  },
+  {
+    id: "minimalist-sleeve-typo",
+    name: "Minimalist Sleeve & Typography",
+    familyLabel: "Architectural Sleeve Design",
+    tagline: "Restrained Swiss grid geometry, bold symbol focal point, and gallery-grade negative space.",
+    visualLanguage:
+      "Modern minimalist record sleeve composition built around one unmistakable central emblem, brutalist architectural geometry, and generous breathing room engineered to look iconic at both 12-inch vinyl and 100px mobile thumbnail scale.",
+    lineworkAndShading:
+      "Precision hairline geometry, subtle paper emboss shadows, razor-clean shapes, and disciplined contrast",
+    colorStrategy:
+      "Monolithic bone cream, charcoal, or deep obsidian ground punctuated by one bold signature color field",
+    textureNotes: "Heavyweight uncoated cotton cardstock tooth, subtle letterpress ink impression",
+    typographyPairing: "editorial_bold",
+    avoidNotes: "busy backgrounds, crowded characters, heavy drop-shadow clutter",
+    swatchHexes: ["#F1EEE7", "#141416", "#FF1E1E", "#A1A1AA"],
+    tierAccess: "free",
+    enabled: true,
+    featured: true,
+    sortOrder: 2,
+  },
+  {
+    id: "analog-35mm-film",
+    name: "Analog 35mm Film Still",
+    familyLabel: "Cinematic Narrative Still",
+    tagline: "Late-night 35mm street realism, warm tungsten halation, and candid emotional storytelling.",
+    visualLanguage:
+      "Candid late-night 35mm cinema still capturing real atmospheric storytelling — wet asphalt reflections, neon bodega glow, moody passenger window framing, or intimate studio solitude.",
+    lineworkAndShading:
+      "Soft anamorphic highlight halation, rich crushed shadows, natural environmental haze, and candid framing",
+    colorStrategy:
+      "Warm sodium vapor amber against teal-slate midnight shadows and muted crimson tail-light accents",
+    textureNotes: "Authentic Cinestill/Kodak 35mm film grain, subtle gate weave, organic light leaks",
+    typographyPairing: "classic_serif",
+    avoidNotes: "CGI plasticity, cartoon outlines, overly sterile studio lighting",
+    swatchHexes: ["#0F172A", "#D97706", "#0D9488", "#F8FAFC"],
+    tierAccess: "free",
+    enabled: true,
+    featured: true,
+    sortOrder: 3,
+  },
+  {
+    id: "sculptural-object-still-life",
+    name: "Sculptural Symbol & Still Life",
+    familyLabel: "Symbolic Object Cover",
+    tagline: "One iconic metaphorical object lit like museum sculpture on a rich textural surface.",
+    visualLanguage:
+      "Conceptual still-life release cover placing a memorable narrative symbol — chrome tape deck, cracked ceramic crown, wilted rose in glass, suspended microphone, or heirloom artifact — at center stage.",
+    lineworkAndShading:
+      "Directional gallery spotlight, rich specular stone/metal reflections, grounded cast shadow",
+    colorStrategy:
+      "Muted mineral tones lifted by metallic gold, bronze, or deep crimson focal contrast",
+    textureNotes: "Brushed steel, travertine marble, natural fabric drape, crisp fine-art print grain",
+    typographyPairing: "classic_serif",
+    avoidNotes: "cartoon mascots, floating text clutter, chaotic wallpaper patterns",
+    swatchHexes: ["#18181B", "#B45309", "#DC2626", "#D6D3D1"],
+    tierAccess: "free",
+    enabled: true,
+    featured: true,
+    sortOrder: 4,
+  },
+  {
+    id: "monochrome-noir-cover",
+    name: "Noir Monochrome & Grain",
+    familyLabel: "Silver Halide Classic",
+    tagline: "Timeless black-and-white contrast, architectural shadow cuts, and poetic lyricist focus.",
+    visualLanguage:
+      "High-drama silver-gelatin monochrome cover composition inspired by classic jazz sleeves and austere contemporary rap albums, trading color noise for pure tonal tension.",
+    lineworkAndShading:
+      "Stark chiaroscuro contrast, deep velvet blacks, luminous silver highlights, sharp architectural framing",
+    colorStrategy:
+      "Pure obsidian black, archival bone paper white, and charcoal midtones (optional single red seal accent)",
+    textureNotes: "Push-processed monochrome film grain, darkroom silver sheen",
+    typographyPairing: "classic_serif",
+    avoidNotes: "pastel gradients, noisy neon glow, flat muddy grays",
+    swatchHexes: ["#09090B", "#27272A", "#E4E4E7", "#DC2626"],
+    tierAccess: "free",
+    enabled: true,
+    featured: false,
+    sortOrder: 5,
+  },
+  {
+    id: "chrome-modern-pop",
+    name: "Chrome & Modern R&B / Pop",
+    familyLabel: "Liquid Light & Refraction",
+    tagline: "Sculptural light refraction, frosted glass planes, and sleek contemporary DSP impact.",
+    visualLanguage:
+      "Forward-facing contemporary R&B, Afropop, and electronic cover aesthetic balancing translucent glass planes, iridescent dawn reflections, and sensual minimalism.",
+    lineworkAndShading:
+      "Prismatic caustic reflections, silky atmospheric gradients, clean modern depth of field",
+    colorStrategy:
+      "Deep twilight indigo, warm rose-gold horizon, and cool chrome silver reflections",
+    textureNotes: "Frosted acrylic, water ripple refraction, pristine ultra-clean digital master polish",
+    typographyPairing: "editorial_bold",
+    avoidNotes: "rough grunge grime, comic-book borders, distressed paper tears",
+    swatchHexes: ["#1E1B4B", "#FB7185", "#38BDF8", "#F8FAFC"],
+    tierAccess: "pro",
+    enabled: true,
+    featured: false,
+    sortOrder: 6,
+  },
+  {
+    id: "tactile-mixtape-collage",
+    name: "Tactile Mixed-Media Collage",
+    familyLabel: "Zine & Print Craft",
+    tagline: "Cut photographic fragments, archival tape strips, stamp marks, and mixtape energy.",
+    visualLanguage:
+      "Hands-on physical cut-and-paste release cover layering candid photography cutouts, distressed Xerox textures, handwritten annotation space, and street mixtape authenticity.",
+    lineworkAndShading:
+      "Hard torn-paper edges, subtle paper drop shadows, Risograph halftone ink overprints",
+    colorStrategy:
+      "Warm newsprint paper contrasted with bold black ink, caution amber, or vermilion spot ink",
+    textureNotes: "Deckled paper edges, masking tape grain, subtle staple and fold imperfections",
+    typographyPairing: "mono_street",
+    avoidNotes: "sterile corporate gradients, glossy 3D renders",
+    swatchHexes: ["#1C1917", "#F97316", "#F5F0E6", "#06B6D4"],
+    tierAccess: "free",
+    enabled: true,
+    featured: false,
+    sortOrder: 7,
+  },
+  {
+    id: "inherit-artist-visual-identity",
+    name: "Match Artist Visual Identity",
+    familyLabel: "Artist DNA Signature",
+    tagline: "Directly carries your approved Artist Visual Identity universe, palette, and art style.",
+    visualLanguage:
+      "Seamless continuation of the artist's approved KeedoHub Visual Identity — translating their signature color system, iconography, and illustrated or editorial world directly into cohesive release cover art.",
+    lineworkAndShading:
+      "Guided directly by the artist's approved Visual Identity spec and signature visual medium",
+    colorStrategy: "Calibrated 1:1 to the artist's approved Artist DNA palette and theme mood",
+    textureNotes: "Matched to the artist's approved surface, print, or illustrated craft rules",
+    typographyPairing: "editorial_bold",
+    avoidNotes: "off-brand palettes or visual clichés forbidden in Artist DNA",
+    swatchHexes: ["#111116", "#FF1E1E", "#F59E0B", "#F1EEE7"],
+    tierAccess: "free",
+    enabled: true,
+    featured: true,
+    sortOrder: 8,
+  },
+];
+
 export function resolveArtworkDirections(
   adminOverrides?: Partial<IllustratedVisualDirection>[] | null
 ): IllustratedVisualDirection[] {
@@ -352,6 +598,46 @@ export function resolveArtworkDirections(
     }
   }
   return Array.from(map.values()).sort((a, b) => a.sortOrder - b.sortOrder);
+}
+
+export function resolveReleaseCoverDirections(
+  adminOverrides?: Partial<IllustratedVisualDirection>[] | null
+): IllustratedVisualDirection[] {
+  const map = new Map<string, IllustratedVisualDirection>();
+  for (const dir of RELEASE_COVER_DIRECTIONS) {
+    map.set(dir.id, { ...dir, swatchHexes: [...dir.swatchHexes] });
+  }
+  if (Array.isArray(adminOverrides)) {
+    for (const ov of adminOverrides) {
+      if (!ov || !ov.id) continue;
+      const existing = map.get(ov.id);
+      if (existing) {
+        map.set(ov.id, {
+          ...existing,
+          ...ov,
+          swatchHexes:
+            Array.isArray(ov.swatchHexes) && ov.swatchHexes.length > 0
+              ? ov.swatchHexes
+              : existing.swatchHexes,
+        });
+      }
+    }
+  }
+  return Array.from(map.values()).sort((a, b) => a.sortOrder - b.sortOrder);
+}
+
+export function resolveAnyDirectionById(
+  directionId?: string | null,
+  adminOverrides?: Partial<IllustratedVisualDirection>[] | null
+): IllustratedVisualDirection {
+  const releaseDirs = resolveReleaseCoverDirections(adminOverrides);
+  const identityDirs = resolveArtworkDirections(adminOverrides);
+  const combined = [...releaseDirs, ...identityDirs];
+  if (directionId) {
+    const found = combined.find((d) => d.id === directionId);
+    if (found) return found;
+  }
+  return releaseDirs[0] || identityDirs[0];
 }
 
 export function compileIllustratedArtworkSpec(params: {
@@ -480,6 +766,11 @@ export function compileIllustratedArtworkSpec(params: {
         : "Create a fresh refined illustrated variation sharpening visual clarity and impact.";
   }
 
+  const isLineArtDirection =
+    /line[- ]?art|hand[- ]?inked|graphic[- ]?novel|underground-hip-hop|panorama/i.test(
+      `${direction.id} ${direction.familyLabel} ${direction.lineworkAndShading}`
+    );
+
   const promptSections = [
     `Original illustrated ${
       artworkPurpose === "cover_artwork" ? "music cover artwork" : artworkPurpose === "artist_visual" ? "artist key visual" : "promotional campaign artwork"
@@ -488,6 +779,9 @@ export function compileIllustratedArtworkSpec(params: {
     `RELEASE NARRATIVE: ${releaseContextSummary}.`,
     `CREATIVE BRIEF: ${briefSummary}.`,
     `ART DIRECTION SPEC: ${styleSummary}.`,
+    isLineArtDirection
+      ? "AUTHENTIC HAND-DRAWN INK CRAFT: Render unmistakable human-drawn black pen/brush ink line art with crisp varied line weights, detailed garment and environmental drawing, hand-inked crosshatching, and flat or cel comic washes on tactile paper — strictly avoid glossy synthetic AI airbrushing or plastic 3D CGI rendering."
+      : "",
     `COMPOSITION & FRAMING: ${compositionSummary}.`,
     hasReferenceImages
       ? "REFERENCE GUIDANCE: Use the attached visual reference image(s) strictly as inspiration for artistic palette, lighting mood, character styling, and atmosphere while producing an original illustration."

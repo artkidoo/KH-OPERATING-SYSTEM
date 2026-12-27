@@ -325,6 +325,7 @@ export function ArtistProfileView({
       livePromise: "",
       brandVoice: "",
       sonicAesthetic: "",
+      visualDirectionId: "",
     },
     citizen: {
       missionStatement: "",
@@ -454,6 +455,7 @@ export function ArtistProfileView({
             dna.visualPersonality ||
             dna.soundDescription ||
             "",
+          visualDirectionId: pbs.artist?.visualDirectionId || "",
         },
         citizen: {
           missionStatement: pbs.citizen?.missionStatement || "",
@@ -2016,6 +2018,7 @@ export function ArtistProfileView({
             publicSlug={resolvedSlug}
             publicEnabled={publicEnabled}
             preferredColours={preferredColours}
+            onChangePreferredColours={setPreferredColours}
             typographyHeading={typographyHeading}
             typographyBody={typographyBody}
             typographyNotes={typographyNotes}

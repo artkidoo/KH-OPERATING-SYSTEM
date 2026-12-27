@@ -14,7 +14,6 @@ import {
   Lock,
   Printer,
   RefreshCw,
-  Search,
   Send,
   Share2,
   ShieldCheck,
@@ -113,8 +112,6 @@ export function DocumentsHub({
 
   const [destination, setDestination] = useState<PrimaryDestination>("artist_identity");
   const [selectedReleaseId, setSelectedReleaseId] = useState<string>("");
-  const [searchQuery, setSearchQuery] = useState("");
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
 
   // Legal/approval request modal
   const [inspectTemplate, setInspectTemplate] =
@@ -317,25 +314,7 @@ export function DocumentsHub({
     [destinationTemplates, findDocForTemplate]
   );
 
-  const visibleTemplates = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return destinationTemplates.filter((tpl) => {
-      if (
-        q &&
-        !tpl.name.toLowerCase().includes(q) &&
-        !tpl.description.toLowerCase().includes(q) &&
-        !(tpl.documentType || "").toLowerCase().includes(q)
-      ) {
-        return false;
-      }
-      if (statusFilter === "all") return true;
-      const st = getTemplateStatus(tpl).key;
-      if (statusFilter === "ready") return st === "ready";
-      if (statusFilter === "update_available") return st === "update_available";
-      if (statusFilter === "needs_details") return st === "needs_details";
-      return true;
-    });
-  }, [destinationTemplates, searchQuery, statusFilter, getTemplateStatus]);
+  const visibleTemplates = destinationTemplates;
 
   const activeRequests = useMemo(
     () =>
@@ -764,7 +743,6 @@ export function DocumentsHub({
               aria-pressed={active}
               onClick={() => {
                 setDestination(dest.id);
-                setStatusFilter("all");
               }}
               className={`min-w-0 rounded-xl border p-3.5 sm:p-5 text-left transition-colors cursor-pointer flex flex-col justify-between gap-2.5 sm:gap-3 ${
                 active
@@ -802,12 +780,10 @@ export function DocumentsHub({
         })}
       </section>
 
-      {/* Flagship Artist EPK Feature Strip (only on Artist Identity without active search) */}
+      {/* Flagship Artist EPK Feature Strip */}
       {!loading &&
         destination === "artist_identity" &&
-        flagshipEpkTemplate &&
-        !searchQuery.trim() &&
-        statusFilter === "all" && (
+        flagshipEpkTemplate && (
           <section className="rounded-xl border border-white/15 bg-[#080808] overflow-hidden">
             <div className="h-[3px] w-full bg-[#FF1E1E]" />
             <div className="grid grid-cols-1 md:grid-cols-[1.15fr_0.85fr] gap-6 p-4 sm:p-7 items-center">
@@ -959,47 +935,6 @@ export function DocumentsHub({
           )}
         </section>
       )}
-
-      {/* Search & Status Filters */}
-      <section className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="relative flex-1 max-w-md">
-          <Search className="w-3.5 h-3.5 text-[var(--bento-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            type="search"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder={`Search ${destination === "artist_identity" ? "Artist Identity" : "Release"} documents...`}
-            className="w-full rounded-lg bg-[#0B0B0B] border border-[var(--bento-border)] pl-9 pr-3 py-2 text-xs text-[var(--bento-text)] placeholder:text-[var(--bento-muted)] focus:outline-none focus:border-[#FF1E1E]"
-          />
-        </div>
-
-        <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.12em]">
-          {(
-            [
-              { id: "all", label: "All" },
-              { id: "ready", label: "Ready" },
-              { id: "update_available", label: "Updates" },
-              { id: "needs_details", label: "Needs Details" },
-            ] as const
-          ).map((f) => {
-            const active = statusFilter === f.id;
-            return (
-              <button
-                key={f.id}
-                type="button"
-                onClick={() => setStatusFilter(f.id)}
-                className={`px-3 py-1.5 rounded-lg border cursor-pointer transition-colors whitespace-nowrap ${
-                  active
-                    ? "border-[#FF1E1E] text-[#F5F2EB] bg-[#FF1E1E]/15 font-bold"
-                    : "border-[var(--bento-border)] text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
-                }`}
-              >
-                {f.label}
-              </button>
-            );
-          })}
-        </div>
-      </section>
 
       {/* Active Review Requests Banner (for Legal/Contracts workflow) */}
       {activeRequests.length > 0 && (

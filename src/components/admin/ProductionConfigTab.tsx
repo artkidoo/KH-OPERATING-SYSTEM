@@ -159,25 +159,39 @@ export function ProductionConfigTab({
               <tr>
                 <th className="text-left px-3 py-2">Plan</th>
                 <th className="text-left px-3 py-2">Label</th>
-                <th className="text-right px-3 py-2">Storage (MB)</th>
-                <th className="text-right px-3 py-2">Generations</th>
-                <th className="text-right px-3 py-2">Exports</th>
-                <th className="text-right px-3 py-2">Requests</th>
+                <th className="text-center px-3 py-2">Release Kits</th>
+                <th className="text-right px-3 py-2">Briefs/mo</th>
                 <th className="text-right px-3 py-2">Revisions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[var(--bento-border)] tabular-nums">
-              {planConfigs.map((p, idx) => (
-                <tr key={p.plan} className="hover:bg-[var(--bento-elevated)]/25">
-                  <td className="px-3 py-2 font-mono font-bold text-[var(--bento-text)]">{p.plan}</td>
-                  <td className="px-3 py-2"><input disabled={!canEdit} value={p.label || ""} onChange={(e) => updatePlan(idx, "label", e.target.value)} className="w-full bg-transparent border-b border-transparent hover:border-[var(--bento-border)] focus:border-[var(--accent-color)] outline-none text-[var(--bento-text)] py-0.5" /></td>
-                  <td className="px-3 py-2"><input disabled={!canEdit} type="number" value={p.storageMB || 0} onChange={(e) => updatePlan(idx, "storageMB", Number(e.target.value))} className="w-24 bg-transparent border-b border-transparent hover:border-[var(--bento-border)] focus:border-[var(--accent-color)] outline-none text-[var(--bento-text)] font-mono text-right py-0.5" /></td>
-                  <td className="px-3 py-2"><input disabled={!canEdit} type="number" value={p.generations || 0} onChange={(e) => updatePlan(idx, "generations", Number(e.target.value))} className="w-20 bg-transparent border-b border-transparent hover:border-[var(--bento-border)] focus:border-[var(--accent-color)] outline-none text-[var(--bento-text)] font-mono text-right py-0.5" /></td>
-                  <td className="px-3 py-2"><input disabled={!canEdit} type="number" value={p.exports || 0} onChange={(e) => updatePlan(idx, "exports", Number(e.target.value))} className="w-20 bg-transparent border-b border-transparent hover:border-[var(--bento-border)] focus:border-[var(--accent-color)] outline-none text-[var(--bento-text)] font-mono text-right py-0.5" /></td>
-                  <td className="px-3 py-2"><input disabled={!canEdit} type="number" value={p.productionRequests || 0} onChange={(e) => updatePlan(idx, "productionRequests", Number(e.target.value))} className="w-20 bg-transparent border-b border-transparent hover:border-[var(--bento-border)] focus:border-[var(--accent-color)] outline-none text-[var(--bento-text)] font-mono text-right py-0.5" /></td>
-                  <td className="px-3 py-2"><input disabled={!canEdit} type="number" value={p.revisions || 0} onChange={(e) => updatePlan(idx, "revisions", Number(e.target.value))} className="w-16 bg-transparent border-b border-transparent hover:border-[var(--bento-border)] focus:border-[var(--accent-color)] outline-none text-[var(--bento-text)] font-mono text-right py-0.5" /></td>
-                </tr>
-              ))}
+              {planConfigs.map((p, idx) => {
+                const discountLabel =
+                  p.plan === "artist_premier"
+                    ? "50% off"
+                    : p.plan === "artist_pro"
+                    ? "25% off"
+                    : "Standard";
+                return (
+                  <tr key={p.plan} className="hover:bg-[var(--bento-elevated)]/25">
+                    <td className="px-3 py-2 font-mono font-bold text-[var(--bento-text)]">{p.plan}</td>
+                    <td className="px-3 py-2"><input disabled={!canEdit} value={p.label || ""} onChange={(e) => updatePlan(idx, "label", e.target.value)} className="w-full bg-transparent border-b border-transparent hover:border-[var(--bento-border)] focus:border-[var(--accent-color)] outline-none text-[var(--bento-text)] py-0.5" /></td>
+                    <td className="px-3 py-2 text-center">
+                      <span
+                        className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold ${
+                          discountLabel !== "Standard"
+                            ? "bg-emerald-500/15 text-emerald-400"
+                            : "bg-[var(--bento-elevated)] text-[var(--bento-muted)]"
+                        }`}
+                      >
+                        {discountLabel}
+                      </span>
+                    </td>
+                    <td className="px-3 py-2"><input disabled={!canEdit} type="number" value={p.productionRequests || 0} onChange={(e) => updatePlan(idx, "productionRequests", Number(e.target.value))} className="w-20 bg-transparent border-b border-transparent hover:border-[var(--bento-border)] focus:border-[var(--accent-color)] outline-none text-[var(--bento-text)] font-mono text-right py-0.5" /></td>
+                    <td className="px-3 py-2"><input disabled={!canEdit} type="number" value={p.revisions || 0} onChange={(e) => updatePlan(idx, "revisions", Number(e.target.value))} className="w-16 bg-transparent border-b border-transparent hover:border-[var(--bento-border)] focus:border-[var(--accent-color)] outline-none text-[var(--bento-text)] font-mono text-right py-0.5" /></td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>

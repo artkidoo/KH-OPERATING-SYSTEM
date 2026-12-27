@@ -24,7 +24,9 @@ import {
 import {
   compileIllustratedArtworkSpec,
   getActiveArtworkProvider,
+  resolveAnyDirectionById,
   resolveArtworkDirections,
+  resolveReleaseCoverDirections,
 } from "./illustratedArtworkEngine";
 import { isEligibleDroppedMusicCoverAsset } from "../domain/artistReleaseOS";
 import { isSafeAssetUrl } from "../security/guards";
@@ -307,7 +309,8 @@ export function registerCreativeIntelligenceRoutes(
       const artworkProvider = getActiveArtworkProvider().getCapabilities();
       const storage = getPrivateArtworkStorageSummary();
       const cfg = db.getPlatformSettings()?.artistArtworkConfig;
-      const directions = resolveArtworkDirections((cfg as any)?.directionOverrides || null);
+      const directions = resolveReleaseCoverDirections((cfg as any)?.directionOverrides || null);
+      const visualIdentityDirections = resolveArtworkDirections((cfg as any)?.directionOverrides || null);
 
       const recentRuns = db
         .getBrainExecutionRuns(workspaceId)
@@ -383,13 +386,28 @@ export function registerCreativeIntelligenceRoutes(
           adminOnlyGeneration: true,
         },
         storage,
-        directions: directions.slice(0, 8).map((d) => ({
-          id: d.id,
-          label: d.name,
-          shortLabel: d.familyLabel,
-          description: d.tagline,
-          paletteHint: d.swatchHexes,
-        })),
+        directions: directions
+          .filter((d) => d.enabled)
+          .map((d) => ({
+            id: d.id,
+            label: d.name,
+            shortLabel: d.familyLabel,
+            description: d.tagline,
+            paletteHint: d.swatchHexes,
+            lineworkNote: d.lineworkAndShading,
+            typographyPairing: d.typographyPairing,
+          })),
+        visualIdentityDirections: visualIdentityDirections
+          .filter((d) => d.enabled)
+          .map((d) => ({
+            id: d.id,
+            label: d.name,
+            shortLabel: d.familyLabel,
+            description: d.tagline,
+            paletteHint: d.swatchHexes,
+            lineworkNote: d.lineworkAndShading,
+            typographyPairing: d.typographyPairing,
+          })),
         releases,
         availableCoverAssets,
         recentJobs: recentRuns,
@@ -932,7 +950,8 @@ export function registerCreativeIntelligenceRoutes(
       const artworkProvider = getActiveArtworkProvider().getCapabilities();
       const storage = getPrivateArtworkStorageSummary();
       const cfg = db.getPlatformSettings()?.artistArtworkConfig;
-      const directions = resolveArtworkDirections((cfg as any)?.directionOverrides || null);
+      const directions = resolveReleaseCoverDirections((cfg as any)?.directionOverrides || null);
+      const visualIdentityDirections = resolveArtworkDirections((cfg as any)?.directionOverrides || null);
 
       const runs = db
         .getBrainExecutionRuns(workspaceId)
@@ -980,13 +999,28 @@ export function registerCreativeIntelligenceRoutes(
           activeImageModel: artworkProvider.model,
         },
         storage,
-        directions: directions.slice(0, 12).map((d) => ({
-          id: d.id,
-          label: d.name,
-          shortLabel: d.familyLabel,
-          description: d.tagline,
-          paletteHint: d.swatchHexes,
-        })),
+        directions: directions
+          .filter((d) => d.enabled)
+          .map((d) => ({
+            id: d.id,
+            label: d.name,
+            shortLabel: d.familyLabel,
+            description: d.tagline,
+            paletteHint: d.swatchHexes,
+            lineworkNote: d.lineworkAndShading,
+            typographyPairing: d.typographyPairing,
+          })),
+        visualIdentityDirections: visualIdentityDirections
+          .filter((d) => d.enabled)
+          .map((d) => ({
+            id: d.id,
+            label: d.name,
+            shortLabel: d.familyLabel,
+            description: d.tagline,
+            paletteHint: d.swatchHexes,
+            lineworkNote: d.lineworkAndShading,
+            typographyPairing: d.typographyPairing,
+          })),
         releases,
         jobs: runs,
       });
@@ -1123,12 +1157,27 @@ export function registerCreativeIntelligenceRoutes(
         "Never invent awards, chart rankings, stream counts, or label affiliations.",
       ].join(" ");
 
+      const artCfg = db.getPlatformSettings()?.artistArtworkConfig;
+      const selectedDirection = directionCheck.value
+        ? resolveAnyDirectionById(directionCheck.value, (artCfg as any)?.directionOverrides || null)
+        : null;
+
       const inputPayload = `<artist_context>\n${JSON.stringify({
         artistName,
         genre,
         releaseTitle: titleCheck.value,
         releaseType: linkedRelease?.releaseType || "single",
         preferredDirectionId: directionCheck.value || "editorial_portrait",
+        selectedDirectionSpec: selectedDirection
+          ? {
+              name: selectedDirection.name,
+              familyLabel: selectedDirection.familyLabel,
+              visualLanguage: selectedDirection.visualLanguage,
+              lineworkAndShading: selectedDirection.lineworkAndShading,
+              colorStrategy: selectedDirection.colorStrategy,
+              avoidNotes: selectedDirection.avoidNotes,
+            }
+          : null,
         moodOrTheme: moodCheck.value || "Bold, intimate, era-defining visual identity",
         visualIdentity:
           visualIdentity ||
@@ -1378,9 +1427,10 @@ export function registerCreativeIntelligenceRoutes(
         String((linkedRelease as any)?.genre || artistDna?.primaryGenre || "").trim() || "Contemporary";
 
       const artCfg = db.getPlatformSettings()?.artistArtworkConfig;
-      const directions = resolveArtworkDirections((artCfg as any)?.directionOverrides || null);
-      const chosenDirection =
-        directions.find((d) => d.id === directionCheck.value) || directions[0];
+      const chosenDirection = resolveAnyDirectionById(
+        directionCheck.value,
+        (artCfg as any)?.directionOverrides || null
+      );
       const compiledPrompt = chosenDirection
         ? compileIllustratedArtworkSpec({
             direction: chosenDirection,

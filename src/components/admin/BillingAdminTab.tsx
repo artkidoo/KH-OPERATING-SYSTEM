@@ -800,11 +800,10 @@ export const BillingAdminTab: React.FC<BillingAdminTabProps> = ({
           <div className="px-4 py-3 border-b border-theme-main flex items-center justify-between">
             <div>
               <h3 className="text-sm font-bold text-theme-main">
-                Membership Plan Pricing &amp; Quota Catalog
+                Membership Plan Pricing &amp; Entitlements
               </h3>
               <p className="text-[11px] text-theme-muted">
-                All prices and quotas saved here govern live checkout calculations and server
-                enforcement.
+                Prices and Creative Dept limits saved here govern live checkout. Member discounts on Release Campaign Kits apply automatically (Pro 25% off · Premier 50% off).
               </p>
             </div>
             {canMutate && (
@@ -824,64 +823,95 @@ export const BillingAdminTab: React.FC<BillingAdminTabProps> = ({
               <thead>
                 <tr className="border-b border-theme-main bg-theme-elevated/40 text-theme-muted font-semibold">
                   <th className="py-2.5 px-3">Plan</th>
-                  <th className="py-2.5 px-3">Availability</th>
+                  <th className="py-2.5 px-3">Status</th>
                   <th className="py-2.5 px-3 text-right">USD/mo</th>
                   <th className="py-2.5 px-3 text-right">USD/yr</th>
                   <th className="py-2.5 px-3 text-right">NGN/mo</th>
                   <th className="py-2.5 px-3 text-right">NGN/yr</th>
-                  <th className="py-2.5 px-3 text-right">Storage MB</th>
-                  <th className="py-2.5 px-3 text-right">Generations</th>
-                  <th className="py-2.5 px-3 text-right">Exports</th>
-                  <th className="py-2.5 px-3 text-right">Briefs</th>
+                  <th className="py-2.5 px-3 text-center">Release Kits</th>
+                  <th className="py-2.5 px-3 text-right">Briefs/mo</th>
                   <th className="py-2.5 px-3 text-right">Revisions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-theme-main/50 tabular-nums">
-                {catalogDraft.map((item) => (
-                  <tr key={item.plan}>
-                    <td className="py-2.5 px-3">
-                      <div className="font-mono font-bold text-theme-main">{item.plan}</div>
-                      <div className="text-[10px] text-theme-muted">{item.label}</div>
-                    </td>
-                    <td className="py-2.5 px-3">
-                      <span
-                        className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold ${
-                          item.availability === "active"
-                            ? "bg-emerald-500/15 text-emerald-400"
-                            : "bg-theme-elevated text-theme-muted"
-                        }`}
-                      >
-                        {item.availability}
-                      </span>
-                    </td>
-                    {(
-                      [
-                        ["monthlyUSD", item.pricing.monthlyUSD],
-                        ["annualUSD", item.pricing.annualUSD],
-                        ["monthlyNGN", item.pricing.monthlyNGN],
-                        ["annualNGN", item.pricing.annualNGN],
-                        ["storageMB", item.storageMB],
-                        ["generations", item.generations ?? 0],
-                        ["exports", item.exports ?? 0],
-                        ["productionRequests", item.productionRequests],
-                        ["revisions", item.revisions],
-                      ] as const
-                    ).map(([field, value]) => (
-                      <td key={field} className="py-2.5 px-3 text-right">
-                        <input
-                          type="number"
-                          min={0}
-                          disabled={!canMutate || item.availability !== "active"}
-                          value={value}
-                          onChange={(e) =>
-                            updateCatalogField(item.plan, field, Number(e.target.value))
-                          }
-                          className="w-20 text-right bg-theme-elevated/50 border border-theme-main rounded-lg px-2 py-1 text-xs font-mono tabular-nums text-theme-main disabled:opacity-50"
-                        />
+                {catalogDraft.map((item) => {
+                  const discountLabel =
+                    item.plan === "artist_premier" || item.tier === "premier"
+                      ? "50% off"
+                      : item.plan === "artist_pro" || item.tier === "pro"
+                      ? "25% off"
+                      : "Standard";
+                  return (
+                    <tr key={item.plan}>
+                      <td className="py-2.5 px-3">
+                        <div className="font-mono font-bold text-theme-main">{item.plan}</div>
+                        <div className="text-[10px] text-theme-muted">{item.label}</div>
                       </td>
-                    ))}
-                  </tr>
-                ))}
+                      <td className="py-2.5 px-3">
+                        <span
+                          className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold ${
+                            item.availability === "active"
+                              ? "bg-emerald-500/15 text-emerald-400"
+                              : "bg-theme-elevated text-theme-muted"
+                          }`}
+                        >
+                          {item.availability}
+                        </span>
+                      </td>
+                      {(
+                        [
+                          ["monthlyUSD", item.pricing.monthlyUSD],
+                          ["annualUSD", item.pricing.annualUSD],
+                          ["monthlyNGN", item.pricing.monthlyNGN],
+                          ["annualNGN", item.pricing.annualNGN],
+                        ] as const
+                      ).map(([field, value]) => (
+                        <td key={field} className="py-2.5 px-3 text-right">
+                          <input
+                            type="number"
+                            min={0}
+                            disabled={!canMutate || item.availability !== "active"}
+                            value={value}
+                            onChange={(e) =>
+                              updateCatalogField(item.plan, field, Number(e.target.value))
+                            }
+                            className="w-20 text-right bg-theme-elevated/50 border border-theme-main rounded-lg px-2 py-1 text-xs font-mono tabular-nums text-theme-main disabled:opacity-50"
+                          />
+                        </td>
+                      ))}
+                      <td className="py-2.5 px-3 text-center">
+                        <span
+                          className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold ${
+                            discountLabel !== "Standard"
+                              ? "bg-emerald-500/15 text-emerald-400"
+                              : "bg-theme-elevated text-theme-muted"
+                          }`}
+                        >
+                          {discountLabel}
+                        </span>
+                      </td>
+                      {(
+                        [
+                          ["productionRequests", item.productionRequests],
+                          ["revisions", item.revisions],
+                        ] as const
+                      ).map(([field, value]) => (
+                        <td key={field} className="py-2.5 px-3 text-right">
+                          <input
+                            type="number"
+                            min={0}
+                            disabled={!canMutate || item.availability !== "active"}
+                            value={value}
+                            onChange={(e) =>
+                              updateCatalogField(item.plan, field, Number(e.target.value))
+                            }
+                            className="w-20 text-right bg-theme-elevated/50 border border-theme-main rounded-lg px-2 py-1 text-xs font-mono tabular-nums text-theme-main disabled:opacity-50"
+                          />
+                        </td>
+                      ))}
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

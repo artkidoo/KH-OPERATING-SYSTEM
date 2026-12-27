@@ -573,8 +573,8 @@ export const HomepageExperimentalCulture: React.FC<HomepageVariantProps> = ({
                       </div>
                       <p className="text-xs text-[var(--bento-muted)] leading-relaxed">{plan.blurb}</p>
                       <div className="pt-2 font-mono text-[11px] text-[var(--bento-text)] tabular-nums">
-                        {formatStorageQuotaLabel(plan.storageMB)} Vault · {plan.productionRequests} Briefs ·{" "}
-                        {plan.revisions} Revision Rounds
+                        <span className="text-emerald-500 font-bold">{isPremier ? "50% off" : "25% off"} Release Kits</span> ·{" "}
+                        {plan.productionRequests} Briefs · {plan.revisions} Revisions
                       </div>
                     </div>
                     <button
@@ -596,23 +596,31 @@ export const HomepageExperimentalCulture: React.FC<HomepageVariantProps> = ({
 
             <div className="border border-[var(--bento-border)] bg-[var(--bento-bg)] p-4 space-y-2.5">
               <div className="font-mono text-[10px] font-bold uppercase tracking-[0.18em] text-[#FF1E1E]">
-                Per-Release Campaign Activation · Separate from membership
+                Pay-Per-Release Kits · Pro saves 25% · Premier saves 50%
               </div>
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
-                {activationTiers.map((pkgItem) => (
-                  <div
-                    key={pkgItem.key}
-                    className="border border-[var(--bento-border)] bg-[var(--bento-card)] p-2.5 space-y-0.5 min-w-0"
-                  >
-                    <div className="font-mono text-[10px] uppercase text-[var(--bento-muted)]">
-                      {pkgItem.label} · {pkgItem.trackRangeLabel}
+                {activationTiers.map((pkgItem) => {
+                  const listFee = currency === "NGN" ? pkgItem.priceNGN : pkgItem.priceUSD;
+                  const proFee = currency === "NGN" ? Math.round(listFee * 0.75) : Math.round(listFee * 0.75 * 100) / 100;
+                  const premierFee = currency === "NGN" ? Math.round(listFee * 0.5) : Math.round(listFee * 0.5 * 100) / 100;
+                  return (
+                    <div
+                      key={pkgItem.key}
+                      className="border border-[var(--bento-border)] bg-[var(--bento-card)] p-2.5 space-y-0.5 min-w-0"
+                    >
+                      <div className="font-mono text-[10px] uppercase text-[var(--bento-muted)]">
+                        {pkgItem.label} · {pkgItem.trackRangeLabel}
+                      </div>
+                      <div className="font-mono text-sm font-bold text-[var(--bento-text)] tabular-nums">
+                        {pkgItem.isFromPrice ? "From " : ""}
+                        {formatHomepageCurrency(listFee, currency)}
+                      </div>
+                      <div className="font-mono text-[10px] text-[var(--bento-muted)] tabular-nums">
+                        Pro {formatHomepageCurrency(proFee, currency)} · Premier {formatHomepageCurrency(premierFee, currency)}
+                      </div>
                     </div>
-                    <div className="font-mono text-sm font-bold text-[var(--bento-text)] tabular-nums">
-                      {pkgItem.isFromPrice ? "From " : ""}
-                      {formatHomepageCurrency(currency === "NGN" ? pkgItem.priceNGN : pkgItem.priceUSD, currency)}
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           </section>

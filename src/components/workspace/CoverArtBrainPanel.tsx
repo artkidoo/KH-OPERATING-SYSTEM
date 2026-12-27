@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { api } from "../../services/api";
 import { useWorkspace } from "../../context/WorkspaceContext";
+import { DirectionSampleCover } from "./artworkCatalog";
 
 type IntelligenceOverview = Awaited<ReturnType<typeof api.creativeIntelligence.getOverview>>;
 type IntelligenceJob = IntelligenceOverview["recentJobs"][number];
@@ -382,6 +383,59 @@ export function CoverArtBrainPanel({
           </label>
         </div>
 
+        {(overview?.directions || []).length > 0 && (
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+              <span className="font-bold text-zinc-300">
+                Release Cover Art Directions ({overview!.directions.length})
+              </span>
+              {(() => {
+                const activeDir = overview!.directions.find((d) => d.id === directionId);
+                return activeDir?.lineworkNote ? (
+                  <span className="text-[10px] text-zinc-400 truncate max-w-xl">
+                    Cover treatment: {activeDir.lineworkNote}
+                  </span>
+                ) : null;
+              })()}
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5">
+              {overview!.directions.map((d) => {
+                const isSelected = d.id === directionId;
+                return (
+                  <button
+                    key={d.id}
+                    type="button"
+                    onClick={() => setDirectionId(d.id)}
+                    aria-pressed={isSelected}
+                    className={`group text-left rounded-lg border p-2 transition-colors cursor-pointer space-y-1.5 ${
+                      isSelected
+                        ? "border-[#FF1E1E] bg-[#FF1E1E]/[0.08]"
+                        : "border-white/[0.09] bg-[#080808] hover:border-white/[0.22]"
+                    }`}
+                  >
+                    <div className="rounded overflow-hidden">
+                      <DirectionSampleCover
+                        directionId={d.id}
+                        swatches={d.paletteHint || []}
+                        directionName={d.label}
+                        releaseTitle={releaseTitle.trim() || "SAMPLE"}
+                        artistName={artistDNA?.stageName || artistDNA?.artistName || "Keedohub"}
+                        typographyPairing={d.typographyPairing}
+                        showTypography={true}
+                        sampleMode="cover_art"
+                      />
+                    </div>
+                    <div className="space-y-0.5 min-w-0">
+                      <div className="text-[11px] font-bold text-white truncate">{d.label}</div>
+                      <div className="text-[10px] text-zinc-400 truncate">{d.shortLabel}</div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
         <label className="space-y-1 block">
           <span className="text-[11px] font-bold text-zinc-400">
             Mood, Story, Symbolism &amp; Creative References
@@ -390,7 +444,7 @@ export function CoverArtBrainPanel({
             value={moodOrTheme}
             onChange={(e) => setMoodOrTheme(e.target.value)}
             rows={3}
-            placeholder="Share the story of the song, key imagery, lighting mood, or references for KeedoHub&apos;s design team…"
+            placeholder="Share the story of the song, key imagery, lighting mood, or references for KeedoHub's design team…"
             className="w-full rounded-lg border border-white/[0.12] bg-[#080808] px-3 py-2 text-xs text-white placeholder:text-zinc-600 focus:border-[#FF1E1E] focus:outline-none resize-none"
           />
         </label>

@@ -20,3 +20,15 @@ createRoot(document.getElementById('root')!).render(
     <App />
   </StrictMode>,
 );
+
+if (typeof document !== 'undefined') {
+  const bootOverlay = document.getElementById('kh-boot-overlay');
+  if (bootOverlay) {
+    requestAnimationFrame(() => {
+      bootOverlay.classList.add('kh-boot-exit');
+      window.setTimeout(() => {
+        bootOverlay.remove();
+      }, 170);
+    });
+  }
+}

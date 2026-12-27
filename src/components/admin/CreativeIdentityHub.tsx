@@ -2,16 +2,25 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertCircle,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   ExternalLink,
+  Eye,
   Palette,
   RefreshCw,
+  RotateCcw,
   Search,
   Wand2,
+  X,
 } from "lucide-react";
 import { api } from "../../services/api";
 import { SystemAdminRole } from "../../types";
 import { hasFullAdminAccess } from "../../utils/adminAccess";
 import { AdminArtistDnaPanel } from "./AdminArtistDnaPanel";
+import {
+  DirectionSampleCover,
+  ILLUSTRATED_IDENTITY_DIRECTIONS,
+} from "../workspace/artworkCatalog";
 
 export interface CreativeIdentityHubProps {
   currentUserRole: SystemAdminRole;
@@ -92,6 +101,18 @@ export const CreativeIdentityHub: React.FC<CreativeIdentityHubProps> = ({
   );
   const [selectedDna, setSelectedDna] = useState<Record<string, any> | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
+
+  // Visual Identity 15 Illustrated Directions Showcase state
+  const [hubView, setHubView] = useState<"pipeline" | "styles">("pipeline");
+  const [sampleTitle, setSampleTitle] = useState("SAMPLE");
+  const [sampleArtist, setSampleArtist] = useState("Keedohub");
+  const [sampleShowOverlay, setSampleShowOverlay] = useState(true);
+  const [styleFilter, setStyleFilter] = useState<"all" | "lineart" | "free" | "pro">("all");
+  const [inspectedStyleId, setInspectedStyleId] = useState<string | null>(null);
+  const [pendingStyleApply, setPendingStyleApply] = useState<{
+    directionId: string;
+    nonce: number;
+  } | null>(null);
 
   const loadOverview = useCallback(async () => {
     setLoading(true);
@@ -194,16 +215,44 @@ export const CreativeIdentityHub: React.FC<CreativeIdentityHubProps> = ({
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => void loadOverview()}
-          className="inline-flex items-center gap-2 rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-xs font-medium text-white hover:bg-white/[0.08] transition-colors cursor-pointer"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
-          <span>Refresh</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1 p-1 rounded-xl border border-white/10 bg-[#0B0B0E]">
+            <button
+              type="button"
+              onClick={() => setHubView("pipeline")}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                hubView === "pipeline"
+                  ? "bg-[#FF1E1E] text-white"
+                  : "text-white/65 hover:text-white"
+              }`}
+            >
+              Artist Pipeline ({counts.totalArtists})
+            </button>
+            <button
+              type="button"
+              onClick={() => setHubView("styles")}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                hubView === "styles"
+                  ? "bg-[#FF1E1E] text-white"
+                  : "text-white/65 hover:text-white"
+              }`}
+            >
+              Visual Identity Styles ({ILLUSTRATED_IDENTITY_DIRECTIONS.length})
+            </button>
+          </div>
+          <button
+            type="button"
+            onClick={() => void loadOverview()}
+            className="inline-flex items-center gap-2 rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-xs font-medium text-white hover:bg-white/[0.08] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
+            <span>Refresh</span>
+          </button>
+        </div>
       </div>
 
+      {hubView === "pipeline" && (
+      <>
       {/* Stage summary pills (button filters, minimal count readouts) */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-2.5">
         {[
@@ -384,6 +433,7 @@ export const CreativeIdentityHub: React.FC<CreativeIdentityHubProps> = ({
                   workspaceName={selectedItem.workspaceName}
                   artistDna={selectedDna}
                   canEdit={canEdit}
+                  pendingStyleApply={pendingStyleApply}
                   onUpdated={(updatedDna) => {
                     setSelectedDna(updatedDna);
                     void loadOverview();
@@ -396,6 +446,348 @@ export const CreativeIdentityHub: React.FC<CreativeIdentityHubProps> = ({
           )}
         </div>
       </div>
+      </>
+      )}
+
+      {/* 15 ILLUSTRATED VISUAL IDENTITY DIRECTIONS SHOWCASE */}
+      {hubView === "styles" && (() => {
+        const filteredStyles = ILLUSTRATED_IDENTITY_DIRECTIONS.filter((dir) => {
+          if (styleFilter === "free") return dir.tierAccess === "free";
+          if (styleFilter === "pro") return dir.tierAccess === "pro";
+          if (styleFilter === "lineart") {
+            return /line[- ]?art|hand[- ]?inked|graphic[- ]?novel|underground-hip-hop|panorama|comic/i.test(
+              `${dir.id} ${dir.familyLabel} ${dir.lineworkAndShading}`
+            );
+          }
+          return true;
+        });
+        const effTitle = sampleTitle.trim() || "SAMPLE";
+        const effArtist = sampleArtist.trim() || "Keedohub";
+
+        return (
+          <div className="rounded-2xl border border-white/[0.08] bg-[#111115] p-5 space-y-5">
+            <div className="flex flex-col xl:flex-row xl:items-end justify-between gap-4 border-b border-white/[0.07] pb-4">
+              <div className="space-y-1">
+                <p className="text-[10px] font-mono uppercase tracking-wider text-[#FF1E1E] font-bold">
+                  Artist Visual Identity Library · {ILLUSTRATED_IDENTITY_DIRECTIONS.length} Illustrated Worlds
+                </p>
+                <h3 className="text-base font-semibold text-white">
+                  Visual Identity Style Previews — &ldquo;{effTitle}&rdquo; by {effArtist}
+                </h3>
+                <p className="text-xs text-white/55 max-w-2xl">
+                  Hand-inked comics, character universes, and painterly worldbuilding anchor an artist&apos;s signature Visual Identity across profiles, Artist ID credentials, EPKs, and brand worlds.
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="flex items-center gap-1.5 rounded-lg border border-white/10 bg-[#0B0B0E] px-2.5 py-1.5 text-xs">
+                  <span className="text-[10px] font-mono uppercase text-white/45">Title</span>
+                  <input
+                    type="text"
+                    value={sampleTitle}
+                    onChange={(e) => setSampleTitle(e.target.value)}
+                    placeholder="SAMPLE"
+                    aria-label="Visual identity sample title"
+                    className="w-24 bg-transparent text-xs font-bold text-white focus:outline-none"
+                  />
+                </label>
+                <label className="flex items-center gap-1.5 rounded-lg border border-white/10 bg-[#0B0B0E] px-2.5 py-1.5 text-xs">
+                  <span className="text-[10px] font-mono uppercase text-white/45">Artist</span>
+                  <input
+                    type="text"
+                    value={sampleArtist}
+                    onChange={(e) => setSampleArtist(e.target.value)}
+                    placeholder="Keedohub"
+                    aria-label="Visual identity sample artist"
+                    className="w-24 bg-transparent text-xs font-bold text-white focus:outline-none"
+                  />
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setSampleShowOverlay((v) => !v)}
+                  className={`rounded-lg border px-2.5 py-1.5 text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0 ${
+                    sampleShowOverlay
+                      ? "border-[#FF1E1E]/60 bg-[#FF1E1E]/15 text-white"
+                      : "border-white/10 bg-[#0B0B0E] text-white/60"
+                  }`}
+                >
+                  {sampleShowOverlay ? "Title Overlay: ON" : "Clean Art Only"}
+                </button>
+                {(sampleTitle !== "SAMPLE" || sampleArtist !== "Keedohub" || !sampleShowOverlay) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSampleTitle("SAMPLE");
+                      setSampleArtist("Keedohub");
+                      setSampleShowOverlay(true);
+                    }}
+                    className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-[#0B0B0E] px-2.5 py-1.5 text-xs font-semibold text-white/70 hover:text-white cursor-pointer"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    <span>Reset SAMPLE</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(
+                  [
+                    { id: "all", label: `All Styles (${ILLUSTRATED_IDENTITY_DIRECTIONS.length})` },
+                    {
+                      id: "lineart",
+                      label: `Hand-Drawn & Comic Ink (${
+                        ILLUSTRATED_IDENTITY_DIRECTIONS.filter((d) =>
+                          /line[- ]?art|hand[- ]?inked|graphic[- ]?novel|underground-hip-hop|panorama|comic/i.test(
+                            `${d.id} ${d.familyLabel} ${d.lineworkAndShading}`
+                          )
+                        ).length
+                      })`,
+                    },
+                    {
+                      id: "free",
+                      label: `Free & Pro (${ILLUSTRATED_IDENTITY_DIRECTIONS.filter((d) => d.tierAccess === "free").length})`,
+                    },
+                    {
+                      id: "pro",
+                      label: `Pro Only (${ILLUSTRATED_IDENTITY_DIRECTIONS.filter((d) => d.tierAccess === "pro").length})`,
+                    },
+                  ] as const
+                ).map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => setStyleFilter(f.id)}
+                    className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold cursor-pointer whitespace-nowrap shrink-0 ${
+                      styleFilter === f.id
+                        ? "bg-[#FF1E1E] text-white border-transparent"
+                        : "border-white/10 bg-[#0B0B0E] text-white/60 hover:text-white"
+                    }`}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+              {selectedItem && (
+                <span className="text-[11px] text-white/55">
+                  Active Target Artist: <strong className="text-white">{selectedItem.artistName || selectedItem.workspaceName}</strong>
+                </span>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-4">
+              {filteredStyles.map((dir, index) => (
+                <div
+                  key={dir.id}
+                  className="rounded-xl border border-white/[0.08] bg-[#0B0B0E] p-2.5 flex flex-col justify-between gap-2.5 hover:border-white/25 transition-colors"
+                >
+                  <div className="space-y-2.5">
+                    <button
+                      type="button"
+                      onClick={() => setInspectedStyleId(dir.id)}
+                      className="group relative block w-full rounded-lg overflow-hidden cursor-pointer"
+                    >
+                      <DirectionSampleCover
+                        directionId={dir.id}
+                        swatches={dir.swatchHexes}
+                        directionName={dir.name}
+                        releaseTitle={effTitle}
+                        artistName={effArtist}
+                        typographyPairing={dir.typographyPairing}
+                        showTypography={sampleShowOverlay}
+                        sampleMode="visual_identity"
+                      />
+                      <div className="absolute inset-0 bg-black/0 group-hover:bg-black/35 transition-colors flex items-center justify-center opacity-0 group-hover:opacity-100">
+                        <span className="inline-flex items-center gap-1 rounded-md bg-black/80 border border-white/20 px-2.5 py-1 text-[11px] font-bold text-white">
+                          <Eye className="w-3.5 h-3.5" />
+                          <span>Inspect</span>
+                        </span>
+                      </div>
+                    </button>
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between gap-2 text-[10px] font-mono uppercase text-white/45">
+                        <span className="text-[#FF1E1E] font-bold">
+                          {String(index + 1).padStart(2, "0")} · {dir.familyLabel}
+                        </span>
+                        <span>{dir.tierAccess}</span>
+                      </div>
+                      <h4 className="text-xs font-bold text-white leading-snug">{dir.name}</h4>
+                      <p className="text-[11px] text-white/55 line-clamp-2 leading-relaxed">
+                        {dir.tagline}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="pt-2 border-t border-white/[0.06] flex items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setInspectedStyleId(dir.id)}
+                      className="rounded-md border border-white/10 px-2 py-1 text-[10px] font-semibold text-white/80 hover:border-white/30 cursor-pointer"
+                    >
+                      Inspect
+                    </button>
+                    {canEdit && selectedItem && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPendingStyleApply({ directionId: dir.id, nonce: Date.now() });
+                          setHubView("pipeline");
+                        }}
+                        className="rounded-md bg-[#FF1E1E] px-2.5 py-1 text-[10px] font-bold text-white cursor-pointer hover:opacity-90"
+                      >
+                        Use for {selectedItem.artistName || "Artist"}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* LARGE VISUAL IDENTITY STYLE INSPECTOR MODAL */}
+      {inspectedStyleId && (() => {
+        const list = ILLUSTRATED_IDENTITY_DIRECTIONS;
+        const idx = list.findIndex((d) => d.id === inspectedStyleId);
+        const dir = idx >= 0 ? list[idx] : null;
+        if (!dir) return null;
+        const prevDir = list[(idx - 1 + list.length) % list.length];
+        const nextDir = list[(idx + 1) % list.length];
+        const effTitle = sampleTitle.trim() || "SAMPLE";
+        const effArtist = sampleArtist.trim() || "Keedohub";
+
+        return (
+          <div
+            className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`${dir.name} visual identity inspector`}
+            onClick={() => setInspectedStyleId(null)}
+          >
+            <div
+              className="w-full max-w-4xl rounded-2xl border border-white/15 bg-[#111115] p-5 shadow-2xl space-y-4 max-h-[92vh] overflow-y-auto"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-start justify-between gap-3 border-b border-white/10 pb-3">
+                <div>
+                  <p className="text-[10px] font-mono uppercase tracking-wider text-[#FF1E1E] font-bold">
+                    Visual Identity Style {String(idx + 1).padStart(2, "0")} of {list.length} · {dir.familyLabel}
+                  </p>
+                  <h3 className="text-lg font-bold text-white">{dir.name}</h3>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setInspectedStyleId(prevDir.id)}
+                    className="rounded-lg border border-white/10 bg-[#0B0B0E] p-1.5 text-white/70 hover:text-white cursor-pointer"
+                    aria-label="Previous visual identity style"
+                  >
+                    <ChevronLeft className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setInspectedStyleId(nextDir.id)}
+                    className="rounded-lg border border-white/10 bg-[#0B0B0E] p-1.5 text-white/70 hover:text-white cursor-pointer"
+                    aria-label="Next visual identity style"
+                  >
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setInspectedStyleId(null)}
+                    className="rounded-lg border border-white/10 bg-[#0B0B0E] p-1.5 text-white/70 hover:text-white cursor-pointer"
+                    aria-label="Close inspector"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-start">
+                <div className="md:col-span-6 space-y-2.5">
+                  <div className="rounded-xl overflow-hidden border border-white/15">
+                    <DirectionSampleCover
+                      directionId={dir.id}
+                      swatches={dir.swatchHexes}
+                      directionName={dir.name}
+                      releaseTitle={effTitle}
+                      artistName={effArtist}
+                      typographyPairing={dir.typographyPairing}
+                      showTypography={sampleShowOverlay}
+                      sampleMode="visual_identity"
+                    />
+                  </div>
+                  <div className="flex items-center justify-between text-[11px] text-white/55 font-mono">
+                    <span>
+                      Visual Identity Sample · &ldquo;{effTitle}&rdquo; — {effArtist}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setSampleShowOverlay((v) => !v)}
+                      className="rounded border border-white/15 px-2 py-0.5 text-white cursor-pointer"
+                    >
+                      {sampleShowOverlay ? "Hide Overlay" : "Show SAMPLE Overlay"}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="md:col-span-6 space-y-3 text-xs">
+                  <div className="rounded-xl border border-white/10 bg-[#0B0B0E] p-3 space-y-1">
+                    <span className="text-[10px] font-mono uppercase text-[#FF1E1E] font-bold">Visual Ethos</span>
+                    <p className="text-white leading-relaxed">{dir.tagline}</p>
+                  </div>
+                  <div className="rounded-xl border border-white/10 bg-[#0B0B0E] p-3 space-y-1">
+                    <span className="text-[10px] font-mono uppercase text-white/50 font-bold">Visual Language</span>
+                    <p className="text-white/75 leading-relaxed">{dir.visualLanguage}</p>
+                  </div>
+                  <div className="rounded-xl border border-white/10 bg-[#0B0B0E] p-3 space-y-1">
+                    <span className="text-[10px] font-mono uppercase text-white/50 font-bold">Linework &amp; Shading</span>
+                    <p className="text-white/75 leading-relaxed">{dir.lineworkAndShading}</p>
+                  </div>
+                  <div className="rounded-xl border border-white/10 bg-[#0B0B0E] p-3 space-y-1">
+                    <span className="text-[10px] font-mono uppercase text-white/50 font-bold">Color &amp; Texture</span>
+                    <p className="text-white/75 leading-relaxed">
+                      {dir.colorStrategy}. Surface: {dir.textureNotes}
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    <div className="flex items-center gap-1.5">
+                      {dir.swatchHexes.map((hex, i) => (
+                        <span
+                          key={i}
+                          className="inline-flex items-center gap-1 rounded border border-white/15 bg-[#0B0B0E] px-2 py-1 text-[10px] font-mono text-white"
+                        >
+                          <span
+                            className="w-2.5 h-2.5 rounded-sm border border-white/25"
+                            style={{ backgroundColor: hex }}
+                          />
+                          {hex}
+                        </span>
+                      ))}
+                    </div>
+                    {canEdit && selectedItem && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPendingStyleApply({ directionId: dir.id, nonce: Date.now() });
+                          setInspectedStyleId(null);
+                          setHubView("pipeline");
+                        }}
+                        className="rounded-lg bg-[#FF1E1E] px-3.5 py-1.5 text-xs font-bold text-white cursor-pointer"
+                      >
+                        Apply to {selectedItem.artistName || "Artist"} Draft
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 };

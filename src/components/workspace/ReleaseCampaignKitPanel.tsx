@@ -60,6 +60,11 @@ import {
   resolveCanonicalReleaseLinks,
   resolveSafeTimezone,
 } from "../../utils/releaseOperations";
+import {
+  DirectionSampleCover,
+  ILLUSTRATED_IDENTITY_DIRECTIONS,
+  resolveActiveArtistVisualIdentity,
+} from "./artworkCatalog";
 
 function PdfFileIcon({ className = "w-4 h-4" }: { className?: string }) {
   return (
@@ -393,16 +398,79 @@ export function ReleaseCampaignKitPanel({
     setIsPlayingHook(false);
   }, []);
 
+  const activeVisualIdentity = useMemo(
+    () => resolveActiveArtistVisualIdentity(artistDNA as any),
+    [artistDNA]
+  );
+
+  const syncedDirectionItem = useMemo(() => {
+    const dirId =
+      pkg?.contextBrief?.visualIdentityDirectionId || activeVisualIdentity.directionId;
+    if (!dirId) return activeVisualIdentity.styleItem;
+    return (
+      ILLUSTRATED_IDENTITY_DIRECTIONS.find((d) => d.id === dirId) ||
+      activeVisualIdentity.styleItem
+    );
+  }, [pkg?.contextBrief?.visualIdentityDirectionId, activeVisualIdentity]);
+
+  const syncedPaletteList = useMemo(() => {
+    const ctxPal = pkg?.contextBrief?.visualIdentityPalette;
+    if (ctxPal && ctxPal.primary && activeVisualIdentity.source === "default") {
+      return [ctxPal.primary, ctxPal.secondary, ctxPal.accent, ctxPal.canvas, ctxPal.ink].filter(Boolean);
+    }
+    if (activeVisualIdentity.source !== "default") {
+      const p = activeVisualIdentity.palette;
+      return [p.primary, p.secondary, p.accent, p.canvas, p.ink];
+    }
+    if (ctxPal && ctxPal.primary) {
+      return [ctxPal.primary, ctxPal.secondary, ctxPal.accent, ctxPal.canvas, ctxPal.ink].filter(Boolean);
+    }
+    return Array.isArray(pkg?.contextBrief?.visualPalette)
+      ? pkg.contextBrief.visualPalette.filter(Boolean).slice(0, 5)
+      : [];
+  }, [pkg?.contextBrief?.visualIdentityPalette, pkg?.contextBrief?.visualPalette, activeVisualIdentity]);
+
+  const isVisualIdentityOutOfSync = useMemo(() => {
+    if (!pkg || activeVisualIdentity.source === "default") return false;
+    const ctx = pkg.contextBrief;
+    if (!ctx) return true;
+    const pkgDirId = ctx.visualIdentityDirectionId || "";
+    const activeDirId = activeVisualIdentity.directionId || "";
+    if (activeDirId && pkgDirId !== activeDirId) return true;
+    if (
+      activeVisualIdentity.source === "approved" &&
+      ctx.visualIdentitySource !== "approved" &&
+      !ctx.creativeIdentityVersionId
+    ) {
+      return true;
+    }
+    const pkgAccent = String(
+      ctx.visualIdentityPalette?.accent || ctx.visualPalette?.[2] || ""
+    )
+      .trim()
+      .toUpperCase();
+    const pkgPrimary = String(
+      ctx.visualIdentityPalette?.primary || ctx.visualPalette?.[0] || ""
+    )
+      .trim()
+      .toUpperCase();
+    if (pkgAccent && pkgAccent !== activeVisualIdentity.palette.accent) return true;
+    if (pkgPrimary && pkgPrimary !== activeVisualIdentity.palette.primary) return true;
+    return false;
+  }, [pkg, activeVisualIdentity]);
+
   const dnaAccentHex = useMemo(() => {
     const raw =
+      (activeVisualIdentity.source !== "default"
+        ? activeVisualIdentity.palette.accent
+        : "") ||
+      pkg?.contextBrief?.visualIdentityPalette?.accent ||
       pkg?.contextBrief?.visualPalette?.[2] ||
-      (artistDNA as any)?.visualIdentity?.colorPalette?.accent ||
-      (artistDNA as any)?.preferences?.preferredColours?.accent ||
       "#FF1E1E";
     return typeof raw === "string" && /^#[0-9a-fA-F]{6}$/.test(raw.trim())
       ? raw.trim().toUpperCase()
       : "#FF1E1E";
-  }, [pkg?.contextBrief?.visualPalette, artistDNA]);
+  }, [activeVisualIdentity, pkg?.contextBrief?.visualIdentityPalette, pkg?.contextBrief?.visualPalette]);
 
   const isLockedPlatformFormat = useCallback(
     (
@@ -1778,14 +1846,42 @@ export function ReleaseCampaignKitPanel({
           <p className="text-xs text-[var(--bento-muted)]">
             {pkg.earliestScheduledDate} → {pkg.latestScheduledDate} ({pkg.campaignSpanDays}-day schedule) · {postedCount} of {totalCount} unlocked items posted ({pct}%)
           </p>
-          {(pkg.contextBrief?.styleArchetypeName || (pkg.contextBrief?.visualPalette?.length || 0) > 0) && (
-            <div className="flex flex-wrap items-center gap-2 pt-0.5 text-[11px] text-[var(--bento-muted)]">
-              <span className="font-mono text-[10px] uppercase tracking-wider text-[var(--bento-subtle)]">
-                Vibe: {pkg.contextBrief.styleArchetypeName || "Custom Identity"}
-                {pkg.contextBrief.styleSignature?.themeMode ? ` (${pkg.contextBrief.styleSignature.themeMode})` : ""}
-              </span>
-              <span className="inline-flex items-center gap-1">
-                {(pkg.contextBrief.visualPalette || []).slice(0, 4).map((hex, i) => (
+          <div className="flex flex-wrap items-center gap-2.5 pt-1 text-[11px] text-[var(--bento-muted)]">
+            {syncedDirectionItem && (
+              <div className="w-7 h-7 rounded-md overflow-hidden border border-[var(--bento-border)] shrink-0">
+                <DirectionSampleCover
+                  directionId={syncedDirectionItem.id}
+                  swatches={syncedDirectionItem.swatchHexes}
+                  directionName={syncedDirectionItem.name}
+                  releaseTitle={release.title || "SAMPLE"}
+                  artistName={release.artistName || "Keedohub"}
+                  typographyPairing={syncedDirectionItem.typographyPairing}
+                  showTypography={false}
+                  sampleMode="visual_identity"
+                />
+              </div>
+            )}
+            <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-emerald-400">
+              {activeVisualIdentity.source === "approved"
+                ? `Approved Identity${activeVisualIdentity.versionNumber ? ` v${activeVisualIdentity.versionNumber}` : ""}`
+                : activeVisualIdentity.source === "selected_style"
+                  ? "Selected Identity Style"
+                  : activeVisualIdentity.source === "custom_dna"
+                    ? "Artist DNA Palette"
+                    : pkg.contextBrief?.styleSignature?.themeMode
+                      ? `Campaign Vibe (${pkg.contextBrief.styleSignature.themeMode})`
+                      : "Visual Identity"}
+            </span>
+            <span className="text-[var(--bento-text)] font-medium">
+              {activeVisualIdentity.source !== "default"
+                ? activeVisualIdentity.directionName
+                : pkg.contextBrief?.visualIdentityDirectionName ||
+                  pkg.contextBrief?.styleArchetypeName ||
+                  "Custom Identity"}
+            </span>
+            {syncedPaletteList.length > 0 && (
+              <span className="inline-flex items-center gap-1" aria-label="Visual Identity Palette">
+                {syncedPaletteList.slice(0, 5).map((hex, i) => (
                   <span
                     key={`${hex}_${i}`}
                     title={hex}
@@ -1794,8 +1890,26 @@ export function ReleaseCampaignKitPanel({
                   />
                 ))}
               </span>
-            </div>
-          )}
+            )}
+            <span className="font-mono text-[10px] text-[var(--bento-subtle)]">
+              {activeVisualIdentity.headingFont} / {activeVisualIdentity.bodyFont}
+            </span>
+            {isVisualIdentityOutOfSync && (
+              <button
+                type="button"
+                disabled={upgradingVisuals || requesting}
+                onClick={() => void handleRequestKit({ forceRegenerate: true })}
+                className="inline-flex items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-1 text-[10px] font-bold text-amber-300 hover:bg-amber-500/20 cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0 transition-colors"
+              >
+                {upgradingVisuals ? (
+                  <Loader2 className="w-3 h-3 animate-spin shrink-0" />
+                ) : (
+                  <RotateCcw className="w-3 h-3 shrink-0" />
+                )}
+                <span>{upgradingVisuals ? "Syncing…" : "Sync Visual Identity"}</span>
+              </button>
+            )}
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -2894,9 +3008,7 @@ export function ReleaseCampaignKitPanel({
                   (!hideReleaseDateField && currentTextOverrides.releaseDate) ||
                   currentTextOverrides.cta
               );
-              const dnaPalette = Array.isArray(pkg?.contextBrief?.visualPalette)
-                ? pkg.contextBrief.visualPalette.filter(Boolean).slice(0, 4)
-                : [];
+              const dnaPalette = syncedPaletteList.slice(0, 5);
               return (
                 <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3 space-y-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2907,7 +3019,13 @@ export function ReleaseCampaignKitPanel({
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="inline-flex items-center gap-1.5 font-mono text-[9.5px] font-bold uppercase tracking-wider text-emerald-400">
                         <ShieldCheck className="w-3 h-3 shrink-0" />
-                        <span>Synced with Artist DNA</span>
+                        <span>
+                          {activeVisualIdentity.source === "approved"
+                            ? `Synced · ${activeVisualIdentity.directionName}`
+                            : activeVisualIdentity.source === "selected_style"
+                              ? `Synced · ${activeVisualIdentity.directionName}`
+                              : "Synced with Artist DNA"}
+                        </span>
                         {dnaPalette.length > 0 && (
                           <span className="inline-flex items-center gap-0.5 ml-0.5">
                             {dnaPalette.map((hex, i) => (

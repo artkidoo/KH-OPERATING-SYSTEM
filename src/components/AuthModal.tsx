@@ -97,10 +97,7 @@ export function AuthModal({
     if (!isOpen) return;
     previousFocusRef.current =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const firstField = dialogRef.current?.querySelector<HTMLElement>(
-      "input:not([type='hidden'])"
-    );
-    firstField?.focus();
+    dialogRef.current?.focus({ preventScroll: true });
     return () => previousFocusRef.current?.focus();
   }, [isOpen]);
 
@@ -301,7 +298,8 @@ export function AuthModal({
     >
       <div
         ref={dialogRef}
-        className="relative w-full max-w-md rounded-3xl border border-[var(--bento-border)] bg-[var(--bento-card)] shadow-2xl overflow-hidden flex flex-col max-h-[92vh] text-left"
+        tabIndex={-1}
+        className="relative w-full max-w-md rounded-3xl border border-[var(--bento-border)] bg-[var(--bento-card)] shadow-2xl overflow-hidden flex flex-col max-h-[92vh] text-left outline-none"
         role="dialog"
         aria-modal="true"
         aria-labelledby="auth-modal-title"
@@ -467,7 +465,6 @@ export function AuthModal({
                   id="auth-full-name"
                   type="text"
                   required
-                  autoFocus
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
                   placeholder={mode === "claim_owner" ? "e.g. Platform Owner" : "e.g. KAYDO or Luna Vance"}
@@ -503,7 +500,6 @@ export function AuthModal({
                 id="auth-email"
                 type="email"
                 required
-                autoFocus={mode === "login" || mode === "forgot"}
                 disabled={mode === "forgot" && resetRequested}
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}

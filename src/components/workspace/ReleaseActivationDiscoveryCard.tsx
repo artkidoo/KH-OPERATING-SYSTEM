@@ -13,6 +13,7 @@ import {
   X,
 } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
+import { useMembership } from "../../hooks/useMembership";
 import { api } from "../../services/api";
 import { SandboxCheckoutModal } from "../billing/SandboxCheckoutModal";
 import { PaymentReceiptModal } from "../billing/PaymentReceiptModal";
@@ -55,6 +56,18 @@ const DEFAULT_UNLOCK_HIGHLIGHTS = [
   "Individual & full-kit download protection tied to this release",
 ];
 
+function getMemberDiscountPct(tier?: string | null): number {
+  if (tier === "premier") return 50;
+  if (tier === "pro") return 25;
+  return 0;
+}
+
+function applyDiscount(amount: number, discountPct: number, currency: BillingCurrency): number {
+  if (discountPct <= 0) return amount;
+  const factor = (100 - discountPct) / 100;
+  return currency === "NGN" ? Math.round(amount * factor) : Math.round(amount * factor * 100) / 100;
+}
+
 function formatMoney(amount: number, currency: BillingCurrency): string {
   if (currency === "NGN") {
     return `₦${Math.round(amount).toLocaleString("en-NG")}`;
@@ -79,6 +92,8 @@ export function ReleaseActivationDiscoveryCard({
   onActivated,
 }: ReleaseActivationDiscoveryCardProps) {
   const { user, activeWorkspace } = useAuth();
+  const { tier: membershipTier } = useMembership();
+  const memberDiscountPct = getMemberDiscountPct(membershipTier);
   const [selectedKey, setSelectedKey] = useState<"single" | "two_track" | "ep" | "album">(
     inferredPackageKey
   );
@@ -360,7 +375,8 @@ export function ReleaseActivationDiscoveryCard({
           {packages.map((pkgItem) => {
             const active = selectedKey === pkgItem.key;
             const suggested = inferredPackageKey === pkgItem.key;
-            const amount = currency === "NGN" ? pkgItem.priceNGN : pkgItem.priceUSD;
+            const listAmount = currency === "NGN" ? pkgItem.priceNGN : pkgItem.priceUSD;
+            const amount = applyDiscount(listAmount, memberDiscountPct, currency);
             return (
               <button
                 key={pkgItem.key}
@@ -383,10 +399,18 @@ export function ReleaseActivationDiscoveryCard({
                     </span>
                   )}
                 </div>
-                <p className="text-base sm:text-xl font-black text-white tabular-nums tracking-tight">
-                  {pkgItem.isFromPrice ? "From " : ""}
-                  {formatMoney(amount, currency)}
-                </p>
+                <div className="space-y-0.5">
+                  <p className="text-base sm:text-xl font-black text-white tabular-nums tracking-tight">
+                    {pkgItem.isFromPrice ? "From " : ""}
+                    {formatMoney(amount, currency)}
+                  </p>
+                  {memberDiscountPct > 0 && (
+                    <p className="text-[10px] text-emerald-400 font-semibold tabular-nums">
+                      <span className="line-through text-zinc-500 mr-1.5">{formatMoney(listAmount, currency)}</span>
+                      {memberDiscountPct}% {membershipTier === "premier" ? "Premier" : "Pro"} off
+                    </p>
+                  )}
+                </div>
                 <ul className="space-y-1">
                   {pkgItem.deliverables.slice(0, 3).map((inc) => (
                     <li key={inc} className="flex items-start gap-1.5 text-[10px] text-zinc-300">
@@ -417,7 +441,9 @@ export function ReleaseActivationDiscoveryCard({
               </div>
               <p className="text-[11px] text-zinc-500 pt-1">
                 {distributionNote ||
-                  "DSP distribution is separate and not included in release activation. Same one-time fee applies to Pro and Premier members."}
+                  (memberDiscountPct > 0
+                    ? `DSP distribution is separate. Your ${memberDiscountPct}% ${membershipTier === "premier" ? "Premier" : "Pro"} member discount is applied automatically at checkout.`
+                    : "DSP distribution is separate. Artist Pro members save 25% and Artist Premier members save 50% on every release kit.")}
               </p>
             </div>
             <button
@@ -429,7 +455,11 @@ export function ReleaseActivationDiscoveryCard({
               <span>
                 Activate · {selectedPackage.isFromPrice ? "From " : ""}
                 {formatMoney(
-                  currency === "NGN" ? selectedPackage.priceNGN : selectedPackage.priceUSD,
+                  applyDiscount(
+                    currency === "NGN" ? selectedPackage.priceNGN : selectedPackage.priceUSD,
+                    memberDiscountPct,
+                    currency
+                  ),
                   currency
                 )}
               </span>
@@ -473,12 +503,23 @@ export function ReleaseActivationDiscoveryCard({
                 <p className="text-xs font-bold text-white">{selectedPackage.label}</p>
                 <p className="text-[11px] text-zinc-400">{selectedPackage.trackRangeLabel}</p>
               </div>
-              <p className="text-xl font-black text-white tabular-nums">
-                {formatMoney(
-                  currency === "NGN" ? selectedPackage.priceNGN : selectedPackage.priceUSD,
-                  currency
+              <div className="text-right">
+                <p className="text-xl font-black text-white tabular-nums">
+                  {formatMoney(
+                    applyDiscount(
+                      currency === "NGN" ? selectedPackage.priceNGN : selectedPackage.priceUSD,
+                      memberDiscountPct,
+                      currency
+                    ),
+                    currency
+                  )}
+                </p>
+                {memberDiscountPct > 0 && (
+                  <p className="text-[10px] font-semibold text-emerald-400 tabular-nums">
+                    {memberDiscountPct}% member discount applied
+                  </p>
                 )}
-              </p>
+              </div>
             </div>
 
             <div className="space-y-2">
@@ -505,7 +546,7 @@ export function ReleaseActivationDiscoveryCard({
                       <CreditCard className="w-3.5 h-3.5 text-zinc-400" />
                     </div>
                     <p className="text-[10px] text-zinc-400 mt-1">
-                      {p.configured ? `Ready (${p.mode})` : "Not configured in env"}
+                      {p.configured ? (p.mode === "test" ? "Test mode" : "Available") : "Temporarily unavailable"}
                     </p>
                   </button>
                 ))}

@@ -3,10 +3,8 @@ import { useWorkspace } from "../../context/WorkspaceContext";
 import { useMembership } from "../../hooks/useMembership";
 import {
   Upload,
-  Search,
   Star,
   Download,
-  Filter,
   Layers,
   FolderKanban,
   CheckCircle,
@@ -142,10 +140,6 @@ export function LibraryView({
     }
   };
   const [activeTab, setActiveTab] = useState<ViewTab>("all");
-  const [searchQuery, setSearchQuery] = useState("");
-  const [selectedType, setSelectedType] = useState<string>("all");
-  const [selectedFormat, setSelectedFormat] = useState<string>("all");
-  const [sortOrder, setSortOrder] = useState<"newest" | "oldest">("newest");
   const [busy, setBusy] = useState(false);
   const [selectedAsset, setSelectedAsset] = useState<any | null>(null);
   const [editingAssetName, setEditingAssetName] = useState(false);
@@ -208,33 +202,12 @@ export function LibraryView({
       if (activeTab === "needs_revision" && a.status !== "needs_revision") return false;
       if (activeTab === "final_deliverables" && a.status !== "approved" && a.status !== "final") return false;
 
-      // Type filter
-      if (selectedType !== "all") {
-        const cat = (a.category || a.type || "").toLowerCase();
-        if (!cat.includes(selectedType.toLowerCase())) return false;
-      }
-
-      // Format filter
-      if (selectedFormat !== "all") {
-        if (resolveLibraryMediaKind(a) !== selectedFormat) return false;
-      }
-
-      // Search query
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase();
-        const nameMatch = (a.name || a.title || "").toLowerCase().includes(q);
-        const tagMatch = (a.tags || []).some((t: string) => t.toLowerCase().includes(q));
-        const projMatch = projects.find((p) => p.id === a.projectId)?.title.toLowerCase().includes(q);
-        const reqMatch = resolveOriginatingRequest(a)?.title?.toLowerCase().includes(q);
-        if (!nameMatch && !tagMatch && !projMatch && !reqMatch) return false;
-      }
-
       return true;
     })
     .sort((a, b) => {
       const da = String(a.metadata?.deliveredAt || a.createdAt || "");
       const db = String(b.metadata?.deliveredAt || b.createdAt || "");
-      return sortOrder === "newest" ? db.localeCompare(da) : da.localeCompare(db);
+      return db.localeCompare(da);
     });
 
   const handleUpload = async (f: File) => {
@@ -370,57 +343,6 @@ export function LibraryView({
                 e.target.value = "";
               }}
             />
-          </div>
-        </div>
-
-        {/* Search & Category Filter Bar */}
-        <div className="mt-5 flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 border-t border-[var(--bento-border)] pt-4">
-          <div className="relative flex-1 w-full">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--bento-subtle)]" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search assets, projects, format, tags..."
-              className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] pl-9 pr-4 py-2 text-xs text-[var(--bento-text)] placeholder-[var(--bento-subtle)] focus:outline-none focus:border-[var(--accent-color)]"
-            />
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-            <select
-              value={selectedType}
-              onChange={(e) => setSelectedType(e.target.value)}
-              className="rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs font-semibold text-[var(--bento-text)] focus:outline-none focus:border-[var(--accent-color)] cursor-pointer"
-            >
-              <option value="all">All Categories</option>
-              <option value="artwork">Artwork & Covers</option>
-              <option value="photo">Photography</option>
-              <option value="social">Social Graphics</option>
-              <option value="motion">Motion & Video</option>
-              <option value="audio">Audio & Masters</option>
-              <option value="document">Documents & EPK</option>
-            </select>
-
-            <select
-              value={selectedFormat}
-              onChange={(e) => setSelectedFormat(e.target.value)}
-              className="rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs font-semibold text-[var(--bento-text)] focus:outline-none focus:border-[var(--accent-color)] cursor-pointer"
-            >
-              <option value="all">All Formats</option>
-              <option value="image">Image (PNG/JPG)</option>
-              <option value="video">Video (MP4/MOV)</option>
-              <option value="audio">Audio (WAV/MP3)</option>
-              <option value="document">PDF / Document</option>
-            </select>
-
-            <select
-              value={sortOrder}
-              onChange={(e) => setSortOrder(e.target.value as "newest" | "oldest")}
-              className="rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs font-semibold text-[var(--bento-text)] focus:outline-none focus:border-[var(--accent-color)] cursor-pointer"
-            >
-              <option value="newest">Newest Delivered</option>
-              <option value="oldest">Oldest First</option>
-            </select>
           </div>
         </div>
 

@@ -3,7 +3,10 @@ import {
   AlertCircle,
   Check,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Download,
+  Eye,
   FileCheck2,
   Image as ImageIcon,
   Layers,
@@ -12,10 +15,12 @@ import {
   Palette,
   Plus,
   RefreshCw,
+  RotateCcw,
   Save,
   Sparkles,
   Trash2,
   Upload,
+  X,
 } from "lucide-react";
 import { api, getStoredToken } from "../../services/api";
 import {
@@ -31,7 +36,7 @@ import {
 } from "../../types";
 import { hasFullAdminAccess } from "../../utils/adminAccess";
 import { AdminTableSkeleton } from "../skeletons/ModuleSkeletons";
-import { DirectionArtworkPreview } from "../workspace/artworkCatalog";
+import { DirectionSampleCover } from "../workspace/artworkCatalog";
 import { ContentStudioV2AdminSection } from "./ContentStudioV2AdminSection";
 
 function AdminRevisionThumbnail({
@@ -218,6 +223,12 @@ export const ArtistArtworkAdminPanel: React.FC<{
 
   // New / edit direction state
   const [editingDirId, setEditingDirId] = useState<string | null>(null);
+  const [directionScope, setDirectionScope] = useState<"cover" | "identity">("cover");
+  const [sampleReleaseTitle, setSampleReleaseTitle] = useState("SAMPLE");
+  const [sampleArtistName, setSampleArtistName] = useState("Keedohub");
+  const [sampleShowTypography, setSampleShowTypography] = useState(true);
+  const [sampleFilter, setSampleFilter] = useState<"all" | "free" | "pro" | "lineart">("all");
+  const [inspectedDirectionId, setInspectedDirectionId] = useState<string | null>(null);
   const [dirForm, setDirForm] = useState<{
     name: string;
     familyLabel: string;
@@ -227,6 +238,7 @@ export const ArtistArtworkAdminPanel: React.FC<{
     colorStrategy: string;
     textureNotes: string;
     avoidNotes: string;
+    typographyPairing: string;
     tierAccess: "free" | "pro";
     enabled: boolean;
     swatchHexes: string;
@@ -239,6 +251,7 @@ export const ArtistArtworkAdminPanel: React.FC<{
     colorStrategy: "",
     textureNotes: "",
     avoidNotes: "",
+    typographyPairing: "editorial_bold",
     tierAccess: "free",
     enabled: true,
     swatchHexes: "#111116, #FF1E1E, #F59E0B, #E2E8F0",
@@ -272,8 +285,12 @@ export const ArtistArtworkAdminPanel: React.FC<{
         }
         return prev && wsList.some((w) => w.id === prev) ? prev : wsList[0]?.id || "";
       });
-      if (ovRes.directions.length > 0 && !newProjDirectionId) {
-        setNewProjDirectionId(ovRes.directions[0].id);
+      const defaultCoverDirs =
+        ovRes.coverDirections && ovRes.coverDirections.length > 0
+          ? ovRes.coverDirections
+          : ovRes.directions;
+      if (defaultCoverDirs.length > 0 && !newProjDirectionId) {
+        setNewProjDirectionId(defaultCoverDirs[0].id);
       }
     } catch (err: any) {
       setNotice({ type: "error", text: err?.message || "Failed to load Admin Studio data" });
@@ -729,6 +746,7 @@ export const ArtistArtworkAdminPanel: React.FC<{
       colorStrategy: dir.colorStrategy,
       textureNotes: dir.textureNotes,
       avoidNotes: dir.avoidNotes,
+      typographyPairing: dir.typographyPairing || "editorial_bold",
       tierAccess: dir.tierAccess,
       enabled: dir.enabled,
       swatchHexes: dir.swatchHexes.join(", "),
@@ -746,6 +764,7 @@ export const ArtistArtworkAdminPanel: React.FC<{
       colorStrategy: "",
       textureNotes: "",
       avoidNotes: "",
+      typographyPairing: "editorial_bold",
       tierAccess: "free",
       enabled: true,
       swatchHexes: "#111116, #FF1E1E, #F59E0B, #E2E8F0",
@@ -771,6 +790,7 @@ export const ArtistArtworkAdminPanel: React.FC<{
         colorStrategy: dirForm.colorStrategy,
         textureNotes: dirForm.textureNotes,
         avoidNotes: dirForm.avoidNotes,
+        typographyPairing: dirForm.typographyPairing,
         tierAccess: dirForm.tierAccess,
         enabled: dirForm.enabled,
         swatchHexes: swatchHexes.length >= 2 ? swatchHexes : undefined,
@@ -891,7 +911,10 @@ export const ArtistArtworkAdminPanel: React.FC<{
                 ...(!hideContentEngineTab
                   ? ([{ id: "content-engine", label: "Content Engine" }] as const)
                   : []),
-                { id: "directions", label: `Visual Directions (${overview.directions.length})` },
+                {
+                  id: "directions",
+                  label: `Cover & Identity Samples (${(overview.coverDirections?.length || 0) + overview.directions.length})`,
+                },
                 { id: "config", label: "Provider & Safety" },
                 { id: "moderation", label: `Moderation (${overview.moderationQueue.length})` },
                 { id: "logs", label: `Logs (${overview.recentUsageLogs.length})` },
@@ -1299,11 +1322,22 @@ export const ArtistArtworkAdminPanel: React.FC<{
                       onChange={(e) => setNewProjDirectionId(e.target.value)}
                       className="w-full rounded-lg border border-theme-main bg-theme-main px-2.5 py-1.5 text-xs text-theme-main"
                     >
-                      {overview.directions.map((d) => (
-                        <option key={d.id} value={d.id}>
-                          {d.name} ({d.tierAccess})
-                        </option>
-                      ))}
+                      {(overview.coverDirections || []).length > 0 && (
+                        <optgroup label="Release Cover Art Directions (8)">
+                          {(overview.coverDirections || []).map((d) => (
+                            <option key={d.id} value={d.id}>
+                              {d.name} ({d.tierAccess})
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
+                      <optgroup label="Illustrated Visual Identity Styles (15)">
+                        {overview.directions.map((d) => (
+                          <option key={d.id} value={d.id}>
+                            {d.name} ({d.tierAccess})
+                          </option>
+                        ))}
+                      </optgroup>
                     </select>
                     <button
                       type="submit"
@@ -1737,33 +1771,63 @@ export const ArtistArtworkAdminPanel: React.FC<{
             )}
           </div>
 
-          <div className="rounded-2xl border border-theme-main bg-theme-card p-5 space-y-3">
-            <h3 className="text-sm font-bold text-theme-main">
-              Active Illustrated Direction Recipes ({overview.directions.length})
-            </h3>
-            <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
-              {overview.directions.map((dir) => (
-                <div
-                  key={dir.id}
-                  className="rounded-xl border border-theme-main bg-theme-main p-3 space-y-2"
-                >
-                  <div className="h-28 rounded-lg overflow-hidden">
-                    <DirectionArtworkPreview
-                      directionId={dir.id}
-                      swatches={dir.swatchHexes}
-                      title={dir.name}
-                    />
-                  </div>
+          {(() => {
+            const coverList =
+              overview.coverDirections && overview.coverDirections.length > 0
+                ? overview.coverDirections
+                : overview.directions;
+            return (
+              <div className="rounded-2xl border border-theme-main bg-theme-card p-5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <p className="text-xs font-bold text-theme-main truncate">{dir.name}</p>
-                    <p className="text-[10px] font-mono uppercase text-theme-muted">
-                      {dir.familyLabel} · {dir.tierAccess}
+                    <h3 className="text-sm font-bold text-theme-main">
+                      Release Cover Art Sample Previews ({coverList.length})
+                    </h3>
+                    <p className="text-[11px] text-theme-muted">
+                      Music release cover art styles used by Cover Art Studio. Hand-drawn comic &amp; line-art worlds live under Visual Identity Styles ({overview.directions.length}).
                     </p>
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => setSubTab("directions")}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-theme-main bg-theme-main px-3 py-1.5 text-xs font-semibold text-theme-main hover:border-[var(--accent-color)] cursor-pointer whitespace-nowrap"
+                  >
+                    <Eye className="w-3.5 h-3.5 text-theme-accent" />
+                    <span>Open Cover &amp; Visual Style Gallery</span>
+                  </button>
                 </div>
-              ))}
-            </div>
-          </div>
+                <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                  {coverList.map((dir) => (
+                    <button
+                      key={dir.id}
+                      type="button"
+                      onClick={() => setInspectedDirectionId(dir.id)}
+                      className="text-left rounded-xl border border-theme-main bg-theme-main p-2.5 space-y-2 hover:border-[var(--accent-color)] transition-colors cursor-pointer"
+                    >
+                      <div className="rounded-lg overflow-hidden">
+                        <DirectionSampleCover
+                          directionId={dir.id}
+                          swatches={dir.swatchHexes}
+                          directionName={dir.name}
+                          releaseTitle={sampleReleaseTitle || "SAMPLE"}
+                          artistName={sampleArtistName || "Keedohub"}
+                          typographyPairing={dir.typographyPairing}
+                          showTypography={sampleShowTypography}
+                          sampleMode="cover_art"
+                        />
+                      </div>
+                      <div>
+                        <p className="text-xs font-bold text-theme-main truncate">{dir.name}</p>
+                        <p className="text-[10px] font-mono uppercase text-theme-muted">
+                          {dir.familyLabel} · {dir.tierAccess}
+                        </p>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            );
+          })()}
         </div>
       )}
 
@@ -1983,177 +2047,504 @@ export const ArtistArtworkAdminPanel: React.FC<{
         </div>
       )}
 
-      {/* 4. VISUAL DIRECTIONS EDITOR */}
-      {subTab === "directions" && (
-        <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
-          <div className="xl:col-span-5 rounded-2xl border border-theme-main bg-theme-card p-4 space-y-2.5">
-            <div className="flex items-center justify-between">
-              <h3 className="text-xs font-mono font-bold uppercase tracking-wider text-theme-muted">
-                Illustrated Directions
-              </h3>
-              {canMutate && (
-                <button
-                  type="button"
-                  onClick={resetDirForm}
-                  className="inline-flex items-center gap-1 rounded-lg bg-theme-accent px-2.5 py-1 text-xs font-bold text-white cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>New Direction</span>
-                </button>
-              )}
+      {/* 4. RELEASE COVER ART & ILLUSTRATED IDENTITY SAMPLES */}
+      {subTab === "directions" && (() => {
+        const coverDirections = overview.coverDirections || [];
+        const identityDirections = overview.directions || [];
+        const activeList =
+          directionScope === "cover" && coverDirections.length > 0
+            ? coverDirections
+            : identityDirections;
+        const filteredDirections = activeList.filter((dir) => {
+          if (sampleFilter === "free") return dir.tierAccess === "free";
+          if (sampleFilter === "pro") return dir.tierAccess === "pro";
+          if (sampleFilter === "lineart" && directionScope === "identity") {
+            return /line[- ]?art|hand[- ]?inked|graphic[- ]?novel|underground-hip-hop|panorama|comic/i.test(
+              `${dir.id} ${dir.familyLabel} ${dir.lineworkAndShading}`
+            );
+          }
+          return true;
+        });
+
+        const parsedEditorSwatches = dirForm.swatchHexes
+          .split(",")
+          .map((s) => s.trim())
+          .filter((s) => /^#[0-9a-fA-F]{3,6}$/.test(s));
+        const editorSwatches =
+          parsedEditorSwatches.length >= 2
+            ? parsedEditorSwatches
+            : ["#111116", "#FF1E1E", "#F59E0B", "#E2E8F0"];
+
+        const effectiveTitle = sampleReleaseTitle.trim() || "SAMPLE";
+        const effectiveArtist = sampleArtistName.trim() || "Keedohub";
+
+        return (
+          <div className="space-y-5">
+            {/* Release Cover Art (8) OR Illustrated Visual Identity (15) 1:1 Sample Gallery */}
+            <div className="rounded-2xl border border-theme-main bg-theme-card p-4 sm:p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-theme-main">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDirectionScope("cover");
+                      if (sampleFilter === "lineart") setSampleFilter("all");
+                    }}
+                    className={`rounded-lg border px-3 py-1.5 text-xs font-bold cursor-pointer whitespace-nowrap ${
+                      directionScope === "cover"
+                        ? "bg-theme-accent text-white border-transparent"
+                        : "border-theme-main bg-theme-main text-theme-muted hover:text-theme-main"
+                    }`}
+                  >
+                    Release Cover Art Directions ({coverDirections.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDirectionScope("identity")}
+                    className={`rounded-lg border px-3 py-1.5 text-xs font-bold cursor-pointer whitespace-nowrap ${
+                      directionScope === "identity"
+                        ? "bg-theme-accent text-white border-transparent"
+                        : "border-theme-main bg-theme-main text-theme-muted hover:text-theme-main"
+                    }`}
+                  >
+                    Artist Visual Identity Styles ({identityDirections.length})
+                  </button>
+                </div>
+                <span className="text-[11px] font-mono text-theme-muted">
+                  {directionScope === "cover"
+                    ? "Active in Cover Art Studio for Singles, EPs & Albums"
+                    : "Active in Artist Visual Identity & Creative Identity Hub"}
+                </span>
+              </div>
+
+              <div className="flex flex-col xl:flex-row xl:items-end justify-between gap-4 border-b border-theme-main pb-4">
+                <div className="space-y-1">
+                  <p className="text-[10px] font-mono uppercase tracking-wider text-theme-accent font-bold">
+                    {directionScope === "cover"
+                      ? `1:1 Release Cover Samples · ${coverDirections.length} Directions`
+                      : `1:1 Visual Identity Samples · ${identityDirections.length} Illustrated Styles`}
+                  </p>
+                  <h3 className="text-base font-bold text-theme-main">
+                    Sample Artwork Previews — &ldquo;{effectiveTitle}&rdquo; by {effectiveArtist}
+                  </h3>
+                  <p className="text-xs text-theme-muted max-w-2xl">
+                    {directionScope === "cover"
+                      ? "Dedicated music-industry cover treatments for singles, EPs, and albums — from high-fashion portraiture and 35mm film to brutalist Swiss sleeves."
+                      : "Hand-drawn comic, underground line-art, and illustrated character styles anchored to Artist Visual Identity across Creative Identity Hub and Artist Profiles."}
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="flex items-center gap-1.5 rounded-lg border border-theme-main bg-theme-main px-2.5 py-1.5 text-xs">
+                    <span className="text-[10px] font-mono uppercase text-theme-muted">Title</span>
+                    <input
+                      type="text"
+                      value={sampleReleaseTitle}
+                      onChange={(e) => setSampleReleaseTitle(e.target.value)}
+                      placeholder="SAMPLE"
+                      aria-label="Sample music title"
+                      className="w-24 bg-transparent text-xs font-bold text-theme-main focus:outline-none"
+                    />
+                  </label>
+                  <label className="flex items-center gap-1.5 rounded-lg border border-theme-main bg-theme-main px-2.5 py-1.5 text-xs">
+                    <span className="text-[10px] font-mono uppercase text-theme-muted">Artist</span>
+                    <input
+                      type="text"
+                      value={sampleArtistName}
+                      onChange={(e) => setSampleArtistName(e.target.value)}
+                      placeholder="Keedohub"
+                      aria-label="Sample artist name"
+                      className="w-24 bg-transparent text-xs font-bold text-theme-main focus:outline-none"
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setSampleShowTypography((v) => !v)}
+                    className={`rounded-lg border px-2.5 py-1.5 text-xs font-semibold cursor-pointer ${
+                      sampleShowTypography
+                        ? "border-[var(--accent-color)] bg-theme-accent/15 text-theme-main"
+                        : "border-theme-main bg-theme-main text-theme-muted"
+                    }`}
+                  >
+                    {sampleShowTypography ? "Title Overlay: ON" : "Clean Art Only"}
+                  </button>
+                  {(sampleReleaseTitle !== "SAMPLE" || sampleArtistName !== "Keedohub" || !sampleShowTypography) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSampleReleaseTitle("SAMPLE");
+                        setSampleArtistName("Keedohub");
+                        setSampleShowTypography(true);
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg border border-theme-main bg-theme-main px-2.5 py-1.5 text-xs font-semibold text-theme-muted hover:text-theme-main cursor-pointer"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      <span>Reset SAMPLE</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(
+                    [
+                      { id: "all", label: `All (${activeList.length})` },
+                      ...(directionScope === "identity"
+                        ? [
+                            {
+                              id: "lineart" as const,
+                              label: `Hand-Drawn & Comic Ink (${
+                                activeList.filter((d) =>
+                                  /line[- ]?art|hand[- ]?inked|graphic[- ]?novel|underground-hip-hop|panorama|comic/i.test(
+                                    `${d.id} ${d.familyLabel} ${d.lineworkAndShading}`
+                                  )
+                                ).length
+                              })`,
+                            },
+                          ]
+                        : []),
+                      {
+                        id: "free",
+                        label: `Free & Pro (${activeList.filter((d) => d.tierAccess === "free").length})`,
+                      },
+                      {
+                        id: "pro",
+                        label: `Pro Only (${activeList.filter((d) => d.tierAccess === "pro").length})`,
+                      },
+                    ] as Array<{ id: "all" | "free" | "pro" | "lineart"; label: string }>
+                  ).map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setSampleFilter(f.id)}
+                      className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${
+                        sampleFilter === f.id
+                          ? "bg-theme-accent text-white border-transparent"
+                          : "border-theme-main bg-theme-main text-theme-muted hover:text-theme-main"
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+                <span className="text-[11px] font-mono text-theme-muted">
+                  Click any sample cover to inspect full size
+                </span>
+              </div>
+
+              <div
+                className={`grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 ${
+                  directionScope === "cover" ? "xl:grid-cols-4" : "xl:grid-cols-5"
+                } gap-4`}
+              >
+                {filteredDirections.map((dir, index) => {
+                  const isEditing = editingDirId === dir.id;
+                  const canEditRecipe = directionScope === "identity";
+                  return (
+                    <div
+                      key={dir.id}
+                      className={`rounded-xl border p-2.5 flex flex-col justify-between gap-2.5 transition-colors ${
+                        isEditing
+                          ? "border-[var(--accent-color)] bg-theme-main"
+                          : "border-theme-main bg-theme-main/70 hover:border-zinc-500"
+                      }`}
+                    >
+                      <div className="space-y-2.5">
+                        <button
+                          type="button"
+                          onClick={() => setInspectedDirectionId(dir.id)}
+                          className="group relative block w-full rounded-lg overflow-hidden cursor-pointer focus:outline-none focus:ring-2 focus:ring-[var(--accent-color)]"
+                          title={`Inspect large sample for ${dir.name}`}
+                        >
+                          <DirectionSampleCover
+                            directionId={dir.id}
+                            swatches={dir.swatchHexes}
+                            directionName={dir.name}
+                            releaseTitle={effectiveTitle}
+                            artistName={effectiveArtist}
+                            typographyPairing={dir.typographyPairing}
+                            showTypography={sampleShowTypography}
+                            sampleMode={directionScope === "cover" ? "cover_art" : "visual_identity"}
+                          />
+                          <div className="absolute inset-0 bg-black/0 group-hover:bg-black/30 transition-colors flex items-center justify-center opacity-0 group-hover:opacity-100">
+                            <span className="inline-flex items-center gap-1 rounded-md bg-black/80 border border-white/20 px-2.5 py-1 text-[11px] font-bold text-white">
+                              <Eye className="w-3.5 h-3.5" />
+                              <span>Inspect</span>
+                            </span>
+                          </div>
+                        </button>
+
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between gap-2 text-[10px] font-mono uppercase text-theme-muted">
+                            <span className="text-theme-accent font-bold">
+                              {String(index + 1).padStart(2, "0")} · {dir.typographyPairing.replace(/_/g, " ")}
+                            </span>
+                            <span>
+                              {dir.tierAccess} · {dir.enabled ? "ON" : "OFF"}
+                            </span>
+                          </div>
+                          <h4 className="text-xs font-bold text-theme-main leading-snug">
+                            {dir.name}
+                          </h4>
+                          <p className="text-[11px] text-theme-muted line-clamp-2 leading-relaxed">
+                            {dir.tagline}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="pt-2 border-t border-theme-main/70 flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1">
+                          {dir.swatchHexes.slice(0, 4).map((hex, hexIdx) => (
+                            <span
+                              key={hexIdx}
+                              className="w-3 h-3 rounded-sm border border-white/20"
+                              style={{ backgroundColor: hex }}
+                              title={hex}
+                            />
+                          ))}
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setInspectedDirectionId(dir.id)}
+                            className="rounded-md border border-theme-main px-2 py-1 text-[10px] font-semibold text-theme-main hover:border-[var(--accent-color)] cursor-pointer"
+                          >
+                            View
+                          </button>
+                          {canEditRecipe && (
+                            <button
+                              type="button"
+                              onClick={() => selectDirectionForEdit(dir)}
+                              className="rounded-md bg-theme-card border border-theme-main px-2 py-1 text-[10px] font-semibold text-theme-muted hover:text-theme-main cursor-pointer"
+                            >
+                              Edit
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
-            <div className="space-y-2 max-h-[540px] overflow-y-auto pr-1">
-              {overview.directions.map((dir) => (
-                <button
-                  key={dir.id}
-                  type="button"
-                  onClick={() => selectDirectionForEdit(dir)}
-                  className={`w-full text-left rounded-xl border p-3 space-y-1.5 cursor-pointer ${
-                    editingDirId === dir.id
-                      ? "border-[var(--accent-color)] bg-theme-main"
-                      : "border-theme-main bg-theme-main/50 hover:border-zinc-600"
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-bold text-theme-main">{dir.name}</span>
-                    <span className="text-[10px] font-mono uppercase text-theme-muted">
-                      {dir.tierAccess} · {dir.enabled ? "Enabled" : "Disabled"}
-                    </span>
+
+            {/* Direction List + Recipe Editor */}
+            <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+              <div className="xl:col-span-5 rounded-2xl border border-theme-main bg-theme-card p-4 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-xs font-mono font-bold uppercase tracking-wider text-theme-muted">
+                    Illustrated Directions ({overview.directions.length})
+                  </h3>
+                  {canMutate && (
+                    <button
+                      type="button"
+                      onClick={resetDirForm}
+                      className="inline-flex items-center gap-1 rounded-lg bg-theme-accent px-2.5 py-1 text-xs font-bold text-white cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>New Direction</span>
+                    </button>
+                  )}
+                </div>
+                <div className="space-y-2 max-h-[540px] overflow-y-auto pr-1">
+                  {overview.directions.map((dir) => (
+                    <button
+                      key={dir.id}
+                      type="button"
+                      onClick={() => selectDirectionForEdit(dir)}
+                      className={`w-full text-left rounded-xl border p-2.5 flex items-center gap-3 cursor-pointer ${
+                        editingDirId === dir.id
+                          ? "border-[var(--accent-color)] bg-theme-main"
+                          : "border-theme-main bg-theme-main/50 hover:border-zinc-600"
+                      }`}
+                    >
+                      <div className="w-12 h-12 rounded-lg overflow-hidden shrink-0">
+                        <DirectionSampleCover
+                          directionId={dir.id}
+                          swatches={dir.swatchHexes}
+                          directionName={dir.name}
+                          releaseTitle={effectiveTitle}
+                          artistName={effectiveArtist}
+                          typographyPairing={dir.typographyPairing}
+                          showTypography={sampleShowTypography}
+                        />
+                      </div>
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-bold text-theme-main truncate">
+                            {dir.name}
+                          </span>
+                          <span className="text-[10px] font-mono uppercase text-theme-muted shrink-0">
+                            {dir.tierAccess} · {dir.enabled ? "Enabled" : "Disabled"}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-theme-muted truncate">{dir.tagline}</p>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <form
+                onSubmit={handleSaveDirection}
+                className="xl:col-span-7 rounded-2xl border border-theme-main bg-theme-card p-4 sm:p-5 space-y-4"
+              >
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-theme-main pb-3">
+                  <div>
+                    <h3 className="text-xs font-mono font-bold uppercase tracking-wider text-theme-muted">
+                      {editingDirId ? `Edit Direction: ${editingDirId}` : "Create Custom Illustrated Direction"}
+                    </h3>
+                    <p className="text-[11px] text-theme-muted mt-0.5">
+                      Live Sample Preview renders with title &ldquo;{effectiveTitle}&rdquo; and artist &ldquo;{effectiveArtist}&rdquo;.
+                    </p>
                   </div>
-                  <p className="text-[11px] text-theme-muted truncate">{dir.tagline}</p>
-                </button>
-              ))}
+                  <div className="w-24 h-24 rounded-xl overflow-hidden shrink-0 border border-theme-main">
+                    <DirectionSampleCover
+                      directionId={editingDirId || "custom-direction-preview"}
+                      swatches={editorSwatches}
+                      directionName={dirForm.name || "Custom Direction"}
+                      releaseTitle={effectiveTitle}
+                      artistName={effectiveArtist}
+                      typographyPairing={dirForm.typographyPairing}
+                      showTypography={sampleShowTypography}
+                    />
+                  </div>
+                </div>
+
+                <div className="grid sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-theme-muted mb-1">Name</label>
+                    <input
+                      type="text"
+                      required
+                      value={dirForm.name}
+                      onChange={(e) => setDirForm((f) => ({ ...f, name: e.target.value }))}
+                      className="w-full rounded-lg border border-theme-main bg-theme-main px-3 py-1.5 text-xs text-theme-main"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-theme-muted mb-1">Family Label</label>
+                    <input
+                      type="text"
+                      value={dirForm.familyLabel}
+                      onChange={(e) => setDirForm((f) => ({ ...f, familyLabel: e.target.value }))}
+                      className="w-full rounded-lg border border-theme-main bg-theme-main px-3 py-1.5 text-xs text-theme-main"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-theme-muted mb-1">Tagline</label>
+                  <input
+                    type="text"
+                    value={dirForm.tagline}
+                    onChange={(e) => setDirForm((f) => ({ ...f, tagline: e.target.value }))}
+                    className="w-full rounded-lg border border-theme-main bg-theme-main px-3 py-1.5 text-xs text-theme-main"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-theme-muted mb-1">
+                    Visual Language Recipe
+                  </label>
+                  <textarea
+                    rows={2}
+                    required
+                    value={dirForm.visualLanguage}
+                    onChange={(e) => setDirForm((f) => ({ ...f, visualLanguage: e.target.value }))}
+                    className="w-full rounded-lg border border-theme-main bg-theme-main px-3 py-1.5 text-xs text-theme-main"
+                  />
+                </div>
+                <div className="grid sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-theme-muted mb-1">
+                      Linework &amp; Shading
+                    </label>
+                    <input
+                      type="text"
+                      value={dirForm.lineworkAndShading}
+                      onChange={(e) => setDirForm((f) => ({ ...f, lineworkAndShading: e.target.value }))}
+                      className="w-full rounded-lg border border-theme-main bg-theme-main px-3 py-1.5 text-xs text-theme-main"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-theme-muted mb-1">
+                      Color Strategy
+                    </label>
+                    <input
+                      type="text"
+                      value={dirForm.colorStrategy}
+                      onChange={(e) => setDirForm((f) => ({ ...f, colorStrategy: e.target.value }))}
+                      className="w-full rounded-lg border border-theme-main bg-theme-main px-3 py-1.5 text-xs text-theme-main"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-theme-muted mb-1">
+                      Texture &amp; Surface
+                    </label>
+                    <input
+                      type="text"
+                      value={dirForm.textureNotes}
+                      onChange={(e) => setDirForm((f) => ({ ...f, textureNotes: e.target.value }))}
+                      className="w-full rounded-lg border border-theme-main bg-theme-main px-3 py-1.5 text-xs text-theme-main"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-theme-muted mb-1">
+                      Swatch Hexes (comma-separated)
+                    </label>
+                    <input
+                      type="text"
+                      value={dirForm.swatchHexes}
+                      onChange={(e) => setDirForm((f) => ({ ...f, swatchHexes: e.target.value }))}
+                      className="w-full rounded-lg border border-theme-main bg-theme-main px-3 py-1.5 text-xs text-theme-main font-mono"
+                    />
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+                  <div className="flex flex-wrap items-center gap-3 text-xs text-theme-main">
+                    <select
+                      value={dirForm.typographyPairing}
+                      onChange={(e) => setDirForm((f) => ({ ...f, typographyPairing: e.target.value }))}
+                      className="rounded-lg border border-theme-main bg-theme-main px-2.5 py-1.5 text-xs"
+                    >
+                      <option value="comic_display">Typography: Comic Display</option>
+                      <option value="editorial_bold">Typography: Editorial Bold</option>
+                      <option value="classic_serif">Typography: Classic Serif</option>
+                      <option value="mono_street">Typography: Mono Street</option>
+                    </select>
+                    <select
+                      value={dirForm.tierAccess}
+                      onChange={(e) => setDirForm((f) => ({ ...f, tierAccess: e.target.value as any }))}
+                      className="rounded-lg border border-theme-main bg-theme-main px-2.5 py-1.5 text-xs"
+                    >
+                      <option value="free">Available on Free &amp; Pro</option>
+                      <option value="pro">Restricted to Pro</option>
+                    </select>
+                    <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={dirForm.enabled}
+                        onChange={(e) => setDirForm((f) => ({ ...f, enabled: e.target.checked }))}
+                      />
+                      <span>Enabled</span>
+                    </label>
+                  </div>
+                  {canMutate && (
+                    <button
+                      type="submit"
+                      disabled={savingDir}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-theme-accent px-4 py-1.5 text-xs font-bold text-white cursor-pointer"
+                    >
+                      <Save className="w-3.5 h-3.5" />
+                      <span>{savingDir ? "Saving..." : editingDirId ? "Save Direction" : "Create Direction"}</span>
+                    </button>
+                  )}
+                </div>
+              </form>
             </div>
           </div>
-
-          <form
-            onSubmit={handleSaveDirection}
-            className="xl:col-span-7 rounded-2xl border border-theme-main bg-theme-card p-4 sm:p-5 space-y-3"
-          >
-            <h3 className="text-xs font-mono font-bold uppercase tracking-wider text-theme-muted">
-              {editingDirId ? `Edit Direction: ${editingDirId}` : "Create Custom Illustrated Direction"}
-            </h3>
-            <div className="grid sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-semibold text-theme-muted mb-1">Name</label>
-                <input
-                  type="text"
-                  required
-                  value={dirForm.name}
-                  onChange={(e) => setDirForm((f) => ({ ...f, name: e.target.value }))}
-                  className="w-full rounded-lg border border-theme-main bg-theme-main px-3 py-1.5 text-xs text-theme-main"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-theme-muted mb-1">Family Label</label>
-                <input
-                  type="text"
-                  value={dirForm.familyLabel}
-                  onChange={(e) => setDirForm((f) => ({ ...f, familyLabel: e.target.value }))}
-                  className="w-full rounded-lg border border-theme-main bg-theme-main px-3 py-1.5 text-xs text-theme-main"
-                />
-              </div>
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-theme-muted mb-1">Tagline</label>
-              <input
-                type="text"
-                value={dirForm.tagline}
-                onChange={(e) => setDirForm((f) => ({ ...f, tagline: e.target.value }))}
-                className="w-full rounded-lg border border-theme-main bg-theme-main px-3 py-1.5 text-xs text-theme-main"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-theme-muted mb-1">
-                Visual Language Recipe
-              </label>
-              <textarea
-                rows={2}
-                required
-                value={dirForm.visualLanguage}
-                onChange={(e) => setDirForm((f) => ({ ...f, visualLanguage: e.target.value }))}
-                className="w-full rounded-lg border border-theme-main bg-theme-main px-3 py-1.5 text-xs text-theme-main"
-              />
-            </div>
-            <div className="grid sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-semibold text-theme-muted mb-1">
-                  Linework &amp; Shading
-                </label>
-                <input
-                  type="text"
-                  value={dirForm.lineworkAndShading}
-                  onChange={(e) => setDirForm((f) => ({ ...f, lineworkAndShading: e.target.value }))}
-                  className="w-full rounded-lg border border-theme-main bg-theme-main px-3 py-1.5 text-xs text-theme-main"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-theme-muted mb-1">
-                  Color Strategy
-                </label>
-                <input
-                  type="text"
-                  value={dirForm.colorStrategy}
-                  onChange={(e) => setDirForm((f) => ({ ...f, colorStrategy: e.target.value }))}
-                  className="w-full rounded-lg border border-theme-main bg-theme-main px-3 py-1.5 text-xs text-theme-main"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-theme-muted mb-1">
-                  Texture &amp; Surface
-                </label>
-                <input
-                  type="text"
-                  value={dirForm.textureNotes}
-                  onChange={(e) => setDirForm((f) => ({ ...f, textureNotes: e.target.value }))}
-                  className="w-full rounded-lg border border-theme-main bg-theme-main px-3 py-1.5 text-xs text-theme-main"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-theme-muted mb-1">
-                  Swatch Hexes (comma-separated)
-                </label>
-                <input
-                  type="text"
-                  value={dirForm.swatchHexes}
-                  onChange={(e) => setDirForm((f) => ({ ...f, swatchHexes: e.target.value }))}
-                  className="w-full rounded-lg border border-theme-main bg-theme-main px-3 py-1.5 text-xs text-theme-main font-mono"
-                />
-              </div>
-            </div>
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
-              <div className="flex items-center gap-4 text-xs text-theme-main">
-                <select
-                  value={dirForm.tierAccess}
-                  onChange={(e) => setDirForm((f) => ({ ...f, tierAccess: e.target.value as any }))}
-                  className="rounded-lg border border-theme-main bg-theme-main px-2.5 py-1.5 text-xs"
-                >
-                  <option value="free">Available on Free &amp; Pro</option>
-                  <option value="pro">Restricted to Pro</option>
-                </select>
-                <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={dirForm.enabled}
-                    onChange={(e) => setDirForm((f) => ({ ...f, enabled: e.target.checked }))}
-                  />
-                  <span>Enabled</span>
-                </label>
-              </div>
-              {canMutate && (
-                <button
-                  type="submit"
-                  disabled={savingDir}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-theme-accent px-4 py-1.5 text-xs font-bold text-white cursor-pointer"
-                >
-                  <Save className="w-3.5 h-3.5" />
-                  <span>{savingDir ? "Saving..." : editingDirId ? "Save Direction" : "Create Direction"}</span>
-                </button>
-              )}
-            </div>
-          </form>
-        </div>
-      )}
+        );
+      })()}
 
       {/* 5. PROVIDER & SAFETY CONTROLS */}
       {subTab === "config" && (
@@ -2371,6 +2762,154 @@ export const ArtistArtworkAdminPanel: React.FC<{
           )}
         </div>
       )}
+      {/* LARGE SAMPLE COVER INSPECTOR MODAL */}
+      {inspectedDirectionId && (() => {
+        const coverDirections = overview.coverDirections || [];
+        const identityDirections = overview.directions || [];
+        const isCoverDirection = coverDirections.some((d) => d.id === inspectedDirectionId);
+        const directions = isCoverDirection ? coverDirections : identityDirections;
+        const currentIndex = directions.findIndex((d) => d.id === inspectedDirectionId);
+        const dir = currentIndex >= 0 ? directions[currentIndex] : null;
+        if (!dir) return null;
+
+        const prevDir = directions[(currentIndex - 1 + directions.length) % directions.length];
+        const nextDir = directions[(currentIndex + 1) % directions.length];
+        const effectiveTitle = sampleReleaseTitle.trim() || "SAMPLE";
+        const effectiveArtist = sampleArtistName.trim() || "Keedohub";
+
+        return (
+          <div
+            className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`${dir.name} sample cover inspector`}
+            onClick={() => setInspectedDirectionId(null)}
+          >
+            <div
+              className="w-full max-w-4xl rounded-2xl border border-theme-main bg-theme-card p-4 sm:p-6 shadow-2xl space-y-4 max-h-[92vh] overflow-y-auto"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-start justify-between gap-3 border-b border-theme-main pb-3">
+                <div>
+                  <p className="text-[10px] font-mono uppercase tracking-wider text-theme-accent font-bold">
+                    {isCoverDirection ? "Release Cover" : "Visual Identity"} {String(currentIndex + 1).padStart(2, "0")} of {directions.length} · {dir.familyLabel}
+                  </p>
+                  <h3 className="text-base sm:text-lg font-bold text-theme-main">{dir.name}</h3>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setInspectedDirectionId(prevDir.id)}
+                    className="rounded-lg border border-theme-main bg-theme-main p-1.5 text-theme-muted hover:text-theme-main cursor-pointer"
+                    title="Previous visual direction"
+                    aria-label="Previous visual direction"
+                  >
+                    <ChevronLeft className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setInspectedDirectionId(nextDir.id)}
+                    className="rounded-lg border border-theme-main bg-theme-main p-1.5 text-theme-muted hover:text-theme-main cursor-pointer"
+                    title="Next visual direction"
+                    aria-label="Next visual direction"
+                  >
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setInspectedDirectionId(null)}
+                    className="rounded-lg border border-theme-main bg-theme-main p-1.5 text-theme-muted hover:text-theme-main cursor-pointer"
+                    aria-label="Close sample inspector"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-start">
+                <div className="md:col-span-6 space-y-2.5">
+                  <div className="rounded-xl overflow-hidden border border-theme-main shadow-lg">
+                    <DirectionSampleCover
+                      directionId={dir.id}
+                      swatches={dir.swatchHexes}
+                      directionName={dir.name}
+                      releaseTitle={effectiveTitle}
+                      artistName={effectiveArtist}
+                      typographyPairing={dir.typographyPairing}
+                      showTypography={sampleShowTypography}
+                      sampleMode={isCoverDirection ? "cover_art" : "visual_identity"}
+                    />
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                    <span className="font-mono text-theme-muted">
+                      1:1 Sample · &ldquo;{effectiveTitle}&rdquo; — {effectiveArtist}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setSampleShowTypography((v) => !v)}
+                      className="rounded-md border border-theme-main bg-theme-main px-2.5 py-1 text-[11px] font-semibold text-theme-main cursor-pointer"
+                    >
+                      {sampleShowTypography ? "Hide Title Overlay" : "Show SAMPLE Overlay"}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="md:col-span-6 space-y-3 text-xs">
+                  <div className="rounded-xl border border-theme-main bg-theme-main p-3 space-y-1">
+                    <span className="text-[10px] font-mono uppercase text-theme-accent font-bold">Tagline</span>
+                    <p className="text-theme-main leading-relaxed">{dir.tagline}</p>
+                  </div>
+                  <div className="rounded-xl border border-theme-main bg-theme-main p-3 space-y-1">
+                    <span className="text-[10px] font-mono uppercase text-theme-muted font-bold">Visual Language</span>
+                    <p className="text-theme-muted leading-relaxed">{dir.visualLanguage}</p>
+                  </div>
+                  <div className="rounded-xl border border-theme-main bg-theme-main p-3 space-y-1">
+                    <span className="text-[10px] font-mono uppercase text-theme-muted font-bold">Linework &amp; Shading</span>
+                    <p className="text-theme-muted leading-relaxed">{dir.lineworkAndShading}</p>
+                  </div>
+                  <div className="rounded-xl border border-theme-main bg-theme-main p-3 space-y-1">
+                    <span className="text-[10px] font-mono uppercase text-theme-muted font-bold">Color &amp; Texture</span>
+                    <p className="text-theme-muted leading-relaxed">
+                      {dir.colorStrategy}. Surface: {dir.textureNotes}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      {dir.swatchHexes.map((hex, idx) => (
+                        <span
+                          key={idx}
+                          className="inline-flex items-center gap-1.5 rounded-md border border-theme-main bg-theme-main px-2 py-1 text-[10px] font-mono text-theme-main"
+                        >
+                          <span
+                            className="w-2.5 h-2.5 rounded-sm border border-white/25"
+                            style={{ backgroundColor: hex }}
+                          />
+                          {hex}
+                        </span>
+                      ))}
+                    </div>
+                    {!isCoverDirection && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          selectDirectionForEdit(dir);
+                          setDirectionScope("identity");
+                          setSubTab("directions");
+                          setInspectedDirectionId(null);
+                        }}
+                        className="rounded-lg bg-theme-accent px-3 py-1.5 text-xs font-bold text-white cursor-pointer"
+                      >
+                        Edit Direction Recipe
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 };
+

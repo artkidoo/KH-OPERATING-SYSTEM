@@ -30,6 +30,11 @@ import {
   CreativeIdentityRevisionEvent,
   CreativeIdentityStatus,
 } from "../../types";
+import {
+  DirectionSampleCover,
+  ILLUSTRATED_IDENTITY_DIRECTIONS,
+  VisualIdentityDirectionCatalogItem,
+} from "../workspace/artworkCatalog";
 
 export interface AdminArtistDnaPanelProps {
   workspaceId: string;
@@ -37,6 +42,7 @@ export interface AdminArtistDnaPanelProps {
   artistDna: Record<string, any> | null;
   canEdit: boolean;
   compact?: boolean;
+  pendingStyleApply?: { directionId: string; nonce: number } | null;
   onUpdated?: (updatedDna: Record<string, any>) => void;
   onNotify?: (message: string, type?: "success" | "error") => void;
 }
@@ -107,6 +113,7 @@ export const AdminArtistDnaPanel: React.FC<AdminArtistDnaPanelProps> = ({
   artistDna,
   canEdit,
   compact = false,
+  pendingStyleApply,
   onUpdated,
   onNotify,
 }) => {
@@ -579,6 +586,8 @@ export const AdminArtistDnaPanel: React.FC<AdminArtistDnaPanelProps> = ({
       id: prev?.id || `vi-seed-${Date.now()}`,
       status: "proposed",
       versionNumber: prev?.versionNumber || (summary.s.visualIdentity?.versionNumber || 0) + 1,
+      visualDirectionId:
+        prev?.visualDirectionId || pbs.artist?.visualDirectionId || undefined,
       directionName:
         prev?.directionName ||
         (pbs.humanBeing?.archetype ? `${artistTitle} · ${pbs.humanBeing.archetype}` : `${artistTitle} Visual Direction`),
@@ -629,6 +638,131 @@ export const AdminArtistDnaPanel: React.FC<AdminArtistDnaPanelProps> = ({
     setStatusMsg("Synced Artist Seed Palette, Typography & 3D Brand cues into the Creative Identity draft. Save or Publish when ready.");
     onNotify?.("Loaded Artist Seed & 3D Brand into draft.", "success");
   };
+
+  const applyIllustratedStyleToDraft = useCallback(
+    (dir: VisualIdentityDirectionCatalogItem, syncPaletteAndRules = true) => {
+      if (!canEdit) return;
+      const pc = summary.seedColors || {};
+      const tp = summary.seedType || {};
+      const pbs = summary.personalBrand || {};
+      const artistTitle = summary.s.stageName || summary.s.artistName || workspaceName || "Artist";
+      const isLightPreset =
+        dir.id === "editorial-panorama-line-art" || dir.id === "hand-inked-underground";
+      const s3Hex = (dir.swatchHexes[3] || "").replace("#", "");
+      const s3Lum =
+        s3Hex.length === 6
+          ? (0.2126 * parseInt(s3Hex.slice(0, 2), 16) +
+              0.7152 * parseInt(s3Hex.slice(2, 4), 16) +
+              0.0722 * parseInt(s3Hex.slice(4, 6), 16)) /
+            255
+          : 0;
+      const styleFonts =
+        dir.typographyPairing === "classic_serif"
+          ? { headingFont: "Playfair Display", bodyFont: "Lora" }
+          : dir.typographyPairing === "comic_display"
+          ? { headingFont: "Bricolage Grotesque", bodyFont: "Plus Jakarta Sans" }
+          : dir.typographyPairing === "mono_street"
+          ? { headingFont: "Oswald", bodyFont: "DM Sans" }
+          : { headingFont: "Space Grotesk", bodyFont: "Plus Jakarta Sans" };
+
+      setDraftDirection((prev) => {
+        const basePalette = prev?.colorPalette || {
+          primary: pc.primary || "#171717",
+          secondary: pc.secondary || "#262626",
+          accent: pc.accent || "#FF1E1E",
+          canvas: pc.canvas || "#F1EEE7",
+          ink: pc.ink || "#080808",
+        };
+        const stylePalette = isLightPreset
+          ? {
+              primary: dir.swatchHexes[1] || basePalette.primary,
+              secondary: dir.swatchHexes[2] || basePalette.secondary,
+              accent: dir.swatchHexes[3] || basePalette.accent,
+              canvas: dir.swatchHexes[0] || "#F8FAFC",
+              ink: "#111827",
+            }
+          : {
+              primary: dir.swatchHexes[0] || basePalette.primary,
+              secondary: dir.swatchHexes[2] || basePalette.secondary,
+              accent: dir.swatchHexes[1] || basePalette.accent,
+              canvas: s3Lum > 0.55 ? dir.swatchHexes[3] : "#F4EFE6",
+              ink: "#0B0D12",
+            };
+        const parsedAvoid = dir.avoidNotes
+          .split(",")
+          .map((item) => item.trim())
+          .filter(Boolean)
+          .slice(0, 6);
+
+        return {
+          id: prev?.id || `vi-style-${Date.now().toString(36)}`,
+          status: "proposed",
+          versionNumber: prev?.versionNumber || (summary.s.visualIdentity?.versionNumber || 0) + 1,
+          visualDirectionId: dir.id,
+          directionName:
+            prev?.directionName && !prev.directionName.includes("·")
+              ? prev.directionName
+              : `${artistTitle} · ${dir.name}`,
+          directionSummary:
+            prev?.directionSummary ||
+            `${dir.visualLanguage} Calibrated specifically for ${artistTitle}.`,
+          visualMood: syncPaletteAndRules || !prev?.visualMood ? dir.tagline : prev.visualMood,
+          themeMode: isLightPreset ? "light" : prev?.themeMode || "dark",
+          colorPalette: syncPaletteAndRules ? stylePalette : basePalette,
+          typographyDirection:
+            syncPaletteAndRules || !prev?.typographyDirection
+              ? {
+                  headingFont: styleFonts.headingFont,
+                  bodyFont: styleFonts.bodyFont,
+                  mood: dir.typographyPairing,
+                  treatmentNotes:
+                    tp.notes ||
+                    `${dir.name} — ${dir.lineworkAndShading}`,
+                }
+              : prev.typographyDirection,
+          imageryRules: syncPaletteAndRules
+            ? [dir.visualLanguage, dir.lineworkAndShading]
+            : prev?.imageryRules || [dir.visualLanguage],
+          compositionRules: prev?.compositionRules?.length
+            ? prev.compositionRules
+            : ["Anchor the artist silhouette with clear foreground-background depth across press and social frames."],
+          avoidRules: syncPaletteAndRules && parsedAvoid.length > 0 ? parsedAvoid : prev?.avoidRules || [],
+          photographyTreatment:
+            prev?.photographyTreatment ||
+            "Harmonize portraits with illustrated ink lighting and palette rim tones.",
+          graphicElements: syncPaletteAndRules
+            ? [dir.textureNotes, dir.colorStrategy]
+            : prev?.graphicElements || [dir.textureNotes],
+          preferredVisualFamilies: [dir.familyLabel, dir.name],
+          genreCulturalInfluences: prev?.genreCulturalInfluences?.length
+            ? prev.genreCulturalInfluences
+            : [summary.s.primaryGenre || summary.s.genre || "Independent Music"],
+          consistencyRules: prev?.consistencyRules?.length
+            ? prev.consistencyRules
+            : ["Carry this illustrated visual language consistently across Artist ID, press visuals, and campaign worlds."],
+          referenceArtworkUrls: prev?.referenceArtworkUrls || [],
+          groundedSignalsUsed: [
+            `Illustrated Visual Direction: ${dir.name}`,
+            "Artist DNA & 3D Brand System",
+          ],
+          generatedAt: prev?.generatedAt || new Date().toISOString(),
+        };
+      });
+      setStatusMsg(`Applied "${dir.name}" to Creative Identity draft. Review, refine notes, Save Draft or Publish to Artist.`);
+      onNotify?.(`Applied "${dir.name}" to draft.`, "success");
+    },
+    [canEdit, onNotify, summary, workspaceName]
+  );
+
+  useEffect(() => {
+    if (!pendingStyleApply?.directionId) return;
+    const match = ILLUSTRATED_IDENTITY_DIRECTIONS.find(
+      (d) => d.id === pendingStyleApply.directionId
+    );
+    if (match) {
+      applyIllustratedStyleToDraft(match, true);
+    }
+  }, [pendingStyleApply?.nonce, pendingStyleApply?.directionId, applyIllustratedStyleToDraft]);
 
   if (!dna && !editing) {
     return (
@@ -1053,11 +1187,62 @@ export const AdminArtistDnaPanel: React.FC<AdminArtistDnaPanelProps> = ({
                 Artist 3D Brand Identity &amp; Seed Aesthetics (Human · Artist · Citizen)
               </p>
               <div className="flex items-center gap-2 text-[10px] font-mono text-[var(--bento-subtle)]">
+                {(() => {
+                  const artistPickedDir = ILLUSTRATED_IDENTITY_DIRECTIONS.find(
+                    (d) => d.id === summary.personalBrand.artist?.visualDirectionId
+                  );
+                  return artistPickedDir ? (
+                    <span className="text-[var(--accent-pill-text)] font-bold">
+                      Style Pick: {artistPickedDir.name} ·
+                    </span>
+                  ) : null;
+                })()}
                 <span>
                   Type: {summary.seedType.heading || "Space Grotesk"} / {summary.seedType.body || "Plus Jakarta Sans"}
                 </span>
               </div>
             </div>
+
+            {summary.personalBrand.artist?.visualDirectionId && (() => {
+              const artistPickedDir = ILLUSTRATED_IDENTITY_DIRECTIONS.find(
+                (d) => d.id === summary.personalBrand.artist?.visualDirectionId
+              );
+              if (!artistPickedDir) return null;
+              return (
+                <div className="rounded-lg border border-[var(--accent-border)]/40 bg-[var(--bento-bg)] p-2.5 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-12 h-12 rounded-md overflow-hidden shrink-0 border border-white/10">
+                      <DirectionSampleCover
+                        directionId={artistPickedDir.id}
+                        swatches={artistPickedDir.swatchHexes}
+                        directionName={artistPickedDir.name}
+                        releaseTitle={summary.s.stageName || summary.s.artistName || "SAMPLE"}
+                        artistName="Keedohub"
+                        typographyPairing={artistPickedDir.typographyPairing}
+                        sampleMode="visual_identity"
+                      />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-[10px] font-mono uppercase tracking-wider text-[var(--accent-pill-text)]">
+                        Artist Selected Illustrated Identity
+                      </p>
+                      <p className="text-xs font-bold text-[var(--bento-text)] truncate">
+                        {artistPickedDir.name} · {artistPickedDir.familyLabel}
+                      </p>
+                    </div>
+                  </div>
+                  {canEdit && (
+                    <button
+                      type="button"
+                      onClick={() => applyIllustratedStyleToDraft(artistPickedDir, true)}
+                      className="rounded-md border border-[var(--bento-border)] bg-[var(--bento-card)] px-2.5 py-1 text-[10px] font-bold text-[var(--bento-text)] hover:border-[var(--accent-border)] cursor-pointer shrink-0 whitespace-nowrap"
+                    >
+                      Apply Style to Draft
+                    </button>
+                  )}
+                </div>
+              );
+            })()}
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 text-[11px]">
               <div className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] p-2.5 space-y-1">
@@ -1290,8 +1475,116 @@ export const AdminArtistDnaPanel: React.FC<AdminArtistDnaPanelProps> = ({
           </div>
         )}
 
+        {/* Illustrated Visual Identity Style Picker (15 Canonical Styles) */}
+        <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3.5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="text-[10px] font-mono font-bold uppercase tracking-wider text-[var(--accent-pill-text)]">
+                Illustrated Visual Identity Style (15 Directions)
+              </p>
+              <p className="text-[11px] text-[var(--bento-muted)]">
+                Assign a signature illustrated &amp; hand-inked aesthetic universe to shape this artist&apos;s Creative Identity and Visual Credential.
+              </p>
+            </div>
+            {draftDirection?.visualDirectionId && (
+              <span className="text-[10px] font-mono text-emerald-400">
+                Active Style:{" "}
+                {ILLUSTRATED_IDENTITY_DIRECTIONS.find((d) => d.id === draftDirection.visualDirectionId)?.name ||
+                  draftDirection.visualDirectionId}
+              </span>
+            )}
+          </div>
+
+          <div className="flex gap-2.5 overflow-x-auto pb-1.5">
+            {ILLUSTRATED_IDENTITY_DIRECTIONS.map((dir) => {
+              const isSelected = draftDirection?.visualDirectionId === dir.id;
+              return (
+                <button
+                  key={dir.id}
+                  type="button"
+                  disabled={!canEdit}
+                  onClick={() => applyIllustratedStyleToDraft(dir, true)}
+                  className={`w-28 shrink-0 rounded-lg border p-1.5 text-left transition-colors cursor-pointer disabled:opacity-60 space-y-1.5 ${
+                    isSelected
+                      ? "border-[var(--accent-color)] bg-[var(--accent-light)]"
+                      : "border-[var(--bento-border)] bg-[var(--bento-card)] hover:border-white/25"
+                  }`}
+                >
+                  <div className="rounded overflow-hidden">
+                    <DirectionSampleCover
+                      directionId={dir.id}
+                      swatches={dir.swatchHexes}
+                      directionName={dir.name}
+                      releaseTitle={summary.s.stageName || summary.s.artistName || "SAMPLE"}
+                      artistName="Keedohub"
+                      typographyPairing={dir.typographyPairing}
+                      sampleMode="visual_identity"
+                    />
+                  </div>
+                  <div className="text-[10px] font-bold text-[var(--bento-text)] truncate">
+                    {dir.name}
+                  </div>
+                  <div className="text-[9px] text-[var(--bento-subtle)] truncate">
+                    {dir.familyLabel}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
         {draftDirection ? (
           <div className="space-y-3 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3.5">
+            {draftDirection.visualDirectionId && (() => {
+              const activeDir = ILLUSTRATED_IDENTITY_DIRECTIONS.find(
+                (d) => d.id === draftDirection.visualDirectionId
+              );
+              if (!activeDir) return null;
+              return (
+                <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[var(--bento-border)]">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-16 h-16 rounded-lg overflow-hidden shrink-0 border border-white/15">
+                      <DirectionSampleCover
+                        directionId={activeDir.id}
+                        swatches={[
+                          draftDirection.colorPalette?.primary || activeDir.swatchHexes[0],
+                          draftDirection.colorPalette?.accent || activeDir.swatchHexes[1],
+                          draftDirection.colorPalette?.secondary || activeDir.swatchHexes[2],
+                          draftDirection.colorPalette?.canvas || activeDir.swatchHexes[3],
+                        ]}
+                        directionName={activeDir.name}
+                        releaseTitle={summary.s.stageName || summary.s.artistName || "SAMPLE"}
+                        artistName="Keedohub"
+                        typographyPairing={activeDir.typographyPairing}
+                        sampleMode="visual_identity"
+                      />
+                    </div>
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="text-[10px] font-mono uppercase tracking-wider text-[var(--accent-pill-text)] font-bold">
+                        Anchored Illustrated Direction · {activeDir.familyLabel}
+                      </div>
+                      <div className="text-xs font-bold text-[var(--bento-text)] truncate">
+                        {activeDir.name}
+                      </div>
+                      <p className="text-[11px] text-[var(--bento-muted)] line-clamp-1">
+                        {activeDir.tagline}
+                      </p>
+                    </div>
+                  </div>
+                  {canEdit && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setDraftDirection((p) => (p ? { ...p, visualDirectionId: undefined } : null))
+                      }
+                      className="rounded-md border border-[var(--bento-border)] px-2.5 py-1 text-[10px] font-semibold text-[var(--bento-muted)] hover:text-[var(--bento-text)] cursor-pointer shrink-0"
+                    >
+                      Clear Style Pin
+                    </button>
+                  )}
+                </div>
+              );
+            })()}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <div>
                 <label className="block text-[10px] font-semibold text-[var(--bento-muted)] mb-1">

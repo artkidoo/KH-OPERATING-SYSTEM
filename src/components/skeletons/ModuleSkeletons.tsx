@@ -50,22 +50,22 @@ export const BrandLogoPreloader: React.FC<{
   }, [delayMs]);
 
   const heightClass = fullHeight
-    ? "min-h-[65vh] flex-1"
+    ? "min-h-[60vh] flex-1"
     : compact
-    ? "py-8 min-h-[150px]"
-    : "py-14 min-h-[260px]";
+    ? "py-6 min-h-[110px]"
+    : "py-10 min-h-[180px]";
 
-  const svgSizeClass = compact ? "w-12 h-[36px]" : "w-16 h-[48px]";
+  const svgSizeClass = compact ? "w-7 h-[21px]" : "w-8 h-[24px]";
 
   return (
     <div
       role="status"
       aria-label={label}
-      className={`w-full flex flex-col items-center justify-center gap-4 text-center select-none transition-opacity duration-200 ${
-        shown ? "opacity-100" : "opacity-0"
+      className={`w-full flex flex-col items-center justify-center text-center select-none transition-all duration-150 ease-out ${
+        shown ? "opacity-100 scale-100" : "opacity-0 scale-95"
       } ${heightClass} ${className}`}
     >
-      <div className="relative flex flex-col items-center justify-center gap-3.5 opacity-100">
+      <div className="relative flex flex-col items-center justify-center gap-2.5 opacity-100">
         <div className={`${svgSizeClass} opacity-100 kh-logo-breathe`}>
           <svg
             viewBox="110 115 295 220"
@@ -85,26 +85,14 @@ export const BrandLogoPreloader: React.FC<{
           </svg>
         </div>
 
-        {/* Smooth sliding Signal Red sweep bar */}
         <div
           aria-hidden="true"
-          className="relative w-28 h-[2.5px] rounded-full bg-[var(--bento-border)] overflow-hidden"
+          className="relative w-14 h-[2px] rounded-full bg-[var(--bento-border)] overflow-hidden"
         >
           <div className="absolute inset-y-0 left-0 w-1/2 rounded-full bg-[#FF1E1E] kh-loader-sweep" />
         </div>
       </div>
 
-      <p
-        className="inline-flex items-baseline justify-center gap-1.5 font-['Cormorant_Garamond','Playfair_Display',Georgia,serif] italic font-semibold text-[19px] tracking-[0.09em] text-[var(--bento-text)] opacity-100 leading-none"
-        aria-hidden="true"
-      >
-        <span>Loading</span>
-        <span className="inline-flex items-center gap-1 ml-0.5 translate-y-[-1px]">
-          <span className="kh-loader-dot" style={{ animationDelay: "0ms" }} />
-          <span className="kh-loader-dot" style={{ animationDelay: "160ms" }} />
-          <span className="kh-loader-dot" style={{ animationDelay: "320ms" }} />
-        </span>
-      </p>
       <span className="sr-only">{label}</span>
     </div>
   );

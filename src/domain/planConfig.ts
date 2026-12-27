@@ -24,7 +24,7 @@ export const DEFAULT_PLAN_CONFIGS: PlanConfig[] = [
   {
     plan: "artist_free",
     label: "Artist Starter (Legacy)",
-    blurb: "Historical free workspace tier preserved for existing records.",
+    blurb: "Free foundation for Artist DNA, release planning, and browsing opportunities.",
     storageMB: 2048,
     generations: 20,
     exports: 20,
@@ -36,7 +36,7 @@ export const DEFAULT_PLAN_CONFIGS: PlanConfig[] = [
   {
     plan: "artist_pro",
     label: "Artist Pro",
-    blurb: "Full Artist OS for active independent artists releasing and growing consistently.",
+    blurb: "Your everyday Artist OS — Content Studio, unlimited pitches, Fan CRM, and 25% off every Release Campaign Kit.",
     storageMB: 51200,
     generations: 1000,
     exports: 1000,
@@ -48,7 +48,7 @@ export const DEFAULT_PLAN_CONFIGS: PlanConfig[] = [
   {
     plan: "artist_premier",
     label: "Artist Premier",
-    blurb: "Higher-capacity Artist OS with expanded Content Studio allowances, priority intake, and team controls.",
+    blurb: "Expanded Artist OS with priority Creative Dept queue, team sharing, and 50% off every Release Campaign Kit.",
     storageMB: 153600,
     generations: 3000,
     exports: 3000,

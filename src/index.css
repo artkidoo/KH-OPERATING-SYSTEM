@@ -1054,7 +1054,7 @@ html.light #admin-sidebar {
 }
 
 .kh-loader-sweep {
-  animation: kh-loader-sweep 1.25s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  animation: kh-loader-sweep 0.58s cubic-bezier(0.22, 1, 0.36, 1) infinite;
 }
 
 @keyframes kh-loader-dot {
@@ -1080,16 +1080,18 @@ html.light #admin-sidebar {
 @keyframes kh-logo-breathe {
   0%, 100% {
     transform: scale(1);
+    opacity: 1;
     filter: drop-shadow(0 0 0 rgba(255, 30, 30, 0));
   }
   50% {
-    transform: scale(1.045);
-    filter: drop-shadow(0 0 14px rgba(255, 30, 30, 0.3));
+    transform: scale(0.94);
+    opacity: 0.78;
+    filter: drop-shadow(0 0 8px rgba(255, 30, 30, 0.25));
   }
 }
 
 .kh-logo-breathe {
-  animation: kh-logo-breathe 2.2s ease-in-out infinite;
+  animation: kh-logo-breathe 0.72s cubic-bezier(0.22, 1, 0.36, 1) infinite;
 }
 
 @keyframes kh-toast-pop {

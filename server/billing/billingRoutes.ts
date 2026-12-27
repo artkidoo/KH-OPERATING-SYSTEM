@@ -15,7 +15,7 @@ import {
   evaluateReleaseCampaignAccess,
   getDefaultCanonicalPlan,
   getPlanPrice,
-  getReleaseActivationPrice,
+  getReleaseActivationPriceForTier,
   GRACE_PERIOD_DAYS,
   inferReleaseActivationTier,
   isPaidPlanCode,
@@ -1192,7 +1192,10 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
         }
       }
 
-      const serverAmount = getReleaseActivationPrice(targetPkg, normalizedCurrency);
+      const workspaceEntitlements = db.getWorkspaceEntitlements(workspaceId, false);
+      const effectiveTier = workspaceEntitlements?.effectiveTier || "free";
+      const pricingQuote = getReleaseActivationPriceForTier(targetPkg, normalizedCurrency, effectiveTier);
+      const serverAmount = pricingQuote.amount;
       const reference = generatePaymentReference("ref_rel");
       const callbackUrl = buildVerifiedCallbackUrl({
         requestHost: req.get("host"),
@@ -1212,7 +1215,7 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
         purchaseType: "release_activation",
         releaseId,
         activationPackageKey: chosenKey,
-        planCode: getDefaultCanonicalPlan("artist", db.getWorkspaceEntitlements(workspaceId, false)?.effectiveTier || "pro"),
+        planCode: getDefaultCanonicalPlan("artist", effectiveTier),
         billingInterval: "monthly",
         provider,
         amount: serverAmount,
@@ -1226,6 +1229,9 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
           releaseTitle: release.title,
           packageKey: chosenKey,
           purchaseType: "release_activation",
+          listAmount: pricingQuote.listAmount,
+          memberDiscountPercent: pricingQuote.discountPercent,
+          membershipTierAtCheckout: effectiveTier,
           ...(resolvedTxMode ? { paymentMode: resolvedTxMode } : {}),
         },
       });
@@ -1257,8 +1263,16 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
           action: "RELEASE_ACTIVATION_CHECKOUT_INITIATED",
           newPlan: `release_activation:${chosenKey}`,
           newStatus: "pending",
-          reason: `Initiated ${provider}${initRes.isTestTransaction ? " [TEST MODE]" : ""} checkout (${normalizedCurrency} ${serverAmount}) for release '${release.title}' (${chosenKey}).`,
-          metadata: { reference, transactionId: tx.id, releaseId, packageKey: chosenKey, paymentMode: initRes.paymentMode },
+          reason: `Initiated ${provider}${initRes.isTestTransaction ? " [TEST MODE]" : ""} checkout (${normalizedCurrency} ${serverAmount}${pricingQuote.discountPercent > 0 ? `, ${pricingQuote.discountPercent}% ${effectiveTier} member discount off ${pricingQuote.listAmount}` : ""}) for release '${release.title}' (${chosenKey}).`,
+          metadata: {
+            reference,
+            transactionId: tx.id,
+            releaseId,
+            packageKey: chosenKey,
+            listAmount: pricingQuote.listAmount,
+            memberDiscountPercent: pricingQuote.discountPercent,
+            paymentMode: initRes.paymentMode,
+          },
         });
 
         await db.flushPersistence();
@@ -1271,6 +1285,8 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
           isTestTransaction: Boolean(initRes.isTestTransaction),
           package: targetPkg,
           amount: serverAmount,
+          listAmount: pricingQuote.listAmount,
+          memberDiscountPercent: pricingQuote.discountPercent,
           currency: normalizedCurrency,
           transaction: sanitizeTransactionForCustomer(tx),
         });
@@ -1677,7 +1693,10 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
         return res.status(400).json({ error: "provider must be 'paystack'" });
       }
 
-      const serverAmount = getReleaseActivationPrice(targetPkg, normalizedCurrency);
+      const sandboxEntitlements = db.getWorkspaceEntitlements(workspaceId, false);
+      const sandboxTier = sandboxEntitlements?.effectiveTier || "free";
+      const sandboxQuote = getReleaseActivationPriceForTier(targetPkg, normalizedCurrency, sandboxTier);
+      const serverAmount = sandboxQuote.amount;
       const reference = generatePaymentReference("ref_test_rel");
       const tx = db.createPaymentTransaction({
         reference,
@@ -1686,7 +1705,7 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
         purchaseType: "release_activation",
         releaseId,
         activationPackageKey: chosenKey,
-        planCode: getDefaultCanonicalPlan("artist", db.getWorkspaceEntitlements(workspaceId, false)?.effectiveTier || "pro"),
+        planCode: getDefaultCanonicalPlan("artist", sandboxTier),
         billingInterval: "monthly",
         provider,
         amount: serverAmount,
@@ -1698,6 +1717,9 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
           releaseTitle: release.title,
           packageKey: chosenKey,
           purchaseType: "release_activation",
+          listAmount: sandboxQuote.listAmount,
+          memberDiscountPercent: sandboxQuote.discountPercent,
+          membershipTierAtCheckout: sandboxTier,
           sandbox: true,
           testMode: true,
         },
@@ -1711,8 +1733,16 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
         action: "SANDBOX_RELEASE_ACTIVATION_CHECKOUT_INITIATED",
         newPlan: `release_activation:${chosenKey}`,
         newStatus: "pending",
-        reason: `[SANDBOX TEST] Initiated simulated ${provider} checkout (${normalizedCurrency} ${serverAmount}) for release '${release.title}' (${chosenKey}).`,
-        metadata: { reference, transactionId: tx.id, releaseId, packageKey: chosenKey, sandbox: true },
+        reason: `[SANDBOX TEST] Initiated simulated ${provider} checkout (${normalizedCurrency} ${serverAmount}${sandboxQuote.discountPercent > 0 ? `, ${sandboxQuote.discountPercent}% ${sandboxTier} member discount off ${sandboxQuote.listAmount}` : ""}) for release '${release.title}' (${chosenKey}).`,
+        metadata: {
+          reference,
+          transactionId: tx.id,
+          releaseId,
+          packageKey: chosenKey,
+          listAmount: sandboxQuote.listAmount,
+          memberDiscountPercent: sandboxQuote.discountPercent,
+          sandbox: true,
+        },
       });
 
       await db.flushPersistence();

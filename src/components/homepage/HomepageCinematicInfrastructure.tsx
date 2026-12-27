@@ -738,8 +738,8 @@ export const HomepageCinematicInfrastructure: React.FC<HomepageVariantProps> = (
                       </p>
                       <div className="grid grid-cols-3 gap-2 pt-3 border-t border-current/15 font-mono text-[11px]">
                         <div>
-                          <div className="text-[9px] opacity-70 uppercase">Vault Storage</div>
-                          <div className="font-bold tabular-nums">{formatStorageQuotaLabel(plan.storageMB)}</div>
+                          <div className="text-[9px] opacity-70 uppercase">Release Kits</div>
+                          <div className="font-bold text-emerald-500 tabular-nums">{isPremier ? "50% off" : "25% off"}</div>
                         </div>
                         <div>
                           <div className="text-[9px] opacity-70 uppercase">Briefs/Cycle</div>
@@ -771,26 +771,34 @@ export const HomepageCinematicInfrastructure: React.FC<HomepageVariantProps> = (
 
             <div className="border border-[var(--bento-border)] bg-[var(--bento-card)] p-4 sm:p-5 space-y-3">
               <div className="font-mono text-[10px] font-bold uppercase tracking-[0.18em] text-[#FF1E1E]">
-                Per-Release Campaign Activation · Separate from membership (DSP distribution separate)
+                Pay-Per-Release Campaign Kits · Pro saves 25% · Premier saves 50% (DSP distribution separate)
               </div>
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
-                {activationTiers.map((pkgItem) => (
-                  <div
-                    key={pkgItem.key}
-                    className="border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-3 space-y-1 min-w-0"
-                  >
-                    <div className="font-mono text-[10px] text-[var(--bento-subtle)] uppercase">
-                      {pkgItem.trackRangeLabel}
+                {activationTiers.map((pkgItem) => {
+                  const listFee = currency === "NGN" ? pkgItem.priceNGN : pkgItem.priceUSD;
+                  const proFee = currency === "NGN" ? Math.round(listFee * 0.75) : Math.round(listFee * 0.75 * 100) / 100;
+                  const premierFee = currency === "NGN" ? Math.round(listFee * 0.5) : Math.round(listFee * 0.5 * 100) / 100;
+                  return (
+                    <div
+                      key={pkgItem.key}
+                      className="border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-3 space-y-1 min-w-0"
+                    >
+                      <div className="font-mono text-[10px] text-[var(--bento-subtle)] uppercase">
+                        {pkgItem.trackRangeLabel}
+                      </div>
+                      <div className="font-['Space_Grotesk'] text-xs font-bold text-[var(--bento-text)] truncate">
+                        {pkgItem.label}
+                      </div>
+                      <div className="font-['Space_Grotesk'] text-base font-bold text-[var(--bento-text)] tabular-nums">
+                        {pkgItem.isFromPrice ? "From " : ""}
+                        {formatHomepageCurrency(listFee, currency)}
+                      </div>
+                      <div className="font-mono text-[10px] text-[var(--bento-muted)] tabular-nums">
+                        Pro {formatHomepageCurrency(proFee, currency)} · Premier {formatHomepageCurrency(premierFee, currency)}
+                      </div>
                     </div>
-                    <div className="font-['Space_Grotesk'] text-xs font-bold text-[var(--bento-text)] truncate">
-                      {pkgItem.label}
-                    </div>
-                    <div className="font-['Space_Grotesk'] text-base font-bold text-[var(--bento-text)] tabular-nums">
-                      {pkgItem.isFromPrice ? "From " : ""}
-                      {formatHomepageCurrency(currency === "NGN" ? pkgItem.priceNGN : pkgItem.priceUSD, currency)}
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           </section>

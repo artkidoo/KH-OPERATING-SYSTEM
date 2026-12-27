@@ -14,7 +14,6 @@ import {
   Handshake,
   ListMusic,
   Mail,
-  Search,
   Send,
   ShieldCheck,
   Sparkles,
@@ -52,8 +51,9 @@ export const ArtistDiscoveryNetworkPanel: React.FC<{
   workspaceId: string;
   releases: Release[];
   initialTab?: "playlists" | "collaborations";
+  hideModeTabs?: boolean;
   onNotify: (msg: string, type?: "success" | "info" | "error") => void;
-}> = ({ workspaceId, releases, initialTab = "playlists", onNotify }) => {
+}> = ({ workspaceId, releases, initialTab = "playlists", hideModeTabs = false, onNotify }) => {
   const [activeTab, setActiveTab] = useState<"playlists" | "collaborations">(initialTab);
 
   useEffect(() => {
@@ -62,8 +62,6 @@ export const ArtistDiscoveryNetworkPanel: React.FC<{
 
   // Playlists & Curators state
   const [playlistView, setPlaylistView] = useState<"discover" | "submissions" | "curator_desk">("discover");
-  const [playlistSearch, setPlaylistSearch] = useState("");
-  const [playlistGenre, setPlaylistGenre] = useState("");
   const [curators, setCurators] = useState<any[]>([]);
   const [editorialPlaylists, setEditorialPlaylists] = useState<DiscoveryPlaylist[]>([]);
   const [sponsoredPlaylists, setSponsoredPlaylists] = useState<DiscoveryPlaylist[]>([]);
@@ -94,10 +92,6 @@ export const ArtistDiscoveryNetworkPanel: React.FC<{
   const [savingCurator, setSavingCurator] = useState(false);
 
   // Collaborations state
-  const [collabQuery, setCollabQuery] = useState("");
-  const [collabGenre, setCollabGenre] = useState("");
-  const [collabRole, setCollabRole] = useState("");
-  const [collabLocation, setCollabLocation] = useState("");
   const [collaborators, setCollaborators] = useState<CollaboratorResult[]>([]);
   const [incomingCollabs, setIncomingCollabs] = useState<CollaborationRequestItem[]>([]);
   const [outgoingCollabs, setOutgoingCollabs] = useState<CollaborationRequestItem[]>([]);
@@ -133,10 +127,7 @@ export const ArtistDiscoveryNetworkPanel: React.FC<{
     setLoadingPlaylists(true);
     try {
       const [discRes, subRes, curProfRes, inboxRes] = await Promise.all([
-        api.growth.getCuratorDiscovery(workspaceId, {
-          q: playlistSearch.trim() || undefined,
-          genre: playlistGenre.trim() || undefined,
-        }),
+        api.growth.getCuratorDiscovery(workspaceId, {}),
         api.playlists.listSubmissions(workspaceId).catch(() => null),
         api.curators.getMyProfile().catch(() => null),
         api.curators.listInboxSubmissions().catch(() => null),
@@ -167,19 +158,14 @@ export const ArtistDiscoveryNetworkPanel: React.FC<{
     } finally {
       setLoadingPlaylists(false);
     }
-  }, [workspaceId, playlistSearch, playlistGenre]);
+  }, [workspaceId]);
 
   const loadCollaborations = useCallback(async () => {
     if (!workspaceId) return;
     setLoadingCollabs(true);
     try {
       const [discRes, reqRes] = await Promise.all([
-        api.growth.discoverCollaborators(workspaceId, {
-          q: collabQuery.trim() || undefined,
-          genre: collabGenre.trim() || undefined,
-          role: collabRole.trim() || undefined,
-          location: collabLocation.trim() || undefined,
-        }),
+        api.growth.discoverCollaborators(workspaceId, {}),
         api.growth.listCollabRequests(workspaceId),
       ]);
       setCollaborators(discRes.collaborators || []);
@@ -190,7 +176,7 @@ export const ArtistDiscoveryNetworkPanel: React.FC<{
     } finally {
       setLoadingCollabs(false);
     }
-  }, [workspaceId, collabQuery, collabGenre, collabRole, collabLocation]);
+  }, [workspaceId]);
 
   useEffect(() => {
     if (activeTab === "playlists") {
@@ -354,46 +340,48 @@ export const ArtistDiscoveryNetworkPanel: React.FC<{
 
   return (
     <div className="space-y-4">
-      {/* Top Mode Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-4">
-        <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="Network Discovery">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === "playlists"}
-            onClick={() => setActiveTab("playlists")}
-            className={`min-h-[40px] inline-flex items-center gap-1.5 rounded-xl px-4 text-xs font-bold cursor-pointer ${
-              activeTab === "playlists"
-                ? "bg-theme-accent text-white"
-                : "border border-[var(--bento-border)] bg-[var(--bento-elevated)] text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
-            }`}
-          >
-            <ListMusic className="w-3.5 h-3.5" />
-            <span>Playlists &amp; Curators</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === "collaborations"}
-            onClick={() => setActiveTab("collaborations")}
-            className={`min-h-[40px] inline-flex items-center gap-1.5 rounded-xl px-4 text-xs font-bold cursor-pointer ${
-              activeTab === "collaborations"
-                ? "bg-theme-accent text-white"
-                : "border border-[var(--bento-border)] bg-[var(--bento-elevated)] text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
-            }`}
-          >
-            <Handshake className="w-3.5 h-3.5" />
-            <span>Collaborations ({incomingCollabs.filter((c) => c.status === "pending").length})</span>
-          </button>
-        </div>
-
-        {activeTab === "playlists" && (
-          <div className="text-[11px] font-mono text-[var(--bento-muted)] tabular-nums">
-            Pitches this month: {pitchQuota.usedThisMonth}
-            {pitchQuota.monthlyLimit !== null ? ` / ${pitchQuota.monthlyLimit} Starter` : " (Pro Unlimited)"}
+      {/* Top Mode Bar (hidden when embedded in ArtistOpportunitiesPanel to avoid duplicate tabs) */}
+      {!hideModeTabs && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-4">
+          <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="Network Discovery">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "playlists"}
+              onClick={() => setActiveTab("playlists")}
+              className={`min-h-[40px] inline-flex items-center gap-1.5 rounded-xl px-4 text-xs font-bold cursor-pointer ${
+                activeTab === "playlists"
+                  ? "bg-theme-accent text-white"
+                  : "border border-[var(--bento-border)] bg-[var(--bento-elevated)] text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
+              }`}
+            >
+              <ListMusic className="w-3.5 h-3.5" />
+              <span>Playlists &amp; Curators</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "collaborations"}
+              onClick={() => setActiveTab("collaborations")}
+              className={`min-h-[40px] inline-flex items-center gap-1.5 rounded-xl px-4 text-xs font-bold cursor-pointer ${
+                activeTab === "collaborations"
+                  ? "bg-theme-accent text-white"
+                  : "border border-[var(--bento-border)] bg-[var(--bento-elevated)] text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
+              }`}
+            >
+              <Handshake className="w-3.5 h-3.5" />
+              <span>Collaborations ({incomingCollabs.filter((c) => c.status === "pending").length})</span>
+            </button>
           </div>
-        )}
-      </div>
+
+          {activeTab === "playlists" && (
+            <div className="text-[11px] font-mono text-[var(--bento-muted)] tabular-nums">
+              Pitches this month: {pitchQuota.usedThisMonth}
+              {pitchQuota.monthlyLimit !== null ? ` / ${pitchQuota.monthlyLimit} Starter` : " (Pro Unlimited)"}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* PLAYLISTS & CURATORS TAB */}
       {activeTab === "playlists" && (
@@ -405,6 +393,12 @@ export const ArtistDiscoveryNetworkPanel: React.FC<{
                 Transparent Playlist &amp; Curator Discovery
               </p>
               <p className="text-xs text-[var(--bento-muted)]">{nonGuaranteeNotice}</p>
+              {hideModeTabs && (
+                <p className="text-[11px] font-mono text-[var(--bento-subtle)] tabular-nums">
+                  Pitches this month: {pitchQuota.usedThisMonth}
+                  {pitchQuota.monthlyLimit !== null ? ` / ${pitchQuota.monthlyLimit} Starter` : " (Pro Unlimited)"}
+                </p>
+              )}
             </div>
             <div className="flex flex-wrap items-center gap-1.5 shrink-0">
               {(
@@ -432,26 +426,6 @@ export const ArtistDiscoveryNetworkPanel: React.FC<{
 
           {playlistView === "discover" && (
             <>
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                <div className="relative md:col-span-2">
-                  <Search className="w-3.5 h-3.5 text-[var(--bento-subtle)] absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    value={playlistSearch}
-                    onChange={(e) => setPlaylistSearch(e.target.value)}
-                    placeholder="Search playlists, curators, moods, or requirements..."
-                    className="w-full rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] pl-9 pr-3 py-2 text-xs text-[var(--bento-text)]"
-                  />
-                </div>
-                <input
-                  type="text"
-                  value={playlistGenre}
-                  onChange={(e) => setPlaylistGenre(e.target.value)}
-                  placeholder="Filter by genre (e.g. Afrobeats, R&B)"
-                  className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] px-3 py-2 text-xs text-[var(--bento-text)]"
-                />
-              </div>
-
               {loadingPlaylists ? (
                 <p className="text-xs text-[var(--bento-muted)] text-center py-6">Loading curators and playlists...</p>
               ) : (
@@ -464,7 +438,7 @@ export const ArtistDiscoveryNetworkPanel: React.FC<{
                     </h3>
                     {editorialPlaylists.length === 0 ? (
                       <div className="rounded-2xl border border-dashed border-[var(--bento-border)] bg-[var(--bento-card)] p-6 text-center text-xs text-[var(--bento-muted)]">
-                        No matching organic playlists yet. Check Curator Profiles below or clear your genre filter.
+                        No organic playlists listed yet. Check Curator Profiles below.
                       </div>
                     ) : (
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
@@ -964,45 +938,14 @@ export const ArtistDiscoveryNetworkPanel: React.FC<{
               </p>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
-              <input
-                type="text"
-                value={collabQuery}
-                onChange={(e) => setCollabQuery(e.target.value)}
-                placeholder="Search artist name or note..."
-                className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-input)] px-3 py-2 text-[var(--bento-text)]"
-              />
-              <input
-                type="text"
-                value={collabGenre}
-                onChange={(e) => setCollabGenre(e.target.value)}
-                placeholder="Genre (e.g. Afrobeats)"
-                className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-input)] px-3 py-2 text-[var(--bento-text)]"
-              />
-              <input
-                type="text"
-                value={collabRole}
-                onChange={(e) => setCollabRole(e.target.value)}
-                placeholder="Role (Producer, Feature, Mixing)"
-                className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-input)] px-3 py-2 text-[var(--bento-text)]"
-              />
-              <input
-                type="text"
-                value={collabLocation}
-                onChange={(e) => setCollabLocation(e.target.value)}
-                placeholder="City / Country"
-                className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-input)] px-3 py-2 text-[var(--bento-text)]"
-              />
-            </div>
-
             {loadingCollabs ? (
-              <p className="text-xs text-[var(--bento-muted)] text-center py-6">Searching open collaborators...</p>
+              <p className="text-xs text-[var(--bento-muted)] text-center py-6">Loading open collaborators...</p>
             ) : collaborators.length === 0 ? (
               <div className="rounded-xl border border-dashed border-[var(--bento-border)] bg-[var(--bento-elevated)] p-6 text-center space-y-1.5">
                 <Users className="w-6 h-6 text-[var(--bento-muted)] mx-auto" />
-                <p className="text-sm font-bold text-[var(--bento-text)]">No matching open collaborators</p>
+                <p className="text-sm font-bold text-[var(--bento-text)]">No open collaborators listed yet</p>
                 <p className="text-xs text-[var(--bento-muted)]">
-                  Try widening your filters, or toggle &ldquo;Open to Collaborations&rdquo; inside your own Artist DNA profile so others can find you.
+                  Toggle &ldquo;Open to Collaborations&rdquo; inside your own Artist DNA profile so others can find you.
                 </p>
               </div>
             ) : (

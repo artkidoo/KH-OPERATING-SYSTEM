@@ -16,7 +16,6 @@ import {
   CheckCircle2,
   Clock,
   ArrowRight,
-  Search,
   ShieldCheck,
   X,
 } from "lucide-react";
@@ -33,20 +32,6 @@ function safeExternalUrl(raw?: string): string | null {
     return null;
   }
 }
-
-const OPPORTUNITY_TYPES = [
-  { id: "all", label: "All Types" },
-  { id: "grant", label: "Grants" },
-  { id: "commission", label: "Commissions" },
-  { id: "live_show", label: "Live Shows" },
-  { id: "open_call", label: "Open Calls" },
-  { id: "sync", label: "Sync Licensing" },
-  { id: "press", label: "Press / Editorial" },
-  { id: "competition", label: "Competitions" },
-  { id: "collaboration", label: "Collaborations" },
-  { id: "local_event", label: "Local Events" },
-  { id: "development_program", label: "Development Programs" },
-] as const;
 
 export function ArtistOpportunitiesPanel({
   onNotify,
@@ -76,12 +61,6 @@ export function ArtistOpportunitiesPanel({
   const [readiness, setReadiness] = useState({ hasBio: false, hasRelease: false, hasAssets: false });
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [typeFilter, setTypeFilter] = useState<string>("all");
-  const [stageFilter, setStageFilter] = useState<
-    "all" | "saved" | "applied" | "shortlisted" | "closed"
-  >("all");
-  const [includeExpired, setIncludeExpired] = useState(false);
-  const [searchQuery, setSearchQuery] = useState("");
   const [trackingOppId, setTrackingOppId] = useState<string | null>(null);
   const [trackDraft, setTrackDraft] = useState<{
     status: "saved" | "applied" | "shortlisted" | "rejected" | "archived";
@@ -112,11 +91,7 @@ export function ArtistOpportunitiesPanel({
     if (!activeWorkspace?.id) return;
     setLoading(true);
     try {
-      const res = await api.opportunities.list(activeWorkspace.id, {
-        type: typeFilter,
-        q: searchQuery.trim() || undefined,
-        includeExpired,
-      });
+      const res = await api.opportunities.list(activeWorkspace.id, {});
       setOpportunities(res.opportunities || []);
       if (res.readiness) setReadiness(res.readiness);
     } catch {
@@ -124,7 +99,7 @@ export function ArtistOpportunitiesPanel({
     } finally {
       setLoading(false);
     }
-  }, [activeWorkspace?.id, typeFilter, searchQuery, includeExpired]);
+  }, [activeWorkspace?.id]);
 
   useEffect(() => {
     void loadOpportunities();
@@ -199,14 +174,7 @@ export function ArtistOpportunitiesPanel({
     }
   };
 
-  const visibleOpportunities = opportunities.filter((opp) => {
-    const st = opp.applicationState?.status;
-    if (stageFilter === "saved") return st === "saved";
-    if (stageFilter === "applied") return st === "applied";
-    if (stageFilter === "shortlisted") return st === "shortlisted";
-    if (stageFilter === "closed") return st === "rejected" || st === "archived";
-    return true;
-  });
+  const visibleOpportunities = opportunities;
 
   const handlePrepareMaterials = async (item: ArtistOpportunityItem) => {
     if (!activeWorkspace?.id) return;
@@ -295,6 +263,7 @@ export function ArtistOpportunitiesPanel({
           workspaceId={activeWorkspace.id}
           releases={releases}
           initialTab={panelMode}
+          hideModeTabs
           onNotify={onNotify}
         />
       ) : (
@@ -370,77 +339,6 @@ export function ArtistOpportunitiesPanel({
           </button>
         </div>
 
-        {/* Tracker Stage Filter Tabs + Type Search */}
-        <div className="space-y-3 pt-2 border-t border-[var(--bento-border)]">
-          <div className="flex flex-wrap items-center gap-1.5">
-            {(
-              [
-                { id: "all", label: `All Opportunities (${opportunities.length})` },
-                {
-                  id: "saved",
-                  label: `Saved (${opportunities.filter((o) => o.applicationState?.status === "saved").length})`,
-                },
-                {
-                  id: "applied",
-                  label: `Applied (${opportunities.filter((o) => o.applicationState?.status === "applied").length})`,
-                },
-                {
-                  id: "shortlisted",
-                  label: `Shortlisted (${opportunities.filter((o) => o.applicationState?.status === "shortlisted").length})`,
-                },
-                {
-                  id: "closed",
-                  label: `Closed (${opportunities.filter((o) => o.applicationState?.status === "rejected" || o.applicationState?.status === "archived").length})`,
-                },
-              ] as const
-            ).map((s) => (
-              <button
-                key={s.id}
-                type="button"
-                onClick={() => setStageFilter(s.id)}
-                className={`rounded-lg px-2.5 py-1.5 text-[11px] font-bold cursor-pointer transition-colors ${
-                  stageFilter === s.id
-                    ? "bg-theme-accent text-white"
-                    : "border border-[var(--bento-border)] bg-[var(--bento-elevated)] text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
-                }`}
-              >
-                {s.label}
-              </button>
-            ))}
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-            <div className="sm:col-span-2 relative">
-              <Search className="w-3.5 h-3.5 absolute left-3 top-2.5 text-[var(--bento-subtle)]" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search verified grants, festivals, sync briefs, organizers..."
-                className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] pl-8 pr-3 py-2 text-xs text-[var(--bento-text)]"
-              />
-            </div>
-            <select
-              value={typeFilter}
-              onChange={(e) => setTypeFilter(e.target.value)}
-              className="rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)]"
-            >
-              {OPPORTUNITY_TYPES.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.label}
-                </option>
-              ))}
-            </select>
-          </div>
-          <label className="inline-flex items-center gap-2 text-[11px] text-[var(--bento-muted)] cursor-pointer">
-            <input
-              type="checkbox"
-              checked={includeExpired}
-              onChange={(e) => setIncludeExpired(e.target.checked)}
-            />
-            <span>Show expired listings alongside tracked deadlines</span>
-          </label>
-        </div>
       </div>
 
       {/* Verified Opportunities List */}
@@ -453,10 +351,10 @@ export function ArtistOpportunitiesPanel({
           <Award className="w-8 h-8 text-[var(--accent-pill-text)] mx-auto" />
           <div className="space-y-1">
             <p className="text-sm font-bold text-[var(--bento-text)]">
-              No verified opportunities match this filter right now
+              No verified opportunities available right now
             </p>
             <p className="text-xs text-[var(--bento-muted)] max-w-md mx-auto">
-              You can clear filters or prepare your evergreen EPK, booking sheet, and press bio in Documents so you are ready when calls open.
+              Prepare your evergreen EPK, booking sheet, and press bio in Documents so you are ready when calls open.
             </p>
           </div>
           <button

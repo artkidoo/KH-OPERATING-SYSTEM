@@ -1074,10 +1074,7 @@ export function buildMembershipDiscoverySummary(params: {
       : 0;
 
   const nearLimitReasons: string[] = [];
-  if (storagePct >= 70) nearLimitReasons.push(`Vault storage at ${storagePct}% of current plan.`);
-  if (requestsPct >= 70) nearLimitReasons.push(`Monthly Studio brief quota at ${requestsPct}%.`);
-  if (generationsPct >= 70) nearLimitReasons.push(`Creative generations at ${generationsPct}%.`);
-  if (exportsPct >= 70) nearLimitReasons.push(`Export volume at ${exportsPct}%.`);
+  if (requestsPct >= 70) nearLimitReasons.push(`Monthly Creative Dept brief usage at ${requestsPct}%.`);
 
   return {
     workspaceId,
@@ -1103,35 +1100,33 @@ export function buildMembershipDiscoverySummary(params: {
       includedInCurrentPlan:
         identity === "artist"
           ? [
-              { label: "Artist DNA & Creative Memory", detail: "Persistent artist identity, sonic direction, and creative memory pins." },
-              { label: "Release Rollout Tracker", detail: "Manage release dates, tasks, asset vault, and 3000px artwork specs." },
-              { label: "Documents & Starter Studio Briefs", detail: `Up to ${entitlements.limits.productionRequests} studio briefs/cycle and ${entitlements.limits.revisions} revision rounds.` },
+              { label: "Artist DNA & Release Planning", detail: "Keep your identity, sonic direction, and release timelines in one place." },
+              { label: "Opportunities & Previews", detail: "Browse verified opportunities and preview Release Campaign Kits." },
+              { label: "Creative Dept Briefs", detail: `Up to ${entitlements.limits.productionRequests} briefs per cycle with ${entitlements.limits.revisions} revision rounds.` },
             ]
           : [
-              { label: "Brand DNA & Business Moments", detail: "Centralized brand voice, positioning, products catalog, and moment tracking." },
-              { label: "Creative Studio Starter Access", detail: `Up to ${entitlements.limits.generations} generations and ${entitlements.limits.exports} exports per cycle.` },
-              { label: "Governed Documents & Briefs", detail: `Up to ${entitlements.limits.productionRequests} studio briefs/cycle and ${entitlements.limits.revisions} revision rounds.` },
+              { label: "Brand DNA & Moments", detail: "Centralized brand voice, positioning, products catalog, and moment tracking." },
+              { label: "Documents & Briefs", detail: `Up to ${entitlements.limits.productionRequests} studio briefs/cycle and ${entitlements.limits.revisions} revision rounds.` },
             ],
       unlockedWithPro:
         identity === "artist"
           ? [
-              { label: "50 GB Master Asset Vault", detail: "25x storage expansion for high-resolution stems, masters, and video loops." },
-              { label: "Pro EPK, Motion & Bulk Export", detail: "Unlock Pro templates, multi-format DSP asset packs, and priority intake." },
-              { label: "5 Structured Revision Rounds", detail: "Expanded feedback cycles per Studio production job and higher brief volume." },
+              { label: "Artist Content Studio", detail: "Create and save 25 creations/month (Pro) or 100/month (Premier)." },
+              { label: "Unlimited Pitches & Fan CRM", detail: "Submit to curators without monthly caps, export fan segments, and track campaign links." },
+              { label: "Member Release Kit Discounts", detail: "Save 25% on Pro or 50% on Premier on every Single, 2-Track, EP, and Album Campaign Kit." },
             ]
           : [
-              { label: "50 GB Brand Vault & Batch Packs", detail: "Generate coordinated multi-format campaign packs and batch exports." },
               { label: "Executive Decks & Pro Documents", detail: "Unlock Pro company profiles, sponsorship decks, and pitch documentation." },
               { label: "5 Structured Revision Rounds", detail: "Expanded feedback cycles per Studio production job + priority producer routing." },
             ],
       bespokeStudioServices: [
         {
-          label: "Custom Human-Directed Production",
-          detail: "Bespoke cover artwork, motion teasers, campaign shoots, and executive decks are quoted transparently per brief.",
+          label: "Pay-Per-Release Campaign Kits",
+          detail: "Non-members can unlock any Single, 2-Track, EP, or Album kit one-off. Members save 25% (Pro) or 50% (Premier) automatically.",
         },
         {
-          label: "Independent from Self-Serve Subscription",
-          detail: "Membership equips your Creative OS infrastructure and allowances; commissioned Studio deliverables are approved and invoiced by scope.",
+          label: "Custom Creative Dept Commissions",
+          detail: "Bespoke cover artwork, motion teasers, and tailored campaign shoots are quoted transparently per brief.",
         },
       ],
       futureExpansionRoadmap: [

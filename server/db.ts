@@ -18749,6 +18749,7 @@ function applyArtistDnaProfilePatch(dna: ArtistDNARecord, patch: Record<string, 
               livePromise: cleanField(src.artist.livePromise, 400),
               brandVoice: cleanField(src.artist.brandVoice, 400),
               sonicAesthetic: cleanField(src.artist.sonicAesthetic, 400),
+              visualDirectionId: cleanField(src.artist.visualDirectionId, 80),
             }
           : {}),
       },

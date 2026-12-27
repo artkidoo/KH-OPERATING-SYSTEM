@@ -54,51 +54,55 @@
     <meta name="theme-color" content="#080808" />
     <style>
       .kh-boot-preloader {
-        min-height: 100vh;
+        position: fixed;
+        inset: 0;
+        z-index: 9999;
         display: flex;
-        flex-direction: column;
         align-items: center;
         justify-content: center;
-        gap: 12px;
         background: #080808;
+        pointer-events: none;
+        opacity: 1;
+        transition: opacity 140ms cubic-bezier(0.22, 1, 0.36, 1), transform 140ms cubic-bezier(0.22, 1, 0.36, 1);
+        will-change: opacity, transform;
+      }
+      .kh-boot-preloader.kh-boot-exit {
+        opacity: 0;
+        transform: scale(0.94);
       }
       .kh-boot-mark {
-        width: 60px;
-        height: 45px;
+        width: 32px;
+        height: 24px;
         opacity: 1;
+        animation: khBootPulse 0.72s cubic-bezier(0.22, 1, 0.36, 1) infinite;
       }
-      .kh-boot-text {
-        margin: 0;
-        font-family: 'Cormorant Garamond', Georgia, serif;
-        font-style: italic;
-        font-weight: 600;
-        font-size: 17px;
-        letter-spacing: 0.08em;
-        color: #F1EEE7;
-        opacity: 1;
-        line-height: 1;
+      @keyframes khBootPulse {
+        0%, 100% {
+          opacity: 1;
+          transform: scale(1);
+        }
+        50% {
+          opacity: 0.72;
+          transform: scale(0.93);
+        }
       }
-      .kh-dots span {
-        display: inline-block;
-        animation: khDotPulse 1.4s infinite ease-in-out both;
-      }
-      .kh-dots span:nth-child(1) { animation-delay: -0.32s; }
-      .kh-dots span:nth-child(2) { animation-delay: -0.16s; }
-      @keyframes khDotPulse {
-        0%, 80%, 100% { opacity: 0.2; transform: scale(0.8); }
-        40% { opacity: 1; transform: scale(1.2); }
+      @media (prefers-reduced-motion: reduce) {
+        .kh-boot-mark {
+          animation: none;
+        }
+        .kh-boot-preloader {
+          transition-duration: 80ms;
+        }
       }
     </style>
   </head>
   <body class="bg-[var(--bento-bg)] text-[var(--bento-text)] antialiased selection:bg-[#FF1E1E] selection:text-white">
-    <div id="root">
-      <div class="kh-boot-preloader" role="status" aria-label="Loading KeedoHub">
-        <svg class="kh-boot-mark" viewBox="110 115 295 220" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-          <path d="M 120 126 H 226 L 126 226 L 226 326 H 120 Z" fill="#FF1E1E" />
-          <path d="M 180 226 L 286 126 V 202 H 346 V 126 H 396 V 326 H 346 V 250 H 286 V 326 Z" fill="#F1EEE7" />
-        </svg>
-        <p class="kh-boot-text" aria-hidden="true">Loading<span class="kh-dots"><span>.</span><span>.</span><span>.</span></span></p>
-      </div>
+    <div id="root"></div>
+    <div id="kh-boot-overlay" class="kh-boot-preloader" role="status" aria-label="Loading KeedoHub">
+      <svg class="kh-boot-mark" viewBox="110 115 295 220" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <path d="M 120 126 H 226 L 126 226 L 226 326 H 120 Z" fill="#FF1E1E" />
+        <path d="M 180 226 L 286 126 V 202 H 346 V 126 H 396 V 326 H 346 V 250 H 286 V 326 Z" fill="#F1EEE7" />
+      </svg>
     </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

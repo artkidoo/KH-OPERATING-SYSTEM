@@ -14,6 +14,7 @@ import {
   compileIllustratedArtworkSpec,
   getActiveArtworkProvider,
   resolveArtworkDirections,
+  resolveReleaseCoverDirections,
   type ArtworkAspectRatio,
   type IllustratedVisualDirection,
 } from "./illustratedArtworkEngine";
@@ -109,6 +110,11 @@ function getResolvedAdminArtworkConfig(): AdminArtworkStudioConfigRecord {
 function getAllResolvedDirections(): IllustratedVisualDirection[] {
   const overrides = db.getPlatformSettings()?.artistArtworkDirections;
   return resolveArtworkDirections(overrides);
+}
+
+function getAllResolvedCoverAndIdentityDirections(): IllustratedVisualDirection[] {
+  const overrides = db.getPlatformSettings()?.artistArtworkDirections;
+  return [...resolveReleaseCoverDirections(overrides), ...resolveArtworkDirections(overrides)];
 }
 
 function sanitizeHexColor(input: unknown, fallback: string): string {
@@ -749,7 +755,7 @@ export function registerArtistArtworkRoutes(
         }
       }
 
-      const directions = getAllResolvedDirections().filter((d) => d.enabled);
+      const directions = getAllResolvedCoverAndIdentityDirections().filter((d) => d.enabled);
       const requestedDirId = String(body.visualDirectionId || "").trim();
       const direction =
         directions.find((d) => d.id === requestedDirId) || directions[0];
@@ -914,7 +920,7 @@ export function registerArtistArtworkRoutes(
       }
 
       if (body.visualDirectionId !== undefined) {
-        const dir = getAllResolvedDirections().find(
+        const dir = getAllResolvedCoverAndIdentityDirections().find(
           (d) => d.id === String(body.visualDirectionId) && d.enabled
         );
         if (!dir) {
@@ -1296,7 +1302,7 @@ export function registerArtistArtworkRoutes(
 
       const body = req.body || {};
       const requestedDirId = String(body.visualDirectionId || project.visualDirectionId || "").trim();
-      const direction = getAllResolvedDirections().find(
+      const direction = getAllResolvedCoverAndIdentityDirections().find(
         (d) => d.id === requestedDirId && d.enabled
       );
       if (!direction) {
@@ -2278,6 +2284,9 @@ export function registerArtistArtworkRoutes(
         capabilities,
         config,
         directions,
+        coverDirections: resolveReleaseCoverDirections(
+          db.getPlatformSettings()?.artistArtworkDirections
+        ),
         stats: {
           totalProjects: allProjects.length,
           approvedProjects: allProjects.filter(

@@ -4,10 +4,13 @@ import {
   Award,
   Check,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Clock,
   Compass,
   Copy,
   Download,
+  Eye,
   History,
   Layers,
   Loader2,
@@ -20,6 +23,7 @@ import {
   ShieldCheck,
   Sparkles,
   Users,
+  X,
   XCircle,
 } from "lucide-react";
 import {
@@ -28,14 +32,18 @@ import {
   CreativeIdentityRevisionEvent,
   CreativeIdentityStatus,
 } from "../../types";
+import {
+  DirectionSampleCover,
+  ILLUSTRATED_IDENTITY_DIRECTIONS,
+  deriveFontsFromPairing,
+  derivePaletteFromStyle,
+  isDefaultKeedoPalette,
+  normalizeIdentityHex as normalizeHex,
+  type VisualIdentityDirectionCatalogItem,
+  type VisualIdentityPalette,
+} from "./artworkCatalog";
 
-export interface VisualIdentityPalette {
-  primary: string;
-  secondary: string;
-  accent: string;
-  canvas: string;
-  ink: string;
-}
+export type { VisualIdentityPalette };
 
 export interface ArtistVisualIdentityStudioProps {
   workspaceId: string;
@@ -49,6 +57,7 @@ export interface ArtistVisualIdentityStudioProps {
   publicSlug: string;
   publicEnabled: boolean;
   preferredColours: VisualIdentityPalette;
+  onChangePreferredColours?: (next: VisualIdentityPalette) => void;
   typographyHeading: string;
   typographyBody: string;
   typographyNotes: string;
@@ -131,11 +140,6 @@ function getInitials(name: string): string {
   if (parts.length === 0) return "AR";
   if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
   return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
-}
-
-function normalizeHex(hex?: string, fallback = "#171717"): string {
-  const clean = String(hex || "").trim();
-  return /^#[0-9a-fA-F]{6}$/.test(clean) ? clean.toUpperCase() : fallback;
 }
 
 function drawRoundedRect(
@@ -500,6 +504,7 @@ export const ArtistVisualIdentityStudio: React.FC<ArtistVisualIdentityStudioProp
   publicSlug,
   publicEnabled,
   preferredColours,
+  onChangePreferredColours,
   typographyHeading,
   typographyBody,
   typographyNotes,
@@ -546,6 +551,9 @@ export const ArtistVisualIdentityStudio: React.FC<ArtistVisualIdentityStudioProp
   const [showIdentityHistory, setShowIdentityHistory] = useState(displayMode === "approval");
   const [imgError, setImgError] = useState(false);
   const [briefNoteDraft, setBriefNoteDraft] = useState("");
+  const [styleFilter, setStyleFilter] = useState<"all" | "lineart" | "free" | "pro">("all");
+  const [inspectedStyleId, setInspectedStyleId] = useState<string | null>(null);
+  const [previewSampleMode, setPreviewSampleMode] = useState<"artist" | "sample">("artist");
 
   const showIdentityContent = displayMode === "all" || displayMode === "identity";
   const showApprovalContent = displayMode === "all" || displayMode === "approval";
@@ -557,7 +565,31 @@ export const ArtistVisualIdentityStudio: React.FC<ArtistVisualIdentityStudioProp
     [workspaceId, publicSlug, location]
   );
 
-  // Active Visual System resolves Studio-directed palette when active/proposed, else Artist DNA preferred palette
+  const selectedVisualDirectionId =
+    activeDisplayIdentity?.visualDirectionId || personalBrand.artist.visualDirectionId || "";
+  const selectedVisualStyle: VisualIdentityDirectionCatalogItem | null = useMemo(
+    () =>
+      ILLUSTRATED_IDENTITY_DIRECTIONS.find((item) => item.id === selectedVisualDirectionId) || null,
+    [selectedVisualDirectionId]
+  );
+  const studioAssignedStyle: VisualIdentityDirectionCatalogItem | null = useMemo(
+    () =>
+      ILLUSTRATED_IDENTITY_DIRECTIONS.find(
+        (item) => item.id === (activeDisplayIdentity?.visualDirectionId || "")
+      ) || null,
+    [activeDisplayIdentity?.visualDirectionId]
+  );
+  const activeStyleForSystem = studioAssignedStyle || selectedVisualStyle;
+
+  // Active Visual System resolves:
+  // 1) Approved/proposed Studio Visual Identity palette
+  // 2) Selected illustrated Visual Identity style (when Artist DNA still has untouched KeedoHub default)
+  // 3) Artist DNA saved preferredColours
+  const isUsingStylePaletteFallback = Boolean(
+    !activeDisplayIdentity?.colorPalette &&
+      selectedVisualStyle &&
+      isDefaultKeedoPalette(preferredColours)
+  );
   const activePalette: VisualIdentityPalette = useMemo(() => {
     if (activeDisplayIdentity?.colorPalette) {
       return {
@@ -568,6 +600,9 @@ export const ArtistVisualIdentityStudio: React.FC<ArtistVisualIdentityStudioProp
         ink: normalizeHex(activeDisplayIdentity.colorPalette.ink, "#080808"),
       };
     }
+    if (selectedVisualStyle && isDefaultKeedoPalette(preferredColours)) {
+      return derivePaletteFromStyle(selectedVisualStyle);
+    }
     return {
       primary: normalizeHex(preferredColours.primary, "#171717"),
       secondary: normalizeHex(preferredColours.secondary, "#262626"),
@@ -575,18 +610,25 @@ export const ArtistVisualIdentityStudio: React.FC<ArtistVisualIdentityStudioProp
       canvas: normalizeHex(preferredColours.canvas, "#F1EEE7"),
       ink: normalizeHex(preferredColours.ink, "#080808"),
     };
-  }, [activeDisplayIdentity, preferredColours]);
+  }, [activeDisplayIdentity, preferredColours, selectedVisualStyle]);
 
+  const styleDerivedFonts = selectedVisualStyle
+    ? deriveFontsFromPairing(selectedVisualStyle.typographyPairing)
+    : null;
+  const isUsingDefaultFonts =
+    (!typographyHeading || typographyHeading === "Space Grotesk") &&
+    (!typographyBody || typographyBody === "Plus Jakarta Sans");
   const activeHeadingFont =
     activeDisplayIdentity?.typographyDirection?.headingFont ||
-    typographyHeading ||
+    (isUsingDefaultFonts && styleDerivedFonts ? styleDerivedFonts.heading : typographyHeading) ||
     "Space Grotesk";
   const activeBodyFont =
     activeDisplayIdentity?.typographyDirection?.bodyFont ||
-    typographyBody ||
+    (isUsingDefaultFonts && styleDerivedFonts ? styleDerivedFonts.body : typographyBody) ||
     "Plus Jakarta Sans";
   const activeMood =
     activeDisplayIdentity?.visualMood ||
+    selectedVisualStyle?.tagline ||
     personalBrand.artist.sonicAesthetic ||
     "Architectural Editorial & High Contrast";
 
@@ -598,6 +640,43 @@ export const ArtistVisualIdentityStudio: React.FC<ArtistVisualIdentityStudioProp
   const publicHandle = publicSlug
     ? `keedohub.com/artist/${publicSlug}`
     : website || "KeedoHub Artist Workspace";
+
+  const filteredIdentityStyles = useMemo(() => {
+    return ILLUSTRATED_IDENTITY_DIRECTIONS.filter((item) => {
+      if (styleFilter === "free") return item.tierAccess === "free";
+      if (styleFilter === "pro") return item.tierAccess === "pro";
+      if (styleFilter === "lineart") {
+        return /line[- ]?art|hand[- ]?inked|graphic[- ]?novel|underground-hip-hop|panorama|comic/i.test(
+          `${item.id} ${item.familyLabel} ${item.lineworkAndShading}`
+        );
+      }
+      return true;
+    });
+  }, [styleFilter]);
+  const sampleCardTitle = previewSampleMode === "sample" ? "SAMPLE" : displayName;
+  const sampleCardArtist =
+    previewSampleMode === "sample" ? "Keedohub" : publicSlug ? `@${publicSlug}` : "Keedohub";
+
+  const handleSelectIllustratedStyle = (item: VisualIdentityDirectionCatalogItem) => {
+    onChangePersonalBrand("artist", "visualDirectionId", item.id);
+    if (onChangePreferredColours) {
+      onChangePreferredColours(derivePaletteFromStyle(item));
+    }
+    const pairedFonts = deriveFontsFromPairing(item.typographyPairing);
+    onChangeTypography({
+      heading: pairedFonts.heading,
+      body: pairedFonts.body,
+      notes: `${item.name} — ${item.lineworkAndShading}`,
+    });
+    if (!personalBrand.artist.sonicAesthetic.trim()) {
+      onChangePersonalBrand(
+        "artist",
+        "sonicAesthetic",
+        `${item.name} — ${item.visualLanguage}`
+      );
+    }
+    onNotify(`Applied "${item.name}" palette, typography, and visual style.`, "success");
+  };
 
   // Dimension completeness calculation (non-vanity editorial progress)
   const dimensionCompletion = useMemo(() => {
@@ -1396,14 +1475,71 @@ export const ArtistVisualIdentityStudio: React.FC<ArtistVisualIdentityStudioProp
               <p className="text-xs text-[var(--bento-muted)]">
                 {isStudioPaletteLocked
                   ? "Synced directly from your KeedoHub Studio Creative Identity. Click any color plate to copy hex codes."
+                  : activeStyleForSystem
+                  ? `Synced directly from your selected illustrated style: ${activeStyleForSystem.name}. Click any color plate to copy hex codes.`
                   : "Calibrated from your Artist DNA and refined by KeedoHub Creative Directors. Click any color plate to copy hex codes."}
               </p>
             </div>
           </div>
           <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--bento-subtle)] shrink-0">
-            {isStudioPaletteLocked ? "Studio Visual System" : "Studio-Calibrated System"}
+            {isStudioPaletteLocked
+              ? "Studio Visual System"
+              : activeStyleForSystem
+              ? `${activeStyleForSystem.familyLabel} · Active`
+              : "Studio-Calibrated System"}
           </span>
         </div>
+
+        {/* Active Illustrated Visual Identity Source Banner inside Section 01 */}
+        {activeStyleForSystem && (
+          <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3.5 flex flex-col sm:flex-row sm:items-center gap-4">
+            <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-lg overflow-hidden shrink-0 border border-[var(--bento-border)]">
+              <DirectionSampleCover
+                directionId={activeStyleForSystem.id}
+                swatches={activeStyleForSystem.swatchHexes}
+                directionName={activeStyleForSystem.name}
+                releaseTitle={displayName}
+                artistName={publicSlug ? `@${publicSlug}` : "Keedohub"}
+                typographyPairing={activeStyleForSystem.typographyPairing}
+                showTypography={true}
+                sampleMode="visual_identity"
+              />
+            </div>
+            <div className="min-w-0 flex-1 space-y-1">
+              <div className="font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--accent-pill-text)]">
+                {studioAssignedStyle ? "Approved Visual Identity Style" : "Active Illustrated Visual Identity"}
+                {isUsingStylePaletteFallback ? " · Palette Auto-Synced" : ""}
+              </div>
+              <div className="font-['Space_Grotesk'] text-sm font-bold text-[var(--bento-text)]">
+                {activeStyleForSystem.name}
+              </div>
+              <p className="text-[11px] text-[var(--bento-muted)] line-clamp-2">
+                {activeStyleForSystem.colorStrategy} — {activeStyleForSystem.lineworkAndShading}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {!isStudioPaletteLocked && !isUsingStylePaletteFallback && onChangePreferredColours && (
+                <button
+                  type="button"
+                  onClick={() => handleSelectIllustratedStyle(activeStyleForSystem)}
+                  className="rounded-lg border border-[var(--accent-border)] bg-[var(--accent-light)] px-3 py-1.5 text-[11px] font-bold text-[var(--accent-pill-text)] cursor-pointer whitespace-nowrap"
+                >
+                  Sync Style Palette
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  const el = document.getElementById("illustrated-visual-identity-section");
+                  el?.scrollIntoView({ behavior: "smooth", block: "start" });
+                }}
+                className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-3 py-1.5 text-[11px] font-semibold text-[var(--bento-text)] hover:border-[var(--accent-border)] cursor-pointer whitespace-nowrap"
+              >
+                Change Style
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* 60-30-10 Proportion Visual Bar */}
         <div className="space-y-2">
@@ -1525,6 +1661,7 @@ export const ArtistVisualIdentityStudio: React.FC<ArtistVisualIdentityStudioProp
                 style={{ fontFamily: activeHeadingFont }}
               >
                 {activeDisplayIdentity?.directionName ||
+                  activeStyleForSystem?.name ||
                   personalBrand.artist.sonicAesthetic ||
                   `${displayName} Aesthetic`}
               </div>
@@ -1607,6 +1744,189 @@ export const ArtistVisualIdentityStudio: React.FC<ArtistVisualIdentityStudioProp
                 "Clean display tracking paired with readable editorial body typography."}
             </p>
           </div>
+        </div>
+      </section>
+
+      {/* =====================================================================
+          SECTION 1B: ILLUSTRATED VISUAL IDENTITY WORLD (15 DIRECTIONS)
+          ===================================================================== */}
+      <section id="illustrated-visual-identity-section" className="bento-card p-5 sm:p-7 space-y-5">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-[var(--bento-border)] pb-4">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-9 h-9 rounded-lg bg-[var(--accent-light)] border border-[var(--accent-border)] flex items-center justify-center text-[var(--accent-pill-text)] shrink-0">
+              <Sparkles className="w-4 h-4" />
+            </div>
+            <div>
+              <h2 className="font-['Space_Grotesk'] text-lg font-bold text-[var(--bento-text)]">
+                01B. Illustrated Visual Identity World (15 Styles)
+              </h2>
+              <p className="text-xs text-[var(--bento-muted)]">
+                Choose the hand-drawn comic, line-art, or illustrated character language that defines your Artist Visual Identity across press kits, stage visuals, and KeedoHub Creative Identity proposals.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() =>
+                setPreviewSampleMode((m) => (m === "artist" ? "sample" : "artist"))
+              }
+              className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--bento-text)] hover:border-[var(--accent-border)] cursor-pointer whitespace-nowrap"
+            >
+              {previewSampleMode === "sample"
+                ? "Previewing: SAMPLE / Keedohub"
+                : `Previewing: ${displayName}`}
+            </button>
+          </div>
+        </div>
+
+        {selectedVisualStyle && (
+          <div className="rounded-xl border border-[var(--accent-border)] bg-[var(--bento-bg)] p-3.5 flex flex-col sm:flex-row sm:items-center gap-4">
+            <div className="w-20 h-20 rounded-lg overflow-hidden shrink-0 border border-[var(--bento-border)]">
+              <DirectionSampleCover
+                directionId={selectedVisualStyle.id}
+                swatches={selectedVisualStyle.swatchHexes}
+                directionName={selectedVisualStyle.name}
+                releaseTitle={sampleCardTitle}
+                artistName={sampleCardArtist}
+                typographyPairing={selectedVisualStyle.typographyPairing}
+                showTypography={true}
+                sampleMode="visual_identity"
+              />
+            </div>
+            <div className="min-w-0 flex-1 space-y-1">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--accent-pill-text)]">
+                  Selected Visual Identity World · {selectedVisualStyle.familyLabel}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setInspectedStyleId(selectedVisualStyle.id)}
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--accent-pill-text)] hover:underline cursor-pointer whitespace-nowrap"
+                >
+                  <Eye className="w-3.5 h-3.5" />
+                  <span>Inspect Full Style</span>
+                </button>
+              </div>
+              <h3 className="font-['Space_Grotesk'] text-sm font-bold text-[var(--bento-text)]">
+                {selectedVisualStyle.name}
+              </h3>
+              <p className="text-xs text-[var(--bento-muted)] line-clamp-2">
+                {selectedVisualStyle.tagline} — {selectedVisualStyle.lineworkAndShading}
+              </p>
+            </div>
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(
+              [
+                { id: "all", label: `All Styles (${ILLUSTRATED_IDENTITY_DIRECTIONS.length})` },
+                { id: "lineart", label: "Hand-Drawn & Comic Ink" },
+                { id: "free", label: "Included (Free & Pro)" },
+                { id: "pro", label: "Pro Studio" },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setStyleFilter(tab.id)}
+                className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold cursor-pointer whitespace-nowrap ${
+                  styleFilter === tab.id
+                    ? "bg-theme-accent text-white border-transparent"
+                    : "border-[var(--bento-border)] bg-[var(--bento-bg)] text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+          <span className="font-mono text-[10px] text-[var(--bento-subtle)]">
+            Click a sample plate to inspect · Release covers use dedicated Cover Art directions
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3">
+          {filteredIdentityStyles.map((style, idx) => {
+            const isSelected = selectedVisualDirectionId === style.id;
+            return (
+              <div
+                key={style.id}
+                className={`rounded-xl border p-2.5 flex flex-col justify-between gap-2.5 transition-colors ${
+                  isSelected
+                    ? "border-[var(--accent-color)] bg-[var(--accent-light)]/35"
+                    : "border-[var(--bento-border)] bg-[var(--bento-bg)] hover:border-[var(--accent-border)]"
+                }`}
+              >
+                <div className="space-y-2">
+                  <button
+                    type="button"
+                    onClick={() => setInspectedStyleId(style.id)}
+                    className="group relative block w-full rounded-lg overflow-hidden cursor-pointer"
+                    title={`Inspect ${style.name}`}
+                  >
+                    <DirectionSampleCover
+                      directionId={style.id}
+                      swatches={style.swatchHexes}
+                      directionName={style.name}
+                      releaseTitle={sampleCardTitle}
+                      artistName={sampleCardArtist}
+                      typographyPairing={style.typographyPairing}
+                      showTypography={true}
+                      sampleMode="visual_identity"
+                    />
+                    <div className="absolute inset-0 bg-black/0 group-hover:bg-black/30 transition-colors flex items-center justify-center opacity-0 group-hover:opacity-100">
+                      <span className="inline-flex items-center gap-1 rounded-md bg-black/80 border border-white/20 px-2.5 py-1 text-[11px] font-bold text-white">
+                        <Eye className="w-3.5 h-3.5" />
+                        <span>Inspect</span>
+                      </span>
+                    </div>
+                  </button>
+
+                  <div className="space-y-0.5 min-w-0">
+                    <div className="flex items-center justify-between gap-1 text-[10px] font-mono uppercase text-[var(--bento-subtle)]">
+                      <span className="text-[var(--accent-pill-text)] font-bold tabular-nums">
+                        {String(idx + 1).padStart(2, "0")} · {style.tierAccess}
+                      </span>
+                      <span className="truncate">{style.familyLabel}</span>
+                    </div>
+                    <h3 className="text-xs font-bold text-[var(--bento-text)] leading-snug truncate">
+                      {style.name}
+                    </h3>
+                    <p className="text-[11px] text-[var(--bento-muted)] line-clamp-2 leading-snug">
+                      {style.tagline}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="pt-2 border-t border-[var(--bento-border)]/70 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1">
+                    {style.swatchHexes.map((hex) => (
+                      <span
+                        key={hex}
+                        className="w-3 h-3 rounded-sm border border-black/15 dark:border-white/20"
+                        style={{ backgroundColor: hex }}
+                        title={hex}
+                      />
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleSelectIllustratedStyle(style)}
+                    className={`rounded-md px-2.5 py-1 text-[10px] font-bold cursor-pointer whitespace-nowrap ${
+                      isSelected
+                        ? "bg-theme-accent text-white"
+                        : "border border-[var(--bento-border)] bg-[var(--bento-elevated)] text-[var(--bento-text)] hover:border-[var(--accent-border)]"
+                    }`}
+                  >
+                    {isSelected ? "Selected" : "Use Style"}
+                  </button>
+                </div>
+              </div>
+            );
+          })}
         </div>
       </section>
 
@@ -2012,6 +2332,33 @@ export const ArtistVisualIdentityStudio: React.FC<ArtistVisualIdentityStudioProp
                   <span>{statusMeta.label}</span>
                 </span>
               </div>
+              {studioAssignedStyle && (
+                <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3 flex items-center gap-3.5">
+                  <div className="w-16 h-16 rounded-lg overflow-hidden shrink-0 border border-[var(--bento-border)]">
+                    <DirectionSampleCover
+                      directionId={studioAssignedStyle.id}
+                      swatches={studioAssignedStyle.swatchHexes}
+                      directionName={studioAssignedStyle.name}
+                      releaseTitle={displayName}
+                      artistName={publicSlug ? `@${publicSlug}` : "Keedohub"}
+                      typographyPairing={studioAssignedStyle.typographyPairing}
+                      showTypography={true}
+                      sampleMode="visual_identity"
+                    />
+                  </div>
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="font-mono text-[10px] uppercase tracking-wider text-[var(--accent-pill-text)] font-bold">
+                      Studio Illustrated Direction · {studioAssignedStyle.familyLabel}
+                    </div>
+                    <div className="text-xs font-bold text-[var(--bento-text)]">
+                      {studioAssignedStyle.name}
+                    </div>
+                    <p className="text-[11px] text-[var(--bento-muted)] line-clamp-2">
+                      {studioAssignedStyle.lineworkAndShading}
+                    </p>
+                  </div>
+                </div>
+              )}
               <p className="text-xs text-[var(--bento-muted)] leading-relaxed">
                 {activeDisplayIdentity.directionSummary}
               </p>
@@ -2390,6 +2737,34 @@ export const ArtistVisualIdentityStudio: React.FC<ArtistVisualIdentityStudioProp
               {activeDisplayIdentity.directionSummary}
             </p>
 
+            {studioAssignedStyle && (
+              <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-3 flex flex-col sm:flex-row sm:items-center gap-3.5">
+                <div className="w-20 h-20 rounded-lg overflow-hidden shrink-0 border border-[var(--bento-border)]">
+                  <DirectionSampleCover
+                    directionId={studioAssignedStyle.id}
+                    swatches={studioAssignedStyle.swatchHexes}
+                    directionName={studioAssignedStyle.name}
+                    releaseTitle={displayName}
+                    artistName={publicSlug ? `@${publicSlug}` : "Keedohub"}
+                    typographyPairing={studioAssignedStyle.typographyPairing}
+                    showTypography={true}
+                    sampleMode="visual_identity"
+                  />
+                </div>
+                <div className="min-w-0 flex-1 space-y-0.5">
+                  <span className="block font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--accent-pill-text)]">
+                    Visual Identity Art Language · {studioAssignedStyle.familyLabel}
+                  </span>
+                  <div className="text-xs font-bold text-[var(--bento-text)]">
+                    {studioAssignedStyle.name}
+                  </div>
+                  <p className="text-[11px] text-[var(--bento-muted)]">
+                    {studioAssignedStyle.lineworkAndShading}
+                  </p>
+                </div>
+              </div>
+            )}
+
             {/* Compact Palette & Typography Preview Snapshot inside Approval view */}
             {displayMode === "approval" && (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-3.5">
@@ -2623,6 +2998,171 @@ export const ArtistVisualIdentityStudio: React.FC<ArtistVisualIdentityStudioProp
         )}
       </section>
       )}
+
+      {/* FULL-SIZE VISUAL IDENTITY STYLE INSPECTOR MODAL */}
+      {inspectedStyleId &&
+        (() => {
+          const currentIndex = ILLUSTRATED_IDENTITY_DIRECTIONS.findIndex(
+            (d) => d.id === inspectedStyleId
+          );
+          const item = currentIndex >= 0 ? ILLUSTRATED_IDENTITY_DIRECTIONS[currentIndex] : null;
+          if (!item) return null;
+          const prevItem =
+            ILLUSTRATED_IDENTITY_DIRECTIONS[
+              (currentIndex - 1 + ILLUSTRATED_IDENTITY_DIRECTIONS.length) %
+                ILLUSTRATED_IDENTITY_DIRECTIONS.length
+            ];
+          const nextItem =
+            ILLUSTRATED_IDENTITY_DIRECTIONS[
+              (currentIndex + 1) % ILLUSTRATED_IDENTITY_DIRECTIONS.length
+            ];
+          const isSelected = selectedVisualDirectionId === item.id;
+
+          return (
+            <div
+              className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+              role="dialog"
+              aria-modal="true"
+              aria-label={`${item.name} visual identity inspector`}
+              onClick={() => setInspectedStyleId(null)}
+            >
+              <div
+                className="w-full max-w-4xl rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-4 sm:p-6 shadow-2xl space-y-4 max-h-[92vh] overflow-y-auto"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div className="flex items-start justify-between gap-3 border-b border-[var(--bento-border)] pb-3">
+                  <div>
+                    <p className="font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--accent-pill-text)]">
+                      Visual Identity Style {String(currentIndex + 1).padStart(2, "0")} of{" "}
+                      {ILLUSTRATED_IDENTITY_DIRECTIONS.length} · {item.familyLabel}
+                    </p>
+                    <h3 className="font-['Space_Grotesk'] text-base sm:text-lg font-bold text-[var(--bento-text)]">
+                      {item.name}
+                    </h3>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setInspectedStyleId(prevItem.id)}
+                      className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] p-1.5 text-[var(--bento-muted)] hover:text-[var(--bento-text)] cursor-pointer"
+                      aria-label="Previous visual identity style"
+                    >
+                      <ChevronLeft className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setInspectedStyleId(nextItem.id)}
+                      className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] p-1.5 text-[var(--bento-muted)] hover:text-[var(--bento-text)] cursor-pointer"
+                      aria-label="Next visual identity style"
+                    >
+                      <ChevronRight className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setInspectedStyleId(null)}
+                      className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] p-1.5 text-[var(--bento-muted)] hover:text-[var(--bento-text)] cursor-pointer"
+                      aria-label="Close inspector"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-start">
+                  <div className="md:col-span-6 space-y-2.5">
+                    <div className="rounded-xl overflow-hidden border border-[var(--bento-border)] shadow-lg">
+                      <DirectionSampleCover
+                        directionId={item.id}
+                        swatches={item.swatchHexes}
+                        directionName={item.name}
+                        releaseTitle={sampleCardTitle}
+                        artistName={sampleCardArtist}
+                        typographyPairing={item.typographyPairing}
+                        showTypography={true}
+                        sampleMode="visual_identity"
+                      />
+                    </div>
+                    <div className="flex items-center justify-between text-[11px] text-[var(--bento-muted)]">
+                      <span className="font-mono">
+                        {sampleCardTitle} · {sampleCardArtist}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPreviewSampleMode((m) => (m === "artist" ? "sample" : "artist"))
+                        }
+                        className="rounded-md border border-[var(--bento-border)] bg-[var(--bento-bg)] px-2.5 py-1 text-[11px] font-semibold text-[var(--bento-text)] cursor-pointer"
+                      >
+                        {previewSampleMode === "sample"
+                          ? `Show "${displayName}"`
+                          : 'Show "SAMPLE / Keedohub"'}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="md:col-span-6 space-y-3 text-xs">
+                    <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3 space-y-1">
+                      <span className="font-mono text-[10px] font-bold uppercase text-[var(--accent-pill-text)]">
+                        Identity Mood
+                      </span>
+                      <p className="text-[var(--bento-text)] leading-relaxed">{item.tagline}</p>
+                    </div>
+                    <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3 space-y-1">
+                      <span className="font-mono text-[10px] font-bold uppercase text-[var(--bento-subtle)]">
+                        Visual Language &amp; Worldbuilding
+                      </span>
+                      <p className="text-[var(--bento-muted)] leading-relaxed">
+                        {item.visualLanguage}
+                      </p>
+                    </div>
+                    <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3 space-y-1">
+                      <span className="font-mono text-[10px] font-bold uppercase text-[var(--bento-subtle)]">
+                        Ink &amp; Shading Craft
+                      </span>
+                      <p className="text-[var(--bento-muted)] leading-relaxed">
+                        {item.lineworkAndShading}
+                      </p>
+                    </div>
+                    <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3 space-y-1">
+                      <span className="font-mono text-[10px] font-bold uppercase text-[var(--bento-subtle)]">
+                        Color &amp; Surface Notes
+                      </span>
+                      <p className="text-[var(--bento-muted)] leading-relaxed">
+                        {item.colorStrategy} · {item.textureNotes}
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {item.swatchHexes.map((hex) => (
+                          <span
+                            key={hex}
+                            className="inline-flex items-center gap-1.5 rounded-md border border-[var(--bento-border)] bg-[var(--bento-bg)] px-2 py-1 font-mono text-[10px] text-[var(--bento-text)]"
+                          >
+                            <span
+                              className="w-2.5 h-2.5 rounded-sm border border-black/15 dark:border-white/25"
+                              style={{ backgroundColor: hex }}
+                            />
+                            {hex}
+                          </span>
+                        ))}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          handleSelectIllustratedStyle(item);
+                          setInspectedStyleId(null);
+                        }}
+                        className="rounded-lg bg-theme-accent px-3.5 py-2 text-xs font-bold text-white cursor-pointer whitespace-nowrap"
+                      >
+                        {isSelected ? "Active Style" : "Select as My Visual Identity Style"}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
     </div>
   );
 };

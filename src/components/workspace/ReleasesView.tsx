@@ -333,9 +333,6 @@ export function ReleasesView({
   // Include archived releases for full release catalog browsing
   const [allWorkspaceReleases, setAllWorkspaceReleases] = useState<Release[]>([]);
   const [loadingList, setLoadingList] = useState(false);
-  const [statusFilter, setStatusFilter] = useState<ReleaseStatusFilter>("all");
-  const [genreFilter, setGenreFilter] = useState<string>("all");
-  const [searchQuery, setSearchQuery] = useState("");
 
   // Canonical list vs detail mode
   const [viewMode, setViewMode] = useState<"list" | "detail">(() =>
@@ -570,41 +567,7 @@ export function ReleasesView({
     );
   }, [allWorkspaceReleases, contextReleases]);
 
-  const availableGenres = useMemo(() => {
-    const set = new Set<string>();
-    for (const r of mergedReleases) {
-      const g = (r.primaryGenre || r.genre || "").trim();
-      if (g) set.add(g);
-    }
-    return Array.from(set);
-  }, [mergedReleases]);
-
-  const filteredReleases = useMemo(() => {
-    return mergedReleases.filter((r) => {
-      const lifecycle = getLifecycleInfo(r);
-      if (statusFilter !== "all" && lifecycle.filterKey !== statusFilter) return false;
-      if (genreFilter !== "all") {
-        const primary = (r.primaryGenre || r.genre || "").toLowerCase();
-        const secs = [...(r.secondaryGenres || []), ...(r.subgenres || [])].map((s) =>
-          s.toLowerCase()
-        );
-        if (primary !== genreFilter.toLowerCase() && !secs.includes(genreFilter.toLowerCase())) {
-          return false;
-        }
-      }
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase();
-        if (
-          !r.title.toLowerCase().includes(q) &&
-          !(r.artistName || "").toLowerCase().includes(q) &&
-          !(r.primaryGenre || r.genre || "").toLowerCase().includes(q)
-        ) {
-          return false;
-        }
-      }
-      return true;
-    });
-  }, [mergedReleases, statusFilter, genreFilter, searchQuery]);
+  const filteredReleases = mergedReleases;
 
   const selectedRelease = useMemo(
     () => mergedReleases.find((r) => r.id === selectedReleaseId) || null,
@@ -1391,48 +1354,6 @@ export function ReleasesView({
                 <Plus className="w-4 h-4 shrink-0" />
                 <span>New Release</span>
               </button>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--bento-border)]">
-              <div className="flex flex-wrap items-center gap-1.5">
-                {(
-                  [
-                    { id: "all", label: `All (${mergedReleases.length})` },
-                    { id: "draft", label: "Draft / Needs Input" },
-                    { id: "active", label: "Active" },
-                    { id: "released", label: "Released" },
-                  ] as const
-                ).map((f) => (
-                  <button
-                    key={f.id}
-                    type="button"
-                    onClick={() => setStatusFilter(f.id)}
-                    className={`rounded-lg px-3 py-1.5 text-[11px] font-bold cursor-pointer transition-colors whitespace-nowrap ${
-                      statusFilter === f.id
-                        ? "bg-theme-accent text-white"
-                        : "border border-[var(--bento-border)] bg-[var(--bento-elevated)] text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
-                    }`}
-                  >
-                    {f.label}
-                  </button>
-                ))}
-              </div>
-
-              {availableGenres.length > 1 && (
-                <select
-                  aria-label="Filter releases by genre"
-                  value={genreFilter}
-                  onChange={(e) => setGenreFilter(e.target.value)}
-                  className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-input)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--bento-text)] cursor-pointer"
-                >
-                  <option value="all">All Genres</option>
-                  {availableGenres.map((g) => (
-                    <option key={g} value={g}>
-                      {g}
-                    </option>
-                  ))}
-                </select>
-              )}
             </div>
           </div>
 

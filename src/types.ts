@@ -1067,6 +1067,24 @@ export interface ReleaseCampaignPackage {
     visualPalette: string[];
     compositionDirection: string;
     memorySignalsUsed: string[];
+    creativeIdentityVersionId?: string;
+    creativeIdentityVersionNumber?: number;
+    creativeIdentityDirectionName?: string;
+    visualIdentitySource?: 'approved' | 'selected_style' | 'custom_dna' | 'genre_default';
+    visualIdentityDirectionId?: string;
+    visualIdentityDirectionName?: string;
+    visualIdentityPalette?: {
+      primary: string;
+      secondary: string;
+      accent: string;
+      canvas: string;
+      ink: string;
+    };
+    visualIdentityTypography?: {
+      headingFont: string;
+      bodyFont: string;
+      mood?: string;
+    };
     styleArchetypeId?: string;
     styleArchetypeName?: string;
     styleSeedTag?: string;
@@ -1403,6 +1421,7 @@ export interface ArtistVisualIdentitySpec {
   photographyTreatment?: string;
   graphicElements?: string[];
   preferredVisualFamilies?: string[];
+  visualDirectionId?: string;
   genreCulturalInfluences?: string[];
   consistencyRules?: string[];
   referenceArtworkUrls?: string[];
@@ -1466,6 +1485,7 @@ export interface ArtistPersonalBrandSystem {
     livePromise?: string;
     brandVoice?: string;
     sonicAesthetic?: string;
+    visualDirectionId?: string;
   };
   citizen?: {
     missionStatement?: string;
@@ -7003,6 +7023,7 @@ export interface AdminArtworkStudioOverview {
   capabilities: ArtworkProviderCapabilities;
   config: AdminArtworkStudioConfig;
   directions: IllustratedVisualDirection[];
+  coverDirections?: IllustratedVisualDirection[];
   stats: {
     totalProjects: number;
     approvedProjects: number;

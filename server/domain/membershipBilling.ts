@@ -333,6 +333,36 @@ export function getReleaseActivationPrice(
   return currency === "NGN" ? tier.priceNGN : tier.priceUSD;
 }
 
+export function getMemberReleaseActivationDiscountPercent(
+  membershipTier?: MembershipTier | string | null
+): number {
+  if (membershipTier === "premier") return 50;
+  if (membershipTier === "pro") return 25;
+  return 0;
+}
+
+export function getReleaseActivationPriceForTier(
+  tier: ReleaseActivationPricingTier,
+  currency: BillingCurrency,
+  membershipTier?: MembershipTier | string | null
+): {
+  listAmount: number;
+  discountPercent: number;
+  amount: number;
+} {
+  const listAmount = getReleaseActivationPrice(tier, currency);
+  const discountPercent = getMemberReleaseActivationDiscountPercent(membershipTier);
+  if (discountPercent <= 0) {
+    return { listAmount, discountPercent: 0, amount: listAmount };
+  }
+  const factor = (100 - discountPercent) / 100;
+  const amount =
+    currency === "NGN"
+      ? Math.round(listAmount * factor)
+      : Math.round(listAmount * factor * 100) / 100;
+  return { listAmount, discountPercent, amount };
+}
+
 export function computeAnnualSavings(
   pricing: PlanPricingSpec,
   currency: BillingCurrency
@@ -396,7 +426,7 @@ export const BASE_MEMBERSHIP_CATALOG: CatalogPlanDefinition[] = [
     purchasable: false,
     name: "Artist Starter (Legacy)",
     label: "Artist Starter (Legacy)",
-    tagline: "Historical free workspace tier preserved for existing records.",
+    tagline: "Free workspace foundation for setting up your Artist DNA and planning releases.",
     audienceDescription: "Read-only historical reference; new artist memberships choose Pro or Premier.",
     pricing: { monthlyUSD: 0, annualUSD: 0, monthlyNGN: 0, annualNGN: 0 },
     storageMB: 2048,
@@ -407,14 +437,14 @@ export const BASE_MEMBERSHIP_CATALOG: CatalogPlanDefinition[] = [
     contentStudioMonthlyLimit: 0,
     capabilities: ARTIST_FREE_CAPABILITIES,
     features: [
-      "Existing releases, Creative DNA & files remain preserved",
-      "Browse Releases, Opportunities & Campaign Kit previews",
-      "Upgrade to Pro or Premier to unlock full Artist Content Studio & studio capacity",
+      "Build your Artist DNA and plan upcoming releases",
+      "Browse opportunities and preview Release Campaign Kits",
+      "Standard pay-per-release activation when you drop a song",
     ],
     studioServicesNote:
-      "Release campaign kits are activated separately per release. No charge to create or view releases.",
+      "Release campaign kits can be activated one release at a time. Upgrade to Pro or Premier for full Content Studio access and member release kit discounts.",
     downgradePolicy:
-      "Your projects, releases, Creative DNA, uploaded files, and delivered Studio work remain permanently accessible.",
+      "Your projects, releases, Artist DNA, and delivered work remain permanently accessible.",
   },
   {
     plan: "artist_pro",
@@ -424,8 +454,8 @@ export const BASE_MEMBERSHIP_CATALOG: CatalogPlanDefinition[] = [
     purchasable: true,
     name: "Artist Pro",
     label: "Artist Pro",
-    tagline: "Full Artist OS for active independent artists releasing and growing consistently.",
-    audienceDescription: "For independent artists shipping singles, EPs, and building consistent everyday content.",
+    tagline: "Your everyday Artist OS — plus 25% off every Release Campaign Kit.",
+    audienceDescription: "For independent artists dropping singles and EPs while building consistent everyday content and audience momentum.",
     pricing: { monthlyUSD: 14.99, annualUSD: 149, monthlyNGN: 20000, annualNGN: 200000 },
     storageMB: 51200,
     generations: 1000,
@@ -435,17 +465,17 @@ export const BASE_MEMBERSHIP_CATALOG: CatalogPlanDefinition[] = [
     contentStudioMonthlyLimit: 25,
     capabilities: ARTIST_PRO_CAPABILITIES,
     features: [
-      "50 GB master release & asset library storage",
-      "Artist Content Studio access (25 saved creations / month)",
-      "Full Opportunities discovery & submission workspace",
-      "EPK packaging, motion kit generator & growth intelligence",
-      "10 studio briefs per 30-day cycle · 5 revision rounds per job",
-      "Release campaign kits activated separately (Single $10 · 2-Track $15 · EP $20 · Album from $30)",
+      "Artist Content Studio (25 saved creations every month)",
+      "Unlimited playlist & curator submissions",
+      "Fan CRM with segment exports & campaign link tracking",
+      "Pro EPK, press kits & release rollout workspace",
+      "10 Creative Dept briefs / month · 5 revision rounds",
+      "25% member discount on every Release Campaign Kit (Single $7.50 · 2-Track $11.25 · EP $15 · Album from $22.50)",
     ],
     studioServicesNote:
-      "Includes Artist OS infrastructure, Content Studio allowance, and 5 revision rounds. Per-release campaign kits and bespoke studio commissions are billed separately.",
+      "Covers your everyday career workspace, Content Studio, audience tools, and 25% off every Release Campaign Kit. Custom studio commissions are quoted separately.",
     downgradePolicy:
-      "All releases, Artist DNA, saved content, and delivered assets stay safely stored if your plan pauses or changes.",
+      "All releases, Artist DNA, saved content, and delivered work stay safe if your plan pauses or changes.",
   },
   {
     plan: "artist_premier",
@@ -455,8 +485,8 @@ export const BASE_MEMBERSHIP_CATALOG: CatalogPlanDefinition[] = [
     purchasable: true,
     name: "Artist Premier",
     label: "Artist Premier",
-    tagline: "Higher-capacity Artist OS with expanded Content Studio allowances, priority intake, and team controls.",
-    audienceDescription: "For high-output artists, teams, and multi-release eras needing larger monthly allowances.",
+    tagline: "Expanded team & launch OS — plus 50% off every Release Campaign Kit.",
+    audienceDescription: "For active artists and teams running frequent drops who want priority Creative Dept output and half-price release launches.",
     pricing: { monthlyUSD: 24.99, annualUSD: 249, monthlyNGN: 34000, annualNGN: 340000 },
     storageMB: 153600,
     generations: 3000,
@@ -467,14 +497,13 @@ export const BASE_MEMBERSHIP_CATALOG: CatalogPlanDefinition[] = [
     capabilities: ARTIST_PREMIER_CAPABILITIES,
     features: [
       "Everything in Artist Pro, plus:",
-      "150 GB master release & asset library storage",
-      "Expanded Artist Content Studio allowance (100 saved creations / month)",
-      "30 studio briefs per 30-day cycle · 8 revision rounds per job",
-      "Multi-collaborator workspace sharing & priority production queue",
-      "Release campaign kits activated separately (Single $10 · 2-Track $15 · EP $20 · Album from $30)",
+      "Expanded Artist Content Studio (100 saved creations / month)",
+      "30 Creative Dept briefs / month · 8 revision rounds",
+      "Priority Creative Dept queue & collaborator sharing",
+      "50% member discount on every Release Campaign Kit (Single $5 · 2-Track $7.50 · EP $10 · Album from $15)",
     ],
     studioServicesNote:
-      "Includes Premier storage, expanded Content Studio & brief capacity, and priority queue placement. Per-release campaign kits and bespoke commissions remain billed separately.",
+      "Built for high-output eras and teams: higher Content Studio and Creative Dept capacity, priority turnaround, and 50% off every Release Campaign Kit.",
     downgradePolicy:
       "Switching from Premier to Pro preserves every release, file, and saved creation; limits adjust cleanly at the next billing cycle.",
   },

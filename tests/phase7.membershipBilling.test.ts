@@ -1257,7 +1257,7 @@ describe("Phase 7 — Membership & Customer Experience", () => {
     });
     assert.equal(relInit.status, 201);
     assert.equal(relInit.json.sandbox, true);
-    assert.equal(relInit.json.amount, 10);
+    assert.equal(relInit.json.amount, 5);
 
     const relOk = await apiFetch(`/api/workspaces/${demoWsId}/releases/${rel.id}/activation/sandbox/complete`, {
       method: "POST",

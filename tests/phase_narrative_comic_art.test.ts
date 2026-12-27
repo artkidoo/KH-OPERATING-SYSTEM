@@ -83,3 +83,40 @@ test("compileIllustratedArtworkSpec builds professional comic prompt spec with a
   assert.ok(spec.negativeConstraints.includes("PURE VISUAL ILLUSTRATED ARTWORK ONLY"), "Must enforce negative constraints");
   assert.ok(spec.negativeConstraints.includes("blurry face"), "Must incorporate artist avoidance list");
 });
+
+test("Four hand-drawn comic and line-art concepts are integrated inside the Artwork Brain catalog", () => {
+  const directions = resolveArtworkDirections();
+  const handDrawnIds = [
+    "hand-inked-comic-style",
+    "underground-hip-hop-art",
+    "indie-graphic-novel-line-art",
+    "editorial-panorama-line-art",
+  ];
+
+  for (const id of handDrawnIds) {
+    const dir = directions.find((d) => d.id === id);
+    assert.ok(dir, `Hand-drawn direction ${id} must exist in CANONICAL_ARTWORK_DIRECTIONS`);
+    assert.strictEqual(dir.enabled, true, `${id} must be enabled`);
+    assert.strictEqual(dir.tierAccess, "free", `${id} must be accessible to all artists`);
+
+    const spec = compileIllustratedArtworkSpec({
+      direction: dir,
+      artistContext: {
+        artistName: "ZIKO",
+        genre: "Hip-Hop",
+        thingsToAvoid: [],
+      },
+      brief: {
+        projectTitle: "INKED STREETS",
+        artistName: "ZIKO",
+        genre: "Hip-Hop",
+        mood: "Raw hand-drawn energy",
+      },
+    });
+    assert.ok(
+      spec.providerPrompt.includes("AUTHENTIC HAND-DRAWN INK CRAFT"),
+      `${id} prompt compilation must enforce authentic hand-drawn ink craft`
+    );
+  }
+});
+

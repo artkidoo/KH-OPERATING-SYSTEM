@@ -140,6 +140,7 @@ export interface NormalizedCreativeIdentitySpec {
   id: string;
   status: "proposed" | "approved" | "superseded";
   versionNumber?: number;
+  visualDirectionId?: string;
   directionName: string;
   directionSummary: string;
   visualMood: string;
@@ -204,6 +205,9 @@ export function normalizeCreativeIdentitySpec(
     ...(Number.isFinite(Number(options.versionNumber ?? raw.versionNumber)) &&
     Number(options.versionNumber ?? raw.versionNumber) >= 1
       ? { versionNumber: Math.floor(Number(options.versionNumber ?? raw.versionNumber)) }
+      : {}),
+    ...(raw.visualDirectionId && String(raw.visualDirectionId).trim()
+      ? { visualDirectionId: String(raw.visualDirectionId).trim().slice(0, 80) }
       : {}),
     directionName: String(raw.directionName || options.fallbackName || "Creative Direction")
       .trim()

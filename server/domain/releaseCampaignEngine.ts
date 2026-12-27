@@ -90,6 +90,7 @@ import {
 } from "./templateSelectionIntelligence.js";
 import type { DesignMasterFamilyId } from "./designMasterRegistry.js";
 import { getApprovedCreativeIdentity } from "./creativeIdentityGovernance.js";
+import { resolveArtworkDirections, type IllustratedVisualDirection } from "../ai/illustratedArtworkEngine.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -326,6 +327,21 @@ export interface ReleaseCampaignPackageRecord {
     creativeIdentityVersionId?: string;
     creativeIdentityVersionNumber?: number;
     creativeIdentityDirectionName?: string;
+    visualIdentitySource?: "approved" | "selected_style" | "custom_dna" | "genre_default";
+    visualIdentityDirectionId?: string;
+    visualIdentityDirectionName?: string;
+    visualIdentityPalette?: {
+      primary: string;
+      secondary: string;
+      accent: string;
+      canvas: string;
+      ink: string;
+    };
+    visualIdentityTypography?: {
+      headingFont: string;
+      bodyFont: string;
+      mood?: string;
+    };
     styleArchetypeId?: string;
     styleArchetypeName?: string;
     styleSeedTag?: string;
@@ -1498,6 +1514,81 @@ function resolveSmartLink(release: ReleaseRecord, stage?: CampaignStage): string
   return canonical.activeLinkForStage || canonical.publicHubPath || `/r/${encodeURIComponent(release.id)}`;
 }
 
+function normalizeCampaignHex(hex?: string, fallback = ""): string {
+  const clean = String(hex || "").trim();
+  return /^#[0-9a-fA-F]{6}$/.test(clean) ? clean.toUpperCase() : fallback;
+}
+
+function getCampaignHexLuminance(hex: string): number {
+  const clean = normalizeCampaignHex(hex, "#171717").slice(1);
+  const r = parseInt(clean.slice(0, 2), 16) / 255;
+  const g = parseInt(clean.slice(2, 4), 16) / 255;
+  const b = parseInt(clean.slice(4, 6), 16) / 255;
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+function isDefaultKeedoPaletteServer(pal?: Record<string, any> | null): boolean {
+  if (!pal || typeof pal !== "object") return true;
+  const p = normalizeCampaignHex(pal.primary, "");
+  const s = normalizeCampaignHex(pal.secondary, "");
+  const a = normalizeCampaignHex(pal.accent, "");
+  const c = normalizeCampaignHex(pal.canvas, "");
+  const i = normalizeCampaignHex(pal.ink, "");
+  if (!p && !s && !a) return true;
+  return (
+    (!p || p === "#171717") &&
+    (!s || s === "#262626") &&
+    (!a || a === "#FF1E1E") &&
+    (!c || c === "#F1EEE7") &&
+    (!i || i === "#080808")
+  );
+}
+
+function derivePaletteFromIllustratedDirection(dir: IllustratedVisualDirection): {
+  primary: string;
+  secondary: string;
+  accent: string;
+  canvas: string;
+  ink: string;
+} {
+  const [s0, s1, s2, s3] = dir.swatchHexes;
+  const isLightFirst = getCampaignHexLuminance(s0) > 0.65;
+  if (isLightFirst) {
+    return {
+      primary: normalizeCampaignHex(s1, "#1E293B"),
+      secondary: normalizeCampaignHex(s2, "#2563EB"),
+      accent: normalizeCampaignHex(s3, "#EA580C"),
+      canvas: normalizeCampaignHex(s0, "#F8FAFC"),
+      ink: "#111827",
+    };
+  }
+  const hasLightNeutral4th = getCampaignHexLuminance(s3) > 0.55;
+  return {
+    primary: normalizeCampaignHex(s0, "#09090B"),
+    secondary: normalizeCampaignHex(s2, "#3F3F46"),
+    accent: normalizeCampaignHex(s1, "#B45309"),
+    canvas: hasLightNeutral4th ? normalizeCampaignHex(s3, "#F4EFE6") : "#F4EFE6",
+    ink: "#0B0D12",
+  };
+}
+
+function mapPairingToTypography(pairing?: string): {
+  headingFont: string;
+  bodyFont: string;
+  mood: StyleTypographyMood;
+} {
+  switch (pairing) {
+    case "classic_serif":
+      return { headingFont: "Playfair Display", bodyFont: "Lora", mood: "editorial_serif" };
+    case "comic_display":
+      return { headingFont: "Bricolage Grotesque", bodyFont: "Plus Jakarta Sans", mood: "brutalist_narrow" };
+    case "mono_street":
+      return { headingFont: "Oswald", bodyFont: "DM Sans", mood: "kinetic_club" };
+    default:
+      return { headingFont: "Space Grotesk", bodyFont: "Plus Jakarta Sans", mood: "swiss_clean" };
+  }
+}
+
 function evaluateDnaReadiness(
   release: ReleaseRecord,
   artistDNA: (ArtistDNARecord & Record<string, any>) | null,
@@ -1515,16 +1606,64 @@ function evaluateDnaReadiness(
   styleSignature: ArtistStyleSignature;
   avoidTerms: string[];
   appliedCreativeIdentity: Record<string, any> | null;
+  visualIdentitySource: "approved" | "selected_style" | "custom_dna" | "genre_default";
+  visualIdentityDirectionId?: string;
+  visualIdentityDirectionName?: string;
+  visualIdentityPalette: {
+    primary: string;
+    secondary: string;
+    accent: string;
+    canvas: string;
+    ink: string;
+  };
+  visualIdentityTypography: {
+    headingFont: string;
+    bodyFont: string;
+    mood?: string;
+  };
 } {
   const missingDnaFields: string[] = [];
   const honestReadinessNotes: string[] = [];
   const prefs = artistDNA?.preferences || {};
   // Strictly resolve ONLY an explicitly approved (or campaign-pinned historical) Creative Identity.
   const vi = getApprovedCreativeIdentity(artistDNA, pinnedCreativeIdentityVersionId);
+  const selectedDirectionId = String(
+    vi?.visualDirectionId ||
+      (artistDNA?.personalBrandSystem?.artist as { visualDirectionId?: string } | undefined)?.visualDirectionId ||
+      ""
+  ).trim();
+  const illustratedDir = selectedDirectionId
+    ? resolveArtworkDirections(null).find((d) => d.id === selectedDirectionId && d.enabled) || null
+    : null;
+  const savedTopColours =
+    artistDNA?.preferredColours && typeof artistDNA.preferredColours === "object"
+      ? artistDNA.preferredColours
+      : null;
+  const savedPrefColours =
+    prefs?.preferredColours && typeof prefs.preferredColours === "object"
+      ? prefs.preferredColours
+      : null;
+  const activeSavedColours = !isDefaultKeedoPaletteServer(savedTopColours)
+    ? savedTopColours
+    : !isDefaultKeedoPaletteServer(savedPrefColours)
+      ? savedPrefColours
+      : savedTopColours || savedPrefColours || null;
+
+  const hasCustomSavedPalette = Boolean(
+    activeSavedColours && !isDefaultKeedoPaletteServer(activeSavedColours)
+  );
+  const hasViPalette = Boolean(
+    vi?.colorPalette &&
+      (normalizeCampaignHex(vi.colorPalette.primary) || normalizeCampaignHex(vi.colorPalette.accent))
+  );
 
   if (!artistDNA?.genre && !release.genre) missingDnaFields.push("genre");
-  if (!artistDNA?.visualDirection && !prefs?.preferredVisualDirection && !vi?.directionSummary) missingDnaFields.push("visualDirection");
-  if (!prefs?.preferredColours?.primary && !prefs?.preferredColours?.accent && !vi?.colorPalette?.primary) missingDnaFields.push("preferredColours");
+  if (!artistDNA?.visualDirection && !prefs?.preferredVisualDirection && !vi?.directionSummary && !illustratedDir) {
+    missingDnaFields.push("visualDirection");
+  }
+  if (!hasCustomSavedPalette && !hasViPalette && !illustratedDir) {
+    missingDnaFields.push("preferredColours");
+  }
   if (!artistDNA?.bio) missingDnaFields.push("bio");
   if (!artistDNA?.soundDescription) missingDnaFields.push("soundDescription");
 
@@ -1533,7 +1672,9 @@ function evaluateDnaReadiness(
 
   if (!vi) {
     honestReadinessNotes.push(
-      "Approved Creative Identity is pending; release campaign uses a neutral genre-matched visual reference until the artist approves a Creative Identity."
+      illustratedDir
+        ? `Approved Creative Identity is pending; release campaign synced to the artist's selected "${illustratedDir.name}" illustrated identity style until Studio approval.`
+        : "Approved Creative Identity is pending; release campaign uses a neutral genre-matched visual reference until the artist approves a Creative Identity."
     );
   }
   if (!artistDNA) {
@@ -1573,11 +1714,53 @@ function evaluateDnaReadiness(
             .join(" ")
         : "";
 
+  const derivedStylePalette = illustratedDir
+    ? derivePaletteFromIllustratedDirection(illustratedDir)
+    : null;
+  const derivedStyleFonts = illustratedDir
+    ? mapPairingToTypography(illustratedDir.typographyPairing)
+    : null;
+
+  const resolvedPaletteSource = hasViPalette
+    ? vi!.colorPalette
+    : derivedStylePalette
+      ? derivedStylePalette
+      : activeSavedColours;
+
+  const resolvedPrimary =
+    normalizeCampaignHex(resolvedPaletteSource?.primary) ||
+    normalizeCampaignHex(prefs?.brandColors?.[0]) ||
+    undefined;
+  const resolvedSecondary =
+    normalizeCampaignHex(resolvedPaletteSource?.secondary) ||
+    normalizeCampaignHex(prefs?.brandColors?.[1]) ||
+    undefined;
+  const resolvedAccent =
+    normalizeCampaignHex(resolvedPaletteSource?.accent) ||
+    normalizeCampaignHex(prefs?.brandColors?.[2]) ||
+    undefined;
+  const resolvedCanvas =
+    normalizeCampaignHex(resolvedPaletteSource?.canvas) ||
+    undefined;
+  const resolvedInk =
+    normalizeCampaignHex(resolvedPaletteSource?.ink) ||
+    undefined;
+
+  const visualIdentitySource: "approved" | "selected_style" | "custom_dna" | "genre_default" =
+    vi
+      ? "approved"
+      : illustratedDir
+        ? "selected_style"
+        : hasCustomSavedPalette
+          ? "custom_dna"
+          : "genre_default";
+
   const moodContext = [
     overrideText,
     vi?.visualMood,
     vi?.directionSummary,
     ...(Array.isArray(vi?.imageryRules) ? vi.imageryRules : []),
+    illustratedDir ? `${illustratedDir.name} ${illustratedDir.tagline} ${illustratedDir.visualLanguage}` : "",
     artistDNA?.visualDirection,
     prefs?.preferredVisualDirection,
     artistDNA?.soundDescription,
@@ -1585,16 +1768,25 @@ function evaluateDnaReadiness(
     .filter(Boolean)
     .join(" ");
 
-  const rawThemeMode = prefs?.themeMode || vi?.themeMode;
+  const rawThemeMode = vi?.themeMode || prefs?.themeMode;
   const themeMode =
-    rawThemeMode === "light" || rawThemeMode === "dark" ? rawThemeMode : "auto";
-  const rawTypoMood = prefs?.typographyMood || vi?.typographyDirection?.mood;
+    rawThemeMode === "light" || rawThemeMode === "dark"
+      ? rawThemeMode
+      : derivedStylePalette
+        ? getCampaignHexLuminance(derivedStylePalette.primary) > 0.56
+          ? "light"
+          : "dark"
+        : "auto";
+  const rawTypoMood =
+    vi?.typographyDirection?.mood ||
+    prefs?.typographyMood ||
+    derivedStyleFonts?.mood;
   const typographyMood =
     typeof rawTypoMood === "string"
       ? (rawTypoMood as StyleTypographyMood)
       : undefined;
 
-  const styleSignature = deriveArtistStyleSignature({
+  const baseStyleSignature = deriveArtistStyleSignature({
     workspaceId: release.workspaceId,
     releaseId: release.id,
     artistName: release.artistName || artistDNA?.artistName || "Artist",
@@ -1605,14 +1797,43 @@ function evaluateDnaReadiness(
         ? prefs.visualVibe
         : typeof release.visualDirectionOverride === "string"
           ? release.visualDirectionOverride
-          : release.visualDirectionOverride?.visualMood || vi?.visualMood,
+          : release.visualDirectionOverride?.visualMood || vi?.visualMood || illustratedDir?.name,
     themeMode,
     typographyMood,
-    customPrimary: vi?.colorPalette?.primary || prefs?.preferredColours?.primary || prefs?.brandColors?.[0],
-    customSecondary: vi?.colorPalette?.secondary || prefs?.preferredColours?.secondary || prefs?.brandColors?.[1],
-    customAccent: vi?.colorPalette?.accent || prefs?.preferredColours?.accent || prefs?.brandColors?.[2],
+    customPrimary: resolvedPrimary,
+    customSecondary: resolvedSecondary,
+    customAccent: resolvedAccent,
     seedOffset: typeof remixSeed === "number" && Number.isFinite(remixSeed) ? remixSeed : 0,
   });
+
+  const resolvedDirectionName =
+    vi?.directionName || illustratedDir?.name || undefined;
+  const resolvedHeadingFont =
+    vi?.typographyDirection?.headingFont ||
+    artistDNA?.typographyPreferences?.headingFont ||
+    derivedStyleFonts?.headingFont ||
+    baseStyleSignature.displayFont;
+  const resolvedBodyFont =
+    vi?.typographyDirection?.bodyFont ||
+    artistDNA?.typographyPreferences?.bodyFont ||
+    derivedStyleFonts?.bodyFont ||
+    baseStyleSignature.bodyFont;
+
+  const styleSignature: ArtistStyleSignature = {
+    ...baseStyleSignature,
+    ...(resolvedDirectionName ? { archetypeName: resolvedDirectionName } : {}),
+    ...(resolvedCanvas && vi?.themeMode === "light" ? { bgHex: resolvedCanvas } : {}),
+    ...(resolvedHeadingFont ? { displayFont: resolvedHeadingFont } : {}),
+    ...(resolvedBodyFont ? { bodyFont: resolvedBodyFont } : {}),
+  };
+
+  const visualIdentityPalette = {
+    primary: resolvedPrimary || styleSignature.primaryHex,
+    secondary: resolvedSecondary || styleSignature.secondaryHex,
+    accent: resolvedAccent || styleSignature.accentHex,
+    canvas: resolvedCanvas || styleSignature.bgHex,
+    ink: resolvedInk || styleSignature.inkPrimary,
+  };
 
   const avoidRaw = [
     ...(Array.isArray(vi?.avoidRules) ? vi.avoidRules : []),
@@ -1628,13 +1849,22 @@ function evaluateDnaReadiness(
     dnaCompletenessScore,
     missingDnaFields,
     honestReadinessNotes,
-    primaryColor: styleSignature.primaryHex,
-    secondaryColor: styleSignature.secondaryHex,
-    accentColor: styleSignature.accentHex,
+    primaryColor: visualIdentityPalette.primary,
+    secondaryColor: visualIdentityPalette.secondary,
+    accentColor: visualIdentityPalette.accent,
     bgHex: styleSignature.bgHex,
     styleSignature,
     avoidTerms: avoidRaw,
     appliedCreativeIdentity: vi,
+    visualIdentitySource,
+    visualIdentityDirectionId: illustratedDir?.id || selectedDirectionId || undefined,
+    visualIdentityDirectionName: resolvedDirectionName,
+    visualIdentityPalette,
+    visualIdentityTypography: {
+      headingFont: resolvedHeadingFont,
+      bodyFont: resolvedBodyFont,
+      mood: typographyMood || styleSignature.typographyMood,
+    },
   };
 }
 
@@ -3303,6 +3533,11 @@ export async function assembleReleaseCampaignPackage(params: {
           existingPkg?.creativeIdentityDirectionName ||
           dnaReadiness.appliedCreativeIdentity?.directionName ||
           undefined,
+        visualIdentitySource: dnaReadiness.visualIdentitySource,
+        visualIdentityDirectionId: dnaReadiness.visualIdentityDirectionId,
+        visualIdentityDirectionName: dnaReadiness.visualIdentityDirectionName,
+        visualIdentityPalette: dnaReadiness.visualIdentityPalette,
+        visualIdentityTypography: dnaReadiness.visualIdentityTypography,
         styleArchetypeId: dnaReadiness.styleSignature.archetypeId,
         styleArchetypeName: dnaReadiness.styleSignature.archetypeName,
         styleSeedTag: dnaReadiness.styleSignature.seedTag,

@@ -444,7 +444,7 @@ export const HeroStudioOS: React.FC<HeroStudioOSProps> = ({
             kicker="04 / MEMBERSHIP"
             title="Plans built for your release pace"
             headingId="membership-heading"
-            description="Choose Artist Pro or Artist Premier for your career operating workspace. Release campaign kits are activated separately only when you launch a single, EP, or album."
+            description="Your membership runs your daily career tools and unlocks automatic discounts on every Release Campaign Kit — 25% off on Pro, 50% off on Premier."
           />
 
           {/* Billing Controls — Scoped cleanly inside Membership section */}
@@ -498,22 +498,20 @@ export const HeroStudioOS: React.FC<HeroStudioOSProps> = ({
                       : isPremier
                       ? 100
                       : 25;
-                  const bullets =
-                    Array.isArray(plan.features) && plan.features.length > 0
-                      ? plan.features.slice(0, 4)
-                      : isPremier
-                      ? [
-                          `${formatStorageQuotaLabel(plan.storageMB)} master release & asset vault`,
-                          `${studioLimit} saved Artist Content Studio creations / mo`,
-                          `${plan.productionRequests} briefs / cycle · ${plan.revisions} revision rounds`,
-                          "Multi-collaborator sharing & priority queue",
-                        ]
-                      : [
-                          `${formatStorageQuotaLabel(plan.storageMB)} master release & asset vault`,
-                          `${studioLimit} saved Artist Content Studio creations / mo`,
-                          `${plan.productionRequests} briefs / cycle · ${plan.revisions} revision rounds`,
-                          "Full Opportunities & Release Launch Room access",
-                        ];
+                  const discountPct = isPremier ? 50 : 25;
+                  const bullets = isPremier
+                    ? [
+                        "Everything in Artist Pro, plus:",
+                        `Expanded Content Studio (${studioLimit} creations / mo)`,
+                        `${plan.productionRequests} Creative Dept briefs / mo · ${plan.revisions} revisions`,
+                        "Priority queue, team sharing & 50% off every Release Kit",
+                      ]
+                    : [
+                        `Artist Content Studio (${studioLimit} creations / mo)`,
+                        "Unlimited playlist & curator submissions",
+                        "Fan CRM, segment exports & Pro EPK templates",
+                        "25% off every Release Campaign Kit",
+                      ];
 
                   return (
                     <div
@@ -563,29 +561,23 @@ export const HeroStudioOS: React.FC<HeroStudioOSProps> = ({
                           {plan.blurb}
                         </p>
 
-                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 sm:gap-2 rounded-md border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-2 sm:p-2.5 text-center">
+                        <div className="grid grid-cols-3 gap-1.5 sm:gap-2 rounded-md border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-2 sm:p-2.5 text-center">
                           <div>
-                            <div className="font-mono text-[9px] uppercase text-[var(--bento-subtle)]">Storage</div>
-                            <div className="font-['Space_Grotesk'] text-[11px] sm:text-xs font-bold text-[var(--bento-text)] tabular-nums">
-                              {formatStorageQuotaLabel(plan.storageMB)}
-                            </div>
-                          </div>
-                          <div>
-                            <div className="font-mono text-[9px] uppercase text-[var(--bento-subtle)]">Briefs</div>
-                            <div className="font-['Space_Grotesk'] text-[11px] sm:text-xs font-bold text-[var(--bento-text)] tabular-nums">
-                              {plan.productionRequests}/mo
-                            </div>
-                          </div>
-                          <div>
-                            <div className="font-mono text-[9px] uppercase text-[var(--bento-subtle)]">Revisions</div>
-                            <div className="font-['Space_Grotesk'] text-[11px] sm:text-xs font-bold text-[var(--bento-text)] tabular-nums">
-                              {plan.revisions}
+                            <div className="font-mono text-[9px] uppercase text-[var(--bento-subtle)]">Release Kits</div>
+                            <div className="font-['Space_Grotesk'] text-[11px] sm:text-xs font-bold text-emerald-500 tabular-nums">
+                              {discountPct}% off
                             </div>
                           </div>
                           <div>
                             <div className="font-mono text-[9px] uppercase text-[var(--bento-subtle)]">Studio</div>
                             <div className="font-['Space_Grotesk'] text-[11px] sm:text-xs font-bold text-[var(--bento-text)] tabular-nums">
                               {studioLimit}/mo
+                            </div>
+                          </div>
+                          <div>
+                            <div className="font-mono text-[9px] uppercase text-[var(--bento-subtle)]">Briefs</div>
+                            <div className="font-['Space_Grotesk'] text-[11px] sm:text-xs font-bold text-[var(--bento-text)] tabular-nums">
+                              {plan.productionRequests}/mo
                             </div>
                           </div>
                         </div>
@@ -624,10 +616,10 @@ export const HeroStudioOS: React.FC<HeroStudioOSProps> = ({
                       PER-RELEASE CAMPAIGN ACTIVATION
                     </div>
                     <h3 className="font-['Space_Grotesk'] text-base sm:text-lg font-bold text-[var(--bento-text)]">
-                      Separate from membership — pay only when activating a release campaign
+                      Pay only when launching a release — members save automatically
                     </h3>
                     <p className="text-[11px] sm:text-xs text-[var(--bento-muted)]">
-                      Creating &amp; viewing releases is always free. Same activation rate for Pro &amp; Premier. DSP distribution is separate.
+                      Creating &amp; planning releases is always free. Artist Pro saves 25% and Artist Premier saves 50% on every kit. DSP distribution is separate.
                     </p>
                   </div>
                 </div>
@@ -635,6 +627,8 @@ export const HeroStudioOS: React.FC<HeroStudioOSProps> = ({
                 <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
                   {activationTiers.map((pkgItem) => {
                     const fee = currency === "NGN" ? pkgItem.priceNGN : pkgItem.priceUSD;
+                    const proFee = currency === "NGN" ? Math.round(fee * 0.75) : Math.round(fee * 0.75 * 100) / 100;
+                    const premierFee = currency === "NGN" ? Math.round(fee * 0.5) : Math.round(fee * 0.5 * 100) / 100;
                     return (
                       <div
                         key={pkgItem.key}
@@ -649,6 +643,9 @@ export const HeroStudioOS: React.FC<HeroStudioOSProps> = ({
                         <div className="font-['Space_Grotesk'] text-lg sm:text-xl font-extrabold text-[var(--bento-text)] tabular-nums tracking-tight">
                           {pkgItem.isFromPrice ? "From " : ""}
                           {formatHomepageCurrency(fee, currency)}
+                        </div>
+                        <div className="font-mono text-[10px] text-[var(--bento-muted)] tabular-nums">
+                          Pro {formatHomepageCurrency(proFee, currency)} · Premier {formatHomepageCurrency(premierFee, currency)}
                         </div>
                       </div>
                     );

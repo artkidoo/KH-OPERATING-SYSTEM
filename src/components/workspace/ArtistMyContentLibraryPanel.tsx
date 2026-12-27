@@ -15,7 +15,6 @@ import {
   Plus,
   RefreshCw,
   RotateCcw,
-  Search,
   Send,
   ShieldCheck,
   Share2,
@@ -34,18 +33,6 @@ import type {
   ContentStudioSocialConnectorReadiness,
   ContentStudioWorkflowInsights,
 } from "../../types";
-
-const LIFECYCLE_FILTERS: Array<{ id: ContentStudioItemStatus | ""; label: string }> = [
-  { id: "", label: "All States" },
-  { id: "idea", label: "Idea" },
-  { id: "in_production", label: "In Production" },
-  { id: "awaiting_artist_review", label: "Awaiting Artist Review" },
-  { id: "revision_requested", label: "Revision Requested" },
-  { id: "approved", label: "Approved" },
-  { id: "ready_to_publish", label: "Ready to Publish" },
-  { id: "published", label: "Published" },
-  { id: "archived", label: "Archived" },
-];
 
 function formatLifecycleLabel(status: ContentStudioItemStatus): string {
   switch (status) {
@@ -102,15 +89,6 @@ export function ArtistMyContentLibraryPanel({
   const [insights, setInsights] = useState<ContentStudioWorkflowInsights | null>(null);
   const [readiness, setReadiness] = useState<ContentStudioSocialConnectorReadiness | null>(null);
 
-  // Filters
-  const [searchQuery, setSearchQuery] = useState("");
-  const [statusFilter, setStatusFilter] = useState<ContentStudioItemStatus | "">("");
-  const [pillarFilter, setPillarFilter] = useState<ContentStudioPillarId | "">("");
-  const [platformFilter, setPlatformFilter] = useState<ContentStudioPlatform | "">("");
-  const [dateFrom, setDateFrom] = useState("");
-  const [dateTo, setDateTo] = useState("");
-  const [sortBy, setSortBy] = useState<"updated_desc" | "updated_asc" | "scheduled_asc" | "title_asc">("updated_desc");
-
   // Selected item & pane tabs
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
   const [detailTab, setDetailTab] = useState<"dossier" | "publish" | "history">("dossier");
@@ -160,13 +138,7 @@ export function ArtistMyContentLibraryPanel({
         const [foundationRes, listRes] = await Promise.all([
           api.contentStudio.planner.getFoundation(workspaceId),
           api.contentStudio.producer.listItems(workspaceId, {
-            q: searchQuery.trim() || undefined,
-            status: statusFilter || undefined,
-            pillarId: pillarFilter || undefined,
-            platform: platformFilter || undefined,
-            dateFrom: dateFrom || undefined,
-            dateTo: dateTo || undefined,
-            sort: sortBy,
+            sort: "updated_desc",
           }),
         ]);
         setPillars(foundationRes.pillars || []);
@@ -191,7 +163,7 @@ export function ArtistMyContentLibraryPanel({
         setRefreshing(false);
       }
     },
-    [workspaceId, searchQuery, statusFilter, pillarFilter, platformFilter, dateFrom, dateTo, sortBy, onCountChange, onNotify]
+    [workspaceId, onCountChange, onNotify]
   );
 
   useEffect(() => {
@@ -201,13 +173,6 @@ export function ArtistMyContentLibraryPanel({
     setAssetUrls({});
     void loadLibrary(false);
   }, [workspaceId]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      void loadLibrary(true);
-    }, 150);
-    return () => window.clearTimeout(timer);
-  }, [searchQuery, statusFilter, pillarFilter, platformFilter, dateFrom, dateTo, sortBy]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Fetch private authenticated artwork thumbnails for visible library items
   useEffect(() => {
@@ -404,15 +369,6 @@ export function ArtistMyContentLibraryPanel({
     }
   };
 
-  const resetFilters = () => {
-    setSearchQuery("");
-    setStatusFilter("");
-    setPillarFilter("");
-    setPlatformFilter("");
-    setDateFrom("");
-    setDateTo("");
-  };
-
   if (loading && items.length === 0 && !insights) {
     return (
       <div className="rounded-xl border border-white/[0.08] bg-[#0B0B0E] p-8 text-xs text-zinc-400">
@@ -580,119 +536,18 @@ export function ArtistMyContentLibraryPanel({
         </section>
       )}
 
-      {/* 2. SEARCH, LIFECYCLE & FILTERS + IDEA CAPTURE */}
+      {/* 2. QUICK IDEA CAPTURE */}
       <section className="rounded-xl border border-white/[0.08] bg-[#111115] p-4 space-y-3">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <div className="relative flex-1 min-w-[220px]">
-            <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search titles, captions, creative briefs, or hashtags…"
-              className="w-full rounded-lg border border-white/[0.1] bg-[#0B0B0E] pl-8 pr-3 py-2 text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-[#FF1E1E]"
-            />
-          </div>
-
-          <select
-            value={pillarFilter}
-            onChange={(e) => setPillarFilter(e.target.value as ContentStudioPillarId | "")}
-            aria-label="Filter by content pillar"
-            className="rounded-lg border border-white/[0.1] bg-[#0B0B0E] px-3 py-2 text-xs text-zinc-200 focus:outline-none focus:border-[#FF1E1E]"
-          >
-            <option value="">All Pillars</option>
-            {pillars.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.label}
-              </option>
-            ))}
-          </select>
-
-          <select
-            value={platformFilter}
-            onChange={(e) => setPlatformFilter(e.target.value as ContentStudioPlatform | "")}
-            aria-label="Filter by platform"
-            className="rounded-lg border border-white/[0.1] bg-[#0B0B0E] px-3 py-2 text-xs text-zinc-200 focus:outline-none focus:border-[#FF1E1E]"
-          >
-            <option value="">All Platforms</option>
-            {platforms.map((pl) => (
-              <option key={pl.id} value={pl.id}>
-                {pl.label}
-              </option>
-            ))}
-          </select>
-
-          <div className="flex items-center gap-1.5">
-            <Calendar className="w-3.5 h-3.5 text-zinc-500" />
-            <input
-              type="date"
-              value={dateFrom}
-              onChange={(e) => setDateFrom(e.target.value)}
-              aria-label="Filter from date"
-              className="rounded-lg border border-white/[0.1] bg-[#0B0B0E] px-2.5 py-1.5 text-xs text-zinc-200 font-mono focus:outline-none"
-            />
-            <span className="text-zinc-500 text-xs">to</span>
-            <input
-              type="date"
-              value={dateTo}
-              onChange={(e) => setDateTo(e.target.value)}
-              aria-label="Filter to date"
-              className="rounded-lg border border-white/[0.1] bg-[#0B0B0E] px-2.5 py-1.5 text-xs text-zinc-200 font-mono focus:outline-none"
-            />
-          </div>
-
-          <select
-            value={sortBy}
-            onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
-            aria-label="Sort library items"
-            className="rounded-lg border border-white/[0.1] bg-[#0B0B0E] px-3 py-2 text-xs text-zinc-200 focus:outline-none focus:border-[#FF1E1E]"
-          >
-            <option value="updated_desc">Newest First</option>
-            <option value="updated_asc">Oldest First</option>
-            <option value="scheduled_asc">Scheduled Date</option>
-            <option value="title_asc">Title (A–Z)</option>
-          </select>
-
-          {(searchQuery || statusFilter || pillarFilter || platformFilter || dateFrom || dateTo || sortBy !== "updated_desc") && (
-            <button
-              type="button"
-              onClick={() => {
-                resetFilters();
-                setSortBy("updated_desc");
-              }}
-              className="inline-flex items-center gap-1 rounded-lg border border-white/[0.1] px-2.5 py-2 text-xs font-bold text-zinc-300 hover:text-white cursor-pointer"
-            >
-              <RotateCcw className="w-3 h-3" />
-              <span>Reset</span>
-            </button>
-          )}
-
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-xs font-bold text-white">Content Library ({totalItemsCount})</span>
           <button
             type="button"
             onClick={() => setIdeaOpen((v) => !v)}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[#FF1E1E] hover:bg-[#e01919] px-3 py-2 text-xs font-bold text-white cursor-pointer whitespace-nowrap ml-auto"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#FF1E1E] hover:bg-[#e01919] px-3 py-2 text-xs font-bold text-white cursor-pointer whitespace-nowrap"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>Save Idea</span>
           </button>
-        </div>
-
-        {/* Interactive Lifecycle Status Filter Controls */}
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
-          {LIFECYCLE_FILTERS.map((st) => (
-            <button
-              key={st.id || "all"}
-              type="button"
-              onClick={() => setStatusFilter(st.id)}
-              className={`shrink-0 rounded-md px-2.5 py-1 text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
-                statusFilter === st.id
-                  ? "bg-white text-[#0B0B0E]"
-                  : "bg-[#0B0B0E] text-zinc-400 border border-white/[0.07] hover:text-white"
-              }`}
-            >
-              {st.label}
-            </button>
-          ))}
         </div>
 
         {/* Quick Idea Saver Drawer */}
@@ -781,32 +636,20 @@ export function ArtistMyContentLibraryPanel({
         <div className="rounded-xl border border-white/[0.08] bg-[#0B0B0E] p-10 text-center space-y-3">
           <FileText className="w-7 h-7 text-zinc-500 mx-auto" />
           <h3 className="text-sm font-black text-white">
-            {totalItemsCount === 0 ? "Your My Content library is empty" : "No content matches your current filters"}
+            Your My Content library is empty
           </h3>
           <p className="text-xs text-zinc-400 max-w-md mx-auto leading-relaxed">
-            {totalItemsCount === 0
-              ? "Save an idea above or submit a request in Requests & Drafts—every delivered visual, caption pack, approval, and post record lives here permanently."
-              : "Adjust your search or status/pillar filters to view other items in your library."}
+            Save an idea above or submit a request in Requests &amp; Drafts—every delivered visual, caption pack, approval, and post record lives here permanently.
           </p>
           <div className="flex items-center justify-center gap-2 pt-1">
-            {totalItemsCount > 0 ? (
+            {onGoToProducer && (
               <button
                 type="button"
-                onClick={resetFilters}
-                className="rounded-lg border border-white/[0.12] px-4 py-2 text-xs font-bold text-white cursor-pointer"
+                onClick={onGoToProducer}
+                className="rounded-lg bg-[#FF1E1E] px-4 py-2 text-xs font-bold text-white cursor-pointer"
               >
-                Clear All Filters
+                Open Requests &amp; Drafts
               </button>
-            ) : (
-              onGoToProducer && (
-                <button
-                  type="button"
-                  onClick={onGoToProducer}
-                  className="rounded-lg bg-[#FF1E1E] px-4 py-2 text-xs font-bold text-white cursor-pointer"
-                >
-                  Open Requests &amp; Drafts
-                </button>
-              )
             )}
           </div>
         </div>
@@ -816,15 +659,7 @@ export function ArtistMyContentLibraryPanel({
           <aside className="lg:col-span-5 rounded-xl border border-white/[0.08] bg-[#0B0B0E] overflow-hidden">
             <div className="px-4 py-3 border-b border-white/[0.07] flex items-center justify-between text-[11px] font-mono text-zinc-400 tabular-nums">
               <span>Showing {items.length} of {totalItemsCount} items</span>
-              <span>
-                {sortBy === "updated_asc"
-                  ? "Sorted oldest first"
-                  : sortBy === "scheduled_asc"
-                  ? "Sorted by publish date"
-                  : sortBy === "title_asc"
-                  ? "Sorted A–Z"
-                  : "Sorted newest first"}
-              </span>
+              <span>Sorted newest first</span>
             </div>
             <div className="divide-y divide-white/[0.06] max-h-[760px] overflow-y-auto">
               {items.map((item) => {

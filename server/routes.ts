@@ -10240,7 +10240,11 @@ apiRouter.post("/workspaces/:workspaceId/creative-requests", requireAuth, requir
   } else if (ws?.identityType === "artist") {
     const artistDna = db.getArtistDNA(req.params.workspaceId);
     const vi = getApprovedCreativeIdentity(artistDna);
-    if (vi && typeof vi === "object" && (isEvergreenRequest || !releaseId || req.body?.serviceId?.includes("artwork"))) {
+    const isCampaignOrArtworkRequest =
+      String(req.body?.serviceId || "").toLowerCase().includes("artwork") ||
+      String(req.body?.serviceId || "").toLowerCase().includes("campaign") ||
+      String(req.body?.requestType || "").toLowerCase().includes("campaign");
+    if (vi && typeof vi === "object" && (isEvergreenRequest || !releaseId || isCampaignOrArtworkRequest)) {
       finalMetadata = {
         ...(finalMetadata || {}),
         visualIdentityApplied: {
@@ -13233,7 +13237,11 @@ apiRouter.post("/workspaces/:workspaceId/studio/requests", requireAuth, requireW
   if (wsForStudioReq?.identityType === "artist") {
     const artistDna = db.getArtistDNA(req.params.workspaceId);
     const vi = getApprovedCreativeIdentity(artistDna);
-    if (vi && typeof vi === "object" && (isStudioEvergreen || !releaseId || String(serviceId || "").includes("cover") || String(serviceId || "").includes("artwork"))) {
+    const isStudioArtworkOrCampaign =
+      String(serviceId || "").toLowerCase().includes("cover") ||
+      String(serviceId || "").toLowerCase().includes("artwork") ||
+      String(serviceId || "").toLowerCase().includes("campaign");
+    if (vi && typeof vi === "object" && (isStudioEvergreen || !releaseId || isStudioArtworkOrCampaign)) {
       studioBrief = {
         ...studioBrief,
         visualIdentityApplied: {

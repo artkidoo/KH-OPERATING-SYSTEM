@@ -9522,6 +9522,17 @@ export const api = {
           shortLabel: string;
           description: string;
           paletteHint: string[];
+          lineworkNote?: string;
+          typographyPairing?: string;
+        }>;
+        visualIdentityDirections?: Array<{
+          id: string;
+          label: string;
+          shortLabel: string;
+          description: string;
+          paletteHint: string[];
+          lineworkNote?: string;
+          typographyPairing?: string;
         }>;
         releases: Array<{
           id: string;
@@ -9688,6 +9699,17 @@ export const api = {
           shortLabel: string;
           description: string;
           paletteHint: string[];
+          lineworkNote?: string;
+          typographyPairing?: string;
+        }>;
+        visualIdentityDirections?: Array<{
+          id: string;
+          label: string;
+          shortLabel: string;
+          description: string;
+          paletteHint: string[];
+          lineworkNote?: string;
+          typographyPairing?: string;
         }>;
         releases: Array<{
           id: string;
