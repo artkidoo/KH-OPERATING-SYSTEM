@@ -398,7 +398,7 @@ describe("KEEDOHUB — VISUAL IDENTITY CREATIVE BRAIN & MANDATORY RELEASE ASSET 
       "1. Artist Essentials &amp; Profile Photograph",
       "2. Music Genre &amp; Sound",
       "3. Artist Biography",
-      "4. Streaming &amp; Social Links",
+      "4. Artist Links",
       'label: "Creative Identity"',
       'label: "Approval"',
     ]) {

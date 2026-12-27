@@ -1920,29 +1920,71 @@ export function ReleaseCampaignKitPanel({
         </div>
       </div>
 
-      {/* Released Campaign Bundle Vector Overview (Release-specific only; permanent artist templates live in Artist Content Studio) */}
-      <div className="grid grid-cols-1 gap-3">
-        <div className="text-left rounded-2xl border border-[var(--accent-border)] bg-[var(--bento-bg)] p-3 flex flex-col sm:flex-row sm:items-center gap-3 min-w-0">
-          <div className="w-full sm:w-36 shrink-0">
-            <BundlePackThumbnail
-              title="30-Day Rollout Kit"
-              subtitle="Pre · Launch · Post"
-              badgeText="ROLLOUT"
-              countLabel={`${totalCount} ASSETS`}
-              tone="emerald"
-              compact
+      {/* Compact Horizontal 16:9 Release Campaign Card (Release-specific only; separate from Content Studio) */}
+      <div className="relative overflow-hidden rounded-2xl border border-white/[0.12] bg-[#080808] p-4 sm:p-5 transition-transform duration-200 hover:-translate-y-0.5">
+        <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-center">
+          {/* 16:9 Release Visual Frame */}
+          <div className="sm:col-span-5 lg:col-span-4 aspect-video w-full overflow-hidden rounded-xl border border-white/[0.1] bg-[#0C0C0C] relative">
+            <CampaignAssetImage
+              src={release.coverUrl || undefined}
+              alt={`${release.title} campaign visual`}
+              className="h-full w-full object-cover transition-transform duration-500 hover:scale-[1.03]"
+              fallbackLabel="Campaign Visual"
             />
+            <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/20 to-transparent pointer-events-none" />
+            <div className="absolute bottom-2.5 left-3 right-3 flex items-center justify-between text-[10px] font-mono uppercase tracking-wider text-white/90">
+              <span>
+                {stageFilter === "launch"
+                  ? "Launch Day"
+                  : stageFilter === "post_release"
+                  ? "Post-Release"
+                  : stageFilter === "streaming_motion"
+                  ? "Streaming & Motion"
+                  : "Pre-Release"}
+              </span>
+              <span className="tabular-nums">{totalCount} Steps</span>
+            </div>
           </div>
-          <div className="min-w-0 space-y-1">
-            <p className="font-mono text-[9px] sm:text-[10px] font-bold uppercase text-emerald-400 truncate">
-              Release-Specific Rollout
-            </p>
-            <h4 className="text-xs sm:text-sm font-bold text-[var(--bento-text)] truncate">
-              30-Day Campaign &amp; Schedule
-            </h4>
-            <p className="text-[11px] text-[var(--bento-muted)]">
-              {totalCount - postedCount} remaining · {postedCount} posted across pre-release, launch day &amp; post-release. Permanent artist content templates live in Creative Dept → Artist Content Studio.
-            </p>
+
+          {/* Campaign Status & Action */}
+          <div className="sm:col-span-7 lg:col-span-8 flex flex-col justify-between gap-3 min-w-0">
+            <div className="space-y-1">
+              <p className="text-[11px] font-medium text-emerald-400">
+                Release-Specific Rollout · {Math.max(0, totalCount - postedCount)} remaining · {postedCount} posted
+              </p>
+              <h4 className="font-['Space_Grotesk'] text-base sm:text-lg font-bold text-white truncate">
+                30-Day Campaign &amp; Schedule
+              </h4>
+              <p className="text-xs text-zinc-400 leading-relaxed">
+                Timed assets strictly for <strong className="text-zinc-200">{release.title}</strong>. Permanent artist content lives separately in Artist Content Studio.
+              </p>
+            </div>
+
+            <div className="space-y-2">
+              <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/[0.08]">
+                <div
+                  className="h-full bg-[#FF1E1E] transition-all duration-300"
+                  style={{
+                    width: `${totalCount > 0 ? Math.min(100, Math.round((postedCount / totalCount) * 100)) : 0}%`,
+                  }}
+                />
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-400 tabular-nums">
+                <span>
+                  {totalCount > 0 ? Math.round((postedCount / totalCount) * 100) : 0}% complete
+                </span>
+                {seqSummary && !seqSummary.completedAll && seqSummary.currentDeliverableKey && (
+                  <button
+                    type="button"
+                    onClick={() => handleJumpToActiveStep(false)}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#FF1E1E] px-3 py-1.5 text-xs font-semibold text-white hover:opacity-95 transition-opacity cursor-pointer whitespace-nowrap"
+                  >
+                    <span>{seqSummary.dailyCapReached ? "Preview Next Step" : "Open Active Step"}</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            </div>
           </div>
         </div>
       </div>

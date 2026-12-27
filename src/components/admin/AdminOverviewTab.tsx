@@ -452,13 +452,6 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => onNavigateTab("document-templates")}
-              className="py-2 px-3 rounded-xl border border-[var(--bento-border)] bg-transparent hover:bg-[var(--bento-elevated)]/45 text-xs font-semibold text-[var(--bento-text)] cursor-pointer"
-            >
-              Docs
-            </button>
-            <button
-              type="button"
               onClick={() => onNavigateTab("seo")}
               className="py-2 px-3 rounded-xl border border-[var(--bento-border)] bg-transparent hover:bg-[var(--bento-elevated)]/45 text-xs font-semibold text-[var(--bento-text)] cursor-pointer"
             >

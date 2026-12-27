@@ -225,7 +225,7 @@ export const ReleaseDestinationsPanel: React.FC<ReleaseDestinationsPanelProps> =
             One Release, Three Destinations
           </h4>
           <p className="text-[11px] text-[var(--bento-muted)]">
-            Manage verified Spotify, Apple Music, and YouTube Music URLs. Works whether you attach links manually or verify through Connected Music.
+            Attach verified Spotify, Apple Music, and YouTube Music URLs for this release.
           </p>
         </div>
         <button

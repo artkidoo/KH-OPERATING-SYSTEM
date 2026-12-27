@@ -98,7 +98,6 @@ export type AdminSubTab =
   | "overview"
   | "production-jobs"
   | "production-config"
-  | "document-templates"
   | "artist-artwork"
   | "cms"
   | "homepage"
@@ -158,7 +157,6 @@ const SUB_TAB_PATH: Record<AdminSubTab, string> = {
   overview: "pulse",
   "production-jobs": "production-engine",
   "production-config": "services",
-  "document-templates": "templates",
   "artist-artwork": "artwork",
   cms: "cms",
   homepage: "homepage",
@@ -621,13 +619,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             description: "50 shared release campaign & content studio design masters, selection intelligence, and QC",
           },
           {
-            id: "document-templates",
-            label: "Document Templates",
-            shortLabel: "Templates",
-            icon: <FileText className="w-3.5 h-3.5" />,
-            description: "EPK and press kit layout templates powering artist document generation",
-          },
-          {
             id: "kh-sessions",
             label: "KH Sessions",
             shortLabel: "Sessions",
@@ -831,7 +822,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         "studio-tools",
         "artist-artwork",
         "content-engine",
-        "document-templates",
         "kh-sessions",
         "audio",
         "production-config",
@@ -1800,9 +1790,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       setAdminNotice({ msg: m, type: t === "error" || t === "success" ? t : "info" })
                     }
                   />
-                )}
-                {activeSubTab === "document-templates" && (
-                  <DocumentTemplateManagementTab currentUserRole={effectiveRole} />
                 )}
                 {activeSubTab === "kh-sessions" && (
                   <AdminKhSessionsPanel currentUserRole={effectiveRole} />

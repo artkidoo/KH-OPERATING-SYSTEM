@@ -112,6 +112,8 @@ export function DocumentsHub({
 
   const [destination, setDestination] = useState<PrimaryDestination>("artist_identity");
   const [selectedReleaseId, setSelectedReleaseId] = useState<string>("");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
 
   // Legal/approval request modal
   const [inspectTemplate, setInspectTemplate] =
@@ -314,7 +316,17 @@ export function DocumentsHub({
     [destinationTemplates, findDocForTemplate]
   );
 
-  const visibleTemplates = destinationTemplates;
+  const visibleTemplates = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return destinationTemplates.filter((tpl) => {
+      if (statusFilter !== "all") {
+        const st = getTemplateStatus(tpl).key;
+        if (st !== statusFilter) return false;
+      }
+      if (!q) return true;
+      return `${tpl.name} ${tpl.description || ""} ${tpl.category || ""}`.toLowerCase().includes(q);
+    });
+  }, [destinationTemplates, searchQuery, statusFilter, getTemplateStatus]);
 
   const activeRequests = useMemo(
     () =>
@@ -999,6 +1011,33 @@ export function DocumentsHub({
             })}
           </div>
         </section>
+      )}
+
+      {/* Search & Status Filter */}
+      {!loading && destinationTemplates.length > 0 && (
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
+          <div className="relative flex-1 min-w-0">
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder={`Search ${destination === "artist_identity" ? "artist documents" : "release press kits"}...`}
+              aria-label="Search documents"
+              className="w-full rounded-lg border border-white/15 bg-[#080808] px-3.5 py-2 text-xs text-[#F5F2EB] placeholder:text-white/35 focus:border-[#FF1E1E] focus:outline-none"
+            />
+          </div>
+          <select
+            aria-label="Filter documents by status"
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value as StatusFilter)}
+            className="rounded-lg border border-white/15 bg-[#080808] px-3 py-2 text-xs text-[#F5F2EB] sm:w-[170px] focus:border-[#FF1E1E] focus:outline-none"
+          >
+            <option value="all">All Statuses</option>
+            <option value="ready">Ready</option>
+            <option value="needs_details">Needs Details</option>
+            <option value="update_available">Update Available</option>
+          </select>
+        </div>
       )}
 
       {/* Main Document Grid — Forced 2-Column Mobile Grid */}

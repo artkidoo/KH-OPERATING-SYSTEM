@@ -275,6 +275,45 @@ export function ReleaseBuilder({
     }
   };
 
+  const handleSaveDraft = async () => {
+    if (finishLockRef.current) return;
+    setStep5Error(null);
+    if (!draft.releaseTitle.trim()) {
+      const msg = "Enter a Release Title before saving a draft.";
+      setStep5Error(msg);
+      onNotify(msg, "error");
+      return;
+    }
+    if (!activeWorkspace?.id) {
+      setStep5Error("Active artist workspace not found.");
+      return;
+    }
+    finishLockRef.current = true;
+    setBusy(true);
+    try {
+      const res = await api.releases.create(activeWorkspace.id, {
+        title: draft.releaseTitle.trim(),
+        releaseType: draft.releaseType,
+        releaseDate: draft.releaseDate || undefined,
+        genre: draft.genre?.trim() || artistDNA?.primaryGenre || artistDNA?.genre || undefined,
+        primaryGenre: draft.genre?.trim() || artistDNA?.primaryGenre || artistDNA?.genre || undefined,
+        status: "draft",
+        songStory: draft.story?.trim() || undefined,
+        notes: draft.artistNotes?.trim() || undefined,
+      } as never);
+      await refreshWorkspace();
+      onNotify(`Saved "${draft.releaseTitle.trim()}" as a draft. Add artwork & master audio whenever you're ready.`, "success");
+      onDone((res as any)?.release?.id || pendingProjectIdRef.current || "");
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Failed to save release draft.";
+      setStep5Error(msg);
+      onNotify(msg, "error");
+    } finally {
+      finishLockRef.current = false;
+      setBusy(false);
+    }
+  };
+
   const currentStep = STEPS[step];
 
   return (
@@ -1018,12 +1057,20 @@ export function ReleaseBuilder({
             Previous
           </button>
 
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void handleSaveDraft()}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-zinc-900 px-4 py-2.5 text-xs font-semibold text-zinc-200 hover:border-white/30 hover:text-white disabled:opacity-40 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <span>{busy ? "Saving..." : "Save as Draft"}</span>
+            </button>
             {step < 4 ? (
               <button
                 type="button"
                 onClick={() => setStep((s) => Math.min(4, s + 1))}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-theme-accent px-5 py-2.5 text-xs font-bold text-[var(--accent-text)] hover:opacity-90 transition-colors cursor-pointer shadow-md"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-theme-accent px-5 py-2.5 text-xs font-bold text-[var(--accent-text)] hover:opacity-90 transition-colors cursor-pointer shadow-md whitespace-nowrap"
               >
                 Next Step
                 <ChevronRight className="w-4 h-4" />
@@ -1035,18 +1082,18 @@ export function ReleaseBuilder({
                 disabled={busy || !coverFile || audioFiles.length === 0}
                 title={
                   !coverFile && audioFiles.length === 0
-                    ? "Upload both Cover Artwork and Master Audio to create a release"
+                    ? "Save as Draft now, or upload Cover Artwork and Master Audio to activate your release"
                     : !coverFile
-                    ? "Upload Cover Artwork to create a release"
+                    ? "Upload Cover Artwork to activate your release"
                     : audioFiles.length === 0
-                    ? "Upload Master Audio to create a release"
+                    ? "Upload Master Audio to activate your release"
                     : undefined
                 }
                 onClick={handleFinish}
-                className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-6 py-2.5 text-xs font-bold text-white hover:bg-emerald-500 disabled:opacity-45 disabled:cursor-not-allowed transition-colors cursor-pointer shadow-lg"
+                className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-6 py-2.5 text-xs font-bold text-white hover:bg-emerald-500 disabled:opacity-45 disabled:cursor-not-allowed transition-colors cursor-pointer shadow-lg whitespace-nowrap"
               >
                 <Sparkles className="w-4 h-4" />
-                {busy ? "Generating Package..." : "Create Release & Package"}
+                {busy ? "Creating Release..." : "Create & Attach Assets"}
               </button>
             )}
           </div>

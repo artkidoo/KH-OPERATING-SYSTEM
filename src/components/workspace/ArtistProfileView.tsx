@@ -780,7 +780,7 @@ export function ArtistProfileView({
       if (res.artistDNA) hydrateFromDna(res.artistDNA);
       await loadArtistDNA();
       onNotify(
-        "Your 3D Brand & Visual Identity brief is queued for KeedoHub Admin Studio review.",
+        "Your Creative Identity request is queued for KeedoHub Studio review.",
         "success"
       );
     } catch (err: any) {
@@ -1067,7 +1067,7 @@ export function ArtistProfileView({
                 1. Artist Essentials &amp; Profile Photograph
               </h2>
               <p className="text-xs text-[var(--bento-muted)]">
-                Your stage name, country/location, and official artist portrait.
+                Your stage name, country/location, and official artist portrait (distinct from release cover artwork).
               </p>
             </div>
           </div>
@@ -1231,7 +1231,7 @@ export function ArtistProfileView({
                 2. Music Genre &amp; Sound
               </h2>
               <p className="text-xs text-[var(--bento-muted)]">
-                Select 1 primary genre and up to 2 secondary genres (maximum 3 genres total).
+                Search and select 1 primary genre and up to 2 secondary genres (maximum 3 total).
               </p>
             </div>
           </div>
@@ -1472,7 +1472,7 @@ export function ArtistProfileView({
         </div>
       </section>
 
-      {/* SECTION 4: STREAMING & SOCIAL LINKS (OPTIONAL) */}
+      {/* SECTION 4: PRIMARY LINKS (SIMPLIFIED — RELEASE LINKS LIVE ON EACH RELEASE) */}
       <section className="bento-card p-5 sm:p-7 space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--bento-border)] pb-4">
           <div className="flex items-center gap-3 min-w-0">
@@ -1481,101 +1481,47 @@ export function ArtistProfileView({
             </div>
             <div>
               <h2 className="text-base font-bold text-[var(--bento-text)]">
-                4. Streaming &amp; Social Links <span className="text-xs font-normal text-[var(--bento-subtle)]">(Optional)</span>
+                4. Artist Links <span className="text-xs font-normal text-[var(--bento-subtle)]">(Optional)</span>
               </h2>
               <p className="text-xs text-[var(--bento-muted)]">
-                Music streaming profiles, social channels, and your optional Public Artist Showcase.
+                Keep one primary music destination and one primary social profile here. Release-specific streaming links live on each release.
               </p>
             </div>
           </div>
-
-          <button
-            type="button"
-            onClick={() => setShowMoreLinks((v) => !v)}
-            className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--accent-pill-text)] hover:underline cursor-pointer"
-          >
-            {showMoreLinks ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-            <span>{showMoreLinks ? "Fewer platforms" : "More platforms"}</span>
-          </button>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-          <input
-            type="text"
-            value={spotify}
-            onChange={(e) => setSpotify(e.target.value)}
-            placeholder="Spotify Artist URL"
-            className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)]"
-          />
-          <input
-            type="text"
-            value={appleMusic}
-            onChange={(e) => setAppleMusic(e.target.value)}
-            placeholder="Apple Music Artist URL"
-            className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)]"
-          />
-          <input
-            type="text"
-            value={website}
-            onChange={(e) => setWebsite(e.target.value)}
-            placeholder="Official Website / Smart Link"
-            className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)]"
-          />
-          <input
-            type="text"
-            value={instagram}
-            onChange={(e) => setInstagram(e.target.value)}
-            placeholder="Instagram (@handle or URL)"
-            className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)]"
-          />
-          <input
-            type="text"
-            value={tiktok}
-            onChange={(e) => setTiktok(e.target.value)}
-            placeholder="TikTok (@handle or URL)"
-            className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)]"
-          />
-          <input
-            type="text"
-            value={youtube}
-            onChange={(e) => setYoutube(e.target.value)}
-            placeholder="YouTube Channel URL"
-            className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)]"
-          />
-        </div>
-
-        {showMoreLinks && (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-1">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="space-y-1.5">
+            <label className="block text-xs font-semibold text-[var(--bento-text)]">
+              Primary Music Link
+            </label>
             <input
-              type="text"
-              value={youtubeMusic}
-              onChange={(e) => setYoutubeMusic(e.target.value)}
-              placeholder="YouTube Music Artist URL"
-              className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)]"
-            />
-            <input
-              type="text"
-              value={audiomack}
-              onChange={(e) => setAudiomack(e.target.value)}
-              placeholder="Audiomack URL"
-              className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)]"
-            />
-            <input
-              type="text"
-              value={soundcloud}
-              onChange={(e) => setSoundcloud(e.target.value)}
-              placeholder="SoundCloud URL"
-              className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)]"
-            />
-            <input
-              type="text"
-              value={twitter}
-              onChange={(e) => setTwitter(e.target.value)}
-              placeholder="X / Twitter (@handle)"
-              className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)]"
+              type="url"
+              value={spotify || appleMusic || youtubeMusic || audiomack || soundcloud || website}
+              onChange={(e) => {
+                const v = e.target.value;
+                setSpotify(v);
+              }}
+              placeholder="Spotify, Apple Music, or artist smart link"
+              className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3.5 py-2.5 text-xs text-[var(--bento-text)] focus:outline-none focus:border-[var(--accent-color)]"
             />
           </div>
-        )}
+          <div className="space-y-1.5">
+            <label className="block text-xs font-semibold text-[var(--bento-text)]">
+              Primary Social Link
+            </label>
+            <input
+              type="text"
+              value={instagram || tiktok || twitter || youtube}
+              onChange={(e) => {
+                const v = e.target.value;
+                setInstagram(v);
+              }}
+              placeholder="Instagram, TikTok, X, or YouTube URL"
+              className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3.5 py-2.5 text-xs text-[var(--bento-text)] focus:outline-none focus:border-[var(--accent-color)]"
+            />
+          </div>
+        </div>
 
         {/* Optional Public Artist Showcase */}
         <div className="pt-3 border-t border-[var(--bento-border)] space-y-4">
@@ -1666,244 +1612,19 @@ export function ArtistProfileView({
           )}
         </div>
 
-        {/* Collapsible EPK Press & Highlights */}
-        <div className="pt-3 border-t border-[var(--bento-border)] space-y-4">
-          <button
-            type="button"
-            onClick={() => setShowEpkDetails((v) => !v)}
-            className="w-full flex items-center justify-between gap-3 text-left cursor-pointer"
-          >
-            <div className="flex items-center gap-2 min-w-0">
-              <Newspaper className="w-4 h-4 text-[var(--accent-pill-text)] shrink-0" />
-              <div className="min-w-0">
-                <h3 className="text-sm font-bold text-[var(--bento-text)]">
-                  EPK Contact, Highlights &amp; Press Coverage <span className="text-xs font-normal text-[var(--bento-subtle)]">(Optional · Syncs to Documents)</span>
-                </h3>
-                <p className="text-xs text-[var(--bento-muted)] truncate">
-                  {highlights.length} highlights · {pressCoverage.length} press clippings · {pressAssets.length} uploaded portraits
-                </p>
-              </div>
-            </div>
-            {showEpkDetails ? (
-              <ChevronUp className="w-4 h-4 text-[var(--bento-muted)] shrink-0" />
-            ) : (
-              <ChevronDown className="w-4 h-4 text-[var(--bento-muted)] shrink-0" />
-            )}
-          </button>
-
-          {showEpkDetails && (
-            <div className="space-y-4 pt-2">
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                <input
-                  type="text"
-                  value={tagline}
-                  onChange={(e) => setTagline(e.target.value)}
-                  placeholder="EPK Cover Tagline"
-                  className="rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)]"
-                />
-                <input
-                  type="text"
-                  value={bookingContact}
-                  onChange={(e) => setBookingContact(e.target.value)}
-                  placeholder="Booking / Mgmt Contact"
-                  className="rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)]"
-                />
-                <input
-                  type="email"
-                  value={pressEmail}
-                  onChange={(e) => setPressEmail(e.target.value)}
-                  placeholder="Press & Booking Email"
-                  className="rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)]"
-                />
-                <input
-                  type="text"
-                  value={pressPhone}
-                  onChange={(e) => setPressPhone(e.target.value)}
-                  placeholder="Press Desk Telephone"
-                  className="rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)]"
-                />
-              </div>
-
-              <textarea
-                rows={2}
-                value={shortBio}
-                onChange={(e) => setShortBio(e.target.value)}
-                placeholder="Optional 2-sentence EPK opener..."
-                className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3.5 py-2 text-xs text-[var(--bento-text)]"
-              />
-
-              {pressAssets.length > 0 && (
-                <div className="space-y-2">
-                  <p className="text-xs font-bold text-[var(--bento-text)]">
-                    Uploaded Press Portraits ({pressAssets.length})
-                  </p>
-                  <div className="grid grid-cols-3 sm:grid-cols-6 gap-2.5">
-                    {pressAssets.map((asset) => {
-                      const isPrimary = Boolean(pressPhotoUrl && asset.url === pressPhotoUrl);
-                      return (
-                        <div
-                          key={asset.id}
-                          className={`rounded-lg border overflow-hidden bg-[var(--bento-bg)] ${
-                            isPrimary ? "border-[var(--accent-color)]" : "border-[var(--bento-border)]"
-                          }`}
-                        >
-                          <img
-                            src={asset.url}
-                            alt={asset.name || "Press photo"}
-                            className="aspect-square w-full object-cover"
-                          />
-                          <div className="p-1.5 flex items-center justify-between gap-1">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setPressPhotoUrl(asset.url || "");
-                                onNotify("Primary artist portrait updated.", "success");
-                              }}
-                              className="text-[10px] font-semibold text-[var(--accent-pill-text)] truncate cursor-pointer"
-                            >
-                              <Star className={`w-3 h-3 inline mr-0.5 ${isPrimary ? "fill-current" : ""}`} />
-                              {isPrimary ? "Primary" : "Select"}
-                            </button>
-                            <button
-                              type="button"
-                              aria-label="Delete photo"
-                              onClick={async () => {
-                                if (!activeWorkspace?.id) return;
-                                await api.assets.delete(activeWorkspace.id, asset.id);
-                                setPressAssets((prev) => prev.filter((a) => a.id !== asset.id));
-                                if (pressPhotoUrl === asset.url) setPressPhotoUrl("");
-                              }}
-                              className="text-[var(--bento-subtle)] hover:text-red-400 cursor-pointer"
-                            >
-                              <Trash2 className="w-3 h-3" />
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-
-              {/* Highlights */}
-              <div className="space-y-2">
-                <div className="flex items-center gap-2 text-xs font-bold text-[var(--bento-text)]">
-                  <Award className="w-3.5 h-3.5 text-[var(--accent-pill-text)]" />
-                  <span>Career Highlights ({highlights.length})</span>
-                </div>
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    value={newHighlightInput}
-                    onChange={(e) => setNewHighlightInput(e.target.value)}
-                    placeholder="e.g. Performed at Lagos Afro-Indie Showcase 2026"
-                    className="flex-1 min-w-0 rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)]"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const clean = newHighlightInput.trim();
-                      if (!clean) return;
-                      setHighlights((prev) => [...prev, clean].slice(0, 15));
-                      setNewHighlightInput("");
-                    }}
-                    className="inline-flex items-center gap-1 rounded-xl bg-theme-accent px-3 py-2 text-xs font-bold text-white cursor-pointer"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>Add</span>
-                  </button>
-                </div>
-                {highlights.map((item, idx) => (
-                  <div
-                    key={`${idx}-${item.slice(0, 12)}`}
-                    className="flex items-center justify-between gap-2 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] px-3 py-1.5 text-xs"
-                  >
-                    <span className="truncate">{item}</span>
-                    <button
-                      type="button"
-                      onClick={() => setHighlights((prev) => prev.filter((_, i) => i !== idx))}
-                      className="text-[var(--bento-subtle)] hover:text-red-400 cursor-pointer"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                ))}
-              </div>
-
-              {/* Press Mentions */}
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-[var(--bento-text)]">
-                    Press Coverage ({pressCoverage.length})
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setPressFormOpen((v) => !v)}
-                    className="inline-flex items-center gap-1 rounded-lg border border-[var(--bento-border)] px-2.5 py-1 text-[11px] font-semibold cursor-pointer"
-                  >
-                    <Plus className="w-3 h-3" />
-                    <span>{pressFormOpen ? "Close" : "Add Press Mention"}</span>
-                  </button>
-                </div>
-                {pressFormOpen && (
-                  <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3 space-y-2">
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                      <input
-                        type="text"
-                        value={pressDraft.publication}
-                        onChange={(e) => setPressDraft((p) => ({ ...p, publication: e.target.value }))}
-                        placeholder="Publication *"
-                        className="rounded-lg bg-[var(--bento-input)] border border-[var(--bento-border)] px-2.5 py-1.5 text-xs"
-                      />
-                      <input
-                        type="text"
-                        value={pressDraft.date}
-                        onChange={(e) => setPressDraft((p) => ({ ...p, date: e.target.value }))}
-                        placeholder="Date"
-                        className="rounded-lg bg-[var(--bento-input)] border border-[var(--bento-border)] px-2.5 py-1.5 text-xs"
-                      />
-                      <input
-                        type="url"
-                        value={pressDraft.url}
-                        onChange={(e) => setPressDraft((p) => ({ ...p, url: e.target.value }))}
-                        placeholder="Article URL"
-                        className="rounded-lg bg-[var(--bento-input)] border border-[var(--bento-border)] px-2.5 py-1.5 text-xs"
-                      />
-                    </div>
-                    <input
-                      type="text"
-                      value={pressDraft.headline}
-                      onChange={(e) => setPressDraft((p) => ({ ...p, headline: e.target.value }))}
-                      placeholder="Article Headline *"
-                      className="w-full rounded-lg bg-[var(--bento-input)] border border-[var(--bento-border)] px-2.5 py-1.5 text-xs"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (!pressDraft.publication.trim() || !pressDraft.headline.trim()) {
-                          onNotify("Enter publication and headline.", "error");
-                          return;
-                        }
-                        const item: ArtistPressMention = {
-                          id: `press_${Date.now().toString(36)}`,
-                          publication: pressDraft.publication.trim(),
-                          headline: pressDraft.headline.trim(),
-                          date: pressDraft.date.trim() || undefined,
-                          quote: pressDraft.quote.trim() || undefined,
-                          url: pressDraft.url.trim() || undefined,
-                        };
-                        setPressCoverage((prev) => [item, ...prev].slice(0, 15));
-                        setPressDraft({ publication: "", headline: "", date: "", quote: "", url: "" });
-                        setPressFormOpen(false);
-                      }}
-                      className="rounded-lg bg-theme-accent px-3 py-1.5 text-xs font-bold text-white cursor-pointer"
-                    >
-                      Save Press Mention
-                    </button>
-                  </div>
-                )}
-              </div>
-            </div>
+        {/* EPK Contact/Highlights/Press Coverage moved out of Artist Profile to admin-managed Documents prep */}
+        <div className="pt-3 border-t border-[var(--bento-border)] flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--bento-muted)]">
+          <span>
+            Official EPKs and press kits are prepared from your Artist DNA and published in Documents once approved by KeedoHub Studio.
+          </span>
+          {onNavigateSection && (
+            <button
+              type="button"
+              onClick={() => onNavigateSection("documents")}
+              className="font-semibold text-[var(--accent-pill-text)] hover:underline cursor-pointer whitespace-nowrap"
+            >
+              Open Documents
+            </button>
           )}
         </div>
       </section>

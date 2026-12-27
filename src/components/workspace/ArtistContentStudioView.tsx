@@ -30,6 +30,7 @@ import type {
 import { BrandLogoPreloader } from "../skeletons/ModuleSkeletons";
 import { AttentionBeacon } from "./AttentionBeacon";
 import { CoverArtBrainPanel } from "./CoverArtBrainPanel";
+import { MotionLyricsBrainPanel } from "./MotionLyricsBrainPanel";
 import { ArtistContentPlannerPanel } from "./ArtistContentPlannerPanel";
 import { ArtistContentProducerPanel } from "./ArtistContentProducerPanel";
 import { ArtistMyContentLibraryPanel } from "./ArtistMyContentLibraryPanel";
@@ -40,7 +41,7 @@ type StudioTemplateItem = ArtistContentStudioTemplate & {
   accessReason: string;
 };
 
-type StudioMode = "planner" | "producer" | "library" | "collections" | "saved" | "captions" | "cover-brain";
+type StudioMode = "planner" | "producer" | "library" | "collections" | "saved" | "captions" | "cover-brain" | "motion-lyrics";
 
 const RATIO_OPTIONS: Array<{
   id: ArtistContentStudioAspectRatio;
@@ -608,7 +609,7 @@ export function ArtistContentStudioView({
                 id: "create" as const,
                 targetMode: "producer" as const,
                 label: "Create & Review",
-                active: mode === "producer" || mode === "cover-brain",
+                active: mode === "producer" || mode === "cover-brain" || mode === "motion-lyrics",
                 count: producerPendingCount > 0 ? String(producerPendingCount) : "BRIEF",
               },
               {
@@ -619,11 +620,11 @@ export function ArtistContentStudioView({
                 count: myContentCount > 0 ? String(myContentCount) : "DESK",
               },
               {
-                id: "templates" as const,
-                targetMode: "collections" as const,
-                label: "Templates & Saved",
-                active: mode === "collections" || mode === "saved" || mode === "captions",
-                count: String(templates.length + savedItems.length),
+                id: "saved" as const,
+                targetMode: "saved" as const,
+                label: "Saved & Captions",
+                active: mode === "saved" || mode === "captions" || mode === "collections",
+                count: String(savedItems.length + captionVaultItems.length),
               },
             ].map((group) => (
               <button
@@ -648,10 +649,11 @@ export function ArtistContentStudioView({
             ))}
           </div>
 
-          {(mode === "producer" || mode === "cover-brain") && (
+          {(mode === "producer" || mode === "cover-brain" || mode === "motion-lyrics") && (
             <div className="flex flex-wrap items-center gap-2 text-[11px]">
               {[
                 { id: "producer" as const, label: `Content Requests & Drafts (${producerPendingCount})` },
+                { id: "motion-lyrics" as const, label: "Motion & Lyrics Brain" },
                 { id: "cover-brain" as const, label: "Cover Art Brain" },
               ].map((sub) => (
                 <button
@@ -673,7 +675,6 @@ export function ArtistContentStudioView({
           {(mode === "collections" || mode === "saved" || mode === "captions") && (
             <div className="flex flex-wrap items-center gap-2 text-[11px]">
               {[
-                { id: "collections" as const, label: `Collections (${templates.length})` },
                 { id: "saved" as const, label: `Saved Creations (${savedItems.length})` },
                 { id: "captions" as const, label: `Caption Vault (${captionVaultItems.length})` },
               ].map((sub) => (
@@ -1131,6 +1132,11 @@ export function ArtistContentStudioView({
       {/* ==================== MODE 4: MUSIC COVER ART BRAIN ==================== */}
       {mode === "cover-brain" && workspaceId && (
         <CoverArtBrainPanel workspaceId={workspaceId} onNotify={onNotify} />
+      )}
+
+      {/* ==================== MODE 5: MOTION & LYRICS BRAIN ==================== */}
+      {mode === "motion-lyrics" && workspaceId && (
+        <MotionLyricsBrainPanel workspaceId={workspaceId} onNotify={onNotify} />
       )}
 
       {/* ==================== INTERACTIVE STUDIO CANVAS MODAL ==================== */}

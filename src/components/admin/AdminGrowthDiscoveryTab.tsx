@@ -68,6 +68,13 @@ export const AdminGrowthDiscoveryTab: React.FC<{
   const [requireCuratorVerification, setRequireCuratorVerification] = useState(true);
   const [autoPublishVerifiedOpportunities, setAutoPublishVerifiedOpportunities] = useState(true);
 
+  // New editorial playlist form
+  const [plTitle, setPlTitle] = useState("");
+  const [plDesc, setPlDesc] = useState("");
+  const [plGenres, setPlGenres] = useState("");
+  const [plExternalUrl, setPlExternalUrl] = useState("");
+  const [plCreating, setPlCreating] = useState(false);
+
   // New opportunity form
   const [oppTitle, setOppTitle] = useState("");
   const [oppOrganizer, setOppOrganizer] = useState("");
@@ -710,6 +717,72 @@ export const AdminGrowthDiscoveryTab: React.FC<{
             <ListMusic className="w-4 h-4 text-[#FF1E1E]" />
             <span>Discovery Playlists &amp; Disclosure ({playlists.length})</span>
           </div>
+          {canMutate && (
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (plTitle.trim().length < 2) return;
+                setPlCreating(true);
+                setNotice(null);
+                try {
+                  await api.adminGrowth.createEditorialPlaylist({
+                    title: plTitle.trim(),
+                    description: plDesc.trim(),
+                    genres: plGenres,
+                    externalUrl: plExternalUrl.trim() || undefined,
+                  });
+                  setPlTitle("");
+                  setPlDesc("");
+                  setPlGenres("");
+                  setPlExternalUrl("");
+                  setNotice("Editorial playlist created.");
+                  await loadAll();
+                } catch (err: any) {
+                  setNotice(err?.message || "Failed to create editorial playlist.");
+                } finally {
+                  setPlCreating(false);
+                }
+              }}
+              className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3 grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs"
+            >
+              <input
+                type="text"
+                required
+                value={plTitle}
+                onChange={(e) => setPlTitle(e.target.value)}
+                placeholder="Playlist title"
+                className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-card)] px-2.5 py-1.5 text-[var(--bento-text)]"
+              />
+              <input
+                type="text"
+                value={plGenres}
+                onChange={(e) => setPlGenres(e.target.value)}
+                placeholder="Genres (comma-separated)"
+                className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-card)] px-2.5 py-1.5 text-[var(--bento-text)]"
+              />
+              <input
+                type="url"
+                value={plExternalUrl}
+                onChange={(e) => setPlExternalUrl(e.target.value)}
+                placeholder="Official listening URL (https://...)"
+                className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-card)] px-2.5 py-1.5 text-[var(--bento-text)] sm:col-span-2"
+              />
+              <input
+                type="text"
+                value={plDesc}
+                onChange={(e) => setPlDesc(e.target.value)}
+                placeholder="Short editorial description"
+                className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-card)] px-2.5 py-1.5 text-[var(--bento-text)]"
+              />
+              <button
+                type="submit"
+                disabled={plCreating}
+                className="rounded-lg bg-[#FF1E1E] px-3 py-1.5 font-bold text-white cursor-pointer disabled:opacity-50"
+              >
+                {plCreating ? "Creating…" : "Create Editorial Playlist"}
+              </button>
+            </form>
+          )}
           {playlists.length === 0 ? (
             <p className="text-xs text-[var(--bento-muted)]">No discovery playlists created yet.</p>
           ) : (

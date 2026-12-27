@@ -829,6 +829,8 @@ export const BillingAdminTab: React.FC<BillingAdminTabProps> = ({
                   <th className="py-2.5 px-3 text-right">NGN/mo</th>
                   <th className="py-2.5 px-3 text-right">NGN/yr</th>
                   <th className="py-2.5 px-3 text-center">Release Kits</th>
+                  <th className="py-2.5 px-3 text-right">Generations</th>
+                  <th className="py-2.5 px-3 text-right">Exports</th>
                   <th className="py-2.5 px-3 text-right">Briefs/mo</th>
                   <th className="py-2.5 px-3 text-right">Revisions</th>
                 </tr>
@@ -892,6 +894,8 @@ export const BillingAdminTab: React.FC<BillingAdminTabProps> = ({
                       </td>
                       {(
                         [
+                          ["generations", item.generations],
+                          ["exports", item.exports],
                           ["productionRequests", item.productionRequests],
                           ["revisions", item.revisions],
                         ] as const

@@ -879,7 +879,7 @@ export const AdminArtistDnaPanel: React.FC<AdminArtistDnaPanelProps> = ({
             <p className="text-[11px] text-white/85">
               {summary.brandBriefNote
                 ? `"${summary.brandBriefNote}"`
-                : "Artist updated their Human Being · Artist · Citizen pillars and requested Studio Creative Identity crafting."}
+                : "Artist submitted creative direction notes and requested Studio Creative Identity crafting."}
               {summary.brandBriefSubmittedAt
                 ? ` · Submitted ${formatShortDate(summary.brandBriefSubmittedAt)}`
                 : ""}
@@ -1057,7 +1057,7 @@ export const AdminArtistDnaPanel: React.FC<AdminArtistDnaPanelProps> = ({
               onClick={() => setShowBrandEditFields((v) => !v)}
               className="flex w-full items-center justify-between text-left text-[11px] font-semibold text-[var(--bento-text)] hover:text-[var(--accent-pill-text)] cursor-pointer"
             >
-              <span>3D Brand Pillars (Human Being · Artist · Citizen)</span>
+              <span>Internal Creative Brief Notes (Legacy 3D Fields Preserved)</span>
               {showBrandEditFields ? (
                 <ChevronUp className="w-3.5 h-3.5 text-[var(--bento-muted)]" />
               ) : (
@@ -1068,8 +1068,8 @@ export const AdminArtistDnaPanel: React.FC<AdminArtistDnaPanelProps> = ({
               <div className="mt-2.5 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <input type="text" value={pbArchetype} onChange={(e) => setPbArchetype(e.target.value)} placeholder="Archetype (e.g. The Storyteller)" className="px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] text-xs text-[var(--bento-text)]" />
                 <input type="text" value={pbTagline} onChange={(e) => setPbTagline(e.target.value)} placeholder="Signature Tagline" className="px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] text-xs text-[var(--bento-text)]" />
-                <textarea rows={2} value={pbCoreValues} onChange={(e) => setPbCoreValues(e.target.value)} placeholder="Human Being: Core Values & Beliefs" className="px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] text-xs text-[var(--bento-text)]" />
-                <textarea rows={2} value={pbBrandMyth} onChange={(e) => setPbBrandMyth(e.target.value)} placeholder="Human Being: Personal Myth / Origin Story" className="px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] text-xs text-[var(--bento-text)]" />
+                <textarea rows={2} value={pbCoreValues} onChange={(e) => setPbCoreValues(e.target.value)} placeholder="Core Values & Beliefs" className="px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] text-xs text-[var(--bento-text)]" />
+                <textarea rows={2} value={pbBrandMyth} onChange={(e) => setPbBrandMyth(e.target.value)} placeholder="Personal Origin Story" className="px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] text-xs text-[var(--bento-text)]" />
                 <textarea rows={2} value={pbManifesto} onChange={(e) => setPbManifesto(e.target.value)} placeholder="Artist: Art Manifesto" className="px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] text-xs text-[var(--bento-text)]" />
                 <textarea rows={2} value={pbLivePromise} onChange={(e) => setPbLivePromise(e.target.value)} placeholder="Artist: Live & Release Promise" className="px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] text-xs text-[var(--bento-text)]" />
                 <input type="text" value={pbBrandVoice} onChange={(e) => setPbBrandVoice(e.target.value)} placeholder="Artist: Brand Voice & Language" className="px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] text-xs text-[var(--bento-text)]" />
@@ -1247,7 +1247,7 @@ export const AdminArtistDnaPanel: React.FC<AdminArtistDnaPanelProps> = ({
             <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 text-[11px]">
               <div className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] p-2.5 space-y-1">
                 <div className="flex items-center gap-1 font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--accent-pill-text)]">
-                  <Compass className="w-3 h-3" /> 01 · Human Being
+                  <Compass className="w-3 h-3" /> 01 · Origin &amp; Values
                 </div>
                 <div className="font-semibold text-[var(--bento-text)]">
                   {summary.personalBrand.humanBeing?.archetype || "Archetype unset"}

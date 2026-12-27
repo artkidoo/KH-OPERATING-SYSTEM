@@ -1348,14 +1348,14 @@ export const CmsAdminTab: React.FC<CmsAdminTabProps> = ({
                       }
                       className="w-full px-3 py-2 rounded-xl bg-theme-input border border-theme-main text-xs text-theme-main"
                     >
+                      <option value="music_news">Music News</option>
                       <option value="artist_releases">Artist Releases</option>
-                      <option value="nigeria_radar">Nigeria Music Radar</option>
-                      <option value="global_radar">Global Music Radar</option>
-                      <option value="craft">The Craft</option>
-                      <option value="opportunities">Opportunities</option>
-                      <option value="artist">Artist OS (Legacy)</option>
-                      {pillar === ("brand" as any) && <option value="brand">Legacy Archive</option>}
-                      <option value="creative_intelligence">Creative Intelligence (Legacy)</option>
+                      <option value="features_stories">Features &amp; Stories</option>
+                      {(pillar as string) !== "music_news" &&
+                        (pillar as string) !== "artist_releases" &&
+                        (pillar as string) !== "features_stories" && (
+                          <option value={pillar}>Legacy ({pillar})</option>
+                        )}
                     </select>
                   </div>
                   <div>

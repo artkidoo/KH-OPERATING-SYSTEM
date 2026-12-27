@@ -30,6 +30,17 @@ import {
 } from "./illustratedArtworkEngine";
 import { isEligibleDroppedMusicCoverAsset } from "../domain/artistReleaseOS";
 import { isSafeAssetUrl } from "../security/guards";
+import {
+  LYRICS_BRAIN_CAPABILITIES,
+  MOTION_BRAIN_FORMATS,
+  MOTION_OUTPUT_STAGES,
+  VALID_MOTION_FORMAT_IDS,
+  buildLyricsBrainPackage,
+  buildMotionBrainConcept,
+  resolveArtistMotionIdentity,
+  type LyricCapabilityId,
+  type MotionFormatId,
+} from "../domain/creativeBrains";
 
 export interface CoverArtConceptBrief {
   title: string;
@@ -1844,6 +1855,437 @@ export function registerCreativeIntelligenceRoutes(
         imageGenerationConfigured: artworkCaps.configured,
         privateArtworkStorage: storage,
         timestamp: new Date().toISOString(),
+      });
+    }
+  );
+
+  // --- Unified Motion Brain & Lyrics Brain Endpoints (Reuses BrainExecutionRunRecord) ---
+  const MOTION_BRAIN_SERVICE_ID = "ci_motion_brain_concept";
+  const LYRICS_BRAIN_SERVICE_ID = "ci_lyrics_brain_package";
+  const VALID_LYRIC_CAPABILITIES = new Set<LyricCapabilityId>(
+    LYRICS_BRAIN_CAPABILITIES.map((c) => c.id)
+  );
+
+  router.get(
+    "/workspaces/:workspaceId/intelligence/motion-lyrics/overview",
+    requireAuth,
+    requireWorkspaceAccess,
+    requireArtist,
+    (req: AuthenticatedRequest, res: Response) => {
+      const workspaceId = req.params.workspaceId;
+      const dna = db.getArtistDNA(workspaceId);
+      const motionIdentity = resolveArtistMotionIdentity(dna);
+      const runs = db.getBrainExecutionRuns(workspaceId);
+      const motionBriefs = runs
+        .filter((r) => r.serviceId === MOTION_BRAIN_SERVICE_ID)
+        .map((r) => ({
+          id: r.id,
+          title: r.title,
+          status: r.status,
+          outputStage: (r.outputArtifact as any)?.motionBrief?.outputStage || "motion_concept",
+          sentToWorkDeskRequestId: (r.outputArtifact as any)?.sentToWorkDeskRequestId || null,
+          motionBrief: (r.outputArtifact as any)?.motionBrief || null,
+          createdAt: r.createdAt,
+        }));
+      const lyricPackages = runs
+        .filter((r) => r.serviceId === LYRICS_BRAIN_SERVICE_ID)
+        .map((r) => ({
+          id: r.id,
+          title: r.title,
+          status: r.status,
+          approvalStatus: (r.outputArtifact as any)?.approval?.status || "pending_approval",
+          approvedBy: (r.outputArtifact as any)?.approval?.approvedBy || null,
+          approvedAt: (r.outputArtifact as any)?.approval?.approvedAt || null,
+          sentToWorkDeskRequestId: (r.outputArtifact as any)?.sentToWorkDeskRequestId || null,
+          lyricPackage: (r.outputArtifact as any)?.lyricPackage || null,
+          linkedMotionRunId: (r.outputArtifact as any)?.linkedMotionRunId || null,
+          createdAt: r.createdAt,
+        }));
+
+      res.json({
+        success: true,
+        motionIdentity,
+        motionFormats: MOTION_BRAIN_FORMATS,
+        motionOutputStages: MOTION_OUTPUT_STAGES,
+        lyricCapabilities: LYRICS_BRAIN_CAPABILITIES,
+        motionBriefs,
+        lyricPackages,
+      });
+    }
+  );
+
+  router.post(
+    "/workspaces/:workspaceId/intelligence/motion-brain/concepts",
+    requireAuth,
+    requireWorkspaceAccess,
+    requireArtist,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const workspaceId = req.params.workspaceId;
+      if (!canEditWorkspaceContent(req.user, workspaceId)) {
+        res.status(403).json({ error: "Insufficient permissions to create motion concepts." });
+        return;
+      }
+      const formatId = String(req.body?.formatId || "animated_artist_poster") as MotionFormatId;
+      if (!VALID_MOTION_FORMAT_IDS.has(formatId)) {
+        res.status(400).json({ error: "Unsupported motion format." });
+        return;
+      }
+      const titleCheck = validateBoundedString(req.body?.title, "title", {
+        required: true,
+        minLength: 2,
+        maxLength: 120,
+      });
+      if (!titleCheck.ok) {
+        res.status(400).json({ error: titleCheck.error });
+        return;
+      }
+      const dna = db.getArtistDNA(workspaceId);
+      const ws = db.getWorkspaceById(workspaceId);
+      const artistName = String(dna?.stageName || dna?.artistName || ws?.name || "Artist");
+      const allowedRatios = new Set(["9:16", "1:1", "4:5", "16:9"]);
+      const aspectRatio = allowedRatios.has(String(req.body?.aspectRatio || ""))
+        ? (String(req.body.aspectRatio) as "9:16" | "1:1" | "4:5" | "16:9")
+        : undefined;
+      const releaseId =
+        typeof req.body?.releaseId === "string" && req.body.releaseId.trim()
+          ? req.body.releaseId.trim()
+          : null;
+      if (releaseId && !db.getReleases(workspaceId).some((r) => r.id === releaseId)) {
+        res.status(404).json({ error: "Linked release not found in this workspace." });
+        return;
+      }
+
+      const brief = buildMotionBrainConcept({
+        artistName,
+        dna,
+        formatId,
+        title: titleCheck.value,
+        aspectRatio,
+        durationSec: req.body?.durationSec ? Number(req.body.durationSec) : undefined,
+        notes: typeof req.body?.notes === "string" ? req.body.notes : "",
+        releaseId,
+      });
+
+      const now = new Date().toISOString();
+      const run = db.createBrainExecutionRun({
+        workspaceId,
+        userId: req.user!.id,
+        identity: "artist",
+        serviceId: MOTION_BRAIN_SERVICE_ID,
+        title: `Motion Concept — ${brief.title}`,
+        prompt: brief.notes || brief.title,
+        executionMode: "ai_image_or_copy",
+        currentStage: "planning",
+        status: "completed",
+        attemptCount: 1,
+        startedAt: now,
+        completedAt: now,
+        stageLogs: [
+          {
+            stage: "context_resolution",
+            status: "completed",
+            summary: `Compiled ${brief.formatLabel} concept grounded in ${brief.identity.directionName}.`,
+            at: now,
+          },
+        ],
+        outputArtifact: {
+          brief: `${brief.formatLabel} (${brief.aspectRatio}, ${brief.durationSec}s) — motion concept only, video not rendered yet.`,
+          contextDigest: brief.title,
+          compositionFamilyId: brief.formatId,
+          compositionFamilyName: brief.formatLabel,
+          aspectRatio: brief.aspectRatio,
+          executionMode: "ai_image_or_copy",
+          checklist: [
+            "Motion concept storyboard prepared (static -> concept stage)",
+            "Render preview & artist approval required before final delivery",
+          ],
+          releaseId: brief.releaseId,
+          publishedToArtist: true,
+          motionBrief: brief,
+          approval: { status: "pending_approval" },
+        } as any,
+      });
+      await db.flushPersistence();
+      res.status(201).json({
+        success: true,
+        runId: run.id,
+        outputStage: brief.outputStage,
+        motionBrief: brief,
+      });
+    }
+  );
+
+  router.post(
+    "/workspaces/:workspaceId/intelligence/lyrics-brain/packages",
+    requireAuth,
+    requireWorkspaceAccess,
+    requireArtist,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const workspaceId = req.params.workspaceId;
+      if (!canEditWorkspaceContent(req.user, workspaceId)) {
+        res.status(403).json({ error: "Insufficient permissions to create lyric packages." });
+        return;
+      }
+      const capability = String(req.body?.capability || "format_cleanup") as LyricCapabilityId;
+      if (!VALID_LYRIC_CAPABILITIES.has(capability)) {
+        res.status(400).json({ error: "Unsupported lyric capability." });
+        return;
+      }
+      const titleCheck = validateBoundedString(req.body?.title, "title", {
+        required: true,
+        minLength: 2,
+        maxLength: 120,
+      });
+      if (!titleCheck.ok) {
+        res.status(400).json({ error: titleCheck.error });
+        return;
+      }
+      const releaseId =
+        typeof req.body?.releaseId === "string" && req.body.releaseId.trim()
+          ? req.body.releaseId.trim()
+          : null;
+      if (releaseId && !db.getReleases(workspaceId).some((r) => r.id === releaseId)) {
+        res.status(404).json({ error: "Linked release not found in this workspace." });
+        return;
+      }
+      const dna = db.getArtistDNA(workspaceId);
+      const ws = db.getWorkspaceById(workspaceId);
+      const artistName = String(dna?.stageName || dna?.artistName || ws?.name || "Artist");
+
+      const allowedRatios = new Set(["9:16", "1:1", "4:5", "16:9"]);
+      const aspectRatio = allowedRatios.has(String(req.body?.aspectRatio || ""))
+        ? (String(req.body.aspectRatio) as "9:16" | "1:1" | "4:5" | "16:9")
+        : undefined;
+
+      const built = buildLyricsBrainPackage({
+        artistName,
+        dna,
+        title: titleCheck.value,
+        rawLyrics: typeof req.body?.rawLyrics === "string" ? req.body.rawLyrics : "",
+        capability,
+        rightsConfirmed: req.body?.rightsConfirmed === true,
+        aspectRatio,
+        durationSec: req.body?.durationSec ? Number(req.body.durationSec) : undefined,
+        releaseId,
+      });
+      if (built.ok === false) {
+        res.status(400).json({ error: built.error });
+        return;
+      }
+
+      const now = new Date().toISOString();
+      let linkedMotionRunId: string | null = null;
+      if (built.data.linkedMotionBrief) {
+        const mb = built.data.linkedMotionBrief;
+        const motionRun = db.createBrainExecutionRun({
+          workspaceId,
+          userId: req.user!.id,
+          identity: "artist",
+          serviceId: MOTION_BRAIN_SERVICE_ID,
+          title: `Motion Concept — ${mb.title}`,
+          prompt: mb.notes,
+          executionMode: "ai_image_or_copy",
+          currentStage: "planning",
+          status: "completed",
+          attemptCount: 1,
+          startedAt: now,
+          completedAt: now,
+          stageLogs: [
+            {
+              stage: "context_resolution",
+              status: "completed",
+              summary: "Connected directly from Lyrics Brain verbatim lines.",
+              at: now,
+            },
+          ],
+          outputArtifact: {
+            brief: `Lyric-to-Motion storyboard (${mb.scenes.length} cues, verbatim lyrics preserved).`,
+            contextDigest: mb.title,
+            compositionFamilyId: "lyric_video",
+            compositionFamilyName: "Lyric Video",
+            aspectRatio: mb.aspectRatio,
+            executionMode: "ai_image_or_copy",
+            checklist: [
+              "Verbatim artist lines synced into timed motion concept cues",
+              "Artist approval required before production or public release",
+            ],
+            releaseId: mb.releaseId,
+            publishedToArtist: true,
+            motionBrief: mb,
+            approval: { status: "pending_approval" },
+          } as any,
+        });
+        linkedMotionRunId = motionRun.id;
+      }
+
+      const lyricRun = db.createBrainExecutionRun({
+        workspaceId,
+        userId: req.user!.id,
+        identity: "artist",
+        serviceId: LYRICS_BRAIN_SERVICE_ID,
+        title: `Lyric Package — ${built.data.title}`,
+        prompt: `${built.data.lineCount} lines · verbatim preserved`,
+        executionMode: "ai_image_or_copy",
+        currentStage: "planning",
+        status: "completed",
+        attemptCount: 1,
+        startedAt: now,
+        completedAt: now,
+        stageLogs: [
+          {
+            stage: "context_resolution",
+            status: "completed",
+            summary: `Packaged ${built.data.lineCount} verbatim artist-supplied lines (rights confirmed).`,
+            at: now,
+          },
+        ],
+        outputArtifact: {
+          brief: `${built.data.stanzas.length} stanzas · ${built.data.wordCount} words preserved verbatim.`,
+          contextDigest: built.data.title,
+          compositionFamilyId: capability,
+          compositionFamilyName: capability,
+          aspectRatio: aspectRatio || "9:16",
+          executionMode: "ai_image_or_copy",
+          checklist: [
+            "Lyrics preserved verbatim without alteration or invention",
+            "Artist approval required before publishing or official document release",
+          ],
+          releaseId,
+          publishedToArtist: true,
+          lyricPackage: built.data,
+          linkedMotionRunId,
+          approval: { status: "pending_approval" },
+        } as any,
+      });
+      await db.flushPersistence();
+      res.status(201).json({
+        success: true,
+        runId: lyricRun.id,
+        lyricPackage: built.data,
+        linkedMotionRunId,
+      });
+    }
+  );
+
+  router.post(
+    "/workspaces/:workspaceId/intelligence/lyrics-brain/packages/:packageId/approve",
+    requireAuth,
+    requireWorkspaceAccess,
+    requireArtist,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const workspaceId = req.params.workspaceId;
+      if (!canApproveInWorkspace(req.user, workspaceId)) {
+        res.status(403).json({ error: "Insufficient permissions to approve lyric packages." });
+        return;
+      }
+      const run = db
+        .getBrainExecutionRuns(workspaceId)
+        .find((r) => r.id === req.params.packageId && r.serviceId === LYRICS_BRAIN_SERVICE_ID);
+      if (!run) {
+        res.status(404).json({ error: "Lyric package not found." });
+        return;
+      }
+      const now = new Date().toISOString();
+      const actor = req.user!.email || req.user!.fullName || req.user!.id;
+      const updated = db.updateBrainExecutionRun(run.id, {
+        outputArtifact: {
+          ...(run.outputArtifact as any),
+          approval: {
+            status: "approved",
+            approvedBy: actor,
+            approvedAt: now,
+            note: typeof req.body?.note === "string" ? req.body.note.trim().slice(0, 400) : "",
+          },
+        },
+      });
+      await db.flushPersistence();
+      res.json({
+        success: true,
+        runId: updated?.id || run.id,
+        approvalStatus: "approved",
+        approvedBy: actor,
+        approvedAt: now,
+      });
+    }
+  );
+
+  router.post(
+    "/workspaces/:workspaceId/intelligence/motion-lyrics/:runId/send-to-work-desk",
+    requireAuth,
+    requireWorkspaceAccess,
+    requireArtist,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const workspaceId = req.params.workspaceId;
+      if (!canEditWorkspaceContent(req.user, workspaceId)) {
+        res.status(403).json({ error: "Insufficient permissions to submit Work Desk requests." });
+        return;
+      }
+      const run = db
+        .getBrainExecutionRuns(workspaceId)
+        .find(
+          (r) =>
+            r.id === req.params.runId &&
+            (r.serviceId === MOTION_BRAIN_SERVICE_ID || r.serviceId === LYRICS_BRAIN_SERVICE_ID)
+        );
+      if (!run) {
+        res.status(404).json({ error: "Motion concept or lyric package not found." });
+        return;
+      }
+      const artifact = (run.outputArtifact || {}) as any;
+      if (artifact.sentToWorkDeskRequestId) {
+        res.json({
+          success: true,
+          requestId: artifact.sentToWorkDeskRequestId,
+          status: "pending",
+          alreadySent: true,
+        });
+        return;
+      }
+      if (run.serviceId === LYRICS_BRAIN_SERVICE_ID && artifact.approval?.status !== "approved") {
+        res.status(400).json({
+          error: "Approve this lyric package before sending it to Work Desk production.",
+          code: "LYRIC_APPROVAL_REQUIRED",
+        });
+        return;
+      }
+      const isLyric = run.serviceId === LYRICS_BRAIN_SERVICE_ID;
+      const now = new Date().toISOString();
+      const requestRecord = db.createCreativeRequest(workspaceId, {
+        userId: req.user!.id,
+        serviceId: isLyric ? "lyrics-production" : "motion-production",
+        serviceName: isLyric ? "Lyrics Production" : "Motion Production",
+        budget: 0,
+        currency: "USD",
+        deadline: "Flexible",
+        briefDetails: String(artifact.brief || run.title),
+        status: "pending",
+        title: run.title,
+        description: String(artifact.brief || run.prompt || run.title),
+        requestType: isLyric ? "lyrics" : "motion",
+        metadata: {
+          brainRunId: run.id,
+          sourceServiceId: run.serviceId,
+          outputStage: isLyric ? "approved_lyrics" : "motion_concept",
+        },
+        priority: "medium",
+        lifecycleStatus: "SUBMITTED",
+        revisionCount: 0,
+        approvals: [],
+        deliverableIds: [],
+        updatedAt: now,
+      } as any);
+      db.updateBrainExecutionRun(run.id, {
+        outputArtifact: {
+          ...artifact,
+          sentToWorkDeskRequestId: requestRecord.id,
+        } as any,
+      });
+      await db.flushPersistence();
+      res.status(201).json({
+        success: true,
+        requestId: requestRecord.id,
+        status: requestRecord.status,
+        alreadySent: false,
       });
     }
   );

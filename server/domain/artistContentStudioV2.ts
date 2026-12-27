@@ -113,6 +113,128 @@ export const CONTENT_STUDIO_PILLARS: readonly ContentStudioPillarMeta[] = [
   },
 ] as const;
 
+export type ContentStudioSixFamilyId =
+  | "artist_identity"
+  | "performance_talent"
+  | "lifestyle_bts"
+  | "fan_connection"
+  | "visual_expression"
+  | "career_milestones";
+
+export interface ContentStudioSixFamilyMeta {
+  id: ContentStudioSixFamilyId;
+  label: string;
+  shortLabel: string;
+  description: string;
+  mappedPillarIds: ContentStudioPillarId[];
+  recommendedInitialCount: number;
+  order: number;
+}
+
+/**
+ * Six canonical permanent Content Studio families layered cleanly over the 9 V2 pillar IDs
+ * so existing workspace content items, plans, and tests stay 100% backward-compatible.
+ */
+export const CONTENT_STUDIO_SIX_FAMILIES: readonly ContentStudioSixFamilyMeta[] = [
+  {
+    id: "artist_identity",
+    label: "Artist Identity Content",
+    shortLabel: "Identity",
+    description: "Origin story, artistic point of view, values, and unmistakable visual presence.",
+    mappedPillarIds: ["identity_story"],
+    recommendedInitialCount: 3,
+    order: 1,
+  },
+  {
+    id: "performance_talent",
+    label: "Performance & Talent",
+    shortLabel: "Performance",
+    description: "Live performances, rehearsals, vocal/instrumental showcases, and stage craft.",
+    mappedPillarIds: ["performance_career"],
+    recommendedInitialCount: 3,
+    order: 2,
+  },
+  {
+    id: "lifestyle_bts",
+    label: "Lifestyle & Behind the Scenes",
+    shortLabel: "BTS & Life",
+    description: "Everyday taste, studio sessions, songwriting diaries, and honest creative process.",
+    mappedPillarIds: ["artist_lifestyle", "behind_the_music"],
+    recommendedInitialCount: 3,
+    order: 3,
+  },
+  {
+    id: "fan_connection",
+    label: "Fan Connection",
+    shortLabel: "Fans",
+    description: "Conversations, polls, appreciation notes, and community spotlights.",
+    mappedPillarIds: ["fan_engagement", "community_culture"],
+    recommendedInitialCount: 2,
+    order: 4,
+  },
+  {
+    id: "visual_expression",
+    label: "Visual & Creative Expression",
+    shortLabel: "Visuals",
+    description: "Catalog revisits, lyric spotlights, mood frames, and craft perspectives.",
+    mappedPillarIds: ["catalog_discovery", "music_education"],
+    recommendedInitialCount: 2,
+    order: 5,
+  },
+  {
+    id: "career_milestones",
+    label: "Career & Milestones",
+    shortLabel: "Milestones",
+    description: "Anniversaries, key appearances, turning points, and verified career progress.",
+    mappedPillarIds: ["throwbacks_memories"],
+    recommendedInitialCount: 2,
+    order: 6,
+  },
+] as const;
+
+export function mapPillarToContentFamily(pillarId: string): ContentStudioSixFamilyId {
+  for (const family of CONTENT_STUDIO_SIX_FAMILIES) {
+    if (family.mappedPillarIds.includes(pillarId as ContentStudioPillarId)) {
+      return family.id;
+    }
+  }
+  return "artist_identity";
+}
+
+export function buildArtistContentFoundationSummary(
+  items: Array<{ pillarId?: string; status?: string; artistVisible?: boolean }>
+) {
+  const visible = items.filter((item) => item.artistVisible !== false && item.status !== "archived");
+  const families = CONTENT_STUDIO_SIX_FAMILIES.map((family) => {
+    const matched = visible.filter((item) => family.mappedPillarIds.includes(String(item.pillarId || "") as ContentStudioPillarId));
+    return {
+      id: family.id,
+      label: family.label,
+      shortLabel: family.shortLabel,
+      description: family.description,
+      mappedPillarIds: family.mappedPillarIds,
+      recommendedInitialCount: family.recommendedInitialCount,
+      totalCount: matched.length,
+      approvedCount: matched.filter((i) => i.status === "approved" || i.status === "ready_to_publish" || i.status === "published").length,
+      awaitingReviewCount: matched.filter((i) => i.status === "awaiting_artist_review").length,
+      inProductionCount: matched.filter((i) => i.status === "in_production" || i.status === "revision_requested").length,
+    };
+  });
+  const totalPrepared = visible.length;
+  const approvedTotal = visible.filter((i) => i.status === "approved" || i.status === "ready_to_publish" || i.status === "published").length;
+  const readyToPostTotal = visible.filter((i) => i.status === "ready_to_publish").length;
+  return {
+    targetTotal: 15,
+    totalPrepared,
+    approvedTotal,
+    readyToPostTotal,
+    remainingToTarget: Math.max(0, 15 - totalPrepared),
+    autoPublishSupported: false,
+    releaseCouplingAllowed: false,
+    families,
+  };
+}
+
 export const CONTENT_STUDIO_VISUAL_FAMILIES: readonly ContentStudioVisualFamilyMeta[] = [
   {
     id: "editorial_luxury",

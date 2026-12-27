@@ -556,19 +556,6 @@ export const Header: React.FC<HeaderProps> = ({
                             <span>Profile & Identity</span>
                           </button>
 
-                          <button
-                            id="user-menu-integrations-btn"
-                            type="button"
-                            onClick={() => {
-                              setActiveTab("integrations");
-                              setIsUserMenuOpen(false);
-                            }}
-                            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-xl text-xs text-[var(--bento-text)] hover:bg-[var(--bento-elevated)] transition-colors cursor-pointer"
-                          >
-                            <Radio className="w-3.5 h-3.5 text-emerald-500" />
-                            <span>Connected Music</span>
-                          </button>
-
                           {!isWorkspaceTab(activeTab) ? (
                             <button
                               id="user-menu-workspace-btn"

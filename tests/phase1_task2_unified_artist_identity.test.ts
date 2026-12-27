@@ -22,13 +22,19 @@ describe("Phase 1 Task 2 — Unified Artist Profile & Creative Identity", () => 
   it("2. ArtistVisualIdentityStudio isolates identity and approval sections cleanly via displayMode", () => {
     const studioSrc = read("src/components/workspace/ArtistVisualIdentityStudio.tsx");
     assert.ok(studioSrc.includes('displayMode?: "all" | "identity" | "approval"'));
-    assert.ok(studioSrc.includes('useState(displayMode === "approval")'));
-    assert.ok(studioSrc.includes("Identity Approval & Studio Review"));
-    assert.ok(studioSrc.includes("Color Palette Snapshot"));
-    assert.ok(studioSrc.includes("03. Art Direction, Boundaries &amp; References"));
+    assert.ok(studioSrc.includes('const showIdentityView = displayMode === "all" || displayMode === "identity"'));
+    assert.ok(studioSrc.includes('const showApprovalView = displayMode === "all" || displayMode === "approval"'));
+    assert.ok(studioSrc.includes("Artist Identity Credential"));
+    assert.ok(studioSrc.includes("Colour System"));
+    assert.ok(studioSrc.includes("Typography System"));
+    assert.ok(studioSrc.includes("Motion Identity"));
     assert.ok(studioSrc.includes("Approve Identity"));
-    assert.ok(studioSrc.includes("Request Changes"));
-    assert.ok(studioSrc.includes("Approved Version History"));
+    assert.ok(studioSrc.includes("Request Revisions"));
+    assert.ok(studioSrc.includes("Version History"));
+    assert.equal(studioSrc.includes("Three-Dimensional"), false);
+    assert.equal(studioSrc.includes("Tap Node to Edit"), false);
+    assert.equal(studioSrc.includes("Human Being"), false);
+    assert.equal(studioSrc.includes("Previewing:"), false);
   });
 
   it("3. CreativeDepartmentView keeps 3 canonical tabs without duplicate Visual Identity while forwarding deep links", () => {

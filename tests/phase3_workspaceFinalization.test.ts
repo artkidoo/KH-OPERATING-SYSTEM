@@ -380,10 +380,10 @@ describe("PHASE 3 — WORKSPACE FINALIZATION, DOCUMENTS, MEMBERSHIP, RBAC & KH C
       false,
       "MembershipView should use unified theme typography"
     );
-    assert.ok(membershipSrc.includes("Upgrade or Manage Plan"));
-    assert.ok(membershipSrc.includes("Benefits &amp; Access"));
-    assert.ok(membershipSrc.includes("Billing &amp; Payment Verification"));
-    assert.ok(membershipSrc.includes("Payment History"));
+    assert.ok(membershipSrc.includes("Content Studio"));
+    assert.ok(membershipSrc.includes("Release Kit Pricing"));
+    assert.ok(membershipSrc.includes("Creative Dept Briefs"));
+    assert.ok(membershipSrc.includes("Payment History &amp; Receipts"));
     assert.ok(membershipSrc.includes("aria-expanded="));
 
     // Dead obsolete UI modules verified removed

@@ -7871,6 +7871,22 @@ export const api = {
       );
     },
 
+    createEditorialPlaylist: async (payload: {
+      title: string;
+      description?: string;
+      genres?: string[] | string;
+      coverUrl?: string;
+      externalUrl?: string;
+      curatorName?: string;
+      acceptingSubmissions?: boolean;
+      featured?: boolean;
+    }) => {
+      return request<{ success: boolean; playlist: DiscoveryPlaylist }>(
+        "/api/admin/growth/playlists",
+        { method: "POST", body: JSON.stringify(payload) }
+      );
+    },
+
     resolveReport: async (
       reportId: string,
       payload: {
@@ -9678,6 +9694,88 @@ export const api = {
       if (!res.ok) throw new Error(`Unable to load private concept proof (${res.status})`);
       const blob = await res.blob();
       return URL.createObjectURL(blob);
+    },
+
+    getMotionLyricsOverview: async (workspaceId: string) => {
+      return request<{
+        success: boolean;
+        motionIdentity: any;
+        motionFormats: any[];
+        motionOutputStages: any[];
+        lyricCapabilities: any[];
+        motionBriefs: any[];
+        lyricPackages: any[];
+      }>(`/api/workspaces/${encodeURIComponent(workspaceId)}/intelligence/motion-lyrics/overview`);
+    },
+
+    createMotionConcept: async (
+      workspaceId: string,
+      payload: {
+        formatId: string;
+        title: string;
+        aspectRatio?: "9:16" | "1:1" | "4:5" | "16:9";
+        durationSec?: number;
+        notes?: string;
+        releaseId?: string;
+      }
+    ) => {
+      return request<{
+        success: boolean;
+        runId: string;
+        outputStage: string;
+        motionBrief: any;
+      }>(`/api/workspaces/${encodeURIComponent(workspaceId)}/intelligence/motion-brain/concepts`, {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+    },
+
+    createLyricPackage: async (
+      workspaceId: string,
+      payload: {
+        capability: string;
+        title: string;
+        rawLyrics: string;
+        rightsConfirmed: boolean;
+        aspectRatio?: "9:16" | "1:1" | "4:5" | "16:9";
+        durationSec?: number;
+        releaseId?: string;
+      }
+    ) => {
+      return request<{
+        success: boolean;
+        runId: string;
+        lyricPackage: any;
+        linkedMotionRunId: string | null;
+      }>(`/api/workspaces/${encodeURIComponent(workspaceId)}/intelligence/lyrics-brain/packages`, {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+    },
+
+    approveLyricPackage: async (workspaceId: string, packageId: string, note?: string) => {
+      return request<{
+        success: boolean;
+        runId: string;
+        approvalStatus: string;
+        approvedBy: string;
+        approvedAt: string;
+      }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/intelligence/lyrics-brain/packages/${encodeURIComponent(packageId)}/approve`,
+        { method: "POST", body: JSON.stringify({ note }) }
+      );
+    },
+
+    sendMotionOrLyricToWorkDesk: async (workspaceId: string, runId: string) => {
+      return request<{
+        success: boolean;
+        requestId: string;
+        status: string;
+        alreadySent?: boolean;
+      }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/intelligence/motion-lyrics/${encodeURIComponent(runId)}/send-to-work-desk`,
+        { method: "POST" }
+      );
     },
   },
 

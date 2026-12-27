@@ -270,9 +270,16 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
 
   const filteredArticles = publishedArtistArticles
     .filter((article) => {
-      const matchesPillar = selectedPillar === "all" || article.pillar === selectedPillar;
-      const matchesFranchise =
-        selectedFranchise === "all" || article.franchise === selectedFranchise;
+      const normalizedCat =
+        article.pillar === "artist_releases"
+          ? "artist_releases"
+          : article.pillar === "music_news" ||
+            article.pillar === "nigeria_radar" ||
+            article.pillar === "global_radar" ||
+            article.pillar === "opportunities"
+          ? "music_news"
+          : "features_stories";
+      const matchesPillar = selectedPillar === "all" || normalizedCat === selectedPillar;
       const matchesSaved = !onlySaved || savedSlugs.includes(article.slug);
       const q = searchQuery.trim().toLowerCase();
       const matchesSearch =
@@ -281,7 +288,7 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
         article.subtitle.toLowerCase().includes(q) ||
         (article.excerpt || "").toLowerCase().includes(q) ||
         (article.tags || []).some((t) => t.toLowerCase().includes(q));
-      return matchesPillar && matchesFranchise && matchesSaved && matchesSearch;
+      return matchesPillar && matchesSaved && matchesSearch;
     })
     .sort((a, b) => {
       if (sortBy === "most_read") {
@@ -317,18 +324,18 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
     <div className="w-full min-h-screen text-[var(--bento-text)] pb-20 space-y-8 text-left">
       <PageVectorHero
         kind="journal"
-        eyebrow="KH / CULTURE · Editorial Publication"
-        title="Culture, Craft & Stories."
-        description="Essays, artist stories, and release playbooks for independent musicians."
+        eyebrow="KH / CULTURE · Editorial"
+        title="Music News, Releases & Stories."
+        description="Verified music news, approved KeedoHub artist release announcements, and editorial features."
         rightSlot={
           <div className="relative w-full sm:w-72">
             <Search className="w-3.5 h-3.5 text-[var(--bento-subtle)] absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
               type="text"
-              aria-label="Search essays and topics"
+              aria-label="Search published stories"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search essays and topics..."
+              placeholder="Search stories..."
               className="workspace-os-panel w-full pl-9 pr-9 py-2.5 rounded-xl text-xs text-[var(--bento-text)] placeholder-[var(--bento-subtle)] focus:outline-none focus:border-[var(--accent-color)] transition-colors"
             />
             {searchQuery && (
@@ -365,18 +372,16 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
         </div>
       )}
 
-      {/* Simplified Culture Home: Filter Bar + Editorial Stories */}
+      {/* Simplified Editorial Filter Bar: 3 canonical categories */}
       <div className="space-y-8">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--bento-border)] pb-4">
           <div className="flex flex-wrap items-center gap-2">
             {(
               [
-                { id: "all", label: "All Essays" },
+                { id: "all", label: "All Stories" },
+                { id: "music_news", label: "Music News" },
                 { id: "artist_releases", label: "Artist Releases" },
-                { id: "nigeria_radar", label: "Nigeria Radar" },
-                { id: "global_radar", label: "Global Radar" },
-                { id: "craft", label: "The Craft" },
-                { id: "opportunities", label: "Opportunities" },
+                { id: "features_stories", label: "Features & Stories" },
               ] as Array<{ id: JournalPillar; label: string }>
             ).map((p) => (
               <button
@@ -414,29 +419,13 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
               {filteredArticles.length} {filteredArticles.length === 1 ? "story" : "stories"}
             </span>
 
-            {franchises.length > 0 && (
-              <select
-                aria-label="Filter by Series"
-                value={selectedFranchise}
-                onChange={(e) => setSelectedFranchise(e.target.value as CultureFranchiseId | "all")}
-                className="workspace-os-panel px-3 py-1.5 rounded-lg text-xs text-[var(--bento-text)]"
-              >
-                <option value="all">All Series</option>
-                {franchises.map((f) => (
-                  <option key={f.id} value={f.id}>
-                    {f.name}
-                  </option>
-                ))}
-              </select>
-            )}
-
             <select
-              aria-label="Sort essays"
+              aria-label="Sort stories"
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value as EditorialSortMode)}
               className="workspace-os-panel px-3 py-1.5 rounded-lg text-xs text-[var(--bento-text)]"
             >
-              <option value="latest">Latest Editions</option>
+              <option value="latest">Latest</option>
               <option value="most_read">Most Read</option>
             </select>
           </div>

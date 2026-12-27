@@ -1486,6 +1486,73 @@ export function registerCareerNetworkRoutes(
   );
 
   apiRouter.post(
+    "/admin/growth/playlists",
+    requireAuth,
+    requireAdmin(["super_admin", "admin"]),
+    async (req: AuthenticatedRequest, res: Response) => {
+      const b = req.body || {};
+      const title = typeof b.title === "string" ? b.title.trim().slice(0, 120) : "";
+      if (title.length < 2) {
+        return res.status(400).json({ error: "Playlist title must be at least 2 characters." });
+      }
+      const description = typeof b.description === "string" ? b.description.trim().slice(0, 500) : "";
+      const genres = Array.isArray(b.genres)
+        ? b.genres.map((g: unknown) => String(g || "").trim().slice(0, 40)).filter(Boolean).slice(0, 8)
+        : typeof b.genres === "string"
+        ? b.genres.split(",").map((g: string) => g.trim().slice(0, 40)).filter(Boolean).slice(0, 8)
+        : [];
+      let coverUrl: string | undefined;
+      if (typeof b.coverUrl === "string" && b.coverUrl.trim()) {
+        const coverCheck = validateHttpUrl(b.coverUrl.trim());
+        if (coverCheck.ok === false) {
+          return res.status(400).json({ error: `Invalid cover URL: ${coverCheck.error}` });
+        }
+        coverUrl = coverCheck.value;
+      }
+      let externalUrl: string | undefined;
+      if (typeof b.externalUrl === "string" && b.externalUrl.trim()) {
+        const extCheck = validateHttpUrl(b.externalUrl.trim());
+        if (extCheck.ok === false) {
+          return res.status(400).json({ error: `Invalid listening URL: ${extCheck.error}` });
+        }
+        externalUrl = extCheck.value;
+      }
+      const playlist = db.createPlaylist({
+        workspaceId: "keedohub_editorial",
+        curatorName: typeof b.curatorName === "string" && b.curatorName.trim()
+          ? b.curatorName.trim().slice(0, 80)
+          : "KeedoHub Editorial",
+        title,
+        description,
+        coverUrl,
+        genres,
+        moodTags: [],
+        visibility: "public",
+        playlistKind: "keedohub_editorial",
+        acceptingSubmissions: b.acceptingSubmissions !== undefined ? Boolean(b.acceptingSubmissions) : true,
+        status: "active",
+        tracks: externalUrl
+          ? [
+              {
+                id: `ext_${Date.now()}`,
+                title,
+                artistName: "KeedoHub Editorial Playlist",
+                externalUrl,
+              } as any,
+            ]
+          : [],
+        createdBy: req.user!.id,
+      });
+      const verified = db.updatePlaylist(playlist.id, {
+        verificationStatus: "verified",
+        featured: Boolean(b.featured),
+      });
+      await db.flushPersistence();
+      return res.status(201).json({ success: true, playlist: verified || playlist });
+    }
+  );
+
+  apiRouter.post(
     "/admin/growth/reports/:reportId/resolve",
     requireAuth,
     requireAdmin(["super_admin", "admin"]),
