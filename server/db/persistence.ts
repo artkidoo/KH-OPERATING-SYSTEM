@@ -681,7 +681,163 @@ function indexRowsById(
   return { map, orderedIds };
 }
 
-function mergePlatformSettings(
+function mergeNumericCounter(baseVal: unknown, localVal: unknown, remoteVal: unknown): number {
+  const b = Number(baseVal) || 0;
+  const l = Number(localVal) || 0;
+  const r = Number(remoteVal) || 0;
+  const delta = l - b;
+  return Math.max(0, r + delta);
+}
+
+function mergeNumericMap(
+  baseMap: Record<string, unknown> | undefined,
+  localMap: Record<string, unknown> | undefined,
+  remoteMap: Record<string, unknown> | undefined
+): Record<string, number> {
+  const result: Record<string, number> = {};
+  const keys = new Set([
+    ...Object.keys(remoteMap || {}),
+    ...Object.keys(localMap || {}),
+    ...Object.keys(baseMap || {}),
+  ]);
+  for (const key of keys) {
+    const val = mergeNumericCounter(baseMap?.[key], localMap?.[key], remoteMap?.[key]);
+    if (val > 0 || remoteMap?.[key] !== undefined || localMap?.[key] !== undefined) {
+      result[key] = val;
+    }
+  }
+  return result;
+}
+
+function mergeCostGovernanceUsage(
+  baseUsage: Record<string, any> | undefined,
+  localUsage: Record<string, any>,
+  remoteUsage: Record<string, any>
+): Record<string, any> {
+  const localDate = String(localUsage?.dateKey || "");
+  const remoteDate = String(remoteUsage?.dateKey || "");
+  // If remote or local rolled over to a newer day, keep the newer dateKey
+  if (localDate && remoteDate && localDate !== remoteDate) {
+    return localDate > remoteDate ? localUsage : remoteUsage;
+  }
+  const baseMatchesDate = String(baseUsage?.dateKey || "") === (localDate || remoteDate);
+  const b = baseMatchesDate ? baseUsage || {} : {};
+  const combinedEvents = [
+    ...(Array.isArray(localUsage?.recentEvents) ? localUsage.recentEvents : []),
+    ...(Array.isArray(remoteUsage?.recentEvents) ? remoteUsage.recentEvents : []),
+  ];
+  const seenEventIds = new Set<string>();
+  const dedupedEvents: any[] = [];
+  for (const ev of combinedEvents) {
+    const id = String(ev?.id || `${ev?.at || ""}|${ev?.productId || ""}|${ev?.workspaceId || ""}`);
+    if (!seenEventIds.has(id)) {
+      seenEventIds.add(id);
+      dedupedEvents.push(ev);
+    }
+  }
+  dedupedEvents.sort((a, z) => String(z?.at || "").localeCompare(String(a?.at || "")));
+
+  const mergedCost = Number(
+    Math.max(
+      0,
+      (Number(remoteUsage?.estimatedCostUsdGlobal) || 0) +
+        ((Number(localUsage?.estimatedCostUsdGlobal) || 0) - (Number(b?.estimatedCostUsdGlobal) || 0))
+    ).toFixed(6)
+  );
+
+  return {
+    ...remoteUsage,
+    ...localUsage,
+    dateKey: localDate || remoteDate,
+    aiCallsGlobal: mergeNumericCounter(b.aiCallsGlobal, localUsage?.aiCallsGlobal, remoteUsage?.aiCallsGlobal),
+    tokensGlobal: mergeNumericCounter(b.tokensGlobal, localUsage?.tokensGlobal, remoteUsage?.tokensGlobal),
+    estimatedCostUsdGlobal: mergedCost,
+    renderJobsGlobal: mergeNumericCounter(b.renderJobsGlobal, localUsage?.renderJobsGlobal, remoteUsage?.renderJobsGlobal),
+    blockedCount: mergeNumericCounter(b.blockedCount, localUsage?.blockedCount, remoteUsage?.blockedCount),
+    failuresGlobal: mergeNumericCounter(b.failuresGlobal, localUsage?.failuresGlobal, remoteUsage?.failuresGlobal),
+    retriesGlobal: mergeNumericCounter(b.retriesGlobal, localUsage?.retriesGlobal, remoteUsage?.retriesGlobal),
+    aiCallsByWorkspace: mergeNumericMap(b.aiCallsByWorkspace, localUsage?.aiCallsByWorkspace, remoteUsage?.aiCallsByWorkspace),
+    renderJobsByWorkspace: mergeNumericMap(
+      b.renderJobsByWorkspace,
+      localUsage?.renderJobsByWorkspace,
+      remoteUsage?.renderJobsByWorkspace
+    ),
+    aiCallsByProduct: mergeNumericMap(b.aiCallsByProduct, localUsage?.aiCallsByProduct, remoteUsage?.aiCallsByProduct),
+    failuresByProduct: mergeNumericMap(b.failuresByProduct, localUsage?.failuresByProduct, remoteUsage?.failuresByProduct),
+    retriesByProduct: mergeNumericMap(b.retriesByProduct, localUsage?.retriesByProduct, remoteUsage?.retriesByProduct),
+    recentEvents: dedupedEvents.slice(0, 60),
+    updatedAt:
+      String(localUsage?.updatedAt || "") >= String(remoteUsage?.updatedAt || "")
+        ? localUsage?.updatedAt
+        : remoteUsage?.updatedAt,
+  };
+}
+
+function mergeCreativeProductionRegistry(
+  baseReg: Record<string, any> | undefined,
+  localReg: Record<string, any>,
+  remoteReg: Record<string, any>
+): Record<string, any> {
+  const b = baseReg || {};
+  const baseCustom = new Map<string, string>(
+    (Array.isArray(b.customMasters) ? b.customMasters : []).map((m: any) => [String(m?.id || ""), JSON.stringify(m)])
+  );
+  const masterMap = new Map<string, any>();
+  for (const m of Array.isArray(remoteReg?.customMasters) ? remoteReg.customMasters : []) {
+    if (m?.id) masterMap.set(String(m.id), m);
+  }
+  for (const m of Array.isArray(localReg?.customMasters) ? localReg.customMasters : []) {
+    if (!m?.id) continue;
+    const id = String(m.id);
+    if (JSON.stringify(m) !== baseCustom.get(id)) {
+      masterMap.set(id, m);
+    }
+  }
+
+  const baseOverrides = (b.statusOverrides && typeof b.statusOverrides === "object" ? b.statusOverrides : {}) as Record<string, any>;
+  const mergedOverrides: Record<string, any> = {
+    ...(remoteReg?.statusOverrides && typeof remoteReg.statusOverrides === "object" ? remoteReg.statusOverrides : {}),
+  };
+  const localOverrides = (localReg?.statusOverrides && typeof localReg.statusOverrides === "object" ? localReg.statusOverrides : {}) as Record<string, any>;
+  for (const k of new Set([...Object.keys(localOverrides), ...Object.keys(baseOverrides)])) {
+    if (JSON.stringify(localOverrides[k]) !== JSON.stringify(baseOverrides[k])) {
+      if (localOverrides[k] === undefined) {
+        delete mergedOverrides[k];
+      } else {
+        mergedOverrides[k] = localOverrides[k];
+      }
+    }
+  }
+
+  const usageSeen = new Set<string>();
+  const usageCombined: any[] = [];
+  for (const entry of [
+    ...(Array.isArray(localReg?.usageHistory) ? localReg.usageHistory : []),
+    ...(Array.isArray(remoteReg?.usageHistory) ? remoteReg.usageHistory : []),
+  ]) {
+    if (!entry) continue;
+    const key = `${entry.workspaceId || ""}|${entry.templateId || ""}|${entry.deliverableKey || ""}|${entry.releaseId || ""}|${entry.usedAt || ""}`;
+    if (!usageSeen.has(key)) {
+      usageSeen.add(key);
+      usageCombined.push(entry);
+    }
+  }
+  usageCombined.sort((a, z) => String(a?.usedAt || "").localeCompare(String(z?.usedAt || "")));
+
+  return {
+    ...remoteReg,
+    version: localReg?.version || remoteReg?.version,
+    customMasters: Array.from(masterMap.values()),
+    statusOverrides: mergedOverrides,
+    usageHistory: usageCombined.slice(-500),
+    updatedAt:
+      String(localReg?.updatedAt || "") >= String(remoteReg?.updatedAt || "")
+        ? localReg?.updatedAt
+        : remoteReg?.updatedAt,
+  };
+}
+
+export function mergePlatformSettings(
   baseJson: string | undefined,
   localObj: Record<string, any>,
   remoteObj: Record<string, any> | undefined
@@ -696,7 +852,8 @@ function mergePlatformSettings(
     }
   }
   // Start from remote so fields updated by another instance are preserved,
-  // then apply only top-level keys modified or added locally.
+  // then apply only top-level keys modified or added locally, with additive/keyed
+  // merging for concurrent analytics counters and template registry state.
   const merged: Record<string, any> = { ...remoteObj };
   const allLocalKeys = new Set([...Object.keys(localObj || {}), ...Object.keys(baseObj || {})]);
   for (const k of allLocalKeys) {
@@ -705,6 +862,20 @@ function mergePlatformSettings(
     if (localVal !== baseVal) {
       if (localObj?.[k] === undefined) {
         delete merged[k];
+      } else if (
+        k === "productionCostGovernanceUsage" &&
+        remoteObj?.[k] &&
+        typeof remoteObj[k] === "object" &&
+        typeof localObj?.[k] === "object"
+      ) {
+        merged[k] = mergeCostGovernanceUsage(baseObj?.[k], localObj[k], remoteObj[k]);
+      } else if (
+        k === "creativeProductionRegistry" &&
+        remoteObj?.[k] &&
+        typeof remoteObj[k] === "object" &&
+        typeof localObj?.[k] === "object"
+      ) {
+        merged[k] = mergeCreativeProductionRegistry(baseObj?.[k], localObj[k], remoteObj[k]);
       } else {
         merged[k] = localObj[k];
       }

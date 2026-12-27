@@ -536,6 +536,15 @@ describe("Stage Artboard Designs, Split-Audio Cuts, and Motion Studio", () => {
       for (const candidate of orderedItems) {
         if (candidate.key === item.key) break;
         if (candidate.artistStatus !== "posted") {
+          // Shift any earlier posted step timestamps back by 1 day in test DB so this test respects the 1-post/day rule.
+          const currentRel = db.getReleases(workspaceId, { includeArchived: true }).find((r: any) => r.id === releaseId);
+          const delivs: any[] = currentRel?.campaignPackage?.deliverables || [];
+          const yesterdayIso = new Date(Date.now() - 86_400_000).toISOString();
+          for (const d of delivs) {
+            if (d.artistStatus === "posted" && d.postedAt) {
+              d.postedAt = yesterdayIso;
+            }
+          }
           const adv = await apiFetch(
             `/api/workspaces/${workspaceId}/releases/${releaseId}/campaign-kit/${candidate.key}/progress`,
             {

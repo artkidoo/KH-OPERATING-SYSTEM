@@ -28,12 +28,17 @@ import {
   type ReleaseActivationTierKey,
 } from "../domain/membershipBilling";
 import {
+  buildPaystackPlanCacheKey,
   buildVerifiedCallbackUrl,
+  countConfiguredPaystackPlanCodes,
+  disablePaystackSubscription,
+  enablePaystackSubscription,
   generatePaymentReference,
   getPaymentProviderStatuses,
   initializeProviderCheckout,
   isDesignatedPaystackTestAccount,
   PaymentProviderError,
+  resolveConfiguredPaystackPlanCode,
   resolvePaystackConfig,
   shouldEnforcePaystackTestAccountRestriction,
   verifyPaystackWebhookSignature,
@@ -132,6 +137,9 @@ function applyVerifiedPaymentSuccess(params: {
   paidAt?: string;
   customerId?: string;
   subscriptionCode?: string;
+  planCode?: string;
+  emailToken?: string;
+  nextPaymentDate?: string;
   webhookEventId?: string;
   providerDomain?: string;
   actorUserId: string;
@@ -277,6 +285,27 @@ function applyVerifiedPaymentSuccess(params: {
       ? existingSub.currentPeriodEnd
       : nowIso;
   const periodEnd = addBillingInterval(baseDate, params.tx.billingInterval);
+  const attachedPlanCode =
+    params.planCode ||
+    (typeof params.tx.metadata?.paystackPlanCode === "string"
+      ? params.tx.metadata.paystackPlanCode
+      : undefined);
+  const resolvedSubCode = params.subscriptionCode || existingSub?.providerSubscriptionCode;
+  const isUpgradeReplacingOldSub = Boolean(
+    existingSub?.providerSubscriptionCode &&
+      params.subscriptionCode &&
+      existingSub.providerSubscriptionCode !== params.subscriptionCode
+  );
+  const nextSubCode = params.subscriptionCode || (sameTier ? existingSub?.providerSubscriptionCode : undefined);
+  const nextEmailToken = params.emailToken || (sameTier ? existingSub?.providerEmailToken : undefined);
+  const nextPlanCode = attachedPlanCode || (sameTier ? existingSub?.providerPlanCode : undefined);
+  const hasVerifiedRecurring = Boolean(nextSubCode && (params.subscriptionCode || sameTier));
+  const recurringStatus = hasVerifiedRecurring
+    ? "active"
+    : attachedPlanCode
+    ? "pending_authorization"
+    : "fixed_term";
+  const renewalMode = attachedPlanCode || hasVerifiedRecurring ? "auto_renew" : "fixed_period";
 
   const subscription = db.upsertWorkspaceSubscription(params.tx.workspaceId, {
     userId: params.tx.userId,
@@ -294,12 +323,42 @@ function applyVerifiedPaymentSuccess(params: {
     cancelledAt: undefined,
     cancellationReason: undefined,
     providerCustomerId: params.customerId || existingSub?.providerCustomerId,
-    providerSubscriptionCode: params.subscriptionCode || existingSub?.providerSubscriptionCode,
+    providerSubscriptionCode: nextSubCode,
+    providerPlanCode: nextPlanCode,
+    providerEmailToken: nextEmailToken,
+    autoRenew: hasVerifiedRecurring,
+    recurringStatus,
+    renewalMode,
+    nextPaymentDate: params.nextPaymentDate || (hasVerifiedRecurring ? periodEnd : undefined),
     lastVerifiedTransactionId: updatedTx.id,
     paymentMode: resolvedPaymentMode,
     isTestEntitlement: eligibility.isTest,
     manualOverride: null,
   });
+
+  if (
+    isUpgradeReplacingOldSub &&
+    existingSub?.providerSubscriptionCode &&
+    existingSub?.providerEmailToken
+  ) {
+    const oldCode = existingSub.providerSubscriptionCode;
+    const oldToken = existingSub.providerEmailToken;
+    void disablePaystackSubscription({ code: oldCode, token: oldToken }).then((syncRes) => {
+      db.createBillingAuditLog({
+        workspaceId: params.tx.workspaceId,
+        subscriptionId: subscription.id,
+        actorUserId: params.actorUserId,
+        actorEmail: params.actorEmail,
+        actorRole: params.actorRole,
+        action: syncRes.ok ? "PREVIOUS_SUBSCRIPTION_SUPERSEDED" : "PREVIOUS_SUBSCRIPTION_DISABLE_FAILED",
+        previousPlan: prevPlan,
+        newPlan: subscription.planCode,
+        reason: `Plan change replaced ${oldCode}: ${syncRes.message}`,
+        metadata: { oldSubscriptionCode: oldCode, newSubscriptionCode: nextSubCode },
+      });
+    });
+  }
+  void resolvedSubCode;
 
   if (!updatedTx.subscriptionId) {
     db.updatePaymentTransaction(updatedTx.id, { subscriptionId: subscription.id });
@@ -746,6 +805,18 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
 
       const resolvedTxMode =
         paystackCfg && paystackCfg.mode !== "unconfigured" ? paystackCfg.mode : undefined;
+      const paystackPlanCode =
+        resolvedTxMode && provider === "paystack"
+          ? resolveConfiguredPaystackPlanCode({
+              mode: resolvedTxMode,
+              planCode: cleanPlanCode,
+              interval: billingInterval,
+              currency: normalizedCurrency,
+              cachedCodes: ps.paystackPlanCodes,
+            })
+          : undefined;
+      const checkoutRenewalMode = paystackPlanCode ? "auto_renew" : "fixed_period";
+      void buildPaystackPlanCacheKey;
 
       const tx = db.createPaymentTransaction({
         reference,
@@ -766,6 +837,8 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
           planCode: cleanPlanCode,
           billingInterval,
           purchaseType: "membership",
+          renewalMode: checkoutRenewalMode,
+          ...(paystackPlanCode ? { paystackPlanCode } : {}),
           ...(resolvedTxMode ? { paymentMode: resolvedTxMode } : {}),
         },
       });
@@ -778,6 +851,7 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
           amount: serverAmount,
           currency: normalizedCurrency,
           callbackUrl,
+          planCode: paystackPlanCode,
           metadata: {
             workspaceId,
             userId: user.id,
@@ -800,8 +874,14 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
           newPlan: cleanPlanCode,
           previousStatus: existingSub?.status || "inactive",
           newStatus: pendingSub.status,
-          reason: `Initiated ${provider}${initRes.isTestTransaction ? " [TEST MODE]" : ""} checkout (${normalizedCurrency} ${serverAmount}) for ${cleanPlanCode}.`,
-          metadata: { reference, transactionId: tx.id, paymentMode: initRes.paymentMode },
+          reason: `Initiated ${provider}${initRes.isTestTransaction ? " [TEST MODE]" : ""} checkout (${normalizedCurrency} ${serverAmount}) for ${cleanPlanCode} [${checkoutRenewalMode}].`,
+          metadata: {
+            reference,
+            transactionId: tx.id,
+            paymentMode: initRes.paymentMode,
+            renewalMode: checkoutRenewalMode,
+            paystackPlanCode,
+          },
         });
 
         void notificationService.emit({
@@ -828,6 +908,8 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
           accessCode: initRes.accessCode,
           paymentMode: initRes.paymentMode,
           isTestTransaction: Boolean(initRes.isTestTransaction),
+          renewalMode: checkoutRenewalMode,
+          recurringBillingEnrolled: false,
           transaction: sanitizeTransactionForCustomer(tx),
         });
       } catch (err: any) {
@@ -953,6 +1035,9 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
             paidAt: verified.paidAt,
             customerId: verified.customerId,
             subscriptionCode: verified.subscriptionCode,
+            planCode: verified.planCode,
+            emailToken: verified.emailToken,
+            nextPaymentDate: verified.nextPaymentDate,
             providerDomain: verified.domain,
             actorUserId: user.id,
             actorEmail: user.email,
@@ -1748,6 +1833,17 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
           : "Customer requested downgrade to Starter plan.";
       const nowIso = new Date().toISOString();
 
+      let providerSyncStatus: "synced" | "local_only" | "failed" = "local_only";
+      let providerSyncMessage = "";
+      if (sub?.provider === "paystack" && sub.providerSubscriptionCode && sub.providerEmailToken) {
+        const syncRes = await disablePaystackSubscription({
+          code: sub.providerSubscriptionCode,
+          token: sub.providerEmailToken,
+        });
+        providerSyncStatus = syncRes.ok ? "synced" : "failed";
+        providerSyncMessage = syncRes.message;
+      }
+
       let updatedSub: SubscriptionRecord;
       if (!sub || immediate === true || sub.status !== "active") {
         updatedSub = db.upsertWorkspaceSubscription(workspaceId, {
@@ -1758,6 +1854,8 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
           cancelAtPeriodEnd: false,
           cancelledAt: nowIso,
           cancellationReason: cleanReason,
+          autoRenew: false,
+          recurringStatus: "cancelled",
           manualOverride: null,
         });
       } else {
@@ -1765,6 +1863,8 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
           cancelAtPeriodEnd: true,
           cancelledAt: nowIso,
           cancellationReason: cleanReason,
+          autoRenew: false,
+          recurringStatus: "cancelled",
           status: "cancelled",
         });
       }
@@ -1780,7 +1880,7 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
         newPlan: immediate === true ? freePlan : updatedSub.planCode,
         previousStatus: prevStatus,
         newStatus: updatedSub.status,
-        reason: cleanReason,
+        reason: `${cleanReason} (providerSync=${providerSyncStatus}${providerSyncMessage ? `: ${providerSyncMessage}` : ""})`,
       });
 
       try {
@@ -1794,8 +1894,9 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
         success: true,
         subscription: updatedSub,
         entitlements,
+        providerSyncStatus,
         dataPreservedNote:
-          "All existing projects, releases, Brand DNA, uploaded library files, and Studio deliverables remain preserved.",
+          "All existing projects, releases, Artist DNA, uploaded library files, and Studio deliverables remain preserved.",
       });
     }
   );
@@ -1827,11 +1928,26 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
           new Date(sub.currentPeriodEnd).getTime() > Date.now() &&
           (sub.tier === "pro" || sub.tier === "premier")
         ) {
+          let providerSyncStatus: "synced" | "local_only" | "failed" = "local_only";
+          if (sub.provider === "paystack" && sub.providerSubscriptionCode && sub.providerEmailToken) {
+            const syncRes = await enablePaystackSubscription({
+              code: sub.providerSubscriptionCode,
+              token: sub.providerEmailToken,
+            });
+            providerSyncStatus = syncRes.ok ? "synced" : "failed";
+          }
           const restored = db.upsertWorkspaceSubscription(workspaceId, {
             status: "active",
             cancelAtPeriodEnd: false,
             cancelledAt: undefined,
             cancellationReason: undefined,
+            autoRenew: providerSyncStatus === "synced",
+            recurringStatus:
+              providerSyncStatus === "synced"
+                ? "active"
+                : sub.renewalMode === "fixed_period"
+                ? "fixed_term"
+                : "pending_authorization",
           });
           db.createBillingAuditLog({
             workspaceId,
@@ -1844,7 +1960,8 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
             newPlan: restored.planCode,
             previousStatus: "cancelled",
             newStatus: "active",
-            reason: "Customer resumed subscription before period end.",
+            reason: `Customer resumed subscription before period end (providerSync=${providerSyncStatus}).`,
+            metadata: { providerSyncStatus },
           });
           try {
             await db.flushPersistence();
@@ -1853,6 +1970,7 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
           }
           return res.json({
             success: true,
+            providerSyncStatus,
             subscription: restored,
             entitlements: db.getWorkspaceEntitlements(workspaceId, true),
           });
@@ -1876,11 +1994,24 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
         (sub.status === "active" || sub.status === "grace_period") &&
         Boolean(sub.currentPeriodEnd && new Date(sub.currentPeriodEnd).getTime() > Date.now());
 
+      let providerSyncStatus: "synced" | "local_only" | "failed" = "local_only";
+      let providerSyncMessage = "";
+      if (sub.provider === "paystack" && sub.providerSubscriptionCode && sub.providerEmailToken) {
+        const syncRes = await disablePaystackSubscription({
+          code: sub.providerSubscriptionCode,
+          token: sub.providerEmailToken,
+        });
+        providerSyncStatus = syncRes.ok ? "synced" : "failed";
+        providerSyncMessage = syncRes.message;
+      }
+
       const updatedSub = db.upsertWorkspaceSubscription(workspaceId, {
         status: "cancelled",
         cancelAtPeriodEnd: hasRemainingPaidWindow,
         cancelledAt: nowIso,
         cancellationReason: cleanReason,
+        autoRenew: false,
+        recurringStatus: "cancelled",
         ...(hasRemainingPaidWindow
           ? {}
           : { tier: "free", planCode: getDefaultCanonicalPlan(ws.identityType, "free") }),
@@ -1897,7 +2028,8 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
         newPlan: updatedSub.planCode,
         previousStatus: prevStatus,
         newStatus: "cancelled",
-        reason: cleanReason,
+        reason: `${cleanReason} (providerSync=${providerSyncStatus}${providerSyncMessage ? `: ${providerSyncMessage}` : ""})`,
+        metadata: { providerSyncStatus },
       });
 
       try {
@@ -1927,6 +2059,7 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
 
       res.json({
         success: true,
+        providerSyncStatus,
         subscription: updatedSub,
         entitlements: db.getWorkspaceEntitlements(workspaceId, true),
       });
@@ -2180,6 +2313,107 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
       }
     }
 
+    if (eventType === "subscription.create") {
+      const subCodeHint =
+        typeof data?.subscription_code === "string"
+          ? data.subscription_code
+          : typeof data?.subscription?.subscription_code === "string"
+          ? data.subscription.subscription_code
+          : undefined;
+      const emailTokenHint =
+        typeof data?.email_token === "string"
+          ? data.email_token
+          : typeof data?.subscription?.email_token === "string"
+          ? data.subscription.email_token
+          : undefined;
+      const planCodeHint =
+        typeof data?.plan?.plan_code === "string"
+          ? data.plan.plan_code
+          : typeof data?.plan_code === "string"
+          ? data.plan_code
+          : undefined;
+      const nextPayDate =
+        typeof data?.next_payment_date === "string" ? data.next_payment_date : undefined;
+      const custHint =
+        typeof data?.customer?.customer_code === "string" ? data.customer.customer_code : undefined;
+      const wsHint =
+        typeof data?.metadata?.workspaceId === "string" ? data.metadata.workspaceId : undefined;
+      const sub = db.findSubscriptionByProviderHint({
+        subscriptionCode: subCodeHint,
+        customerId: custHint,
+        workspaceId: wsHint,
+        provider: "paystack",
+      });
+      if (sub && subCodeHint) {
+        const updated = db.upsertWorkspaceSubscription(sub.workspaceId, {
+          providerCustomerId: custHint || sub.providerCustomerId,
+          providerSubscriptionCode: subCodeHint,
+          providerPlanCode: planCodeHint || sub.providerPlanCode,
+          providerEmailToken: emailTokenHint || sub.providerEmailToken,
+          nextPaymentDate: nextPayDate || sub.nextPaymentDate,
+          autoRenew: true,
+          recurringStatus: "active",
+          renewalMode: "auto_renew",
+        });
+        db.createBillingAuditLog({
+          workspaceId: sub.workspaceId,
+          subscriptionId: updated.id,
+          actorUserId: "system_webhook",
+          actorEmail: "paystack-webhook@keedohub.system",
+          actorRole: "system",
+          action: "WEBHOOK_SUBSCRIPTION_CREATED",
+          previousPlan: sub.planCode,
+          newPlan: updated.planCode,
+          previousStatus: sub.status,
+          newStatus: updated.status,
+          reason: `Paystack recurring subscription ${subCodeHint} confirmed.`,
+          metadata: { subscriptionCode: subCodeHint, planCode: planCodeHint, nextPaymentDate: nextPayDate },
+        });
+      }
+    }
+
+    if (eventType === "invoice.create" || eventType === "invoice.update") {
+      const subCodeHint =
+        typeof data?.subscription?.subscription_code === "string"
+          ? data.subscription.subscription_code
+          : typeof data?.subscription_code === "string"
+          ? data.subscription_code
+          : undefined;
+      const custHint =
+        typeof data?.customer?.customer_code === "string" ? data.customer.customer_code : undefined;
+      const wsHint =
+        typeof data?.metadata?.workspaceId === "string" ? data.metadata.workspaceId : undefined;
+      const sub = db.findSubscriptionByProviderHint({
+        subscriptionCode: subCodeHint,
+        customerId: custHint,
+        workspaceId: wsHint,
+        provider: "paystack",
+      });
+      if (sub) {
+        const nextPayDate =
+          typeof data?.subscription?.next_payment_date === "string"
+            ? data.subscription.next_payment_date
+            : undefined;
+        if (nextPayDate) {
+          db.upsertWorkspaceSubscription(sub.workspaceId, { nextPaymentDate: nextPayDate });
+        }
+        db.createBillingAuditLog({
+          workspaceId: sub.workspaceId,
+          subscriptionId: sub.id,
+          actorUserId: "system_webhook",
+          actorEmail: "paystack-webhook@keedohub.system",
+          actorRole: "system",
+          action: eventType === "invoice.create" ? "WEBHOOK_INVOICE_CREATED" : "WEBHOOK_INVOICE_UPDATED",
+          previousPlan: sub.planCode,
+          newPlan: sub.planCode,
+          previousStatus: sub.status,
+          newStatus: sub.status,
+          reason: `Paystack ${eventType} received (paid=${Boolean(data?.paid)}, next=${nextPayDate || "n/a"}).`,
+          metadata: { subscriptionCode: subCodeHint, paid: Boolean(data?.paid), status: data?.status },
+        });
+      }
+    }
+
     if (eventType === "subscription.disable" || eventType === "subscription.not_renew") {
       const subCodeHint =
         typeof data?.subscription_code === "string"
@@ -2203,6 +2437,8 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
           cancelAtPeriodEnd: true,
           cancelledAt: new Date().toISOString(),
           cancellationReason: `Paystack webhook ${eventType}`,
+          autoRenew: false,
+          recurringStatus: eventType === "subscription.not_renew" ? "non_renewing" : "cancelled",
         });
         db.createBillingAuditLog({
           workspaceId: sub.workspaceId,
@@ -2279,6 +2515,29 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
           configError: paystackCfg.configError,
           configCode: paystackCfg.configCode,
           webhookUrlPath: "/api/webhooks/paystack",
+          configuredPlanCodesCount: countConfiguredPaystackPlanCodes(
+            paystackCfg.mode,
+            process.env,
+            ps.paystackPlanCodes
+          ),
+          expectedPlanCodesCount: 8,
+        },
+        recurringBillingSummary: {
+          configuredPlanCodesCount: countConfiguredPaystackPlanCodes(
+            paystackCfg.mode,
+            process.env,
+            ps.paystackPlanCodes
+          ),
+          expectedPlanCodesCount: 8,
+          autoRenewingSubscriptionsCount: subs.filter(
+            (s) => s.recurringStatus === "active" && s.autoRenew === true
+          ).length,
+          pendingAuthorizationCount: subs.filter(
+            (s) => s.recurringStatus === "pending_authorization"
+          ).length,
+          fixedTermSubscriptionsCount: subs.filter(
+            (s) => s.status === "active" && s.renewalMode !== "auto_renew"
+          ).length,
         },
         catalog,
         releaseActivationPackages: buildReleaseActivationCatalog(ps.releaseActivationPricing),

@@ -1,6 +1,7 @@
 import type { Router, Request, Response, NextFunction } from "express";
 import crypto from "node:crypto";
 import { db } from "../db";
+import { isReleaseCoverPubliclyEligible } from "../audio/campaignObjectStorage";
 import {
   KH_SESSION_PRODUCTION_STAGES,
   KH_SESSION_STAGE_LABELS,
@@ -118,7 +119,12 @@ export function registerKhSessionsRoutes(apiRouter: Router, deps: KhSessionsRout
         releaseType: r.releaseType,
         releaseDate: r.releaseDate,
         slug: r.publicSlug,
-        coverUrl: r.coverStatus === "approved" ? r.coverUrl : undefined,
+        coverUrl:
+          r.coverStatus === "approved" &&
+          r.coverUrl &&
+          (!r.coverUrl.startsWith("/uploads/covers/") || isReleaseCoverPubliclyEligible(r, db.getWorkspaceById(r.workspaceId)))
+            ? r.coverUrl
+            : undefined,
       }));
 
     res.json({

@@ -69,6 +69,10 @@ import {
   validateItemForPlatformPublish,
 } from "../domain/contentPublishingEngine";
 import {
+  analyzeContentStudioIntelligence,
+  generatePlatformCopyAdaptations,
+} from "../domain/artistContentIntelligence";
+import {
   renderContentStudioDirectionPng,
   renderCreativeBrainPlanPreviewDataUri,
   renderSecondaryStudioTemplateForItem,
@@ -3252,6 +3256,60 @@ export function registerArtistContentStudioRoutes(
       res.setHeader("X-Content-Type-Options", "nosniff");
       res.setHeader("Cache-Control", "private, no-store");
       return res.send(buf);
+    }
+  );
+
+  // Content Studio V2 Intelligence: cadence diagnostics, variety/overuse detection, calendar suggestions & next actions
+  apiRouter.get(
+    "/workspaces/:workspaceId/content-studio/v2/intelligence",
+    requireAuth,
+    requireWorkspaceAccess,
+    requireWorkspaceIdentity("artist"),
+    (req: any, res: Response) => {
+      const wsId = String(req.params.workspaceId || "");
+      try {
+        const intelligence = analyzeContentStudioIntelligence(wsId);
+        return res.json({ success: true, intelligence });
+      } catch (err: any) {
+        return res.status(400).json({ error: err?.message || "Failed to generate content intelligence." });
+      }
+    }
+  );
+
+  // Content Studio V2 Platform Copy Adaptation (strictly release-isolated evergreen workflow)
+  apiRouter.post(
+    "/workspaces/:workspaceId/content-studio/v2/intelligence/adapt-copy",
+    requireAuth,
+    requireWorkspaceAccess,
+    requireWorkspaceIdentity("artist"),
+    async (req: any, res: Response) => {
+      const wsId = String(req.params.workspaceId || "");
+      if (!canEditWorkspaceContent(req.user, wsId)) {
+        return res.status(403).json({ error: "Forbidden: Editor access required for content studio adaptation." });
+      }
+      const forbiddenRelease = detectReleaseLinkageInPayload(req.body || {});
+      if (forbiddenRelease) {
+        return res.status(400).json({
+          error: "Artist Content Studio V2 is strictly for evergreen artist content and cannot attach releases or campaigns.",
+          code: "CONTENT_STUDIO_RELEASE_SEPARATION",
+          field: forbiddenRelease,
+        });
+      }
+      try {
+        const result = await generatePlatformCopyAdaptations({
+          workspaceId: wsId,
+          itemId: req.body?.itemId ? String(req.body.itemId) : undefined,
+          topic: req.body?.topic ? String(req.body.topic) : undefined,
+          baseCaption: req.body?.baseCaption ? String(req.body.baseCaption) : undefined,
+          pillarId: req.body?.pillarId ? String(req.body.pillarId) : undefined,
+          platforms: Array.isArray(req.body?.platforms) ? req.body.platforms : undefined,
+          useAi: Boolean(req.body?.useAi),
+        });
+        await db.flushPersistence();
+        return res.json({ success: true, ...result });
+      } catch (err: any) {
+        return res.status(err?.statusCode || 400).json({ error: err?.message || "Platform copy adaptation failed." });
+      }
     }
   );
 }

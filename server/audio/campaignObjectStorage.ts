@@ -824,3 +824,35 @@ export function verifyCampaignMediaToken(
 
   return { ok: true, payload };
 }
+
+const PUBLIC_RELEASE_COVER_STATUSES = new Set(["released", "post-release"]);
+
+/**
+ * Single source of truth for whether a release's cover artwork is explicitly
+ * eligible for unauthenticated public serving. Fails closed on missing fields,
+ * non-released statuses, unapproved covers, archived releases, or non-active workspaces.
+ */
+export function isReleaseCoverPubliclyEligible(
+  release: {
+    status?: string | null;
+    publicEnabled?: boolean | null;
+    archived?: boolean | null;
+    coverStatus?: string | null;
+  } | null | undefined,
+  workspace: {
+    identityType?: string | null;
+    status?: string | null;
+  } | null | undefined
+): boolean {
+  if (!release || !workspace) return false;
+  if (workspace.identityType !== "artist") return false;
+  if (workspace.status === "suspended" || workspace.status === "archived") return false;
+  if (release.archived === true) return false;
+  if (release.publicEnabled !== true) return false;
+  const status = String(release.status || "").trim().toLowerCase();
+  if (!PUBLIC_RELEASE_COVER_STATUSES.has(status)) return false;
+  const coverStatus = String(release.coverStatus || "").trim().toLowerCase();
+  if (coverStatus !== "approved" && coverStatus !== "delivered") return false;
+  return true;
+}
+

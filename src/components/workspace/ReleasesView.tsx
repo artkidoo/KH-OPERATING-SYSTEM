@@ -397,6 +397,9 @@ export function ReleasesView({
   const audioUploadLockRef = useRef(false);
   const releaseAudioRef = useRef<HTMLAudioElement | null>(null);
   const audioPlayRequestSeqRef = useRef(0);
+  const [audioIntelOpen, setAudioIntelOpen] = useState(false);
+  const [audioIntelLoading, setAudioIntelLoading] = useState(false);
+  const [audioIntelData, setAudioIntelData] = useState<any>(null);
 
   const stopCardAudioPlayback = useCallback(() => {
     audioPlayRequestSeqRef.current += 1;
@@ -607,6 +610,30 @@ export function ReleasesView({
     () => mergedReleases.find((r) => r.id === selectedReleaseId) || null,
     [mergedReleases, selectedReleaseId]
   );
+
+  useEffect(() => {
+    setAudioIntelOpen(false);
+    setAudioIntelData(null);
+  }, [selectedRelease?.id]);
+
+  const handleToggleAudioIntelligence = async () => {
+    if (!activeWorkspace?.id || !selectedRelease?.id) return;
+    const nextOpen = !audioIntelOpen;
+    setAudioIntelOpen(nextOpen);
+    if (!nextOpen || audioIntelData) return;
+    setAudioIntelLoading(true);
+    try {
+      const res = await api.phase3Intelligence.getReleaseAudioIntelligence(
+        activeWorkspace.id,
+        selectedRelease.id
+      );
+      setAudioIntelData(res);
+    } catch (err: any) {
+      onNotify(err?.message || "Could not run technical audio check.", "error");
+    } finally {
+      setAudioIntelLoading(false);
+    }
+  };
 
   // Sync deep-linked nav intent from Home / Promotion / Readiness
   useEffect(() => {
@@ -1937,41 +1964,52 @@ export function ReleasesView({
                       {releaseTracks.length} track{releaseTracks.length === 1 ? "" : "s"}
                     </p>
                   </div>
-                  {releaseTracks[0]?.audioAssetId && (
-                    <button
-                      type="button"
-                      disabled={audioStreamLoadingId === `detail_${selectedRelease.id}`}
-                      onClick={() =>
-                        void handleToggleAudioPlayback(
-                          `detail_${selectedRelease.id}`,
-                          releaseTracks[0].audioAssetId!
-                        )
-                      }
-                      aria-label={
-                        playingTrackId === `detail_${selectedRelease.id}`
-                          ? `Stop ${selectedRelease.title} audio`
-                          : `Play ${selectedRelease.title} audio`
-                      }
-                      className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-bold cursor-pointer whitespace-nowrap shrink-0 transition-colors disabled:opacity-60 ${
-                        playingTrackId === `detail_${selectedRelease.id}`
-                          ? "border-[var(--accent-border)] bg-[var(--accent-light)] text-[var(--accent-pill-text)]"
-                          : "border-[var(--bento-border)] bg-[var(--bento-card)] hover:bg-[var(--bento-elevated)] text-[var(--bento-text)]"
-                      }`}
-                    >
-                      {playingTrackId === `detail_${selectedRelease.id}` ? (
-                        <Square className="w-2.5 h-2.5 fill-current shrink-0" />
-                      ) : (
-                        <Play className="w-3 h-3 fill-current shrink-0" />
-                      )}
-                      <span>
-                        {audioStreamLoadingId === `detail_${selectedRelease.id}`
-                          ? "..."
-                          : playingTrackId === `detail_${selectedRelease.id}`
-                          ? "Stop"
-                          : "Play"}
-                      </span>
-                    </button>
-                  )}
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {releaseTracks.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => void handleToggleAudioIntelligence()}
+                        className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-card)] hover:border-[var(--accent-border)] px-2 py-1.5 text-[10px] font-bold text-[var(--bento-text)] cursor-pointer whitespace-nowrap"
+                      >
+                        {audioIntelOpen ? "Hide Check" : "Audio Check"}
+                      </button>
+                    )}
+                    {releaseTracks[0]?.audioAssetId && (
+                      <button
+                        type="button"
+                        disabled={audioStreamLoadingId === `detail_${selectedRelease.id}`}
+                        onClick={() =>
+                          void handleToggleAudioPlayback(
+                            `detail_${selectedRelease.id}`,
+                            releaseTracks[0].audioAssetId!
+                          )
+                        }
+                        aria-label={
+                          playingTrackId === `detail_${selectedRelease.id}`
+                            ? `Stop ${selectedRelease.title} audio`
+                            : `Play ${selectedRelease.title} audio`
+                        }
+                        className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-bold cursor-pointer whitespace-nowrap shrink-0 transition-colors disabled:opacity-60 ${
+                          playingTrackId === `detail_${selectedRelease.id}`
+                            ? "border-[var(--accent-border)] bg-[var(--accent-light)] text-[var(--accent-pill-text)]"
+                            : "border-[var(--bento-border)] bg-[var(--bento-card)] hover:bg-[var(--bento-elevated)] text-[var(--bento-text)]"
+                        }`}
+                      >
+                        {playingTrackId === `detail_${selectedRelease.id}` ? (
+                          <Square className="w-2.5 h-2.5 fill-current shrink-0" />
+                        ) : (
+                          <Play className="w-3 h-3 fill-current shrink-0" />
+                        )}
+                        <span>
+                          {audioStreamLoadingId === `detail_${selectedRelease.id}`
+                            ? "..."
+                            : playingTrackId === `detail_${selectedRelease.id}`
+                            ? "Stop"
+                            : "Play"}
+                        </span>
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 <div className="bg-[var(--bento-bg)]/60 px-2.5 sm:px-3 py-2 sm:py-2.5">
@@ -2022,6 +2060,78 @@ export function ReleasesView({
                   )}
                 </div>
               </div>
+
+              {audioIntelOpen && (
+                <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3.5 space-y-2.5 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-[var(--accent-pill-text)]">
+                      Audio Technical &amp; DSP Compliance Check
+                    </span>
+                    <span className="text-[10px] text-[var(--bento-subtle)]">
+                      Signal inspection only (not subjective mastering critique)
+                    </span>
+                  </div>
+                  {audioIntelLoading ? (
+                    <p className="text-[11px] text-[var(--bento-muted)]">Inspecting master audio signal &amp; headers...</p>
+                  ) : audioIntelData?.tracks?.length ? (
+                    <div className="space-y-2">
+                      {audioIntelData.tracks.map((tr: any) => (
+                        <div
+                          key={tr.trackId}
+                          className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-card)] p-2.5 space-y-1.5"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="font-semibold text-[var(--bento-text)]">
+                              #{tr.trackNumber} {tr.title} ({tr.report?.formatSummary?.detectedFormat?.toUpperCase() || "AUDIO"})
+                            </span>
+                            <span
+                              className={`font-mono text-[10px] uppercase font-bold ${
+                                tr.report?.dspTechnicalCompliance?.verdict === "distribution_ready"
+                                  ? "text-emerald-400"
+                                  : "text-amber-400"
+                              }`}
+                            >
+                              {String(tr.report?.dspTechnicalCompliance?.verdict || "checked").replace(/_/g, " ")}
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap gap-3 font-mono text-[10px] text-[var(--bento-muted)] tabular-nums">
+                            {tr.report?.formatSummary?.sampleRateHz && (
+                              <span>{tr.report.formatSummary.sampleRateHz} Hz</span>
+                            )}
+                            {tr.report?.formatSummary?.bitDepth && (
+                              <span>{tr.report.formatSummary.bitDepth}-bit</span>
+                            )}
+                            {typeof tr.report?.signalMetrics?.samplePeakDbfs === "number" && (
+                              <span>Peak {tr.report.signalMetrics.samplePeakDbfs} dBFS</span>
+                            )}
+                            {typeof tr.report?.signalMetrics?.integratedLufs === "number" && (
+                              <span>{tr.report.signalMetrics.integratedLufs} LUFS</span>
+                            )}
+                            <span>Clipping: {tr.report?.signalMetrics?.clippingRisk || "none"}</span>
+                          </div>
+                          {Array.isArray(tr.report?.recommendations) &&
+                            tr.report.recommendations.filter((r: any) => r.severity !== "pass").length > 0 && (
+                              <div className="text-[11px] text-amber-200/90">
+                                {tr.report.recommendations
+                                  .filter((r: any) => r.severity !== "pass")
+                                  .slice(0, 2)
+                                  .map((r: any) => `${r.title}: ${r.action}`)
+                                  .join(" · ")}
+                              </div>
+                            )}
+                        </div>
+                      ))}
+                      {audioIntelData.distinctionNotice && (
+                        <p className="text-[10px] text-[var(--bento-subtle)]">
+                          {audioIntelData.distinctionNotice}
+                        </p>
+                      )}
+                    </div>
+                  ) : (
+                    <p className="text-[11px] text-[var(--bento-muted)]">No uploaded audio track metadata found to inspect.</p>
+                  )}
+                </div>
+              )}
 
               {/* Missing Launch Assets Strip */}
               {(!activeCoverUrl || releaseTracks.length === 0) &&

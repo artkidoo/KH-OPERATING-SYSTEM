@@ -95,6 +95,20 @@ export interface ProductionCostGovernanceConfig {
   allowAiDirectionRecommendations: boolean;
 }
 
+export interface ProductionAiExecutionEvent {
+  id: string;
+  at: string;
+  productId: string;
+  workspaceId: string;
+  outcome: "success" | "fallback" | "failure" | "blocked";
+  provider: "gemini" | "deterministic";
+  durationMs?: number;
+  retries?: number;
+  estimatedTokens?: number;
+  estimatedCostUsd?: number;
+  note?: string;
+}
+
 export interface ProductionCostGovernanceUsage {
   dateKey: string;
   aiCallsGlobal: number;
@@ -104,6 +118,12 @@ export interface ProductionCostGovernanceUsage {
   aiCallsByWorkspace: Record<string, number>;
   renderJobsByWorkspace: Record<string, number>;
   blockedCount: number;
+  failuresGlobal: number;
+  retriesGlobal: number;
+  aiCallsByProduct: Record<string, number>;
+  failuresByProduct: Record<string, number>;
+  retriesByProduct: Record<string, number>;
+  recentEvents: ProductionAiExecutionEvent[];
   updatedAt: string;
 }
 
@@ -486,7 +506,7 @@ export function getProductionCostGovernance(): {
         : DEFAULT_COST_CONFIG.allowAiDirectionRecommendations,
   };
 
-  const rawUsage = ps.productionCostGovernanceUsage as ProductionCostGovernanceUsage | undefined;
+  const rawUsage = ps.productionCostGovernanceUsage as Partial<ProductionCostGovernanceUsage> | undefined;
   const today = todayKey();
   const usage: ProductionCostGovernanceUsage =
     rawUsage && rawUsage.dateKey === today
@@ -496,9 +516,15 @@ export function getProductionCostGovernance(): {
           tokensGlobal: Number(rawUsage.tokensGlobal) || 0,
           estimatedCostUsdGlobal: Number(rawUsage.estimatedCostUsdGlobal) || 0,
           renderJobsGlobal: Number(rawUsage.renderJobsGlobal) || 0,
-          aiCallsByWorkspace: rawUsage.aiCallsByWorkspace || {},
-          renderJobsByWorkspace: rawUsage.renderJobsByWorkspace || {},
+          aiCallsByWorkspace: { ...(rawUsage.aiCallsByWorkspace || {}) },
+          renderJobsByWorkspace: { ...(rawUsage.renderJobsByWorkspace || {}) },
           blockedCount: Number(rawUsage.blockedCount) || 0,
+          failuresGlobal: Number(rawUsage.failuresGlobal) || 0,
+          retriesGlobal: Number(rawUsage.retriesGlobal) || 0,
+          aiCallsByProduct: { ...(rawUsage.aiCallsByProduct || {}) },
+          failuresByProduct: { ...(rawUsage.failuresByProduct || {}) },
+          retriesByProduct: { ...(rawUsage.retriesByProduct || {}) },
+          recentEvents: Array.isArray(rawUsage.recentEvents) ? rawUsage.recentEvents.slice(0, 60) : [],
           updatedAt: rawUsage.updatedAt || new Date().toISOString(),
         }
       : {
@@ -510,6 +536,12 @@ export function getProductionCostGovernance(): {
           aiCallsByWorkspace: {},
           renderJobsByWorkspace: {},
           blockedCount: 0,
+          failuresGlobal: 0,
+          retriesGlobal: 0,
+          aiCallsByProduct: {},
+          failuresByProduct: {},
+          retriesByProduct: {},
+          recentEvents: [],
           updatedAt: new Date().toISOString(),
         };
 
@@ -539,51 +571,171 @@ export function updateProductionCostGovernance(
 export function checkAndRecordProductionUsage(params: {
   kind: "ai_call" | "render_job";
   workspaceId: string;
+  productId?: string;
   estimatedTokens?: number;
   estimatedCostUsd?: number;
 }): { allowed: boolean; reason?: string; usage: ProductionCostGovernanceUsage } {
   const { config, usage } = getProductionCostGovernance();
+  const productId = String(params.productId || (params.kind === "render_job" ? "design_master_render" : "creative_direction")).trim();
+
   if (params.kind === "ai_call") {
     const wsCalls = usage.aiCallsByWorkspace[params.workspaceId] || 0;
     const estTokens = Math.max(0, Number(params.estimatedTokens) || 0);
     const estCost = Math.max(0, Number(params.estimatedCostUsd) || 0);
 
-    if (!config.allowAiDirectionRecommendations) {
+    const recordBlocked = (reason: string) => {
       usage.blockedCount += 1;
       usage.updatedAt = new Date().toISOString();
-      db.updatePlatformSettings({ productionCostGovernanceUsage: usage } as any);
-      return { allowed: false, reason: "AI creative direction recommendations are disabled by platform cost policy.", usage };
+      usage.recentEvents = [
+        {
+          id: `aiev_${crypto.randomUUID().slice(0, 10)}`,
+          at: usage.updatedAt,
+          productId,
+          workspaceId: params.workspaceId,
+          outcome: "blocked" as const,
+          provider: "deterministic" as const,
+          note: reason.slice(0, 140),
+        },
+        ...usage.recentEvents,
+      ].slice(0, 60);
+      db.updatePlatformSettingsKey("productionCostGovernanceUsage", () => usage);
+      return { allowed: false, reason, usage };
+    };
+
+    if (!config.allowAiDirectionRecommendations) {
+      return recordBlocked("AI creative direction recommendations are disabled by platform cost policy.");
     }
     if (usage.aiCallsGlobal + 1 > config.maxDailyAiCallsGlobal) {
-      usage.blockedCount += 1;
-      db.updatePlatformSettings({ productionCostGovernanceUsage: usage } as any);
-      return { allowed: false, reason: "Global daily AI call cap reached; falling back to deterministic selection.", usage };
+      return recordBlocked("Global daily AI call cap reached; falling back to deterministic selection.");
     }
     if (wsCalls + 1 > config.maxDailyAiCallsPerWorkspace) {
-      usage.blockedCount += 1;
-      db.updatePlatformSettings({ productionCostGovernanceUsage: usage } as any);
-      return { allowed: false, reason: "Workspace daily AI call cap reached; falling back to deterministic selection.", usage };
+      return recordBlocked("Workspace daily AI call cap reached; falling back to deterministic selection.");
     }
     if (usage.tokensGlobal + estTokens > config.maxDailyTokensGlobal || usage.estimatedCostUsdGlobal + estCost > config.maxDailyCostUsdGlobal) {
-      usage.blockedCount += 1;
-      db.updatePlatformSettings({ productionCostGovernanceUsage: usage } as any);
-      return { allowed: false, reason: "Daily AI token or spend budget reached; falling back to deterministic selection.", usage };
+      return recordBlocked("Daily AI token or spend budget reached; falling back to deterministic selection.");
     }
     usage.aiCallsGlobal += 1;
     usage.tokensGlobal += estTokens;
     usage.estimatedCostUsdGlobal = Number((usage.estimatedCostUsdGlobal + estCost).toFixed(6));
     usage.aiCallsByWorkspace[params.workspaceId] = wsCalls + 1;
+    usage.aiCallsByProduct[productId] = (usage.aiCallsByProduct[productId] || 0) + 1;
   } else {
     const wsRenders = usage.renderJobsByWorkspace[params.workspaceId] || 0;
     if (wsRenders + 1 > config.maxDailyRenderJobsPerWorkspace) {
       usage.blockedCount += 1;
-      db.updatePlatformSettings({ productionCostGovernanceUsage: usage } as any);
+      usage.updatedAt = new Date().toISOString();
+      db.updatePlatformSettingsKey("productionCostGovernanceUsage", () => usage);
       return { allowed: false, reason: "Workspace daily render job limit reached.", usage };
     }
     usage.renderJobsGlobal += 1;
     usage.renderJobsByWorkspace[params.workspaceId] = wsRenders + 1;
+    usage.aiCallsByProduct[productId] = (usage.aiCallsByProduct[productId] || 0) + 1;
   }
   usage.updatedAt = new Date().toISOString();
-  db.updatePlatformSettings({ productionCostGovernanceUsage: usage } as any);
+  db.updatePlatformSettingsKey("productionCostGovernanceUsage", () => usage);
   return { allowed: true, usage };
+}
+
+export function recordProductionAiOutcome(params: {
+  productId: string;
+  workspaceId: string;
+  outcome: "success" | "fallback" | "failure";
+  provider: "gemini" | "deterministic";
+  durationMs?: number;
+  retries?: number;
+  estimatedTokens?: number;
+  estimatedCostUsd?: number;
+  note?: string;
+}): ProductionCostGovernanceUsage {
+  const { usage } = getProductionCostGovernance();
+  const productId = String(params.productId || "creative_intelligence").trim();
+  const retryCount = Math.max(0, Math.floor(Number(params.retries) || 0));
+
+  usage.aiCallsByProduct[productId] = (usage.aiCallsByProduct[productId] || 0) + 1;
+  if (params.outcome === "failure") {
+    usage.failuresGlobal += 1;
+    usage.failuresByProduct[productId] = (usage.failuresByProduct[productId] || 0) + 1;
+  }
+  if (retryCount > 0) {
+    usage.retriesGlobal += retryCount;
+    usage.retriesByProduct[productId] = (usage.retriesByProduct[productId] || 0) + retryCount;
+  }
+  if (params.estimatedTokens && params.estimatedTokens > 0) {
+    usage.tokensGlobal += Math.floor(params.estimatedTokens);
+  }
+  if (params.estimatedCostUsd && params.estimatedCostUsd > 0) {
+    usage.estimatedCostUsdGlobal = Number((usage.estimatedCostUsdGlobal + params.estimatedCostUsd).toFixed(6));
+  }
+
+  const at = new Date().toISOString();
+  usage.updatedAt = at;
+  usage.recentEvents = [
+    {
+      id: `aiev_${crypto.randomUUID().slice(0, 10)}`,
+      at,
+      productId,
+      workspaceId: params.workspaceId,
+      outcome: params.outcome,
+      provider: params.provider,
+      ...(params.durationMs !== undefined ? { durationMs: Math.max(0, Math.round(params.durationMs)) } : {}),
+      ...(retryCount > 0 ? { retries: retryCount } : {}),
+      ...(params.estimatedTokens !== undefined ? { estimatedTokens: Math.floor(params.estimatedTokens) } : {}),
+      ...(params.estimatedCostUsd !== undefined ? { estimatedCostUsd: Number(params.estimatedCostUsd.toFixed(6)) } : {}),
+      ...(params.note ? { note: String(params.note).slice(0, 160) } : {}),
+    },
+    ...usage.recentEvents,
+  ].slice(0, 60);
+
+  db.updatePlatformSettingsKey("productionCostGovernanceUsage", () => usage);
+  return usage;
+}
+
+export function getAdminProductionAiAnalyticsSummary(params: {
+  productsMeta: Array<{ id: string; name: string; status: string; minimumTier: string }>;
+  providerSummary: { configured: boolean; activeTextModel: string; activeReasoningModel: string; activeImageModel: string };
+}) {
+  const { config, usage } = getProductionCostGovernance();
+  const usageHistory = getDesignMasterUsageHistory({ limit: 250 });
+  const familyUsageCounts: Record<string, number> = {};
+  for (const h of usageHistory) {
+    familyUsageCounts[h.family] = (familyUsageCounts[h.family] || 0) + 1;
+  }
+
+  const knownIds = new Set(params.productsMeta.map((p) => p.id));
+  const extraProductIds = Object.keys(usage.aiCallsByProduct).filter((id) => !knownIds.has(id));
+  const productBreakdown = [
+    ...params.productsMeta.map((p) => ({
+      productId: p.id,
+      name: p.name,
+      status: p.status,
+      minimumTier: p.minimumTier,
+      callsToday: usage.aiCallsByProduct[p.id] || 0,
+      failuresToday: usage.failuresByProduct[p.id] || 0,
+      retriesToday: usage.retriesByProduct[p.id] || 0,
+    })),
+    ...extraProductIds.map((id) => ({
+      productId: id,
+      name: id.replace(/_/g, " "),
+      status: "active",
+      minimumTier: "internal",
+      callsToday: usage.aiCallsByProduct[id] || 0,
+      failuresToday: usage.failuresByProduct[id] || 0,
+      retriesToday: usage.retriesByProduct[id] || 0,
+    })),
+  ];
+
+  const remainingBudgetUsd = Number(Math.max(0, config.maxDailyCostUsdGlobal - usage.estimatedCostUsdGlobal).toFixed(4));
+  const remainingAiCalls = Math.max(0, config.maxDailyAiCallsGlobal - usage.aiCallsGlobal);
+
+  return {
+    generatedAt: new Date().toISOString(),
+    provider: params.providerSummary,
+    config,
+    usage,
+    remainingBudgetUsd,
+    remainingAiCalls,
+    productBreakdown,
+    templateFamilyUsage: familyUsageCounts,
+    recentEvents: usage.recentEvents.slice(0, 25),
+  };
 }

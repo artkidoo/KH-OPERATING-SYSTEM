@@ -127,6 +127,18 @@ export interface CanonicalSubscriptionRecord {
   cancellationReason?: string;
   providerCustomerId?: string;
   providerSubscriptionCode?: string;
+  providerPlanCode?: string;
+  providerEmailToken?: string;
+  autoRenew?: boolean;
+  recurringStatus?:
+    | "active"
+    | "pending_authorization"
+    | "non_renewing"
+    | "cancelled"
+    | "disabled"
+    | "fixed_term";
+  nextPaymentDate?: string;
+  renewalMode?: "auto_renew" | "fixed_period";
   lastVerifiedTransactionId?: string;
   paymentMode?: "live" | "test";
   isTestEntitlement?: boolean;
@@ -151,6 +163,16 @@ export interface EvaluatedEntitlementState {
   gracePeriodEndsAt?: string;
   paymentMode?: "live" | "test";
   isTestEntitlement?: boolean;
+  autoRenew?: boolean;
+  recurringStatus?:
+    | "active"
+    | "pending_authorization"
+    | "non_renewing"
+    | "cancelled"
+    | "disabled"
+    | "fixed_term";
+  renewalMode?: "auto_renew" | "fixed_period";
+  nextPaymentDate?: string;
   capabilities: EntitlementCapability[];
   limits: {
     storageMB: number;
@@ -792,8 +814,12 @@ export function evaluateSubscriptionEntitlementState(params: {
         renewalSummary =
           sub.cancelAtPeriodEnd && sub.currentPeriodEnd
             ? `Scheduled to end at period close (${sub.currentPeriodEnd.slice(0, 10)}).`
+            : sub.recurringStatus === "active" && sub.autoRenew && sub.providerSubscriptionCode && sub.currentPeriodEnd
+            ? `Auto-renewing via Paystack through ${sub.currentPeriodEnd.slice(0, 10)}.`
+            : sub.recurringStatus === "pending_authorization" && sub.currentPeriodEnd
+            ? `Active through ${sub.currentPeriodEnd.slice(0, 10)} (awaiting recurring subscription confirmation).`
             : sub.currentPeriodEnd
-            ? `Active through ${sub.currentPeriodEnd.slice(0, 10)}.`
+            ? `Fixed-period access through ${sub.currentPeriodEnd.slice(0, 10)} (no automatic renewal).`
             : "Active subscription.";
       } else {
         effectiveTier = "free";
@@ -886,6 +912,10 @@ export function evaluateSubscriptionEntitlementState(params: {
     gracePeriodEndsAt: sub?.gracePeriodEndsAt,
     ...(sub?.paymentMode ? { paymentMode: sub.paymentMode } : {}),
     ...(sub?.isTestEntitlement || sub?.paymentMode === "test" ? { isTestEntitlement: true } : {}),
+    ...(typeof sub?.autoRenew === "boolean" ? { autoRenew: sub.autoRenew } : {}),
+    ...(sub?.recurringStatus ? { recurringStatus: sub.recurringStatus } : {}),
+    ...(sub?.renewalMode ? { renewalMode: sub.renewalMode } : {}),
+    ...(sub?.nextPaymentDate ? { nextPaymentDate: sub.nextPaymentDate } : {}),
     capabilities: planSpec.capabilities,
     limits: {
       storageMB: planSpec.storageMB,

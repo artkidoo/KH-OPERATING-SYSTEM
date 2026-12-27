@@ -3,6 +3,7 @@ import type { Router, Request, Response, NextFunction } from "express";
 import type { AuthenticatedRequest } from "../routes";
 import { db } from "../db";
 import { sanitizeCsvCell, validateHttpUrl } from "../domain/artistGrowthEngine";
+import { isReleaseCoverPubliclyEligible } from "../audio/campaignObjectStorage";
 
 interface AudienceDiscoveryRouteDeps {
   requireAuth: (req: AuthenticatedRequest, res: Response, next: NextFunction) => any;
@@ -589,7 +590,11 @@ export function registerAudienceDiscoveryRoutes(
           genre: relGenre,
           mood: relMood,
           releaseDate: r.releaseDate || "",
-          coverUrl: r.coverUrl || undefined,
+          coverUrl:
+            r.coverUrl &&
+            (!r.coverUrl.startsWith("/uploads/covers/") || isReleaseCoverPubliclyEligible(r, ws))
+              ? r.coverUrl
+              : undefined,
           streamingLink: r.streamingLink || undefined,
           preSaveLink: r.preSaveLink || undefined,
         });

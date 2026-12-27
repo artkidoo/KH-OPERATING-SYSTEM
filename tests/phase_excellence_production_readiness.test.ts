@@ -347,11 +347,14 @@ describe("KeedoHub Production Excellence & Deployment Readiness", () => {
     assert.equal(teaserStoryboard.videoStatus, "rendered_mp4");
     assert.equal(teaserStoryboard.videoHasAudio, true);
     assert.ok(typeof teaserStoryboard.videoPreviewUrl === "string");
-    assert.ok(teaserStoryboard.videoPreviewUrl.endsWith(".mp4"));
+    const videoUrlObj = new URL(teaserStoryboard.videoPreviewUrl, "http://localhost");
+    const videoPathname = videoUrlObj.pathname;
+    assert.ok(videoPathname.endsWith(".mp4"), `Expected .mp4 pathname, got ${videoPathname}`);
+    assert.ok(videoUrlObj.searchParams.get("token"), "Expected signed campaign media token on videoPreviewUrl");
 
     // Verify MP4 file probe via ffprobe
     const videoRenderer = await import("../server/audio/videoRenderer");
-    const mp4FileName = teaserStoryboard.videoPreviewUrl.replace(/^\/uploads\/covers\//, "");
+    const mp4FileName = videoPathname.replace(/^\/uploads\/covers\//, "");
     const imageInspector = await import("../server/audio/imageInspector");
     const mp4DiskPath = imageInspector.resolveStoredCoverPath(mp4FileName);
     assert.ok(mp4DiskPath && fs.existsSync(mp4DiskPath));
@@ -362,14 +365,22 @@ describe("KeedoHub Production Excellence & Deployment Readiness", () => {
     assert.equal(probe.hasAudio, true);
     assert.ok((probe.durationSeconds || 0) > 0);
 
-    // Verify unauthenticated access to protected campaign MP4 is denied (403)
-    const unauthRes = await apiFetch(teaserStoryboard.videoPreviewUrl, {
+    // Verify unauthenticated access to unsigned protected campaign MP4 is denied (403)
+    const unauthRes = await apiFetch(videoPathname, {
       headers: { Range: "bytes=0-100" },
     });
     assert.equal(unauthRes.status, 403);
 
-    // Verify HTTP Range streaming on /uploads/covers/:fileName for authorized Founder
-    const rangeRes = await apiFetch(teaserStoryboard.videoPreviewUrl, {
+    // Verify HTTP Range streaming on signed URL works without Bearer header
+    const signedRangeRes = await apiFetch(teaserStoryboard.videoPreviewUrl, {
+      headers: { Range: "bytes=0-100" },
+    });
+    assert.equal(signedRangeRes.status, 206);
+    assert.equal(signedRangeRes.headers.get("Content-Type"), "video/mp4");
+    assert.ok(signedRangeRes.headers.get("Content-Range")?.startsWith("bytes 0-100/"));
+
+    // Verify HTTP Range streaming on unsigned /uploads/covers/:fileName for authorized Founder
+    const rangeRes = await apiFetch(videoPathname, {
       token: founderToken,
       headers: { Range: "bytes=0-100" },
     });

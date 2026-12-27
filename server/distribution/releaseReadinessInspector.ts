@@ -4,6 +4,7 @@ import {
   inspectStoredPrivateAudioFileDurable,
   type AudioFileInspectionResult,
 } from "../audio/audioInspector";
+import { inspectStoredAudioIntelligenceDurable } from "../audio/audioIntelligence";
 import { inspectStoredCoverFile, type ColorProfileClassification, type CoverImageInspectionResult } from "../audio/imageInspector";
 import { db, type AssetRecord, type ReleaseRecord, type ReleaseTrackRecord } from "../db";
 import {
@@ -1722,10 +1723,27 @@ export async function inspectReleaseDistributionReadinessDurable(params: {
       ? release.tracks.find((t) => t.assetId === assetId)
       : undefined;
     const expectedSha = matchingTrack?.sha256 || asset?.sha256 || release.masterAudioSha256;
-    preInspectedAudioByStorageKey[storageKey] = await inspectStoredPrivateAudioFileDurable(
+    const baseFormat = await inspectStoredPrivateAudioFileDurable(
       storageKey,
       expectedSha
     );
+    try {
+      const audIntel = await inspectStoredAudioIntelligenceDurable({
+        storageKey,
+        expectedSha256: expectedSha,
+        fileName: matchingTrack?.fileName || release.masterAudioName || release.title,
+      });
+      const extraWarnings = audIntel.recommendations
+        .filter((r) => r.severity === "critical" || r.severity === "warning")
+        .filter((r) => r.category !== "format" && r.category !== "integrity")
+        .map((r) => `${r.title}: ${r.detail}`);
+      if (extraWarnings.length > 0) {
+        baseFormat.warnings = Array.from(new Set([...(baseFormat.warnings || []), ...extraWarnings]));
+      }
+    } catch {
+      // Keep durable format verification intact if signal analysis skips
+    }
+    preInspectedAudioByStorageKey[storageKey] = baseFormat;
   }
 
   return inspectReleaseDistributionReadiness({

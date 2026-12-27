@@ -9,6 +9,7 @@ import {
   validateHttpUrl,
 } from "../domain/artistGrowthEngine";
 import { buildArtistGrowthIntelligence } from "../domain/artistGrowthIntelligence";
+import { buildArtistCareerIntelligenceReport } from "../domain/artistCareerIntelligence";
 
 interface GrowthRouteDeps {
   requireAuth: (req: AuthenticatedRequest, res: Response, next: NextFunction) => any;
@@ -35,6 +36,52 @@ export function registerGrowthEngineRoutes(apiRouter: Router, deps: GrowthRouteD
       } catch (err: any) {
         console.error("GROWTH INTELLIGENCE ERROR:", err);
         res.status(500).json({ error: err?.message || "Failed to load growth intelligence" });
+      }
+    }
+  );
+
+  // Phase 3: Artist Career Intelligence (grounded position summary, inactive-area alerts & provenance tags)
+  apiRouter.get(
+    "/workspaces/:workspaceId/career-intelligence",
+    requireAuth,
+    requireWorkspaceAccess,
+    requireWorkspaceIdentity("artist"),
+    async (req: AuthenticatedRequest, res: Response) => {
+      try {
+        const useAi = String(req.query.useAi || "") === "true";
+        const report = await buildArtistCareerIntelligenceReport(db, req.params.workspaceId, { useAi });
+        if (!report) {
+          return res.status(404).json({ error: "Artist career intelligence unavailable" });
+        }
+        return res.json({ success: true, report });
+      } catch (err: any) {
+        console.error("CAREER INTELLIGENCE ERROR:", err);
+        return res.status(500).json({ error: err?.message || "Failed to load career intelligence" });
+      }
+    }
+  );
+
+  apiRouter.post(
+    "/workspaces/:workspaceId/career-intelligence",
+    requireAuth,
+    requireWorkspaceAccess,
+    requireWorkspaceIdentity("artist"),
+    async (req: AuthenticatedRequest, res: Response) => {
+      if (!canEditWorkspaceContent(req.user!, req.params.workspaceId)) {
+        return res.status(403).json({ error: "Forbidden: Editor access required." });
+      }
+      try {
+        const report = await buildArtistCareerIntelligenceReport(db, req.params.workspaceId, {
+          useAi: Boolean(req.body?.useAi),
+        });
+        if (!report) {
+          return res.status(404).json({ error: "Artist career intelligence unavailable" });
+        }
+        await db.flushPersistence();
+        return res.json({ success: true, report });
+      } catch (err: any) {
+        console.error("CAREER INTELLIGENCE POST ERROR:", err);
+        return res.status(500).json({ error: err?.message || "Failed to analyze career intelligence" });
       }
     }
   );

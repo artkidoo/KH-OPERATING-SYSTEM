@@ -19,6 +19,7 @@ import { getAudioStorageReadiness } from "./audio/audioStorage";
 import { resolveStoredCoverPath } from "./audio/imageInspector";
 import {
   hydrateCampaignMediaIfMissing,
+  isReleaseCoverPubliclyEligible,
   mintCampaignMediaToken,
   streamCampaignMediaFromStorage,
 } from "./audio/campaignObjectStorage";
@@ -102,6 +103,11 @@ import {
   sanitizeDirectionsForArtist,
 } from "./domain/artistProductCatalog";
 import { generateGroundedArtistBio } from "./ai/artistBioGenerator";
+import { buildAiAssistedEpkDraft } from "./domain/epkIntelligence";
+import {
+  inspectAudioIntelligenceBuffer,
+  inspectStoredAudioIntelligenceDurable,
+} from "./audio/audioIntelligence";
 import {
   CULTURE_CONTENT_TYPES,
   CULTURE_FRANCHISES,
@@ -2467,6 +2473,7 @@ apiRouter.get("/workspaces/:workspaceId/releases", requireAuth, requireWorkspace
   const includeArchived = String(req.query.includeArchived || "").toLowerCase() === "true";
   const releases = db.getReleases(req.params.workspaceId, { includeArchived }).map((r) => ({
     ...r,
+    coverUrl: signReleaseCoverUrlForViewer(r, req.user?.id),
     campaignPackage: projectReleaseCampaignPackage(r, req.user?.id),
   }));
   res.json({ releases });
@@ -3440,7 +3447,12 @@ apiRouter.route("/workspaces/:workspaceId/releases/:releaseId")
   .get(requireAuth, requireWorkspaceAccess, requireWorkspaceIdentity("artist"), (req: AuthenticatedRequest, res: Response) => {
     const release = db.getReleases(req.params.workspaceId).find((r) => r.id === req.params.releaseId);
     if (!release) return res.status(404).json({ error: "Release not found" });
-    res.json({ release });
+    res.json({
+      release: {
+        ...release,
+        coverUrl: signReleaseCoverUrlForViewer(release, req.user?.id),
+      },
+    });
   })
   .put(requireAuth, requireWorkspaceAccess, requireWorkspaceIdentity("artist"), handleUpdateRelease)
   .patch(requireAuth, requireWorkspaceAccess, requireWorkspaceIdentity("artist"), handleUpdateRelease);
@@ -4631,6 +4643,117 @@ apiRouter.delete(
   }
 );
 
+// Phase 3: Artist Audio Intelligence (Objective signal, headroom, clipping, silence & DSP compliance inspection)
+apiRouter.get(
+  "/workspaces/:workspaceId/releases/:releaseId/audio-intelligence",
+  requireAuth,
+  requireWorkspaceAccess,
+  requireWorkspaceIdentity("artist"),
+  async (req: AuthenticatedRequest, res: Response) => {
+    const { workspaceId, releaseId } = req.params;
+    const release = db.getReleases(workspaceId).find((r) => r.id === releaseId);
+    if (!release) {
+      return res.status(404).json({ error: "Release not found in this workspace" });
+    }
+    const tracks = Array.isArray(release.tracks) ? release.tracks : [];
+    const results: Array<{
+      trackId: string;
+      trackNumber: number;
+      title: string;
+      fileName: string;
+      report: Awaited<ReturnType<typeof inspectStoredAudioIntelligenceDurable>>;
+    }> = [];
+
+    if (tracks.length > 0) {
+      for (const track of tracks) {
+        const asset = track.assetId ? db.getInternalAssetById(track.assetId, workspaceId) : undefined;
+        const report = await inspectStoredAudioIntelligenceDurable({
+          storageKey: asset?.storageKey,
+          expectedSha256: track.sha256 || asset?.sha256,
+          fileName: track.fileName || track.title,
+        });
+        results.push({
+          trackId: track.id,
+          trackNumber: track.trackNumber,
+          title: track.title,
+          fileName: track.fileName || asset?.name || `${track.title}.wav`,
+          report,
+        });
+      }
+    } else {
+      const legacyAssetId = release.masterAudioAssetId || release.audioAssetId;
+      const legacyAsset = legacyAssetId ? db.getInternalAssetById(legacyAssetId, workspaceId) : undefined;
+      if (legacyAsset?.storageKey) {
+        const report = await inspectStoredAudioIntelligenceDurable({
+          storageKey: legacyAsset.storageKey,
+          expectedSha256: release.masterAudioSha256 || legacyAsset.sha256,
+          fileName: release.masterAudioName || release.title,
+        });
+        results.push({
+          trackId: release.id,
+          trackNumber: 1,
+          title: release.title,
+          fileName: release.masterAudioName || legacyAsset.name || `${release.title}.wav`,
+          report,
+        });
+      }
+    }
+
+    return res.json({
+      success: true,
+      releaseId: release.id,
+      releaseTitle: release.title,
+      trackCount: results.length,
+      tracks: results,
+      distinctionNotice:
+        "Audio Intelligence reports objective signal measurements (format, peak, clipping, loudness, silence) separately from subjective artistic evaluation.",
+    });
+  }
+);
+
+apiRouter.post(
+  "/workspaces/:workspaceId/releases/:releaseId/audio-intelligence",
+  requireAuth,
+  requireWorkspaceAccess,
+  requireWorkspaceIdentity("artist"),
+  async (req: AuthenticatedRequest, res: Response) => {
+    const { workspaceId, releaseId } = req.params;
+    const release = db.getReleases(workspaceId).find((r) => r.id === releaseId);
+    if (!release) {
+      return res.status(404).json({ error: "Release not found in this workspace" });
+    }
+    const { audioBase64, fileName, trackId } = req.body || {};
+    if (typeof audioBase64 === "string" && audioBase64.trim().length > 0) {
+      const clean = audioBase64.replace(/^data:[^;]+;base64,/, "").replace(/\s+/g, "");
+      if (clean.length > 16 * 1024 * 1024) {
+        return res.status(400).json({ error: "Direct audio payload exceeds 12 MB inspection cap; upload master file directly to release tracks." });
+      }
+      const buf = Buffer.from(clean, "base64");
+      const report = inspectAudioIntelligenceBuffer(buf, {
+        fileName: fileName ? String(fileName).slice(0, 120) : `${release.title}.wav`,
+      });
+      return res.json({ success: true, releaseId: release.id, mode: "buffer_preview", report });
+    }
+
+    const tracks = Array.isArray(release.tracks) ? release.tracks : [];
+    const targetTrack = trackId ? tracks.find((t) => t.id === trackId) : tracks[0];
+    const assetId = targetTrack?.assetId || release.masterAudioAssetId || release.audioAssetId;
+    const asset = assetId ? db.getInternalAssetById(assetId, workspaceId) : undefined;
+    const report = await inspectStoredAudioIntelligenceDurable({
+      storageKey: asset?.storageKey,
+      expectedSha256: targetTrack?.sha256 || asset?.sha256 || release.masterAudioSha256,
+      fileName: targetTrack?.fileName || release.masterAudioName || release.title,
+    });
+    return res.json({
+      success: true,
+      releaseId: release.id,
+      trackId: targetTrack?.id || null,
+      mode: "stored_master",
+      report,
+    });
+  }
+);
+
 // --- Phase 26.1 Multi-Track Release Audio & Uploaded Cover Artwork ---
 apiRouter.post(
   "/workspaces/:workspaceId/releases/:releaseId/tracks",
@@ -4992,7 +5115,10 @@ apiRouter.post(
 
     const cleanup = await db.flushStorageDeletions();
     res.status(201).json({
-      release: result.release,
+      release: {
+        ...result.release,
+        coverUrl: signReleaseCoverUrlForViewer(result.release, req.user?.id),
+      },
       asset: result.asset,
       inspection: {
         format: inspected.format,
@@ -5097,7 +5223,10 @@ apiRouter.post(
       );
 
       return res.status(200).json({
-        release: result.release,
+        release: {
+          ...result.release,
+          coverUrl: signReleaseCoverUrlForViewer(result.release, req.user?.id),
+        },
         asset: result.asset,
       });
     } catch (err: any) {
@@ -5562,6 +5691,34 @@ function signCampaignMediaUrl(
   } catch {
     return basePath;
   }
+}
+
+function signReleaseCoverUrlForViewer(
+  release: {
+    id: string;
+    workspaceId: string;
+    coverUrl?: string;
+    status?: string;
+    publicEnabled?: boolean;
+    archived?: boolean;
+    coverStatus?: string;
+  },
+  userId?: string,
+  options?: { adminView?: boolean; restrictNonAdmin?: boolean }
+): string | undefined {
+  const raw = typeof release.coverUrl === "string" ? release.coverUrl.trim() : "";
+  if (!raw) return undefined;
+  if (!raw.startsWith("/uploads/covers/")) return raw;
+  const ws = db.getWorkspaceById(release.workspaceId);
+  if (isReleaseCoverPubliclyEligible(release, ws)) {
+    return raw.split("?")[0];
+  }
+  if (options?.restrictNonAdmin && !options?.adminView) {
+    return undefined;
+  }
+  return signCampaignMediaUrl(raw, release.workspaceId, release.id, userId, {
+    adminView: options?.adminView,
+  });
 }
 
 function signCampaignPackageMediaUrls(
@@ -11641,6 +11798,7 @@ apiRouter.get(
     const wsMap = new Map(allWorkspaces.map((w) => [w.id, w]));
     const allReleases = db.getAllReleases().filter((r: any) => !r.archived && r.status !== "archived");
 
+    const isFullAdmin = isFullSystemAdmin(_req.user?.systemRole);
     const campaigns = allReleases
       .map((r: any) => {
         const ws = wsMap.get(r.workspaceId);
@@ -11661,10 +11819,20 @@ apiRouter.get(
           smartLinkUrl: r.smartLinkUrl || r.streamingLink || r.smartLinks?.custom,
           dspLinks: r.dspLinks || {},
           hasCover: Boolean(r.coverUrl),
-          coverUrl: r.coverUrl,
+          coverUrl: signReleaseCoverUrlForViewer(r, adminUserId, {
+            adminView: isFullAdmin,
+            restrictNonAdmin: true,
+          }),
           hasPackage: Boolean(r.campaignPackage),
           campaignPackage: r.campaignPackage
-            ? signCampaignPackageMediaUrls(r.campaignPackage, r.workspaceId, r.id, adminUserId, { adminView: true })
+            ? isFullAdmin
+              ? signCampaignPackageMediaUrls(r.campaignPackage, r.workspaceId, r.id, adminUserId, { adminView: true })
+              : projectCampaignPackageForAccess(r.campaignPackage, {
+                  unlocked: false,
+                  workspaceId: r.workspaceId,
+                  releaseId: r.id,
+                  userId: adminUserId,
+                })
             : null,
           updatedAt: r.campaignPackage?.updatedAt || r.updatedAt || r.createdAt,
         };
@@ -16703,6 +16871,7 @@ apiRouter.get(
         });
       }
       const artistDNA = db.getArtistDNA(ws.id);
+      const isFullAdmin = isFullSystemAdmin(req.user?.systemRole);
       const releases = db
         .getReleases(ws.id)
         .filter((r) => !r.archived && r.status !== "cancelled")
@@ -16713,13 +16882,26 @@ apiRouter.get(
           releaseType: r.releaseType || "Single",
           releaseDate: r.releaseDate || "",
           status: r.status || "planning",
-          coverUrl: r.coverUrl || undefined,
+          coverUrl: signReleaseCoverUrlForViewer(r, req.user?.id, {
+            adminView: isFullAdmin,
+            restrictNonAdmin: true,
+          }),
         }));
       const approvedPhotos = db
         .getAssets(ws.id)
         .filter((a) => String(a.mimeType || "").startsWith("image/") && (a.category === "image" || a.category === "cover" || a.assetKind === "cover"))
         .slice(0, 10)
-        .map((a) => ({ id: a.id, name: a.name, url: a.url, category: a.category }));
+        .map((a) => ({
+          id: a.id,
+          name: a.name,
+          url:
+            typeof a.url === "string" && a.url.startsWith("/uploads/covers/")
+              ? isFullAdmin
+                ? signCampaignMediaUrl(a.url, ws.id, a.releaseId || a.id, req.user?.id, { adminView: true })
+                : undefined
+              : a.url,
+          category: a.category,
+        }));
       res.json({
         success: true,
         artistDNA,
@@ -21458,6 +21640,38 @@ apiRouter.get(
   }
 );
 
+// Phase 3: AI-Assisted EPK Builder grounded strictly in Artist DNA, releases, and approved assets
+apiRouter.post(
+  "/workspaces/:workspaceId/documents/epk-assist",
+  requireAuth,
+  requireWorkspaceAccess,
+  requireWorkspaceIdentity("artist"),
+  aiRateLimit,
+  async (req: AuthenticatedRequest, res: Response) => {
+    const wsId = req.params.workspaceId;
+    if (!canEditWorkspaceContent(req.user!, wsId)) {
+      return res.status(403).json({ error: "Forbidden: Editor permissions required to generate EPK drafts." });
+    }
+    try {
+      const result = await buildAiAssistedEpkDraft({
+        workspaceId: wsId,
+        targetReleaseId: req.body?.releaseId ? String(req.body.releaseId) : undefined,
+        focusTone:
+          req.body?.focusTone === "concise_press" || req.body?.focusTone === "booking_pitch"
+            ? req.body.focusTone
+            : "editorial",
+        saveAsDocumentDraft: Boolean(req.body?.saveAsDocumentDraft),
+        actorName: req.user?.fullName || req.user?.email || "Artist",
+        useAi: Boolean(req.body?.useAi),
+      });
+      await db.flushPersistence();
+      return res.json({ success: true, ...result });
+    } catch (err: any) {
+      return res.status(err?.statusCode || 400).json({ error: err?.message || "EPK assist generation failed." });
+    }
+  }
+);
+
 apiRouter.post(
   "/workspaces/:workspaceId/generated-documents/generate",
   requireAuth,
@@ -23115,7 +23329,11 @@ registerCreativeIntelligenceRoutes(apiRouter, {
 
 registerCreativeProductionRoutes(apiRouter, {
   requireAuth,
-  requireSystemAdmin: requireAdmin,
+  requireSystemAdmin: requireAdmin(["super_admin", "admin"]),
+  requireWorkspaceAccess,
+  requireWorkspaceIdentity,
+  aiRateLimit,
+  canEditWorkspaceContent,
 });
 
 

@@ -96,6 +96,8 @@ export function ArtistHome({
   const [catalogProducts, setCatalogProducts] = useState<CatalogProductItem[]>([]);
   const [opportunities, setOpportunities] = useState<ArtistOpportunityItem[]>([]);
   const [onboardingIncomplete, setOnboardingIncomplete] = useState(false);
+  const [careerIntel, setCareerIntel] = useState<any>(null);
+  const [careerIntelBusy, setCareerIntelBusy] = useState(false);
 
   const [initialLoading, setInitialLoading] = useState(true);
   const [featuredCoverError, setFeaturedCoverError] = useState(false);
@@ -147,7 +149,7 @@ export function ArtistHome({
     if (!activeWorkspace?.id) return;
     setInitialLoading(true);
     try {
-      const [dna, catRes, oppRes, lifecycleRes, planRes] = await Promise.all([
+      const [dna, catRes, oppRes, lifecycleRes, planRes, careerRes] = await Promise.all([
         loadArtistDNA().catch(() => null),
         api.creativeCatalog.get(activeWorkspace.id).catch(() => null),
         api.opportunities.list(activeWorkspace.id, { type: "all" }).catch(() => null),
@@ -155,6 +157,7 @@ export function ArtistHome({
         currentRelease?.id
           ? api.releases.getPlan(activeWorkspace.id, currentRelease.id).catch(() => null)
           : Promise.resolve(null),
+        api.phase3Intelligence.getCareerIntelligence(activeWorkspace.id).catch(() => null),
       ]);
 
       if (dna) setLoadedArtistDNA(dna);
@@ -170,6 +173,7 @@ export function ArtistHome({
         !isDemo && Boolean(lifecycleRes?.summary) && !lifecycleRes!.summary.onboarding.completed
       );
       setActivePlan(planRes?.plan || null);
+      if (careerRes?.report) setCareerIntel(careerRes.report);
       api.experience.evaluateReturnNudges(activeWorkspace.id).catch(() => null);
     } finally {
       setInitialLoading(false);
@@ -834,6 +838,82 @@ export function ArtistHome({
           </button>
         </div>
       </section>
+
+      {/* 4. CAREER INTELLIGENCE BRIEF (Provenanced Diagnostics & Inactive Area Guidance) */}
+      {careerIntel && (
+        <section aria-label="Career Intelligence" className="bento-card p-4 sm:p-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-[var(--accent-pill-text)]">
+                Career Intelligence Brief · Zero Invented Metrics
+              </p>
+              <p className="text-xs sm:text-sm text-[var(--bento-text)] mt-0.5 leading-relaxed">
+                {careerIntel.executiveSummary?.text}
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={careerIntelBusy}
+              onClick={async () => {
+                if (!activeWorkspace?.id) return;
+                setCareerIntelBusy(true);
+                try {
+                  const res = await api.phase3Intelligence.refreshCareerIntelligence(activeWorkspace.id, { useAi: true });
+                  if (res?.report) setCareerIntel(res.report);
+                  onNotify("Career intelligence refreshed.", "success");
+                } catch (err: any) {
+                  onNotify(err?.message || "Could not refresh career intelligence.", "error");
+                } finally {
+                  setCareerIntelBusy(false);
+                }
+              }}
+              className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-3 py-1.5 text-[11px] font-semibold text-[var(--bento-text)] hover:border-[var(--accent-border)] cursor-pointer disabled:opacity-50 shrink-0"
+            >
+              {careerIntelBusy ? "Refreshing..." : "Refresh Brief"}
+            </button>
+          </div>
+
+          {Array.isArray(careerIntel.positionSnapshots) && careerIntel.positionSnapshots.length > 0 && (
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 text-xs">
+              {careerIntel.positionSnapshots.slice(0, 4).map((snap: any) => (
+                <div key={snap.id} className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)]/60 p-2.5">
+                  <div className="flex items-center justify-between gap-1 text-[9px] font-mono uppercase text-[var(--bento-subtle)]">
+                    <span className="truncate">{snap.label}</span>
+                    <span className="text-[var(--accent-pill-text)] shrink-0">{snap.provenance}</span>
+                  </div>
+                  <div className="mt-1 font-semibold text-[var(--bento-text)] truncate">{snap.value}</div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {Array.isArray(careerIntel.inactiveAreas) && careerIntel.inactiveAreas.length > 0 && (
+            <div className="flex flex-wrap gap-2 pt-1">
+              {careerIntel.inactiveAreas.slice(0, 3).map((area: any) => (
+                <button
+                  key={area.id}
+                  type="button"
+                  onClick={() =>
+                    handleNavigateTarget(
+                      area.recommendedDestination === "Creative Dept"
+                        ? "creative-department"
+                        : area.recommendedDestination === "Documents"
+                        ? "documents"
+                        : area.recommendedDestination === "My Work"
+                        ? "my-work"
+                        : "home"
+                    )
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/30 bg-amber-500/[0.07] px-2.5 py-1.5 text-[11px] font-medium text-amber-200 hover:bg-amber-500/15 cursor-pointer"
+                >
+                  <span>{area.title}</span>
+                  <ArrowRight className="w-3 h-3" />
+                </button>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
 
       {/* Fast Logo Preloader for Cold Hydrate */}
       {initialLoading && !currentRelease && catalogProducts.length === 0 && (

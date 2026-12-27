@@ -23,6 +23,7 @@ import {
 } from "../domain/designMasterRenderer.js";
 import {
   checkAndRecordProductionUsage,
+  getAdminProductionAiAnalyticsSummary,
   getProductionCostGovernance,
   recommendContentStudioMasters,
   selectCampaignDesignDirection,
@@ -30,6 +31,12 @@ import {
   type CampaignObjective,
 } from "../domain/templateSelectionIntelligence.js";
 import { validateAssetProductionQc } from "../domain/creativeQualityControl.js";
+import { CREATIVE_INTELLIGENCE_PRODUCTS } from "../ai/creativeIntelligenceRegistry.js";
+import { getGeminiProviderSummary } from "../ai/geminiClient.js";
+import {
+  analyzeCreativeIdentityIntelligence,
+  recommendAiCreativeDirection,
+} from "../domain/creativeIdentityIntelligence.js";
 
 type AuthedRequest = Request & {
   user?: {
@@ -43,17 +50,28 @@ type AuthedRequest = Request & {
 export interface CreativeProductionRouteDeps {
   requireAuth: any;
   requireSystemAdmin: any;
+  requireWorkspaceAccess?: any;
+  requireWorkspaceIdentity?: any;
+  aiRateLimit?: any;
+  canEditWorkspaceContent?: (user: any, workspaceId: string) => boolean;
 }
 
 /**
- * Admin-only Creative Production & Template Intelligence API routes.
- * Normal artist accounts are blocked by requireSystemAdmin; mutations require full system admin.
+ * Creative Production & Template Intelligence API routes.
+ * Admin endpoints require system admin; artist intelligence endpoints enforce tenant workspace access & strip internal metadata.
  */
 export function registerCreativeProductionRoutes(
   apiRouter: Router,
   deps: CreativeProductionRouteDeps
 ): void {
-  const { requireAuth, requireSystemAdmin } = deps;
+  const {
+    requireAuth,
+    requireSystemAdmin,
+    requireWorkspaceAccess,
+    requireWorkspaceIdentity,
+    aiRateLimit,
+    canEditWorkspaceContent,
+  } = deps;
 
   const ensureFullAdmin = (req: AuthedRequest, res: Response): boolean => {
     if (!isFullSystemAdmin(req.user?.systemRole)) {
@@ -66,7 +84,7 @@ export function registerCreativeProductionRoutes(
     return true;
   };
 
-  // Summary snapshot: counts by family/status, cache telemetry, cost governance
+  // Summary snapshot: counts by family/status, cache telemetry, cost governance, AI analytics
   apiRouter.get(
     "/admin/creative-production/summary",
     requireAuth,
@@ -75,14 +93,43 @@ export function registerCreativeProductionRoutes(
       const registry = getDesignMasterRegistrySummary();
       const cache = getDesignMasterRenderCacheStats();
       const costGovernance = getProductionCostGovernance();
+      const analytics = getAdminProductionAiAnalyticsSummary({
+        productsMeta: CREATIVE_INTELLIGENCE_PRODUCTS.map((p) => ({
+          id: p.id,
+          name: p.name,
+          status: p.status,
+          minimumTier: p.minimumTier,
+        })),
+        providerSummary: getGeminiProviderSummary(),
+      });
       res.json({
         success: true,
         foundationVersion: DESIGN_MASTER_FOUNDATION_VERSION,
         registry,
         cache,
         costGovernance,
+        analytics,
         supportedDimensions: STANDARD_DIMENSIONS,
       });
+    }
+  );
+
+  // Detailed AI & production analytics endpoint (Admin HQ only — never artist-facing)
+  apiRouter.get(
+    "/admin/creative-production/analytics",
+    requireAuth,
+    requireSystemAdmin,
+    (_req: Request, res: Response) => {
+      const analytics = getAdminProductionAiAnalyticsSummary({
+        productsMeta: CREATIVE_INTELLIGENCE_PRODUCTS.map((p) => ({
+          id: p.id,
+          name: p.name,
+          status: p.status,
+          minimumTier: p.minimumTier,
+        })),
+        providerSummary: getGeminiProviderSummary(),
+      });
+      res.json({ success: true, analytics });
     }
   );
 
@@ -419,4 +466,130 @@ export function registerCreativeProductionRoutes(
       res.json({ success: true, qc });
     }
   );
+
+  // Admin HQ — Creative Identity Intelligence analysis (includes internal AI telemetry)
+  apiRouter.post(
+    "/admin/creative-production/workspaces/:workspaceId/identity-analysis",
+    requireAuth,
+    requireSystemAdmin,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const report = await analyzeCreativeIdentityIntelligence({
+          workspaceId: String(req.params.workspaceId || ""),
+          useAi: Boolean(req.body?.useAi),
+          includeInternalMetrics: true,
+        });
+        res.json({ success: true, report });
+      } catch (err: any) {
+        res.status(err?.statusCode || 400).json({ error: err?.message || "Identity analysis failed." });
+      }
+    }
+  );
+
+  // Admin HQ — AI-assisted Creative Direction mapped to Phase 2 Design Masters & QC
+  apiRouter.post(
+    "/admin/creative-production/workspaces/:workspaceId/ai-direction-recommend",
+    requireAuth,
+    requireSystemAdmin,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const recommendation = await recommendAiCreativeDirection({
+          workspaceId: String(req.params.workspaceId || ""),
+          releaseId: req.body?.releaseId ? String(req.body.releaseId) : undefined,
+          productionType: req.body?.productionType as DesignMasterProductionType | undefined,
+          objective: req.body?.objective as CampaignObjective | undefined,
+          aspectRatio: req.body?.aspectRatio as DesignMasterAspectRatio | undefined,
+          overrideFamily: req.body?.overrideFamily as DesignMasterFamilyId | undefined,
+          overrideTemplateId: req.body?.overrideTemplateId ? String(req.body.overrideTemplateId) : undefined,
+          conceptNotes: req.body?.conceptNotes ? String(req.body.conceptNotes) : undefined,
+          useAi: Boolean(req.body?.useAi),
+        });
+        res.json({ success: true, recommendation });
+      } catch (err: any) {
+        res.status(err?.statusCode || 400).json({ error: err?.message || "Creative direction recommendation failed." });
+      }
+    }
+  );
+
+  if (requireWorkspaceAccess && requireWorkspaceIdentity) {
+    const artistIdentityMiddleware = requireWorkspaceIdentity("artist");
+    const rateLimiter = aiRateLimit || ((_r: Request, _s: Response, next: any) => next());
+
+    // Artist-safe Identity Intelligence summary (never leaks internal cost USD or provider models)
+    apiRouter.get(
+      "/workspaces/:workspaceId/intelligence/identity-analysis",
+      requireAuth,
+      requireWorkspaceAccess,
+      artistIdentityMiddleware,
+      async (req: Request, res: Response) => {
+        try {
+          const report = await analyzeCreativeIdentityIntelligence({
+            workspaceId: String(req.params.workspaceId || ""),
+            useAi: false,
+            includeInternalMetrics: false,
+          });
+          res.json({ success: true, report });
+        } catch (err: any) {
+          res.status(err?.statusCode || 400).json({ error: err?.message || "Identity analysis failed." });
+        }
+      }
+    );
+
+    apiRouter.post(
+      "/workspaces/:workspaceId/intelligence/identity-analysis",
+      requireAuth,
+      requireWorkspaceAccess,
+      artistIdentityMiddleware,
+      rateLimiter,
+      async (req: AuthedRequest, res: Response) => {
+        const wsId = String(req.params.workspaceId || "");
+        if (canEditWorkspaceContent && !canEditWorkspaceContent(req.user!, wsId)) {
+          res.status(403).json({ error: "Workspace editor access is required to run identity analysis." });
+          return;
+        }
+        try {
+          const report = await analyzeCreativeIdentityIntelligence({
+            workspaceId: String(req.params.workspaceId || ""),
+            useAi: Boolean(req.body?.useAi),
+            includeInternalMetrics: false,
+          });
+          await db.flushPersistence();
+          res.json({ success: true, report });
+        } catch (err: any) {
+          res.status(err?.statusCode || 400).json({ error: err?.message || "Identity analysis failed." });
+        }
+      }
+    );
+
+    // Artist-safe AI Creative Direction recommendation connected to Design Masters & approval workflow
+    apiRouter.post(
+      "/workspaces/:workspaceId/intelligence/creative-direction-recommend",
+      requireAuth,
+      requireWorkspaceAccess,
+      artistIdentityMiddleware,
+      rateLimiter,
+      async (req: AuthedRequest, res: Response) => {
+        const wsId = String(req.params.workspaceId || "");
+        if (canEditWorkspaceContent && !canEditWorkspaceContent(req.user!, wsId)) {
+          res.status(403).json({ error: "Workspace editor access is required to request creative direction." });
+          return;
+        }
+        try {
+          const recommendation = await recommendAiCreativeDirection({
+            workspaceId: String(req.params.workspaceId || ""),
+            releaseId: req.body?.releaseId ? String(req.body.releaseId) : undefined,
+            productionType: req.body?.productionType as DesignMasterProductionType | undefined,
+            objective: req.body?.objective as CampaignObjective | undefined,
+            aspectRatio: req.body?.aspectRatio as DesignMasterAspectRatio | undefined,
+            conceptNotes: req.body?.conceptNotes ? String(req.body.conceptNotes) : undefined,
+            useAi: Boolean(req.body?.useAi),
+          });
+          await db.flushPersistence();
+          res.json({ success: true, recommendation });
+        } catch (err: any) {
+          res.status(err?.statusCode || 400).json({ error: err?.message || "Creative direction recommendation failed." });
+        }
+      }
+    );
+  }
 }

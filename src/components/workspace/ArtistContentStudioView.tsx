@@ -131,6 +131,14 @@ export function ArtistContentStudioView({
   // Saved item deletion
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
+  // Phase 3 Content Intelligence & Evergreen Copy Adapter
+  const [contentIntel, setContentIntel] = useState<any>(null);
+  const [showCopyAdapter, setShowCopyAdapter] = useState(false);
+  const [adaptTopic, setAdaptTopic] = useState("");
+  const [adaptCaption, setAdaptCaption] = useState("");
+  const [adaptBusy, setAdaptBusy] = useState(false);
+  const [adaptedCopyList, setAdaptedCopyList] = useState<any[]>([]);
+
   // Clean up object URLs on unmount
   useEffect(() => {
     return () => {
@@ -149,7 +157,10 @@ export function ArtistContentStudioView({
       if (!silent) setLoading(true);
       else setRefreshing(true);
       try {
-        const studioRes = await api.contentStudio.getOverview(workspaceId);
+        const [studioRes, intelRes] = await Promise.all([
+          api.contentStudio.getOverview(workspaceId),
+          api.phase3Intelligence.getContentIntelligence(workspaceId).catch(() => null),
+        ]);
         const sortedCols = [...(studioRes.collections || [])].sort(
           (a, b) => (a.order || 99) - (b.order || 99)
         );
@@ -168,6 +179,7 @@ export function ArtistContentStudioView({
         setCollections(sortedCols);
         setTemplates(studioRes.templates || []);
         setSavedItems(studioRes.savedItems || []);
+        if (intelRes?.intelligence) setContentIntel(intelRes.intelligence);
         if (sortedCols.length > 0) {
           setCollectionFilter((prev) =>
             sortedCols.some((c) => c.id === prev) ? prev : sortedCols[0].id
@@ -682,6 +694,130 @@ export function ArtistContentStudioView({
           )}
         </div>
       </section>
+
+      {/* Phase 3 Content Intelligence & Evergreen Copy Adapter */}
+      {contentIntel && (
+        <section className="rounded-xl border border-white/[0.08] bg-[#0B0B0E] p-4 space-y-3 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="space-y-0.5">
+              <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-[#FF1E1E]">
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>Evergreen Content Intelligence</span>
+                <span className="text-zinc-500">·</span>
+                <span className="text-emerald-400">
+                  Variety Score {contentIntel.consistencyDiagnostics?.varietyScore ?? 0}/100
+                </span>
+              </div>
+              <p className="text-[11px] text-zinc-400">
+                {contentIntel.identityAlignment?.recommendedFamilyName
+                  ? `Identity-aligned direction: ${contentIntel.identityAlignment.recommendedFamilyName}`
+                  : "Tailored to your approved Artist DNA & identity"}{" "}
+                · {contentIntel.consistencyDiagnostics?.itemsLast30Days ?? 0} evergreen item(s) in last 30d
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowCopyAdapter((v) => !v)}
+              className="rounded-lg border border-white/15 bg-white/[0.05] px-3 py-1.5 text-[11px] font-bold text-white hover:bg-white/[0.1] cursor-pointer"
+            >
+              {showCopyAdapter ? "Hide Copy Adapter" : "Adapt Copy by Platform"}
+            </button>
+          </div>
+
+          {Array.isArray(contentIntel.consistencyDiagnostics?.overusedAlerts) &&
+            contentIntel.consistencyDiagnostics.overusedAlerts.length > 0 && (
+              <div className="flex flex-wrap gap-2">
+                {contentIntel.consistencyDiagnostics.overusedAlerts.slice(0, 2).map((al: any) => (
+                  <div
+                    key={al.id}
+                    className="rounded-lg border border-amber-500/30 bg-amber-500/[0.06] px-2.5 py-1.5 text-[11px] text-amber-200"
+                  >
+                    <strong>{al.title}:</strong> {al.suggestion}
+                  </div>
+                ))}
+              </div>
+            )}
+
+          {Array.isArray(contentIntel.calendarSuggestions) &&
+            contentIntel.calendarSuggestions.length > 0 && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+                {contentIntel.calendarSuggestions.slice(0, 4).map((slot: any) => (
+                  <div
+                    key={slot.slotId}
+                    className="rounded-lg border border-white/[0.08] bg-white/[0.03] p-2.5 space-y-1"
+                  >
+                    <div className="flex items-center justify-between text-[10px] font-mono uppercase text-zinc-400">
+                      <span>{slot.dayWindow}</span>
+                      <span className="text-[#FF1E1E]">{slot.platform.replace(/_/g, " ")}</span>
+                    </div>
+                    <div className="font-semibold text-white truncate">{slot.pillarLabel}</div>
+                    <p className="text-[11px] text-zinc-400 line-clamp-2">{slot.angle}</p>
+                  </div>
+                ))}
+              </div>
+            )}
+
+          {showCopyAdapter && workspaceId && (
+            <div className="pt-3 border-t border-white/[0.08] space-y-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <input
+                  type="text"
+                  value={adaptTopic}
+                  onChange={(e) => setAdaptTopic(e.target.value)}
+                  placeholder="Evergreen topic (e.g. Studio vocal warm-up ritual)"
+                  className="rounded-lg border border-white/15 bg-white/[0.04] px-3 py-2 text-xs text-white"
+                />
+                <input
+                  type="text"
+                  value={adaptCaption}
+                  onChange={(e) => setAdaptCaption(e.target.value)}
+                  placeholder="Base story or draft note (no release links)"
+                  className="rounded-lg border border-white/15 bg-white/[0.04] px-3 py-2 text-xs text-white"
+                />
+              </div>
+              <button
+                type="button"
+                disabled={adaptBusy}
+                onClick={async () => {
+                  setAdaptBusy(true);
+                  try {
+                    const res = await api.phase3Intelligence.adaptContentCopy(workspaceId, {
+                      topic: adaptTopic.trim() || undefined,
+                      baseCaption: adaptCaption.trim() || undefined,
+                      useAi: true,
+                    });
+                    setAdaptedCopyList(res.adaptations || []);
+                  } catch (err: any) {
+                    onNotify(err?.message || "Could not adapt platform copy.", "error");
+                  } finally {
+                    setAdaptBusy(false);
+                  }
+                }}
+                className="rounded-lg bg-[#FF1E1E] px-3.5 py-1.5 text-[11px] font-bold text-white cursor-pointer disabled:opacity-50"
+              >
+                {adaptBusy ? "Adapting..." : "Generate IG / TikTok / X Drafts"}
+              </button>
+
+              {adaptedCopyList.length > 0 && (
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+                  {adaptedCopyList.map((a: any) => (
+                    <div
+                      key={a.platform}
+                      className="rounded-lg border border-white/10 bg-white/[0.03] p-2.5 space-y-1"
+                    >
+                      <div className="font-mono text-[10px] uppercase font-bold text-emerald-400">
+                        {a.platformLabel}
+                      </div>
+                      <div className="font-semibold text-white">{a.hook}</div>
+                      <p className="text-[11px] text-zinc-300 leading-relaxed">{a.caption}</p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </section>
+      )}
 
       {/* Admin Approval Notice Banner when workspace isn't approved yet */}
       {studioMeta && !studioMeta.studioApproved && (

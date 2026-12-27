@@ -8,7 +8,9 @@ import { db } from "./db";
 import { getAudioStorageReadiness } from "./audio/audioStorage";
 import { resolveStoredCoverPath } from "./audio/imageInspector";
 import {
+  extractSafeFileName,
   hydrateCampaignMediaIfMissing,
+  isReleaseCoverPubliclyEligible,
   readCampaignMediaMetadataDurable,
   streamCampaignMediaFromStorage,
   verifyCampaignMediaToken,
@@ -286,59 +288,94 @@ export function createApiApp(options: CreateApiAppOptions = {}) {
   app.use("/api", apiRouter);
 
   // Serve stored release cover artwork & rendered MP4 clips safely (PNG/JPEG/WEBP/MP4, nosniff, Range streaming).
-  // Protected campaign kit deliverables and promo pack media require either a valid signed ?token=
-  // or an authorized admin / owning-workspace session with an unlocked release campaign.
+  // Fail-closed security boundary:
+  //   1. Only explicitly public, released, approved artist release covers are served unauthenticated.
+  //   2. Campaign kit deliverables, promo pack media, motion clips, draft/unreleased/private covers, and
+  //      workspace-owned internal assets require either a valid expiring signed ?token= or an authorized
+  //      owning-workspace session / full system admin (super_admin or admin — never support).
+  //   3. Orphaned, unmatched, missing-ownership, or stale-metadata files always default to 403 deny.
   app.get("/uploads/covers/:fileName", async (req: Request, res: Response) => {
-    const fileName = String(req.params.fileName || "");
+    const rawOriginalPath = String(req.originalUrl || "").split("?")[0];
+    if (
+      rawOriginalPath.includes("..") ||
+      rawOriginalPath.includes("\\") ||
+      rawOriginalPath.includes("\0") ||
+      /%2e|%2f|%5c|%00/i.test(rawOriginalPath)
+    ) {
+      return res.status(400).json({ error: "Invalid media path.", code: "INVALID_MEDIA_PATH" });
+    }
+
+    const rawFileName = String(req.params.fileName || "");
+    const safeFileName = extractSafeFileName(rawFileName);
+    if (!safeFileName) {
+      return res.status(400).json({ error: "Invalid media path.", code: "INVALID_MEDIA_PATH" });
+    }
+
+    const stripQuery = (u: unknown): string =>
+      typeof u === "string" ? u.trim().split("?")[0].split("#")[0] : "";
+
+    const fileName = safeFileName;
     const targetUrl = `/uploads/covers/${fileName}`;
 
-    // Identify whether this file belongs to a release's protected campaign kit / promo pack
-    let protectedOwner: { workspaceId: string; release: any } | null = null;
-    const meta = await readCampaignMediaMetadataDurable(fileName);
-    const metaCategory = String(meta?.category || "").toLowerCase();
-    const isMetaCampaignMedia =
-      metaCategory.includes("campaign") ||
-      metaCategory.includes("promo") ||
-      metaCategory.includes("motion") ||
-      metaCategory.includes("canvas") ||
-      metaCategory.includes("reel");
+    const isAuthorizedFullAdminToken = (verified: { ok: boolean; payload?: { a?: 1; u?: string } }): boolean => {
+      if (!verified.ok || verified.payload?.a !== 1 || !verified.payload?.u) return false;
+      const tokenUser = db.getUserById(verified.payload.u);
+      return Boolean(tokenUser && isFullSystemAdmin(tokenUser.systemRole));
+    };
 
-    if (meta?.workspaceId && meta?.releaseId && isMetaCampaignMedia) {
-      const rel = db.getReleaseByIdGlobal(meta.releaseId);
-      if (rel && rel.workspaceId === meta.workspaceId) {
-        protectedOwner = { workspaceId: meta.workspaceId, release: rel };
+    const isWorkspaceMemberOrOwner = (userId: string, workspaceId: string): boolean => {
+      const ws = db.getWorkspaceById(workspaceId);
+      if (!ws || ws.status === "suspended" || ws.status === "archived") return false;
+      return ws.ownerId === userId || Boolean(db.getWorkspaceMember(workspaceId, userId));
+    };
+
+    const meta = await readCampaignMediaMetadataDurable(fileName);
+    const metaRelease = meta?.releaseId ? db.getReleaseByIdGlobal(meta.releaseId) : undefined;
+    const isStaleMeta = Boolean(
+      meta?.releaseId &&
+        (!metaRelease || (meta.workspaceId && metaRelease.workspaceId !== meta.workspaceId))
+    );
+
+    const allReleases = db.getAllReleases();
+
+    // 1. Live lookup for protected campaign kit / promo pack / motion deliverable ownership
+    let protectedOwner: { workspaceId: string; release: any } | null = null;
+    for (const rel of allReleases) {
+      const pkg = rel.campaignPackage as any;
+      if (!pkg) continue;
+      const hitsDeliverable =
+        Array.isArray(pkg.deliverables) &&
+        pkg.deliverables.some(
+          (d: any) =>
+            stripQuery(d?.visualPreviewUrl) === targetUrl ||
+            stripQuery(d?.videoPreviewUrl) === targetUrl ||
+            (Array.isArray(d?.variants) &&
+              d.variants.some(
+                (v: any) => stripQuery(v?.previewUrl) === targetUrl || stripQuery(v?.url) === targetUrl
+              ))
+        );
+      const hitsPromo =
+        stripQuery(pkg.promoPack?.contactSheetUrl) === targetUrl ||
+        (Array.isArray(pkg.promoPack?.posts) &&
+          pkg.promoPack.posts.some(
+            (p: any) =>
+              stripQuery(p?.visualPreviewUrl) === targetUrl || stripQuery(p?.videoPreviewUrl) === targetUrl
+          ));
+      if (hitsDeliverable || hitsPromo) {
+        protectedOwner = { workspaceId: rel.workspaceId, release: rel };
+        break;
       }
     }
 
-    if (!protectedOwner) {
-      const allReleases = db.getAllReleases();
-      for (const rel of allReleases) {
-        if (rel.coverUrl === targetUrl) continue; // Plain public release cover art
-        const pkg = rel.campaignPackage as any;
-        if (!pkg) continue;
-        const hitsDeliverable =
-          Array.isArray(pkg.deliverables) &&
-          pkg.deliverables.some(
-            (d: any) =>
-              d?.visualPreviewUrl === targetUrl ||
-              d?.videoPreviewUrl === targetUrl ||
-              (Array.isArray(d?.variants) &&
-                d.variants.some((v: any) => v?.previewUrl === targetUrl || v?.url === targetUrl))
-          );
-        const hitsPromo =
-          pkg.promoPack?.contactSheetUrl === targetUrl ||
-          (Array.isArray(pkg.promoPack?.posts) &&
-            pkg.promoPack.posts.some(
-              (p: any) => p?.visualPreviewUrl === targetUrl || p?.videoPreviewUrl === targetUrl
-            ));
-        if (hitsDeliverable || hitsPromo) {
-          protectedOwner = { workspaceId: rel.workspaceId, release: rel };
-          break;
-        }
+    // Fallback to non-stale release metadata for any non-cover file (covers deliverable/campaign/promo/motion/unknown/missing categories)
+    if (!protectedOwner && !isStaleMeta && meta?.workspaceId && metaRelease && metaRelease.workspaceId === meta.workspaceId) {
+      if (stripQuery(metaRelease.coverUrl) !== targetUrl) {
+        protectedOwner = { workspaceId: meta.workspaceId, release: metaRelease };
       }
     }
 
     let isAdminRequest = false;
+    let isPublicCover = false;
     let tokenWantsWatermark = false;
 
     if (protectedOwner) {
@@ -349,19 +386,8 @@ export function createApiApp(options: CreateApiAppOptions = {}) {
 
       if (rawToken) {
         const verified = verifyCampaignMediaToken(rawToken, fileName, workspaceId, release.id);
-        const isValidAdminToken = Boolean(
-          verified.ok &&
-            verified.payload?.a === 1 &&
-            verified.payload?.u &&
-            (() => {
-              const tokenUser = db.getUserById(verified.payload.u);
-              return Boolean(
-                tokenUser &&
-                  ["super_admin", "admin", "support"].includes(String(tokenUser.systemRole || ""))
-              );
-            })()
-        );
-        if (verified.ok && (access.unlocked || isValidAdminToken)) {
+        const isValidAdminToken = isAuthorizedFullAdminToken(verified);
+        if (verified.ok && (access.unlocked || isValidAdminToken) && (verified.payload?.a !== 1 || isValidAdminToken)) {
           authorized = true;
           if (isValidAdminToken) {
             isAdminRequest = true;
@@ -374,20 +400,11 @@ export function createApiApp(options: CreateApiAppOptions = {}) {
       if (!authorized) {
         const optUser = resolveOptionalUser(req);
         if (optUser) {
-          if (
-            isFullSystemAdmin(optUser.systemRole) ||
-            ["super_admin", "admin", "support"].includes(String(optUser.systemRole || ""))
-          ) {
+          if (isFullSystemAdmin(optUser.systemRole)) {
             authorized = true;
             isAdminRequest = true;
-          } else {
-            const ws = db.getWorkspaceById(workspaceId);
-            const isMember =
-              Boolean(ws && ws.ownerId === optUser.id) ||
-              Boolean(db.getWorkspaceMember(workspaceId, optUser.id));
-            if (isMember && access.unlocked) {
-              authorized = true;
-            }
+          } else if (isWorkspaceMemberOrOwner(optUser.id, workspaceId) && access.unlocked) {
+            authorized = true;
           }
         }
       }
@@ -399,6 +416,128 @@ export function createApiApp(options: CreateApiAppOptions = {}) {
             : "This campaign asset is locked until the release campaign is activated.",
           code: access.unlocked ? "CAMPAIGN_MEDIA_UNAUTHORIZED" : "RELEASE_ACTIVATION_REQUIRED",
         });
+      }
+    } else {
+      // Stale or inconsistent metadata never grants public or fallback access
+      if (isStaleMeta) {
+        return res.status(403).json({
+          error: "Access denied for stale or inconsistent media metadata.",
+          code: "STALE_MEDIA_METADATA",
+        });
+      }
+
+      // 2. Check live release cover ownership (never assume matching coverUrl alone means public!)
+      const matchingCoverReleases = allReleases.filter((rel) => {
+        if (stripQuery(rel.coverUrl) !== targetUrl) return false;
+        if (meta?.workspaceId && meta.workspaceId !== rel.workspaceId) return false;
+        if (meta?.releaseId && meta.releaseId !== rel.id) return false;
+        return true;
+      });
+
+      if (matchingCoverReleases.length > 0) {
+        const publicMatch = matchingCoverReleases.find((rel) =>
+          isReleaseCoverPubliclyEligible(rel, db.getWorkspaceById(rel.workspaceId))
+        );
+        if (publicMatch) {
+          isPublicCover = true;
+        } else {
+          // Draft, unreleased, scheduled, cancelled, archived, private, unapproved, or suspended-workspace cover
+          const rawToken = typeof req.query.token === "string" ? req.query.token.trim() : "";
+          let authorized = false;
+
+          if (rawToken) {
+            for (const rel of matchingCoverReleases) {
+              const verified = verifyCampaignMediaToken(rawToken, fileName, rel.workspaceId, rel.id);
+              if (!verified.ok) continue;
+              if (verified.payload?.a === 1) {
+                if (isAuthorizedFullAdminToken(verified)) {
+                  authorized = true;
+                  isAdminRequest = true;
+                  break;
+                }
+              } else {
+                authorized = true;
+                break;
+              }
+            }
+          }
+
+          if (!authorized) {
+            const optUser = resolveOptionalUser(req);
+            if (optUser) {
+              if (isFullSystemAdmin(optUser.systemRole)) {
+                authorized = true;
+                isAdminRequest = true;
+              } else if (matchingCoverReleases.some((rel) => isWorkspaceMemberOrOwner(optUser.id, rel.workspaceId))) {
+                authorized = true;
+              }
+            }
+          }
+
+          if (!authorized) {
+            return res.status(403).json({
+              error: "This release artwork is private and requires authorization.",
+              code: "PRIVATE_COVER_UNAUTHORIZED",
+            });
+          }
+        }
+      } else {
+        // 3. Check live workspace-owned asset record (e.g., replaced cover / library visual)
+        const matchingAssets = db
+          .getAllAssetsAdmin()
+          .filter(
+            (a) =>
+              (stripQuery(a.url) === targetUrl || a.storageKey === fileName) &&
+              (!meta?.workspaceId || a.workspaceId === meta.workspaceId)
+          );
+
+        if (matchingAssets.length > 0) {
+          const rawToken = typeof req.query.token === "string" ? req.query.token.trim() : "";
+          let authorized = false;
+
+          if (rawToken) {
+            for (const asset of matchingAssets) {
+              const scopeReleaseId = asset.releaseId || meta?.releaseId || asset.id;
+              const verified = verifyCampaignMediaToken(rawToken, fileName, asset.workspaceId, scopeReleaseId);
+              if (!verified.ok) continue;
+              if (verified.payload?.a === 1) {
+                if (isAuthorizedFullAdminToken(verified)) {
+                  authorized = true;
+                  isAdminRequest = true;
+                  break;
+                }
+              } else {
+                authorized = true;
+                break;
+              }
+            }
+          }
+
+          if (!authorized) {
+            const optUser = resolveOptionalUser(req);
+            if (optUser) {
+              if (isFullSystemAdmin(optUser.systemRole)) {
+                authorized = true;
+                isAdminRequest = true;
+              } else if (matchingAssets.some((a) => isWorkspaceMemberOrOwner(optUser.id, a.workspaceId))) {
+                authorized = true;
+              }
+            }
+          }
+
+          if (!authorized) {
+            return res.status(403).json({
+              error: "Unauthorized access to private artwork.",
+              code: "PRIVATE_ARTWORK_UNAUTHORIZED",
+            });
+          }
+        } else {
+          // 4. Default deny: orphaned, unmatched, or missing-ownership file
+          return res.status(403).json({
+            error: "Access denied for unmatched or orphaned media.",
+            code: "MEDIA_ACCESS_DENIED",
+          });
+        }
       }
     }
 
@@ -419,11 +558,13 @@ export function createApiApp(options: CreateApiAppOptions = {}) {
     if (protectedOwner) {
       const pkg = protectedOwner.release?.campaignPackage as any;
       const deliverables: any[] = Array.isArray(pkg?.deliverables) ? pkg.deliverables : [];
-      matchedDeliverable = deliverables.find((d) => d?.visualPreviewUrl === targetUrl);
+      matchedDeliverable = deliverables.find((d) => stripQuery(d?.visualPreviewUrl) === targetUrl);
       if (!matchedDeliverable) {
         for (const d of deliverables) {
           const v = Array.isArray(d?.variants)
-            ? d.variants.find((item: any) => item?.previewUrl === targetUrl || item?.url === targetUrl)
+            ? d.variants.find(
+                (item: any) => stripQuery(item?.previewUrl) === targetUrl || stripQuery(item?.url) === targetUrl
+              )
             : undefined;
           if (v) {
             matchedDeliverable = d;
@@ -448,9 +589,9 @@ export function createApiApp(options: CreateApiAppOptions = {}) {
 
     const cacheControl = shouldWatermark
       ? "private, no-store"
-      : protectedOwner
-      ? "private, max-age=300"
-      : "private, max-age=86400, immutable";
+      : isPublicCover
+      ? "public, max-age=300"
+      : "private, max-age=300";
 
     if (!shouldWatermark) {
       const streamed = await streamCampaignMediaFromStorage(req, res, fileName, {
@@ -565,6 +706,11 @@ export function createApiApp(options: CreateApiAppOptions = {}) {
     }
 
     return res.sendFile(resolved);
+  });
+
+  // Catch any malformed or multi-segment path under /uploads/covers so it never falls through to SPA HTML
+  app.use("/uploads/covers", (_req: Request, res: Response) => {
+    return res.status(400).json({ error: "Invalid media path.", code: "INVALID_MEDIA_PATH" });
   });
 
   // SEO & Discoverability dynamic endpoints

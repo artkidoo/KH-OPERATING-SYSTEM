@@ -51,7 +51,7 @@ import {
   toPrivateAudioObjectKey,
 } from "./audio/audioStorage";
 import { deleteStoredCoverFile, setCoverDeleteQueueHook } from "./audio/imageInspector";
-import { setCampaignMediaDeleteQueueHook } from "./audio/campaignObjectStorage";
+import { isReleaseCoverPubliclyEligible, setCampaignMediaDeleteQueueHook } from "./audio/campaignObjectStorage";
 import { deleteObject, isObjectStorageConfigured } from "./audio/objectStorageClient";
 import { getGeminiTextModel } from "./ai/geminiClient";
 import {
@@ -347,6 +347,7 @@ export interface PlatformSettingsRecord {
   // ---- Phase 3 — admin-configurable production + plans (persisted) ----
   planConfigs?: ProductionPlanConfigRecord[];
   releaseActivationPricing?: Record<string, { priceUSD?: number; priceNGN?: number }>;
+  paystackPlanCodes?: Record<string, string>;
   productionConfig?: ProductionConfigRecord;
   cmsBlogInitialized?: boolean;
   brandRoomKit?: BrandRoomBrandKit;
@@ -6461,7 +6462,11 @@ export class Database {
         primaryGenre,
         secondaryGenres,
         releaseDate: rel.releaseDate,
-        coverUrl: rel.coverUrl || undefined,
+        coverUrl:
+          rel.coverUrl &&
+          (!rel.coverUrl.startsWith("/uploads/covers/") || isReleaseCoverPubliclyEligible(rel, ws))
+            ? rel.coverUrl
+            : undefined,
         songStory: rel.songStory || undefined,
         tracks,
         streamingLink: resolveCanonicalReleaseLinks({ ...rel, dspLinks: mergedDspLinks, smartLinks: mergedSmartLinks }).mainReleaseLink || rel.smartLinkUrl || rel.streamingLink || mergedDspLinks.spotify || undefined,
@@ -6587,7 +6592,11 @@ export class Database {
             genre: r.primaryGenre || r.genre,
             primaryGenre: r.primaryGenre || r.genre,
             secondaryGenres: r.secondaryGenres || r.subgenres || [],
-            coverUrl: r.coverUrl || undefined,
+            coverUrl:
+              r.coverUrl &&
+              (!r.coverUrl.startsWith("/uploads/covers/") || isReleaseCoverPubliclyEligible(r, ws))
+                ? r.coverUrl
+                : undefined,
             streamingLink: resolveCanonicalReleaseLinks(r).mainReleaseLink || r.smartLinkUrl || r.streamingLink || r.dspLinks?.spotify || undefined,
             preSaveLink: resolveCanonicalReleaseLinks(r).preSaveLink || r.preSaveUrl || r.preSaveLink || r.smartLinks?.presave || undefined,
             distributionStatus: r.distributionStatus || "not_submitted",
@@ -15124,6 +15133,17 @@ export class Database {
     this.data.platform_settings.updatedAt = new Date().toISOString();
     this.persist();
     return this.data.platform_settings;
+  }
+
+  public updatePlatformSettingsKey<T = any>(
+    key: string,
+    mutator: (current: T | undefined) => T
+  ): T {
+    const ps = this.getPlatformSettings() as Record<string, any>;
+    const current = ps[key] as T | undefined;
+    const nextVal = mutator(current);
+    this.updatePlatformSettings({ [key]: nextVal } as Partial<PlatformSettingsRecord>);
+    return nextVal;
   }
 
   public getContentStudioAiConfig(): ContentStudioAiGovernanceConfig {

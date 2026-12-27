@@ -1,5 +1,6 @@
 import type { Router, Request, Response, NextFunction } from "express";
 import { db } from "../db";
+import { isReleaseCoverPubliclyEligible } from "../audio/campaignObjectStorage";
 import type { UserRecord } from "../db";
 import {
   CULTURE_CONTENT_TYPES,
@@ -232,7 +233,12 @@ export function registerCultureRoutes(apiRouter: Router, deps: CultureRouteDeps)
           slug: rel.publicSlug,
           releaseType: rel.releaseType,
           releaseDate: rel.releaseDate,
-          coverUrl: rel.coverStatus === "approved" ? rel.coverUrl : undefined,
+          coverUrl:
+            rel.coverStatus === "approved" &&
+            rel.coverUrl &&
+            (!rel.coverUrl.startsWith("/uploads/covers/") || isReleaseCoverPubliclyEligible(rel, db.getWorkspaceById(rel.workspaceId)))
+              ? rel.coverUrl
+              : undefined,
         };
       }
     }
@@ -897,15 +903,24 @@ export function registerCultureRoutes(apiRouter: Router, deps: CultureRouteDeps)
     async (req: any, res: Response) => {
       try {
         const body = req.body || {};
-        const mode = ["brief", "headline_options", "draft_outline", "seo_summary", "qc_check"].includes(body.mode)
-          ? body.mode
-          : "brief";
+        const validModes = [
+          "brief",
+          "headline_options",
+          "draft_outline",
+          "seo_summary",
+          "qc_check",
+          "industry_ideas",
+          "milestone_spotlight",
+          "fact_check",
+        ];
+        const mode = validModes.includes(body.mode) ? body.mode : "brief";
         const assist = await runEditorialAiAssist({
           mode,
           topic: sanitizePlainText(body.topic || "Independent Creative Operations", 200),
           franchise: VALID_FRANCHISE_IDS.has(body.franchise) ? body.franchise : undefined,
           track: ["artist", "brand", "creative_intelligence"].includes(body.track) ? body.track : "artist",
           existingBody: typeof body.existingBody === "string" ? body.existingBody : undefined,
+          verifiedContextNotes: Array.isArray(body.verifiedContextNotes) ? body.verifiedContextNotes : undefined,
         });
         res.json({ success: true, assist });
       } catch (err: any) {

@@ -428,6 +428,21 @@ describe("KEEDOHUB PHASE 28 — ILLUSTRATED ARTWORK ENGINE & STUDIO", () => {
     assert.equal(createRes.status, 201);
     const projectId = createRes.json.project.id as string;
 
+    const freeBlocked = await apiFetch(
+      `/api/admin/artwork-studio/workspaces/${wsId}/projects/${projectId}/generate`,
+      { method: "POST", token: adminToken, body: {} }
+    );
+    assert.equal(freeBlocked.status, 403);
+    assert.equal(freeBlocked.json.code, "PRO_TIER_REQUIRED");
+
+    // Upgrade to Pro so the unconfigured-provider guard is exercised after entitlement checks
+    const upRes = await apiFetch(`/api/admin/workspaces/${wsId}/membership`, {
+      method: "POST",
+      token: adminToken,
+      body: { tier: "pro", reason: "Phase 28 unconfigured-provider verification" },
+    });
+    assert.equal(upRes.status, 200);
+
     const genRes = await apiFetch(
       `/api/admin/artwork-studio/workspaces/${wsId}/projects/${projectId}/generate`,
       {
@@ -570,6 +585,13 @@ describe("KEEDOHUB PHASE 28 — ILLUSTRATED ARTWORK ENGINE & STUDIO", () => {
     assert.equal(projRes.status, 201);
     const projectId = projRes.json.project.id as string;
 
+    const upRes4 = await apiFetch(`/api/admin/workspaces/${wsId}/membership`, {
+      method: "POST",
+      token: adminToken,
+      body: { tier: "pro", reason: "Phase 28 revision workflow test" },
+    });
+    assert.equal(upRes4.status, 200);
+
     const g1 = await apiFetch(
       `/api/admin/artwork-studio/workspaces/${wsId}/projects/${projectId}/generate`,
       { method: "POST", token: adminToken, body: {} }
@@ -707,6 +729,13 @@ describe("KEEDOHUB PHASE 28 — ILLUSTRATED ARTWORK ENGINE & STUDIO", () => {
     assert.equal(projRes.status, 201);
     const projectId = projRes.json.project.id as string;
 
+    const upRes5 = await apiFetch(`/api/admin/workspaces/${wsId}/membership`, {
+      method: "POST",
+      token: adminToken,
+      body: { tier: "pro", reason: "Phase 28 mastering export test" },
+    });
+    assert.equal(upRes5.status, 200);
+
     const genRes = await apiFetch(
       `/api/admin/artwork-studio/workspaces/${wsId}/projects/${projectId}/generate`,
       { method: "POST", token: adminToken, body: {} }
@@ -824,8 +853,16 @@ describe("KEEDOHUB PHASE 28 — ILLUSTRATED ARTWORK ENGINE & STUDIO", () => {
       token: artist.token,
     });
     assert.equal(discRes.status, 200);
-    assert.ok(discRes.json.discovery.usageHeadroom.generationsPct > 0);
-    assert.ok(discRes.json.discovery.usageHeadroom.exportsPct > 0);
+    const expectedGenerationsPct = Math.min(
+      100,
+      Math.round((ovAfter.json.quota.generationsUsed / ovAfter.json.quota.generationsLimit) * 100)
+    );
+    const expectedExportsPct = Math.min(
+      100,
+      Math.round((ovAfter.json.quota.exportsUsed / ovAfter.json.quota.exportsLimit) * 100)
+    );
+    assert.equal(discRes.json.discovery.usageHeadroom.generationsPct, expectedGenerationsPct);
+    assert.equal(discRes.json.discovery.usageHeadroom.exportsPct, expectedExportsPct);
   });
 
   it("6. Enforces plan tier gating, daily throttles, blocked terms, admin controls, moderation & Art Console sync", async () => {
@@ -896,7 +933,7 @@ describe("KEEDOHUB PHASE 28 — ILLUSTRATED ARTWORK ENGINE & STUDIO", () => {
       { method: "POST", token: adminToken, body: {} }
     );
     assert.equal(freeProAttempt.status, 403);
-    assert.equal(freeProAttempt.json.code, "PRO_DIRECTION_REQUIRED");
+    assert.equal(freeProAttempt.json.code, "PRO_TIER_REQUIRED");
 
     // Admin updates blocked terms & creates custom direction
     const cfgRes = await apiFetch("/api/admin/artwork-studio/config", {

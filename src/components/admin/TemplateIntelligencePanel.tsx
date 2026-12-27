@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { SystemAdminRole } from "../../types";
 import { hasFullAdminAccess } from "../../utils/adminAccess";
+import { api } from "../../services/api";
 
 interface FamilyMeta {
   id: string;
@@ -151,6 +152,7 @@ export const TemplateIntelligencePanel: React.FC<TemplateIntelligencePanelProps>
 
   const [usageItems, setUsageItems] = useState<UsageEntry[]>([]);
   const [costSummary, setCostSummary] = useState<CostSummary | null>(null);
+  const [analytics, setAnalytics] = useState<any>(null);
 
   const [simWorkspaceId, setSimWorkspaceId] = useState(initialWorkspaceId || "");
   const [simObjective, setSimObjective] = useState("launch_single");
@@ -158,6 +160,9 @@ export const TemplateIntelligencePanel: React.FC<TemplateIntelligencePanelProps>
   const [simOverrideFamily, setSimOverrideFamily] = useState("");
   const [simDecision, setSimDecision] = useState<SelectionDecision | null>(null);
   const [simLoading, setSimLoading] = useState(false);
+  const [simIdentityReport, setSimIdentityReport] = useState<any>(null);
+  const [simDirectionRec, setSimDirectionRec] = useState<any>(null);
+  const [simAiLoading, setSimAiLoading] = useState(false);
 
   const [deprecateTarget, setDeprecateTarget] = useState("");
 
@@ -170,9 +175,10 @@ export const TemplateIntelligencePanel: React.FC<TemplateIntelligencePanelProps>
       if (aspectFilter) qs.set("aspectRatio", aspectFilter);
       if (search.trim()) qs.set("search", search.trim());
 
-      const [sumRes, listRes] = await Promise.all([
+      const [sumRes, listRes, analyticsRes] = await Promise.all([
         adminJson<any>("/api/admin/creative-production/summary"),
         adminJson<any>(`/api/admin/creative-production/masters?${qs.toString()}`),
+        api.phase3Intelligence.adminGetAnalytics().catch(() => null),
       ]);
       setFamilies(listRes.families || sumRes.registry?.families || []);
       setMasters(listRes.items || []);
@@ -184,6 +190,8 @@ export const TemplateIntelligencePanel: React.FC<TemplateIntelligencePanelProps>
         avgRenderMs: sumRes.cache?.avgRenderMs || 0,
       });
       if (sumRes.costGovernance) setCostSummary(sumRes.costGovernance);
+      if (analyticsRes?.analytics) setAnalytics(analyticsRes.analytics);
+      else if (sumRes.analytics) setAnalytics(sumRes.analytics);
       setSelectedMaster((prev) => {
         if (prev && (listRes.items || []).some((m: MasterItem) => m.id === prev.id)) return prev;
         return (listRes.items || [])[0] || null;
@@ -295,6 +303,31 @@ export const TemplateIntelligencePanel: React.FC<TemplateIntelligencePanelProps>
       onNotify?.(err?.message || "Failed to run selection intelligence", "error");
     } finally {
       setSimLoading(false);
+    }
+  };
+
+  const handleRunAdminAiDirection = async () => {
+    if (!simWorkspaceId.trim()) {
+      onNotify?.("Enter an artist workspace ID first.", "info");
+      return;
+    }
+    setSimAiLoading(true);
+    try {
+      const [idRes, dirRes] = await Promise.all([
+        api.phase3Intelligence.adminRunIdentityAnalysis(simWorkspaceId.trim(), { useAi: true }),
+        api.phase3Intelligence.adminRecommendDirection(simWorkspaceId.trim(), {
+          objective: simObjective,
+          overrideFamily: simOverrideFamily || undefined,
+          useAi: true,
+        }),
+      ]);
+      setSimIdentityReport(idRes.report);
+      setSimDirectionRec(dirRes.recommendation);
+      void loadSummaryAndMasters();
+    } catch (err: any) {
+      onNotify?.(err?.message || "Failed to evaluate AI creative direction", "error");
+    } finally {
+      setSimAiLoading(false);
     }
   };
 
@@ -608,14 +641,62 @@ export const TemplateIntelligencePanel: React.FC<TemplateIntelligencePanelProps>
               ))}
             </select>
           </div>
-          <button
-            type="button"
-            disabled={simLoading}
-            onClick={() => void handleRunSelectionPreview()}
-            className="inline-flex items-center gap-2 rounded-lg bg-white px-4 py-2 text-xs font-semibold text-black hover:bg-white/90 cursor-pointer disabled:opacity-60"
-          >
-            <Sparkles className="w-3.5 h-3.5" /> {simLoading ? "Evaluating..." : "Run Campaign Selection"}
-          </button>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              disabled={simLoading}
+              onClick={() => void handleRunSelectionPreview()}
+              className="inline-flex items-center gap-2 rounded-lg bg-white px-4 py-2 text-xs font-semibold text-black hover:bg-white/90 cursor-pointer disabled:opacity-60"
+            >
+              <Sparkles className="w-3.5 h-3.5" /> {simLoading ? "Evaluating..." : "Run Campaign Selection"}
+            </button>
+            <button
+              type="button"
+              disabled={simAiLoading}
+              onClick={() => void handleRunAdminAiDirection()}
+              className="inline-flex items-center gap-2 rounded-lg border border-white/15 bg-white/[0.04] px-4 py-2 text-xs font-semibold text-white hover:bg-white/[0.08] cursor-pointer disabled:opacity-60"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
+              {simAiLoading ? "Analyzing Identity & Direction..." : "Run AI Direction & Identity Audit"}
+            </button>
+          </div>
+
+          {(simIdentityReport || simDirectionRec) && (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 border-t border-white/10 pt-4 text-xs">
+              {simIdentityReport && (
+                <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3.5 space-y-1.5">
+                  <div className="text-[10px] font-mono uppercase text-emerald-400">
+                    Identity Intelligence · {simIdentityReport.approvalGate?.lifecycleLabel}
+                  </div>
+                  <div className="font-semibold text-white">
+                    DNA Completeness: {simIdentityReport.dnaCompleteness?.score ?? 0}% · Mood: {simIdentityReport.visualCharacteristics?.mood}
+                  </div>
+                  <div className="text-white/65">
+                    Themes: {(simIdentityReport.themes || []).join(", ") || "—"}
+                  </div>
+                  <div className="text-white/55">
+                    Drift checks: {(simIdentityReport.driftFindings || []).length} finding(s) · Auto-approved: No
+                  </div>
+                </div>
+              )}
+              {simDirectionRec && (
+                <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3.5 space-y-1.5">
+                  <div className="text-[10px] font-mono uppercase text-sky-400">
+                    AI Direction Brief · {simDirectionRec.source}
+                  </div>
+                  <div className="font-semibold text-white">
+                    {simDirectionRec.creativeDirection?.conceptTitle} — &ldquo;{simDirectionRec.creativeDirection?.headline}&rdquo;
+                  </div>
+                  <div className="text-white/65">
+                    {simDirectionRec.creativeDirection?.artDirectionBrief}
+                  </div>
+                  <div className="text-white/55">
+                    QC Preview: {simDirectionRec.qcPreview?.passed ? "Passed" : "Flagged"} ({simDirectionRec.qcPreview?.score ?? 0}/100)
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
 
           {simDecision && (
             <div className="space-y-3 border-t border-white/10 pt-4">
@@ -694,29 +775,62 @@ export const TemplateIntelligencePanel: React.FC<TemplateIntelligencePanelProps>
         </div>
       )}
 
-      {/* 4. AI & Render Cost Governance */}
+      {/* 4. AI & Render Cost Governance + Phase 3 Analytics */}
       {section === "governance" && costSummary && (
-        <div className="rounded-2xl border border-white/[0.08] bg-[#111115] p-5 grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
-          <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
-            <div className="text-[10px] uppercase text-white/45">AI Calls Today</div>
-            <div className="text-lg font-semibold text-white mt-1">
-              {costSummary.usage.aiCallsGlobal} / {costSummary.config.maxDailyAiCallsGlobal}
+        <div className="space-y-4">
+          <div className="rounded-2xl border border-white/[0.08] bg-[#111115] p-5 grid grid-cols-2 md:grid-cols-5 gap-3 text-xs">
+            <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
+              <div className="text-[10px] uppercase text-white/45">AI Calls Today</div>
+              <div className="text-lg font-semibold text-white mt-1 tabular-nums">
+                {costSummary.usage.aiCallsGlobal} / {costSummary.config.maxDailyAiCallsGlobal}
+              </div>
+            </div>
+            <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
+              <div className="text-[10px] uppercase text-white/45">Estimated AI Spend</div>
+              <div className="text-lg font-semibold text-white mt-1 tabular-nums">
+                ${costSummary.usage.estimatedCostUsdGlobal.toFixed(4)} / ${costSummary.config.maxDailyCostUsdGlobal.toFixed(2)}
+              </div>
+            </div>
+            <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
+              <div className="text-[10px] uppercase text-white/45">Failures / Retries</div>
+              <div className="text-lg font-semibold text-white mt-1 tabular-nums">
+                {analytics?.totals?.failuresToday ?? 0} / {analytics?.totals?.retriesToday ?? 0}
+              </div>
+            </div>
+            <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
+              <div className="text-[10px] uppercase text-white/45">Render Jobs Today</div>
+              <div className="text-lg font-semibold text-white mt-1 tabular-nums">{costSummary.usage.renderJobsGlobal}</div>
+            </div>
+            <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
+              <div className="text-[10px] uppercase text-white/45">Cache Performance</div>
+              <div className="text-lg font-semibold text-white mt-1 tabular-nums">{cacheStats.hitRatePct}% · {cacheStats.avgRenderMs}ms</div>
             </div>
           </div>
-          <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
-            <div className="text-[10px] uppercase text-white/45">Estimated AI Spend</div>
-            <div className="text-lg font-semibold text-white mt-1">
-              ${costSummary.usage.estimatedCostUsdGlobal.toFixed(4)} / ${costSummary.config.maxDailyCostUsdGlobal.toFixed(2)}
+
+          {analytics && (
+            <div className="rounded-2xl border border-white/[0.08] bg-[#111115] p-5 space-y-3 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="text-sm font-semibold text-white">AI Provider &amp; Product Usage Breakdown</div>
+                <div className="font-mono text-[11px] text-white/55">
+                  Provider: {analytics.providerSummary?.configured ? `Active (${analytics.providerSummary?.textModel})` : "Deterministic Fallback"} · Remaining Budget: ${(analytics.totals?.remainingBudgetUsd ?? 0).toFixed(2)}
+                </div>
+              </div>
+              {Array.isArray(analytics.byProduct) && analytics.byProduct.length > 0 ? (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                  {analytics.byProduct.map((p: any) => (
+                    <div key={p.productId} className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
+                      <div className="font-mono text-[11px] text-white font-semibold truncate">{p.productId}</div>
+                      <div className="mt-1 text-white/65 tabular-nums">
+                        Calls: {p.calls} · Retries: {p.retries} · Failures: {p.failures}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="text-white/50">No product-level AI calls logged yet today.</div>
+              )}
             </div>
-          </div>
-          <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
-            <div className="text-[10px] uppercase text-white/45">Render Jobs Today</div>
-            <div className="text-lg font-semibold text-white mt-1">{costSummary.usage.renderJobsGlobal}</div>
-          </div>
-          <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
-            <div className="text-[10px] uppercase text-white/45">Cache Performance</div>
-            <div className="text-lg font-semibold text-white mt-1">{cacheStats.hitRatePct}% · {cacheStats.avgRenderMs}ms</div>
-          </div>
+          )}
         </div>
       )}
     </div>

@@ -84,13 +84,40 @@ export const CultureGrowthStudio: React.FC<CultureGrowthStudioProps> = ({
   const [stageInput, setStageInput] = useState<CultureEditorialStage>("editorial_review");
   const [stageSchedule, setStageSchedule] = useState<string>("");
   const [aiTopic, setAiTopic] = useState("");
+  const [aiMode, setAiMode] = useState<
+    | "draft_outline"
+    | "brief"
+    | "headline_options"
+    | "seo_summary"
+    | "qc_check"
+    | "industry_ideas"
+    | "milestone_spotlight"
+    | "fact_check"
+  >("draft_outline");
   const [aiResult, setAiResult] = useState<{
+    mode: string;
     source: string;
-    headlineSuggestions: string[];
-    outline: string[];
-    seoTitle: string;
-    seoDescription: string;
-    qcNotes: string[];
+    reviewRequired: true;
+    autoPublishBlocked: true;
+    output: {
+      headlines: string[];
+      seoTitle: string;
+      seoDescription: string;
+      outline: string[];
+      draftParagraphs: string[];
+      takeaways: string[];
+      socialExcerpts?: {
+        instagram: string;
+        xPost: string;
+        newsletterLead: string;
+      };
+      evidenceLedger?: {
+        verifiedFacts: string[];
+        editorialInterpretation: string[];
+        verificationChecksNeeded: string[];
+      };
+      qcNotes: string[];
+    };
   } | null>(null);
   const [busyAction, setBusyAction] = useState(false);
 
@@ -201,7 +228,7 @@ export const CultureGrowthStudio: React.FC<CultureGrowthStudioProps> = ({
     setNotice(null);
     try {
       const res = await api.admin.culture.editorialAssist({
-        mode: "draft_outline",
+        mode: aiMode,
         topic: aiTopic.trim() || selectedPost?.title || "Independent Creative Operations",
         franchise: selectedPost?.franchise,
         track: (selectedPost?.pillar as any) || "artist",
@@ -554,22 +581,39 @@ export const CultureGrowthStudio: React.FC<CultureGrowthStudioProps> = ({
 
             {/* AI Draft & QC Assist */}
             <div className="pt-4 border-t border-theme-main space-y-2.5">
-              <div className="font-mono text-[10px] font-bold uppercase tracking-wider text-theme-accent">
-                Editorial AI Assist (Draft Only · Never Auto-Publishes)
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="font-mono text-[10px] font-bold uppercase tracking-wider text-theme-accent">
+                  Editorial AI Assist (Draft Only · Never Auto-Publishes)
+                </div>
+                <select
+                  aria-label="Editorial assist mode"
+                  value={aiMode}
+                  onChange={(e) => setAiMode(e.target.value as any)}
+                  className="px-2.5 py-1 rounded-lg bg-theme-input border border-theme-main text-[11px] text-theme-main"
+                >
+                  <option value="draft_outline">Draft Outline</option>
+                  <option value="brief">Editorial Brief</option>
+                  <option value="headline_options">Headline Options</option>
+                  <option value="seo_summary">SEO Summary</option>
+                  <option value="industry_ideas">Industry Article Ideas</option>
+                  <option value="milestone_spotlight">Milestone Spotlight</option>
+                  <option value="fact_check">Fact &amp; Claim Check</option>
+                  <option value="qc_check">Editorial QC Check</option>
+                </select>
               </div>
               <div className="flex gap-2">
                 <input
                   type="text"
                   value={aiTopic}
                   onChange={(e) => setAiTopic(e.target.value)}
-                  placeholder="Topic or headline prompt..."
+                  placeholder="Topic, release milestone, or headline prompt..."
                   className="flex-1 px-3 py-2 rounded-xl bg-theme-input border border-theme-main text-xs text-theme-main"
                 />
                 <button
                   type="button"
                   disabled={busyAction || !canMutate}
                   onClick={() => void handleAiAssist()}
-                  className="px-3 py-2 rounded-xl border border-theme-main text-xs font-bold text-theme-main cursor-pointer"
+                  className="px-3 py-2 rounded-xl border border-theme-main text-xs font-bold text-theme-main cursor-pointer disabled:opacity-50"
                 >
                   Generate Assist
                 </button>
@@ -577,16 +621,59 @@ export const CultureGrowthStudio: React.FC<CultureGrowthStudioProps> = ({
 
               {aiResult && (
                 <div className="rounded-xl border border-theme-main bg-theme-main/40 p-3 space-y-2 text-[11px]">
-                  <div className="font-bold text-theme-main">Source: {aiResult.source}</div>
-                  <div>
-                    <strong>Headlines:</strong> {aiResult.headlineSuggestions.join(" | ")}
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-bold text-theme-main">
+                      Mode: {aiResult.mode.replace(/_/g, " ")} · Source: {aiResult.source}
+                    </span>
+                    <span className="font-mono text-[10px] uppercase text-amber-400">
+                      Human Review Required · Auto-Publish Blocked
+                    </span>
                   </div>
-                  <div>
-                    <strong>Outline:</strong> {aiResult.outline.join(" → ")}
-                  </div>
-                  <div>
-                    <strong>QC Notes:</strong> {aiResult.qcNotes.join(" · ")}
-                  </div>
+                  {aiResult.output?.headlines?.length > 0 && (
+                    <div>
+                      <strong>Headlines:</strong> {aiResult.output.headlines.join(" | ")}
+                    </div>
+                  )}
+                  {aiResult.output?.outline?.length > 0 && (
+                    <div>
+                      <strong>Outline:</strong> {aiResult.output.outline.join(" → ")}
+                    </div>
+                  )}
+                  {aiResult.output?.seoTitle && (
+                    <div>
+                      <strong>SEO:</strong> {aiResult.output.seoTitle} — {aiResult.output.seoDescription}
+                    </div>
+                  )}
+                  {aiResult.output?.socialExcerpts && (
+                    <div className="rounded-lg border border-theme-main/60 bg-theme-card/60 p-2 space-y-1">
+                      <div className="font-mono text-[10px] uppercase text-theme-accent font-bold">
+                        Social Excerpts
+                      </div>
+                      <div><strong>IG:</strong> {aiResult.output.socialExcerpts.instagram}</div>
+                      <div><strong>X:</strong> {aiResult.output.socialExcerpts.xPost}</div>
+                      <div><strong>Newsletter:</strong> {aiResult.output.socialExcerpts.newsletterLead}</div>
+                    </div>
+                  )}
+                  {aiResult.output?.evidenceLedger && (
+                    <div className="rounded-lg border border-theme-main/60 bg-theme-card/60 p-2 space-y-1">
+                      <div className="font-mono text-[10px] uppercase text-emerald-400 font-bold">
+                        Fact-Check &amp; Evidence Ledger
+                      </div>
+                      {aiResult.output.evidenceLedger.verifiedFacts.length > 0 && (
+                        <div><strong>Verified:</strong> {aiResult.output.evidenceLedger.verifiedFacts.join(" · ")}</div>
+                      )}
+                      {aiResult.output.evidenceLedger.verificationChecksNeeded.length > 0 && (
+                        <div className="text-amber-300">
+                          <strong>Verify Before Publish:</strong> {aiResult.output.evidenceLedger.verificationChecksNeeded.join(" · ")}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                  {aiResult.output?.qcNotes?.length > 0 && (
+                    <div>
+                      <strong>QC Notes:</strong> {aiResult.output.qcNotes.join(" · ")}
+                    </div>
+                  )}
                 </div>
               )}
             </div>

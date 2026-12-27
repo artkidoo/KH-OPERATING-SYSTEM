@@ -179,39 +179,41 @@ export const generateEPKPdf = async (
   currentY += headerHeight + 5;
 
   // ==========================================
-  // 2. PERFORMANCE & STREAMING METRICS
+  // 2. VERIFIED PERFORMANCE METRICS (ONLY IF PROVIDED — NEVER FABRICATED)
   // ==========================================
   if (includeMetrics) {
-    const metricCardHeight = 18;
-    const cardGap = 3;
-    const cardW = (contentWidth - cardGap * 3) / 4;
+    const rawMetrics = [
+      epk.monthlyListeners ? { label: "MONTHLY LISTENERS", value: String(epk.monthlyListeners).trim(), color: textPrimary } : null,
+      epk.totalStreams ? { label: "TOTAL STREAMS", value: String(epk.totalStreams).trim(), color: accentPrimary } : null,
+      epk.instagramFollowers ? { label: "INSTAGRAM REACH", value: String(epk.instagramFollowers).trim(), color: textPrimary } : null,
+      epk.tiktokFollowers ? { label: "TIKTOK AUDIENCE", value: String(epk.tiktokFollowers).trim(), color: accentPrimary } : null,
+    ].filter((m): m is { label: string; value: string; color: number[] } => Boolean(m && m.value));
 
-    const metricsData = [
-      { label: "MONTHLY LISTENERS", value: epk.monthlyListeners || "120K+", color: textPrimary },
-      { label: "TOTAL STREAMS", value: epk.totalStreams || "2.4M+", color: accentPrimary },
-      { label: "INSTAGRAM REACH", value: epk.instagramFollowers || "48K+", color: textPrimary },
-      { label: "TIKTOK AUDIENCE", value: epk.tiktokFollowers || "165K+", color: accentPrimary },
-    ];
+    if (rawMetrics.length > 0) {
+      const metricCardHeight = 18;
+      const cardGap = 3;
+      const cardW = (contentWidth - cardGap * (rawMetrics.length - 1)) / rawMetrics.length;
 
-    metricsData.forEach((m, idx) => {
-      const cardX = margin + idx * (cardW + cardGap);
-      doc.setFillColor(cardBg[0], cardBg[1], cardBg[2]);
-      doc.setDrawColor(cardBorder[0], cardBorder[1], cardBorder[2]);
-      doc.setLineWidth(0.3);
-      doc.roundedRect(cardX, currentY, cardW, metricCardHeight, 2.5, 2.5, "FD");
+      rawMetrics.forEach((m, idx) => {
+        const cardX = margin + idx * (cardW + cardGap);
+        doc.setFillColor(cardBg[0], cardBg[1], cardBg[2]);
+        doc.setDrawColor(cardBorder[0], cardBorder[1], cardBorder[2]);
+        doc.setLineWidth(0.3);
+        doc.roundedRect(cardX, currentY, cardW, metricCardHeight, 2.5, 2.5, "FD");
 
-      doc.setFont("helvetica", "bold");
-      doc.setFontSize(6.5);
-      doc.setTextColor(textSecondary[0], textSecondary[1], textSecondary[2]);
-      doc.text(m.label, cardX + cardW / 2, currentY + 6, { align: "center" });
+        doc.setFont("helvetica", "bold");
+        doc.setFontSize(6.5);
+        doc.setTextColor(textSecondary[0], textSecondary[1], textSecondary[2]);
+        doc.text(m.label, cardX + cardW / 2, currentY + 6, { align: "center" });
 
-      doc.setFont("helvetica", "bold");
-      doc.setFontSize(11);
-      doc.setTextColor(m.color[0], m.color[1], m.color[2]);
-      doc.text(m.value, cardX + cardW / 2, currentY + 13.5, { align: "center" });
-    });
+        doc.setFont("helvetica", "bold");
+        doc.setFontSize(11);
+        doc.setTextColor(m.color[0], m.color[1], m.color[2]);
+        doc.text(m.value, cardX + cardW / 2, currentY + 13.5, { align: "center" });
+      });
 
-    currentY += metricCardHeight + 5;
+      currentY += metricCardHeight + 5;
+    }
   }
 
   // ==========================================
@@ -381,20 +383,20 @@ export const generateEPKPdf = async (
     doc.setFont("helvetica", "normal");
     doc.setFontSize(8);
     doc.setTextColor(accentPrimary[0], accentPrimary[1], accentPrimary[2]);
-    doc.text(epk.bookingEmail || "booking@keedohub.com", margin + 6, currentY + 13.5);
+    doc.text(epk.bookingEmail || "Booking contact not specified", margin + 6, currentY + 13.5);
 
     // Right: Management
     doc.setFont("helvetica", "bold");
     doc.setFontSize(7.5);
     doc.setTextColor(textPrimary[0], textPrimary[1], textPrimary[2]);
-    doc.text("OFFICIAL REPRESENTATION & MANAGEMENT", margin + contentWidth - 6, currentY + 7, {
+    doc.text("REPRESENTATION & MANAGEMENT", margin + contentWidth - 6, currentY + 7, {
       align: "right",
     });
 
     doc.setFont("helvetica", "normal");
     doc.setFontSize(8);
     doc.setTextColor(textSecondary[0], textSecondary[1], textSecondary[2]);
-    doc.text(epk.management || "Keedohub Talent Agency / Sovereign Records", margin + contentWidth - 6, currentY + 13.5, {
+    doc.text(epk.management || "Independent Artist Direct", margin + contentWidth - 6, currentY + 13.5, {
       align: "right",
     });
 

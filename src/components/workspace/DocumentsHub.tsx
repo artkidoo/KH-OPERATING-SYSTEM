@@ -140,6 +140,10 @@ export function DocumentsHub({
   const [isExporting, setIsExporting] = useState(false);
   const [copiedSummary, setCopiedSummary] = useState(false);
   const [copiedShowcaseUrl, setCopiedShowcaseUrl] = useState(false);
+  const [epkAssistBusy, setEpkAssistBusy] = useState(false);
+  const [epkEvidenceLedger, setEpkEvidenceLedger] = useState<
+    Array<{ claim: string; evidenceSource: string; verifiedRecordRef: string }>
+  >([]);
   const authorizedPrintRef = useRef<HTMLDivElement | null>(null);
 
   const activeReleasesList = useMemo(() => {
@@ -384,6 +388,40 @@ export function DocumentsHub({
       onNotify(err?.message || "Could not generate document.", "error");
     } finally {
       setIsGeneratingId(null);
+    }
+  };
+
+  const handleRunAiEpkAssist = async (releaseScopedId?: string) => {
+    if (!activeWorkspace?.id) return;
+    setEpkAssistBusy(true);
+    try {
+      const res = await api.phase3Intelligence.runEpkAssist(activeWorkspace.id, {
+        ...(releaseScopedId ? { releaseId: releaseScopedId } : {}),
+        focusTone: "editorial",
+        saveAsDocumentDraft: true,
+        useAi: true,
+      });
+      setEpkEvidenceLedger(res.evidenceLedger || []);
+      const refreshed = await api.documentStudio.getWorkspaceCatalog(
+        activeWorkspace.id,
+        destination === "release_press_kits" && effectiveReleaseId
+          ? effectiveReleaseId
+          : undefined
+      );
+      const nextDocs = refreshed.generatedDocuments || [];
+      setGeneratedDocs(nextDocs);
+      if (res.persistedDocumentId) {
+        const matched = nextDocs.find((d) => d.id === res.persistedDocumentId);
+        if (matched) openStudioModal(matched);
+      }
+      onNotify(
+        `AI EPK Draft assembled from ${(res.evidenceLedger || []).length} verified record(s). Zero unverified claims added.`,
+        "success"
+      );
+    } catch (err: any) {
+      onNotify(err?.message || "Could not assemble AI EPK draft.", "error");
+    } finally {
+      setEpkAssistBusy(false);
     }
   };
 
@@ -812,6 +850,15 @@ export function DocumentsHub({
                   )}
                   <button
                     type="button"
+                    disabled={epkAssistBusy}
+                    onClick={() => void handleRunAiEpkAssist()}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-white/20 bg-white/[0.06] px-3.5 py-2.5 text-xs font-semibold text-[#F5F2EB] hover:bg-white/10 cursor-pointer whitespace-nowrap disabled:opacity-60"
+                  >
+                    <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
+                    <span>{epkAssistBusy ? "Assembling Draft..." : "AI EPK Draft Assist"}</span>
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => void handleCopyShowcaseUrl()}
                     className="inline-flex items-center gap-1.5 rounded-lg border border-white/20 px-3.5 py-2.5 text-xs font-semibold text-[#F5F2EB]/90 hover:bg-white/5 cursor-pointer whitespace-nowrap"
                   >
@@ -833,6 +880,16 @@ export function DocumentsHub({
                   <p className="text-[11px] font-mono text-amber-400">
                     Artist DNA changed since last sync — open to refresh while keeping your manual edits.
                   </p>
+                )}
+                {epkEvidenceLedger.length > 0 && (
+                  <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/[0.06] p-2.5 text-[11px] space-y-1">
+                    <div className="font-mono text-[10px] uppercase font-bold text-emerald-400">
+                      Grounded Evidence Ledger ({epkEvidenceLedger.length} verified claims)
+                    </div>
+                    <div className="text-white/75 line-clamp-2">
+                      {epkEvidenceLedger.slice(0, 3).map((e) => `${e.claim} (${e.evidenceSource})`).join(" · ")}
+                    </div>
+                  </div>
                 )}
               </div>
 
@@ -866,18 +923,29 @@ export function DocumentsHub({
             </p>
           </div>
           {activeReleasesList.length > 0 ? (
-            <select
-              aria-label="Select release for press kit documents"
-              value={effectiveReleaseId}
-              onChange={(e) => setSelectedReleaseId(e.target.value)}
-              className="rounded-lg bg-[#080808] border border-white/20 px-3 py-2 text-xs font-semibold text-[#F5F2EB] shrink-0 sm:min-w-[260px]"
-            >
-              {activeReleasesList.map((rel) => (
-                <option key={rel.id} value={rel.id}>
-                  {rel.title} ({rel.releaseType} · {rel.releaseDate || "TBA"})
-                </option>
-              ))}
-            </select>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <select
+                aria-label="Select release for press kit documents"
+                value={effectiveReleaseId}
+                onChange={(e) => setSelectedReleaseId(e.target.value)}
+                className="rounded-lg bg-[#080808] border border-white/20 px-3 py-2 text-xs font-semibold text-[#F5F2EB] sm:min-w-[230px]"
+              >
+                {activeReleasesList.map((rel) => (
+                  <option key={rel.id} value={rel.id}>
+                    {rel.title} ({rel.releaseType} · {rel.releaseDate || "TBA"})
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                disabled={epkAssistBusy || !effectiveReleaseId}
+                onClick={() => void handleRunAiEpkAssist(effectiveReleaseId)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-white/20 bg-white/[0.06] px-3 py-2 text-xs font-semibold text-[#F5F2EB] hover:bg-white/10 cursor-pointer disabled:opacity-50"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
+                <span>{epkAssistBusy ? "Drafting..." : "AI One-Sheet Assist"}</span>
+              </button>
+            </div>
           ) : (
             onNavigateSection && (
               <button

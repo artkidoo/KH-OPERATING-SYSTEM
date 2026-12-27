@@ -465,8 +465,12 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
     if (!workspaceId) return;
     setLifecycleBusy(true);
     try {
-      await api.billing.cancel(workspaceId, { resume: true });
-      onNotify?.("Auto-renewal resumed cleanly.", "success");
+      const res = await api.billing.cancel(workspaceId, { resume: true });
+      const msg =
+        (res as any)?.subscription?.renewalMode === "auto_renew"
+          ? "Auto-renewal resumed cleanly."
+          : "Subscription period resumed cleanly.";
+      onNotify?.(msg, "success");
       await syncAfterBillingChange();
       await loadMembership();
     } catch (err: any) {

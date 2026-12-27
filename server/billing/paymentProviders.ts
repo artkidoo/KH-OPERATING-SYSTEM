@@ -20,6 +20,8 @@ export interface PaymentProviderStatus {
   testModeExplicit?: boolean;
   publicKey?: string;
   designatedTestOnly?: boolean;
+  recurringBillingConfigured?: boolean;
+  recurringPlanCodesCount?: number;
 }
 
 export interface ResolvedPaystackConfig {
@@ -46,6 +48,7 @@ export interface InitializeCheckoutParams {
   amount: number;
   currency: BillingCurrency;
   callbackUrl: string;
+  planCode?: string;
   metadata: {
     workspaceId: string;
     userId: string;
@@ -91,6 +94,9 @@ export interface VerifyProviderTransactionResult {
   failureReason?: string;
   customerId?: string;
   subscriptionCode?: string;
+  planCode?: string;
+  emailToken?: string;
+  nextPaymentDate?: string;
   rawStatus?: string;
   domain?: string;
   paymentMode?: PaymentEnvironmentMode;
@@ -756,6 +762,15 @@ export function getPaymentProviderStatuses(
     ...(paystackCfg.publicKey && !hideTestDetailsFromOrdinaryArtist
       ? { publicKey: paystackCfg.publicKey }
       : {}),
+    ...(!hideTestDetailsFromOrdinaryArtist && paystackCfg.mode !== "unconfigured"
+      ? (() => {
+          const count = countConfiguredPaystackPlanCodes(paystackCfg.mode, env);
+          return {
+            recurringBillingConfigured: count > 0,
+            recurringPlanCodesCount: count,
+          };
+        })()
+      : { recurringBillingConfigured: false, recurringPlanCodesCount: 0 }),
   };
 
   return [paystackStatus];
@@ -888,11 +903,17 @@ export async function initializeProviderCheckout(
         currency: params.currency,
         reference: params.reference,
         callback_url: params.callbackUrl,
+        ...(params.planCode && params.metadata.purchaseType !== "release_activation"
+          ? { plan: params.planCode }
+          : {}),
         metadata: {
           ...params.metadata,
           paymentMode: cfg.mode,
           expectedAmount: params.amount,
           expectedCurrency: params.currency,
+          ...(params.planCode && params.metadata.purchaseType !== "release_activation"
+            ? { paystackPlanCode: params.planCode, renewalMode: "auto_renew" }
+            : { renewalMode: "fixed_period" }),
         },
       }),
     });
@@ -1121,9 +1142,22 @@ export async function verifyProviderTransaction(
         customerId: tx.customer?.customer_code ? String(tx.customer.customer_code) : undefined,
         subscriptionCode: tx.subscription_code
           ? String(tx.subscription_code)
-          : tx.plan_object?.plan_code
-          ? String(tx.plan_object.plan_code)
+          : tx.subscription?.subscription_code
+          ? String(tx.subscription.subscription_code)
           : undefined,
+        planCode: tx.plan_object?.plan_code
+          ? String(tx.plan_object.plan_code)
+          : typeof tx.plan === "string" && tx.plan.startsWith("PLN_")
+          ? tx.plan
+          : undefined,
+        emailToken:
+          typeof tx.subscription?.email_token === "string"
+            ? tx.subscription.email_token
+            : undefined,
+        nextPaymentDate:
+          typeof tx.subscription?.next_payment_date === "string"
+            ? tx.subscription.next_payment_date
+            : undefined,
         rawStatus: txStatus,
         domain: txDomain,
         paymentMode: cfg.mode,
@@ -1171,4 +1205,219 @@ export async function verifyProviderTransaction(
     400
   );
 }
+
+const PAYSTACK_PLAN_ENV_KEYS: ReadonlyArray<{
+  planCode: string;
+  interval: "monthly" | "annual";
+  currency: BillingCurrency;
+  liveKey: string;
+  testKey: string;
+}> = [
+  { planCode: "artist_pro", interval: "monthly", currency: "NGN", liveKey: "PAYSTACK_PLAN_ARTIST_PRO_MONTHLY_NGN", testKey: "PAYSTACK_TEST_PLAN_ARTIST_PRO_MONTHLY_NGN" },
+  { planCode: "artist_pro", interval: "annual", currency: "NGN", liveKey: "PAYSTACK_PLAN_ARTIST_PRO_ANNUAL_NGN", testKey: "PAYSTACK_TEST_PLAN_ARTIST_PRO_ANNUAL_NGN" },
+  { planCode: "artist_pro", interval: "monthly", currency: "USD", liveKey: "PAYSTACK_PLAN_ARTIST_PRO_MONTHLY_USD", testKey: "PAYSTACK_TEST_PLAN_ARTIST_PRO_MONTHLY_USD" },
+  { planCode: "artist_pro", interval: "annual", currency: "USD", liveKey: "PAYSTACK_PLAN_ARTIST_PRO_ANNUAL_USD", testKey: "PAYSTACK_TEST_PLAN_ARTIST_PRO_ANNUAL_USD" },
+  { planCode: "artist_premier", interval: "monthly", currency: "NGN", liveKey: "PAYSTACK_PLAN_ARTIST_PREMIER_MONTHLY_NGN", testKey: "PAYSTACK_TEST_PLAN_ARTIST_PREMIER_MONTHLY_NGN" },
+  { planCode: "artist_premier", interval: "annual", currency: "NGN", liveKey: "PAYSTACK_PLAN_ARTIST_PREMIER_ANNUAL_NGN", testKey: "PAYSTACK_TEST_PLAN_ARTIST_PREMIER_ANNUAL_NGN" },
+  { planCode: "artist_premier", interval: "monthly", currency: "USD", liveKey: "PAYSTACK_PLAN_ARTIST_PREMIER_MONTHLY_USD", testKey: "PAYSTACK_TEST_PLAN_ARTIST_PREMIER_MONTHLY_USD" },
+  { planCode: "artist_premier", interval: "annual", currency: "USD", liveKey: "PAYSTACK_PLAN_ARTIST_PREMIER_ANNUAL_USD", testKey: "PAYSTACK_TEST_PLAN_ARTIST_PREMIER_ANNUAL_USD" },
+];
+
+export function buildPaystackPlanCacheKey(
+  mode: PaymentEnvironmentMode,
+  planCode: string,
+  interval: "monthly" | "annual",
+  currency: BillingCurrency
+): string {
+  return `${mode}:${planCode}:${interval}:${currency}`;
+}
+
+export function resolveConfiguredPaystackPlanCode(params: {
+  mode: PaymentEnvironmentMode | "unconfigured";
+  planCode: string;
+  interval: "monthly" | "annual";
+  currency: BillingCurrency;
+  cachedCodes?: Record<string, string>;
+  env?: NodeJS.ProcessEnv;
+}): string | undefined {
+  if (params.mode === "unconfigured") return undefined;
+  const env = params.env || process.env;
+  const entry = PAYSTACK_PLAN_ENV_KEYS.find(
+    (e) =>
+      e.planCode === params.planCode &&
+      e.interval === params.interval &&
+      e.currency === params.currency
+  );
+  if (entry) {
+    const raw = (params.mode === "test" ? env[entry.testKey] : env[entry.liveKey]) || "";
+    const clean = raw.trim();
+    if (/^PLN_[a-zA-Z0-9]+$/.test(clean)) return clean;
+  }
+  const cacheKey = buildPaystackPlanCacheKey(params.mode, params.planCode, params.interval, params.currency);
+  const cached = params.cachedCodes?.[cacheKey]?.trim() || "";
+  if (/^PLN_[a-zA-Z0-9]+$/.test(cached)) return cached;
+  return undefined;
+}
+
+export function countConfiguredPaystackPlanCodes(
+  mode: PaymentEnvironmentMode | "unconfigured",
+  env: NodeJS.ProcessEnv = process.env,
+  cachedCodes?: Record<string, string>
+): number {
+  if (mode === "unconfigured") return 0;
+  let count = 0;
+  for (const entry of PAYSTACK_PLAN_ENV_KEYS) {
+    const found = resolveConfiguredPaystackPlanCode({
+      mode,
+      planCode: entry.planCode,
+      interval: entry.interval,
+      currency: entry.currency,
+      cachedCodes,
+      env,
+    });
+    if (found) count += 1;
+  }
+  return count;
+}
+
+export async function createPaystackPlan(
+  params: {
+    name: string;
+    amount: number;
+    currency: BillingCurrency;
+    interval: "monthly" | "annual";
+    description?: string;
+  },
+  env: NodeJS.ProcessEnv = process.env
+): Promise<{ planCode: string; mode: PaymentEnvironmentMode }> {
+  const cfg = resolvePaystackConfig(env);
+  if (!cfg.runtimeConfigured || !cfg.secretKey || cfg.mode === "unconfigured") {
+    throw new PaymentProviderError(
+      "paystack",
+      cfg.configCode || "PROVIDER_NOT_CONFIGURED",
+      cfg.configError || "Paystack is not configured on this server.",
+      503
+    );
+  }
+  const res = await activeTransport("https://api.paystack.co/plan", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${cfg.secretKey}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      name: params.name.slice(0, 120),
+      amount: Math.round(params.amount * 100),
+      interval: params.interval === "annual" ? "annually" : "monthly",
+      currency: params.currency,
+      ...(params.description ? { description: params.description.slice(0, 300) } : {}),
+    }),
+  });
+  const body = await res.json().catch(() => ({}));
+  const planCode = body?.data?.plan_code ? String(body.data.plan_code).trim() : "";
+  if (!res.ok || body?.status !== true || !/^PLN_[a-zA-Z0-9]+$/.test(planCode)) {
+    throw new PaymentProviderError(
+      "paystack",
+      "PLAN_CREATE_FAILED",
+      body?.message || "Paystack declined recurring plan creation.",
+      res.status >= 400 && res.status < 500 ? 400 : 502
+    );
+  }
+  return { planCode, mode: cfg.mode };
+}
+
+export async function fetchPaystackSubscription(
+  subscriptionCode: string,
+  env: NodeJS.ProcessEnv = process.env
+): Promise<{
+  subscriptionCode: string;
+  status: string;
+  emailToken?: string;
+  nextPaymentDate?: string;
+  planCode?: string;
+  customerCode?: string;
+}> {
+  const cfg = resolvePaystackConfig(env);
+  if (!cfg.runtimeConfigured || !cfg.secretKey || cfg.mode === "unconfigured") {
+    throw new PaymentProviderError(
+      "paystack",
+      cfg.configCode || "PROVIDER_NOT_CONFIGURED",
+      cfg.configError || "Paystack is not configured on this server.",
+      503
+    );
+  }
+  const encoded = encodeURIComponent(subscriptionCode);
+  const res = await activeTransport(`https://api.paystack.co/subscription/${encoded}`, {
+    method: "GET",
+    headers: {
+      Authorization: `Bearer ${cfg.secretKey}`,
+      "Content-Type": "application/json",
+    },
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok || body?.status !== true || !body?.data) {
+    throw new PaymentProviderError(
+      "paystack",
+      "SUBSCRIPTION_FETCH_FAILED",
+      body?.message || "Failed to fetch Paystack subscription status.",
+      res.status === 404 ? 404 : 502
+    );
+  }
+  const d = body.data;
+  return {
+    subscriptionCode: String(d.subscription_code || subscriptionCode),
+    status: String(d.status || "unknown").toLowerCase(),
+    emailToken: typeof d.email_token === "string" ? d.email_token : undefined,
+    nextPaymentDate: typeof d.next_payment_date === "string" ? d.next_payment_date : undefined,
+    planCode: d.plan?.plan_code ? String(d.plan.plan_code) : undefined,
+    customerCode: d.customer?.customer_code ? String(d.customer.customer_code) : undefined,
+  };
+}
+
+export async function disablePaystackSubscription(
+  params: { code: string; token: string },
+  env: NodeJS.ProcessEnv = process.env
+): Promise<{ ok: boolean; message: string }> {
+  const cfg = resolvePaystackConfig(env);
+  if (!cfg.runtimeConfigured || !cfg.secretKey || cfg.mode === "unconfigured") {
+    return { ok: false, message: "Paystack not configured." };
+  }
+  const res = await activeTransport("https://api.paystack.co/subscription/disable", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${cfg.secretKey}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ code: params.code, token: params.token }),
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok || body?.status !== true) {
+    return { ok: false, message: String(body?.message || "Paystack declined subscription cancellation.") };
+  }
+  return { ok: true, message: String(body?.message || "Subscription disabled at Paystack.") };
+}
+
+export async function enablePaystackSubscription(
+  params: { code: string; token: string },
+  env: NodeJS.ProcessEnv = process.env
+): Promise<{ ok: boolean; message: string }> {
+  const cfg = resolvePaystackConfig(env);
+  if (!cfg.runtimeConfigured || !cfg.secretKey || cfg.mode === "unconfigured") {
+    return { ok: false, message: "Paystack not configured." };
+  }
+  const res = await activeTransport("https://api.paystack.co/subscription/enable", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${cfg.secretKey}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ code: params.code, token: params.token }),
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok || body?.status !== true) {
+    return { ok: false, message: String(body?.message || "Paystack declined subscription re-enable.") };
+  }
+  return { ok: true, message: String(body?.message || "Subscription re-enabled at Paystack.") };
+}
+
 

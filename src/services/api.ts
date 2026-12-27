@@ -4662,22 +4662,47 @@ export const api = {
         });
       },
       editorialAssist: async (payload: {
-        mode: "brief" | "headline_options" | "draft_outline" | "seo_summary" | "qc_check";
+        mode:
+          | "brief"
+          | "headline_options"
+          | "draft_outline"
+          | "seo_summary"
+          | "qc_check"
+          | "industry_ideas"
+          | "milestone_spotlight"
+          | "fact_check";
         topic: string;
         franchise?: CultureFranchiseId;
         track?: "artist" | "brand" | "creative_intelligence";
         existingBody?: string;
+        verifiedContextNotes?: string[];
       }) => {
         return request<{
           success: boolean;
           assist: {
+            mode: string;
             source: "gemini" | "editorial_engine";
             reviewRequired: true;
-            headlineSuggestions: string[];
-            outline: string[];
-            seoTitle: string;
-            seoDescription: string;
-            qcNotes: string[];
+            autoPublishBlocked: true;
+            output: {
+              headlines: string[];
+              seoTitle: string;
+              seoDescription: string;
+              outline: string[];
+              draftParagraphs: string[];
+              takeaways: string[];
+              socialExcerpts?: {
+                instagram: string;
+                xPost: string;
+                newsletterLead: string;
+              };
+              evidenceLedger?: {
+                verifiedFacts: string[];
+                editorialInterpretation: string[];
+                verificationChecksNeeded: string[];
+              };
+              qcNotes: string[];
+            };
           };
         }>("/api/admin/cms/editorial-assist", {
           method: "POST",
@@ -9726,6 +9751,168 @@ export const api = {
       return request<{ success: boolean; job: any }>(
         `/api/admin/ai-intelligence/workspaces/${encodeURIComponent(workspaceId)}/jobs/${encodeURIComponent(jobId)}/publish`,
         { method: "POST", body: JSON.stringify(payload || {}) }
+      );
+    },
+  },
+
+  phase3Intelligence: {
+    getIdentityAnalysis: async (workspaceId: string) => {
+      return request<{ success: boolean; report: any }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/intelligence/identity-analysis`
+      );
+    },
+    runIdentityAnalysis: async (workspaceId: string, payload?: { useAi?: boolean }) => {
+      return request<{ success: boolean; report: any }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/intelligence/identity-analysis`,
+        { method: "POST", body: JSON.stringify(payload || {}) }
+      );
+    },
+    recommendCreativeDirection: async (
+      workspaceId: string,
+      payload: {
+        releaseId?: string;
+        productionType?: "release_campaign" | "content_studio" | "epk_document";
+        objective?: string;
+        aspectRatio?: "1:1" | "4:5" | "9:16" | "16:9";
+        conceptNotes?: string;
+        useAi?: boolean;
+      }
+    ) => {
+      return request<{ success: boolean; recommendation: any }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/intelligence/creative-direction-recommend`,
+        { method: "POST", body: JSON.stringify(payload) }
+      );
+    },
+    getContentIntelligence: async (workspaceId: string) => {
+      return request<{ success: boolean; intelligence: any }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/content-studio/v2/intelligence`
+      );
+    },
+    adaptContentCopy: async (
+      workspaceId: string,
+      payload: {
+        itemId?: string;
+        topic?: string;
+        baseCaption?: string;
+        pillarId?: string;
+        platforms?: string[];
+        useAi?: boolean;
+      }
+    ) => {
+      return request<{
+        success: boolean;
+        source: "gemini" | "deterministic";
+        adaptations: Array<{
+          platform: string;
+          platformLabel: string;
+          hook: string;
+          caption: string;
+          cta: string;
+          hashtags: string[];
+          framingTip: string;
+        }>;
+      }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/content-studio/v2/intelligence/adapt-copy`,
+        { method: "POST", body: JSON.stringify(payload) }
+      );
+    },
+    runEpkAssist: async (
+      workspaceId: string,
+      payload?: {
+        releaseId?: string;
+        focusTone?: "editorial" | "concise_press" | "booking_pitch";
+        saveAsDocumentDraft?: boolean;
+        useAi?: boolean;
+      }
+    ) => {
+      return request<{
+        success: boolean;
+        source: "gemini" | "deterministic";
+        epkDraft: {
+          artistName: string;
+          tagline: string;
+          shortBio: string;
+          fullBio: string;
+          sonicPositioning: string;
+          releasePressSummary: string;
+          verifiedHighlights: string[];
+          discographyBullets: string[];
+          approvedPhotoUrls: string[];
+          socialLinks: Array<{ label: string; url: string }>;
+          bookingEmail: string;
+        };
+        evidenceLedger: Array<{ claim: string; evidenceSource: string; verifiedRecordRef: string }>;
+        missingFields: Array<{ key: string; label: string }>;
+        persistedDocumentId?: string;
+      }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/documents/epk-assist`,
+        { method: "POST", body: JSON.stringify(payload || {}) }
+      );
+    },
+    getCareerIntelligence: async (workspaceId: string, useAi = false) => {
+      return request<{ success: boolean; report: any }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/career-intelligence${useAi ? "?useAi=true" : ""}`
+      );
+    },
+    refreshCareerIntelligence: async (workspaceId: string, payload?: { useAi?: boolean }) => {
+      return request<{ success: boolean; report: any }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/career-intelligence`,
+        { method: "POST", body: JSON.stringify(payload || {}) }
+      );
+    },
+    getReleaseAudioIntelligence: async (workspaceId: string, releaseId: string) => {
+      return request<{
+        success: boolean;
+        releaseId: string;
+        releaseTitle: string;
+        trackCount: number;
+        tracks: Array<{
+          trackId: string;
+          trackNumber: number;
+          title: string;
+          fileName: string;
+          report: any;
+        }>;
+        distinctionNotice: string;
+      }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/releases/${encodeURIComponent(releaseId)}/audio-intelligence`
+      );
+    },
+    analyzeReleaseAudioIntelligence: async (
+      workspaceId: string,
+      releaseId: string,
+      payload?: { trackId?: string; audioBase64?: string; fileName?: string }
+    ) => {
+      return request<{ success: boolean; report: any }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/releases/${encodeURIComponent(releaseId)}/audio-intelligence`,
+        { method: "POST", body: JSON.stringify(payload || {}) }
+      );
+    },
+    adminGetAnalytics: async () => {
+      return request<{ success: boolean; analytics: any }>("/api/admin/creative-production/analytics");
+    },
+    adminRunIdentityAnalysis: async (workspaceId: string, payload?: { useAi?: boolean }) => {
+      return request<{ success: boolean; report: any }>(
+        `/api/admin/creative-production/workspaces/${encodeURIComponent(workspaceId)}/identity-analysis`,
+        { method: "POST", body: JSON.stringify(payload || {}) }
+      );
+    },
+    adminRecommendDirection: async (
+      workspaceId: string,
+      payload: {
+        releaseId?: string;
+        productionType?: "release_campaign" | "content_studio" | "epk_document";
+        objective?: string;
+        aspectRatio?: "1:1" | "4:5" | "9:16" | "16:9";
+        overrideFamily?: string;
+        overrideTemplateId?: string;
+        conceptNotes?: string;
+        useAi?: boolean;
+      }
+    ) => {
+      return request<{ success: boolean; recommendation: any }>(
+        `/api/admin/creative-production/workspaces/${encodeURIComponent(workspaceId)}/ai-direction-recommend`,
+        { method: "POST", body: JSON.stringify(payload) }
       );
     },
   },
