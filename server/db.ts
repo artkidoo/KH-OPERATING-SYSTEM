@@ -1293,7 +1293,12 @@ export interface NotificationOutboxRecord {
   eventType: string;
   title: string;
   message: string;
-  status: 'pending' | 'processing' | 'delivered' | 'failed' | 'dead_letter' | 'disabled' | 'skipped';
+  status: 'pending' | 'processing' | 'delivered' | 'test_sent' | 'simulated' | 'failed' | 'dead_letter' | 'disabled' | 'skipped';
+  provider?: string;
+  providerMessageId?: string;
+  isTestMode?: boolean;
+  originalRecipient?: string;
+  deliveredTo?: string;
   attempts: number;
   maxAttempts: number;
   nextAttemptAt?: string;

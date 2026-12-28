@@ -406,6 +406,7 @@ describe("PHASE 3 — WORKSPACE FINALIZATION, DOCUMENTS, MEMBERSHIP, RBAC & KH C
     );
     assert.equal(commandPaletteSrc.includes("Artwork Studio"), false);
     assert.equal(commandPaletteSrc.includes("Career Kits"), false);
-    assert.ok(commandPaletteSrc.includes("Promotion & Deliverables & Opportunities"));
+    assert.ok(commandPaletteSrc.includes("Artist Presence Studio"));
+    assert.ok(commandPaletteSrc.includes("Opportunities"));
   });
 });

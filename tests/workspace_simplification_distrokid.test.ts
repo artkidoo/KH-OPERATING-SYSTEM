@@ -10,7 +10,7 @@ describe("Workspace Simplification & DistroKid Partner Direction", () => {
     const homeSrc = read("src/components/workspace/ArtistHome.tsx");
     assert.ok(homeSrc.includes("Featured Release"));
     assert.ok(homeSrc.includes("FOCUSED COMMAND STRIP"));
-    assert.ok(homeSrc.includes("Artist Content Studio"));
+    assert.ok(homeSrc.includes("Artist Presence Studio"));
     assert.ok(homeSrc.includes("Opportunity Highlight"));
     assert.ok(homeSrc.includes("Sparkles"));
     assert.ok(homeSrc.includes("Compass"));

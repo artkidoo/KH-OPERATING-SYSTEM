@@ -80,6 +80,17 @@ import {
   renderSecondaryStudioTemplateForItem,
 } from "../domain/artistContentRenderer";
 import {
+  adminOverridePresenceMemory,
+  buildAdminPresenceOverview,
+  buildPresenceWorkspaceOverview,
+  buildRolling30DaySummary,
+  evaluatePresenceQualityGate,
+  generateRolling30DayProgramme,
+  getLearnedPresencePreferences,
+  recordPresenceFeedbackSignal,
+  syncPresenceItemToWorkDesk,
+} from "../domain/artistPresenceEngine";
+import {
   readPrivateArtworkBufferDurable,
   storePrivateArtworkBufferDurable,
 } from "../audio/artworkStudioStorage";
@@ -932,6 +943,71 @@ export function registerArtistContentStudioRoutes(
     }
   );
 
+  // Artist Presence Studio 3.0: Unified proactive presence overview
+  apiRouter.get(
+    "/workspaces/:workspaceId/content-studio/v2/presence/overview",
+    requireAuth,
+    requireWorkspaceAccess,
+    requireWorkspaceIdentity("artist"),
+    async (req: any, res: Response) => {
+      const wsId = req.params.workspaceId;
+      const allowProactive =
+        (req.query?.autoPrepare === "1" || req.query?.autoPrepare === "true") &&
+        canEditWorkspaceContent(req.user!, wsId);
+      const overview = buildPresenceWorkspaceOverview({
+        workspaceId: wsId,
+        actorUserId: String(req.user?.id || "artist"),
+        allowProactivePrepare: allowProactive,
+      });
+      if (allowProactive) {
+        await db.flushPersistence();
+      }
+      return res.json({ success: true, overview });
+    }
+  );
+
+  // Artist Presence Studio 3.0: Generate or refresh Rolling 30-Day Programme (4 weekly plans)
+  apiRouter.post(
+    "/workspaces/:workspaceId/content-studio/v2/plans/programme-30d",
+    requireAuth,
+    requireWorkspaceAccess,
+    requireWorkspaceIdentity("artist"),
+    async (req: any, res: Response) => {
+      const wsId = req.params.workspaceId;
+      if (!canEditWorkspaceContent(req.user!, wsId)) {
+        return res.status(403).json({
+          error: "You do not have permission to prepare Rolling 30-Day Presence programmes.",
+        });
+      }
+      const releaseKey = detectReleaseLinkageInPayload(req.body);
+      if (releaseKey) {
+        return res.status(400).json({
+          code: "CONTENT_STUDIO_RELEASE_LINK_FORBIDDEN",
+          error: `Artist Presence Programme is strictly non-release and cannot include '${releaseKey}'.`,
+        });
+      }
+      const rawStart = req.body?.startMonday ? String(req.body.startMonday).trim() : "";
+      if (rawStart && !ISO_DATE_RE.test(rawStart)) {
+        return res.status(400).json({ error: "startMonday must use YYYY-MM-DD format." });
+      }
+      const startMonday = getMondayIsoDate(rawStart || undefined);
+      const postsPerWeek = Number(req.body?.postsPerWeek || 4);
+      const resProg = generateRolling30DayProgramme({
+        workspaceId: wsId,
+        actorUserId: String(req.user?.id || "artist"),
+        startMonday,
+        postsPerWeek,
+        proactivePrepared: Boolean(req.body?.proactivePrepared),
+      });
+      await db.flushPersistence();
+      return res.json({
+        success: true,
+        programme: buildRolling30DaySummary(wsId, startMonday),
+        weekPlans: resProg.weekPlans.map(serializeContentPlanForArtist),
+      });
+    }
+  );
+
   apiRouter.post(
     "/workspaces/:workspaceId/content-studio/v2/plans/generate",
     requireAuth,
@@ -1247,14 +1323,49 @@ export function registerArtistContentStudioRoutes(
 
       const q = cleanField(req.query?.q || "", 120).toLowerCase();
       const pillarFilter = req.query?.pillarId ? String(req.query.pillarId).trim() : "";
+      const contentTypeFilter = req.query?.contentType ? String(req.query.contentType).trim() : "";
       const platformFilter = req.query?.platform ? String(req.query.platform).trim() : "";
       const statusFilter = req.query?.status ? String(req.query.status).trim() : "";
+      const productionStatusFilter = req.query?.productionStatus ? String(req.query.productionStatus).trim() : "";
+      const approvalStatusFilter = req.query?.approvalStatus ? String(req.query.approvalStatus).trim() : "";
+      const contextScope = String(req.query?.contextScope || "all").trim();
       const dateFrom = req.query?.dateFrom && ISO_DATE_RE.test(String(req.query.dateFrom)) ? String(req.query.dateFrom) : "";
       const dateTo = req.query?.dateTo && ISO_DATE_RE.test(String(req.query.dateTo)) ? String(req.query.dateTo) : "";
 
       const filtered = enrichedAll.filter((item) => {
+        if (contextScope === "release_context") {
+          return false; // Content Studio items are strictly non-release; release context returned read-only separately
+        }
         if (pillarFilter && item.pillarId !== pillarFilter) return false;
+        if (contentTypeFilter) {
+          const catMatch = (item.presenceCategory || "") === contentTypeFilter;
+          const pillarMatch = item.pillarId === contentTypeFilter;
+          const formatMatch = item.creativeBrief?.recommendedFormat === contentTypeFilter;
+          if (!catMatch && !pillarMatch && !formatMatch) return false;
+        }
         if (statusFilter && item.status !== statusFilter) return false;
+        if (productionStatusFilter) {
+          if (item.presenceStage !== productionStatusFilter && item.status !== productionStatusFilter) {
+            return false;
+          }
+        }
+        if (approvalStatusFilter && approvalStatusFilter !== "all") {
+          if (approvalStatusFilter === "awaiting_approval" && item.status !== "awaiting_artist_review") {
+            return false;
+          }
+          if (
+            approvalStatusFilter === "approved" &&
+            !["approved", "ready_to_publish", "published"].includes(item.status)
+          ) {
+            return false;
+          }
+          if (approvalStatusFilter === "revision_requested" && item.status !== "revision_requested") {
+            return false;
+          }
+          if (approvalStatusFilter === "rejected" && item.artistDecision !== "rejected") {
+            return false;
+          }
+        }
         if (platformFilter && !item.targetPlatforms.includes(platformFilter as ContentStudioPlatform)) {
           return false;
         }
@@ -1296,15 +1407,57 @@ export function registerArtistContentStudioRoutes(
         return (b.updatedAt || b.createdAt).localeCompare(a.updatedAt || a.createdAt);
       });
 
+      const legacySavedItems =
+        contextScope === "release_context"
+          ? []
+          : db.getArtistContentStudioItems(wsId).filter((s) => {
+              if (s.ownership !== "content_studio") return false;
+              if (q && !`${s.title} ${s.caption || ""} ${s.collectionId}`.toLowerCase().includes(q)) {
+                return false;
+              }
+              return true;
+            });
+
+      const readOnlyReleaseContext =
+        contextScope === "release_context" || contextScope === "all"
+          ? (db.getReleases(wsId) || [])
+              .filter((r: any) => ["released", "live", "published"].includes(String(r?.status || "").toLowerCase()) || r?.publicEnabled)
+              .map((r: any) => ({
+                id: String(r.id),
+                title: String(r.title || "Released Track"),
+                status: String(r.status || "released"),
+                releaseDate: r.releaseDate || undefined,
+                readOnly: true as const,
+              }))
+          : [];
+
       return res.json({
         success: true,
         items: sorted,
+        legacySavedItems,
+        readOnlyReleaseContext,
         totalItemsCount: enrichedAll.length,
         filteredCount: sorted.length,
         sort: sortMode,
         insights: computeContentStudioWorkflowInsights(wsId),
         publishingReadiness: getFutureSocialIntegrationReadiness(),
       });
+    }
+  );
+
+  apiRouter.get(
+    "/workspaces/:workspaceId/content-studio/v2/items/:itemId/quality-gate",
+    requireAuth,
+    requireWorkspaceAccess,
+    requireWorkspaceIdentity("artist"),
+    (req: any, res: Response) => {
+      const { workspaceId: wsId, itemId } = req.params;
+      const item = db.getArtistContentItemById(wsId, itemId);
+      if (!item || !item.artistVisible) {
+        return res.status(404).json({ error: "Content Studio item not found." });
+      }
+      const qualityGate = evaluatePresenceQualityGate({ workspaceId: wsId, item });
+      return res.json({ success: true, qualityGate });
     }
   );
 
@@ -1564,16 +1717,7 @@ export function registerArtistContentStudioRoutes(
 
       const now = new Date().toISOString();
       const userId = String(req.user?.id || "artist");
-      const approval = db.createArtistContentApproval({
-        workspaceId: wsId,
-        contentItemId: item.id,
-        decision,
-        note: note || undefined,
-        decidedBy: userId,
-        decidedAt: now,
-      });
 
-      let revision = null;
       let targetStatus = item.status;
       const patch: Partial<ArtistContentItemRecord> = {
         artistDecision: decision,
@@ -1587,17 +1731,6 @@ export function registerArtistContentStudioRoutes(
         }
         targetStatus = "revision_requested";
         patch.status = "revision_requested";
-        revision = db.createArtistContentRevision({
-          workspaceId: wsId,
-          contentItemId: item.id,
-          requestedBy: userId,
-          requestedByRole: "artist",
-          message: note,
-          status: "open",
-        });
-        if (item.requestId) {
-          db.updateArtistContentRequest(wsId, item.requestId, { status: "in_production" });
-        }
       } else if (decision === "rejected") {
         targetStatus = "archived";
         patch.status = "archived";
@@ -1623,18 +1756,65 @@ export function registerArtistContentStudioRoutes(
         if (readyToPublish) {
           patch.readyToPublishAt = now;
         }
+      }
+
+      const approval = db.createArtistContentApproval({
+        workspaceId: wsId,
+        contentItemId: item.id,
+        decision,
+        note: note || undefined,
+        decidedBy: userId,
+        decidedAt: now,
+      });
+
+      let revision = null;
+      if (decision === "revision_requested") {
+        revision = db.createArtistContentRevision({
+          workspaceId: wsId,
+          contentItemId: item.id,
+          requestedBy: userId,
+          requestedByRole: "artist",
+          message: note,
+          status: "open",
+        });
         if (item.requestId) {
-          db.updateArtistContentRequest(wsId, item.requestId, { status: "completed" });
+          db.updateArtistContentRequest(wsId, item.requestId, { status: "in_production" });
         }
+      } else if (decision === "approved" && item.requestId) {
+        db.updateArtistContentRequest(wsId, item.requestId, { status: "completed" });
       }
 
       const updated = db.updateArtistContentItem(wsId, item.id, patch);
+      const effectiveItem = updated || { ...item, ...patch };
+      const memoryFeedback = recordPresenceFeedbackSignal({
+        workspaceId: wsId,
+        userId,
+        item: effectiveItem,
+        decision: decision as "approved" | "revision_requested" | "rejected",
+        note,
+      });
+      syncPresenceItemToWorkDesk({
+        workspaceId: wsId,
+        item: effectiveItem,
+        actorUserId: userId,
+        action:
+          decision === "approved"
+            ? "approved"
+            : decision === "revision_requested"
+            ? "revision_requested"
+            : "rejected",
+      });
       await db.flushPersistence();
 
       return res.json({
         success: true,
-        item: serializeContentItemForArtist(updated || { ...item, ...patch }),
+        item: serializeContentItemForArtist(effectiveItem),
         approval,
+        memoryFeedback: {
+          memoryId: memoryFeedback.memoryItem.id,
+          evidenceCount: memoryFeedback.evidenceCount,
+          activated: memoryFeedback.activated,
+        },
         ...(revision ? { revision } : {}),
       });
     }
@@ -1905,6 +2085,94 @@ export function registerArtistContentStudioRoutes(
         publications: db.getArtistContentPublications(wsId),
         usage: db.getArtistContentGenerationUsage(wsId),
         legacySavedCreationsCount: db.getArtistContentStudioItems(wsId).length,
+        learnedMemory: getLearnedPresencePreferences(wsId),
+        rolling30DayProgramme: buildRolling30DaySummary(wsId),
+      });
+    }
+  );
+
+  // Admin HQ: Artist Presence Studio operations overview (programmes, missing coverage, QC blockers, memory)
+  apiRouter.get(
+    "/admin/content-studio/v2/presence/overview",
+    requireAuth,
+    requireAdmin(["super_admin", "admin"]),
+    (req: any, res: Response) => {
+      if (!isFullSystemAdmin(req.user?.systemRole)) {
+        return res.status(403).json({ error: "Full administrator access is required." });
+      }
+      return res.json({
+        success: true,
+        presenceOverview: buildAdminPresenceOverview(),
+      });
+    }
+  );
+
+  // Admin HQ: Prepare Rolling 30-Day Presence Programme for an artist workspace
+  apiRouter.post(
+    "/admin/content-studio/v2/workspaces/:workspaceId/programme/prepare",
+    requireAuth,
+    requireAdmin(["super_admin", "admin"]),
+    async (req: any, res: Response) => {
+      if (!isFullSystemAdmin(req.user?.systemRole)) {
+        return res.status(403).json({ error: "Full administrator access is required." });
+      }
+      const wsId = req.params.workspaceId;
+      const ws = db.getWorkspaceById(wsId);
+      if (!ws || ws.identityType !== "artist") {
+        return res.status(404).json({ error: "Artist workspace not found." });
+      }
+      const startMonday = getMondayIsoDate(req.body?.startMonday || undefined);
+      const postsPerWeek = Number(req.body?.postsPerWeek || 4);
+      const resProg = generateRolling30DayProgramme({
+        workspaceId: wsId,
+        actorUserId: String(req.user?.id || "admin"),
+        startMonday,
+        postsPerWeek,
+        proactivePrepared: true,
+      });
+      await db.flushPersistence();
+      return res.json({
+        success: true,
+        programme: buildRolling30DaySummary(wsId, startMonday),
+        weekPlansCount: resProg.weekPlans.length,
+      });
+    }
+  );
+
+  // Admin HQ: Correct, supersede, or archive learned Artist Presence Memory rules
+  apiRouter.post(
+    "/admin/content-studio/v2/workspaces/:workspaceId/memory/correct",
+    requireAuth,
+    requireAdmin(["super_admin", "admin"]),
+    async (req: any, res: Response) => {
+      if (!isFullSystemAdmin(req.user?.systemRole)) {
+        return res.status(403).json({ error: "Full administrator access is required." });
+      }
+      const wsId = req.params.workspaceId;
+      const ws = db.getWorkspaceById(wsId);
+      if (!ws) {
+        return res.status(404).json({ error: "Workspace not found." });
+      }
+      const archiveOnly = req.body?.archiveOnly === true;
+      const title = cleanField(req.body?.title || "", 120);
+      const content = cleanField(req.body?.content || "", 480);
+      if (!archiveOnly && content.length < 4) {
+        return res.status(400).json({ error: "Memory direction content must be at least 4 characters." });
+      }
+      const result = adminOverridePresenceMemory({
+        workspaceId: wsId,
+        adminUserId: String(req.user?.id || "admin"),
+        title: title || "Admin Presence Direction",
+        content,
+        category: req.body?.category,
+        supersedesMemoryId: req.body?.supersedesMemoryId ? String(req.body.supersedesMemoryId) : undefined,
+        archiveOnly,
+      });
+      await db.flushPersistence();
+      return res.json({
+        success: true,
+        ...result,
+        learnedMemory: getLearnedPresencePreferences(wsId),
       });
     }
   );
@@ -2361,6 +2629,13 @@ export function registerArtistContentStudioRoutes(
         assignedAdminUserId: adminId,
         internalAdminNotes,
         internalProductionRationale,
+      });
+
+      syncPresenceItemToWorkDesk({
+        workspaceId: wsId,
+        item: createdItem,
+        actorUserId: adminId,
+        action: "in_production",
       });
 
       await db.flushPersistence();
@@ -3190,6 +3465,39 @@ export function registerArtistContentStudioRoutes(
         }
       }
 
+      const candidateItem: ArtistContentItemRecord = {
+        ...item,
+        ...(req.body?.title ? { title: cleanField(req.body.title, 140) } : {}),
+        ...(req.body?.conceptSummary ? { conceptSummary: cleanField(req.body.conceptSummary, 1400) } : {}),
+        ...(req.body?.captionDraft ? { captionDraft: cleanField(req.body.captionDraft, 1600) } : {}),
+        ...(req.body?.ctaText ? { ctaText: cleanField(req.body.ctaText, 120) } : {}),
+      };
+
+      const presenceQualityGate = evaluatePresenceQualityGate({
+        workspaceId: wsId,
+        item: candidateItem,
+      });
+
+      const criticalBlockingDimensions = new Set([
+        "factual_accuracy",
+        "likeness_permissions",
+        "platform_suitability",
+        "export_technical_quality",
+        "visual_quality",
+      ]);
+      const hardBlockers = presenceQualityGate.checks.filter(
+        (c) => c.status === "fail" && criticalBlockingDimensions.has(c.dimension)
+      );
+      if (hardBlockers.length > 0) {
+        db.updateArtistContentItem(wsId, item.id, { presenceQualityGate });
+        await db.flushPersistence();
+        return res.status(422).json({
+          code: "PRESENCE_QUALITY_GATE_FAILED",
+          error: hardBlockers.map((b) => `${b.label}: ${b.detail}`).join(" "),
+          presenceQualityGate,
+        });
+      }
+
       const allAssets = db.getArtistContentAssets(wsId, item.id);
       const selectedAssetIds = Array.isArray(req.body?.assetIds) && req.body.assetIds.length > 0
         ? new Set(req.body.assetIds.map((id: unknown) => String(id)))
@@ -3217,16 +3525,23 @@ export function registerArtistContentStudioRoutes(
         status: "awaiting_artist_review",
         artistVisible: true,
         artistDecision: undefined,
+        presenceQualityGate,
       };
-      if (req.body?.title) patch.title = cleanField(req.body.title, 140);
-      if (req.body?.conceptSummary) patch.conceptSummary = cleanField(req.body.conceptSummary, 1400);
-      if (req.body?.captionDraft) patch.captionDraft = cleanField(req.body.captionDraft, 1600);
-      if (req.body?.ctaText) patch.ctaText = cleanField(req.body.ctaText, 120);
+      if (req.body?.title) patch.title = candidateItem.title;
+      if (req.body?.conceptSummary) patch.conceptSummary = candidateItem.conceptSummary;
+      if (req.body?.captionDraft) patch.captionDraft = candidateItem.captionDraft;
+      if (req.body?.ctaText) patch.ctaText = candidateItem.ctaText;
 
       const updatedItem = db.updateArtistContentItem(wsId, item.id, patch);
       if (item.requestId) {
         db.updateArtistContentRequest(wsId, item.requestId, { status: "completed" });
       }
+      syncPresenceItemToWorkDesk({
+        workspaceId: wsId,
+        item: updatedItem || { ...candidateItem, ...patch },
+        actorUserId: adminId,
+        action: "awaiting_artist_review",
+      });
 
       await db.flushPersistence();
       return res.json({
@@ -3234,6 +3549,7 @@ export function registerArtistContentStudioRoutes(
         item: updatedItem || item,
         assets: updatedAssets.filter((a) => a.artistVisible),
         addressedRevisionsCount: openRevisions.length,
+        presenceQualityGate,
       });
     }
   );

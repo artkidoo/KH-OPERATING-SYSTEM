@@ -159,6 +159,8 @@ import {
   normalizeIsoDate,
 } from "./domain/brandRoomStudio";
 import { notificationService } from "./notifications/notificationService";
+import { emailDeliveryService } from "./notifications/emailDeliveryService";
+import { buildTransactionalEmail } from "./notifications/emailTemplates";
 import { makeInlineArtworkPngDataUri, resetDemoData } from "./seed/devSeed";
 import { isAdminDemoEnabled, isProductionEnv } from "./config/devDemoConfig";
 import {
@@ -826,23 +828,34 @@ apiRouter.post("/auth/password-reset/request", authRateLimit, async (req: Reques
     }
   }
 
-  if (result.issued && result.user?.defaultWorkspaceId) {
-    void notificationService.emit({
-      workspaceId: result.user.defaultWorkspaceId,
-      eventType: "security.profile_updated",
-      title: "Password Recovery Requested",
-      message: `A password reset token was generated for ${result.user.email}. If this was not you, contact your administrator immediately.`,
-      category: "security",
-      severity: "high",
-      type: "warning",
+  if (result.issued && result.user && result.rawToken && result.record) {
+    void notificationService.sendPasswordResetEmail({
       userId: result.user.id,
-      entityType: "user",
-      entityId: result.user.id,
-      actionTab: "profile",
-      actionLabel: "Account Security",
-      idempotencyKey: `security.pwd_reset:${result.user.id}:${result.record?.id || Date.now()}`,
-      channels: ["in_app", "email"],
+      workspaceId: result.user.defaultWorkspaceId,
+      recipientEmail: result.user.email,
+      recipientName: result.user.fullName,
+      rawToken: result.rawToken,
+      tokenRecordId: result.record.id,
+      expiresMinutes: 30,
     });
+    if (result.user.defaultWorkspaceId) {
+      void notificationService.emit({
+        workspaceId: result.user.defaultWorkspaceId,
+        eventType: "security.profile_updated",
+        title: "Password Recovery Requested",
+        message: `A password reset link was issued for ${result.user.email}. If this was not you, contact your administrator immediately.`,
+        category: "security",
+        severity: "high",
+        type: "warning",
+        userId: result.user.id,
+        entityType: "user",
+        entityId: result.user.id,
+        actionTab: "profile",
+        actionLabel: "Account Security",
+        idempotencyKey: `security.pwd_reset_alert:${result.user.id}:${result.record.id}`,
+        channels: ["in_app"],
+      });
+    }
   }
 
   res.json({
@@ -929,7 +942,7 @@ apiRouter.post("/auth/signup", authRateLimit, async (req: Request, res: Response
     
     // Create initial workspace for new user
     const initialType: IdentityType = "artist";
-    const initialName = wsNameCheck.value || `${nameCheck.value.split(" ")[0]}'s Artist OS`;
+    const initialName = wsNameCheck.value || nameCheck.value;
     const workspace = db.createWorkspace(user.id, initialName, initialType, bioCheck.value, nicheCheck.value);
     db.recordLifecycleEvent({
       userId: user.id,
@@ -949,12 +962,32 @@ apiRouter.post("/auth/signup", authRateLimit, async (req: Request, res: Response
     const verif = db.createEmailVerificationToken(user.id, user.email);
     await db.flushPersistence();
     const isProd = (process.env.NODE_ENV || "").toLowerCase().trim() === "production";
+    const verifEmailResult = await notificationService
+      .sendVerificationEmail({
+        userId: user.id,
+        workspaceId: workspace.id,
+        recipientEmail: user.email,
+        recipientName: user.fullName,
+        rawToken: verif.rawToken,
+        tokenRecordId: verif.record.id,
+        expiresHours: 24,
+      })
+      .catch(() => ({
+        success: false,
+        provider: "none" as const,
+        status: "failed" as const,
+        isTestMode: false,
+        error: "Verification email dispatch failed.",
+      }));
 
     res.status(201).json({
       message: "Account created successfully",
       token: session.token,
       verificationRequired: true,
       emailVerificationStatus: "pending",
+      verificationEmailStatus: verifEmailResult.status,
+      verificationEmailDelivered: verifEmailResult.status === "delivered",
+      ...(verifEmailResult.isTestMode ? { verificationEmailTestMode: true } : {}),
       ...(!isProd ? { verificationTokenPreview: verif.rawToken } : {}),
       user: {
         id: user.id,
@@ -1090,18 +1123,35 @@ apiRouter.patch("/auth/me", requireAuth, (req: AuthenticatedRequest, res: Respon
   });
 });
 
-apiRouter.post("/auth/verification/request", requireAuth, authRateLimit, (req: AuthenticatedRequest, res: Response) => {
+apiRouter.post("/auth/verification/request", requireAuth, authRateLimit, async (req: AuthenticatedRequest, res: Response) => {
   const user = req.user!;
   if (user.emailVerified) {
     return res.json({ alreadyVerified: true, emailVerified: true, message: "Email address is already verified." });
   }
   const verif = db.createEmailVerificationToken(user.id, user.email);
+  const emailResult = await notificationService
+    .sendVerificationEmail({
+      userId: user.id,
+      workspaceId: user.defaultWorkspaceId,
+      recipientEmail: user.email,
+      recipientName: user.fullName,
+      rawToken: verif.rawToken,
+      tokenRecordId: verif.record.id,
+      expiresHours: 24,
+    })
+    .catch(() => ({
+      success: false,
+      provider: "none" as const,
+      status: "failed" as const,
+      isTestMode: false,
+      error: "Verification email dispatch failed.",
+    }));
   if (user.defaultWorkspaceId) {
     void notificationService.emit({
       workspaceId: user.defaultWorkspaceId,
       eventType: "security.email_verification",
-      title: "Email Verification Token Issued",
-      message: `A verification token was requested for account email ${user.email}. Complete verification to secure your workspace.`,
+      title: "Email Verification Link Issued",
+      message: `A verification link was requested for account email ${user.email}. Complete verification to secure your workspace.`,
       category: "security",
       severity: "medium",
       type: "info",
@@ -1110,15 +1160,25 @@ apiRouter.post("/auth/verification/request", requireAuth, authRateLimit, (req: A
       entityId: user.id,
       actionTab: "profile",
       actionLabel: "Verify Email",
-      idempotencyKey: `security.email_verif:${user.id}:${new Date().toISOString().slice(0, 10)}`,
-      channels: ["in_app", "email"],
+      idempotencyKey: `security.email_verif_alert:${user.id}:${verif.record.id}`,
+      channels: ["in_app"],
     });
   }
   const isProd = (process.env.NODE_ENV || "").toLowerCase().trim() === "production";
+  const delivered = emailResult.status === "delivered";
   res.status(201).json({
     emailVerified: false,
     expiresAt: verif.record.expiresAt,
-    message: "Verification token issued. Confirm your token to verify account ownership.",
+    emailDeliveryStatus: emailResult.status,
+    emailDelivered: delivered,
+    ...(emailResult.isTestMode ? { emailTestMode: true } : {}),
+    message: delivered
+      ? "Verification link sent to your email address."
+      : emailResult.status === "test_sent"
+      ? "Verification email dispatched in Resend test mode (redirected to the configured test inbox)."
+      : emailResult.status === "simulated"
+      ? "Verification link created in sandbox mode (no external email sent)."
+      : "Verification link created, but outbound email could not be delivered right now.",
     ...(!isProd ? { verificationTokenPreview: verif.rawToken } : {}),
   });
 });
@@ -3059,10 +3119,19 @@ apiRouter.post(
       asset: NonNullable<ReturnType<typeof db.getInternalAssetById>>;
       decodedDataUrlBuffer?: { buffer: Buffer; inspected: ReturnType<typeof inspectCoverImageBuffer> };
     };
-    let preparedCover: PreparedUploadCover | PreparedAssetCover | null = null;
+    type PreparedRequestCover = {
+      mode: "request";
+      brief?: string;
+    };
+    let preparedCover: PreparedUploadCover | PreparedAssetCover | PreparedRequestCover | null = null;
 
     if (!coverPayload) {
-      fieldErrors.coverArtwork = "Official Cover Artwork (PNG, JPEG, WEBP, or Dropped Studio Art) is required.";
+      fieldErrors.coverArtwork = "Official Cover Artwork (PNG, JPEG, WEBP) or an Artwork Request is required.";
+    } else if (coverPayload.mode === "request") {
+      preparedCover = {
+        mode: "request",
+        brief: typeof coverPayload.brief === "string" ? coverPayload.brief.trim().slice(0, 1000) || undefined : undefined,
+      };
     } else if (coverPayload.mode === "asset") {
       const assetId = String(coverPayload.assetId || "").trim();
       const existingAsset = assetId ? db.getInternalAssetById(assetId, workspaceId) : undefined;
@@ -3260,7 +3329,7 @@ apiRouter.post(
         subgenres: resolvedSecondaryGenres,
         releaseType: body.releaseType || "Single",
         releaseDate: body.releaseDate || new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().split("T")[0],
-        status: hasDirectUploadTracks ? "draft" : "in_production",
+        status: hasDirectUploadTracks || preparedCover.mode === "request" ? "draft" : "in_production",
         phases: Array.isArray(body.phases) ? body.phases : [],
         checklist: Array.isArray(body.checklist) ? body.checklist : [],
         projectId: typeof body.projectId === "string" ? body.projectId : undefined,
@@ -3276,14 +3345,17 @@ apiRouter.post(
         preSaveUrl: preSaveCheck.value,
         upc: typeof body.upc === "string" ? body.upc.trim() : undefined,
         isrc: typeof body.isrc === "string" ? body.isrc.trim() : undefined,
-        ...(hasDirectUploadTracks || idempotencyKey
+        ...(hasDirectUploadTracks || idempotencyKey || preparedCover.mode === "request"
           ? {
               metadata: {
                 ...(idempotencyKey ? { idempotencyKey } : {}),
+                ...(preparedCover.mode === "request"
+                  ? { awaitingCoverArtwork: true }
+                  : {}),
                 ...(hasDirectUploadTracks
                   ? {
                       pendingDirectReleaseMeta: {
-                        targetStatus: "in_production",
+                        targetStatus: preparedCover.mode === "request" ? "draft" : "in_production",
                         autoSeedStarterWorkflow: body.autoSeedStarterWorkflow !== false,
                         expectedTrackCount: preparedTracks.length,
                       },
@@ -3339,7 +3411,7 @@ apiRouter.post(
           }
         );
         attachedCoverAsset = covRes.asset;
-      } else {
+      } else if (preparedCover.mode === "asset") {
         let overrides: any = undefined;
         if (preparedCover.decodedDataUrlBuffer) {
           const { buffer, inspected } = preparedCover.decodedDataUrlBuffer;
@@ -3454,7 +3526,11 @@ apiRouter.post(
         "release",
         latestRelease.id,
         hasDirectUploadTracks
-          ? `Initialized release '${latestRelease.title}' with cover artwork awaiting ${preparedTracks.length} direct-to-storage audio upload(s)`
+          ? preparedCover.mode === "request"
+            ? `Initialized release '${latestRelease.title}' awaiting requested cover artwork and ${preparedTracks.length} direct-to-storage audio upload(s)`
+            : `Initialized release '${latestRelease.title}' with cover artwork awaiting ${preparedTracks.length} direct-to-storage audio upload(s)`
+          : preparedCover.mode === "request"
+          ? `Created draft release '${latestRelease.title}' awaiting requested cover artwork with ${preparedTracks.length} master track(s)`
           : `Created release '${latestRelease.title}' with cover artwork and ${preparedTracks.length} master track(s)`
       );
       const activityLogMs = Date.now() - activityStart;
@@ -3485,6 +3561,7 @@ apiRouter.post(
         asset: attachedCoverAsset,
         tracks: latestRelease.tracks || [],
         awaitingDirectAudio: hasDirectUploadTracks,
+        awaitingCoverArtwork: preparedCover.mode === "request",
       });
     } catch (err: any) {
       logReleaseCreateTiming({
@@ -5558,6 +5635,135 @@ apiRouter.put(
 
     const updated = db.updateRelease(releaseId, workspaceId, patch);
     res.json({ release: updated, releaseBlueprint: updated.releaseBlueprint });
+  }
+);
+
+apiRouter.get(
+  "/admin/releases",
+  requireAuth,
+  requireAdmin(["super_admin", "admin", "support"]),
+  (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const search = typeof req.query.search === "string" ? req.query.search.trim().toLowerCase() : "";
+      const statusFilter = typeof req.query.status === "string" ? req.query.status.trim().toLowerCase() : "all";
+      const distFilter = typeof req.query.distributionStatus === "string" ? req.query.distributionStatus.trim().toLowerCase() : "all";
+      const workspaceFilter = typeof req.query.workspaceId === "string" ? req.query.workspaceId.trim() : "";
+
+      const allWorkspaces = db.getAllWorkspaces();
+      const rows: any[] = [];
+      let totalAll = 0;
+      let readyCount = 0;
+      let attentionCount = 0;
+      let liveCount = 0;
+      let activeCampaignsCount = 0;
+
+      for (const ws of allWorkspaces) {
+        if (workspaceFilter && ws.id !== workspaceFilter) continue;
+        const owner = ws.ownerId ? db.getUserById(ws.ownerId) : undefined;
+        const releases = db.getReleases(ws.id, { includeArchived: true });
+        for (const rel of releases) {
+          totalAll += 1;
+          const tracks = Array.isArray(rel.tracks) ? rel.tracks : [];
+          const hasCover = Boolean(rel.coverUrl || rel.coverAssetId);
+          const hasAudio = Boolean(
+            rel.masterAudioAssetId ||
+              rel.audioAssetId ||
+              rel.audioUrl ||
+              tracks.some((t: any) => Boolean(t?.audioAssetId || t?.audioUrl || t?.masterAudioAssetId))
+          );
+          const resolvedLinks = resolveCanonicalReleaseLinks(rel);
+          const distStatus = String(rel.distributionStatus || "not_submitted").toLowerCase();
+          const relStatus = String(rel.status || "draft").toLowerCase();
+          const isCampaignActive = Boolean(
+            (rel as any).campaignActivated ||
+              (rel as any).campaignPackage?.activated ||
+              (rel as any).campaignKitStatus === "active"
+          );
+          const deliverables = Array.isArray((rel as any).campaignDeliverables)
+            ? (rel as any).campaignDeliverables
+            : Array.isArray((rel as any).campaignPackage?.deliverables)
+            ? (rel as any).campaignPackage.deliverables
+            : [];
+          const postedDeliverables = deliverables.filter(
+            (d: any) => d?.status === "posted" || d?.postedAt || d?.completed
+          ).length;
+
+          if (hasCover && hasAudio) readyCount += 1;
+          if (!hasCover || !hasAudio || distStatus === "failed" || distStatus === "rejected" || distStatus === "delayed") {
+            attentionCount += 1;
+          }
+          if (distStatus === "live") liveCount += 1;
+          if (isCampaignActive) activeCampaignsCount += 1;
+
+          const row = {
+            id: rel.id,
+            title: rel.title || "Untitled Release",
+            artistName: rel.artistName || ws.name || "Artist",
+            workspaceId: ws.id,
+            workspaceName: ws.name || "Artist Workspace",
+            ownerEmail: owner?.email || "",
+            releaseType: rel.releaseType || "Single",
+            releaseDate: rel.releaseDate || "",
+            genre: rel.primaryGenre || rel.genre || "",
+            status: rel.status || "draft",
+            archived: Boolean(rel.archived),
+            coverUrl: rel.coverUrl || "",
+            hasCover,
+            hasAudio,
+            trackCount: tracks.length,
+            distributionStatus: rel.distributionStatus || "not_submitted",
+            distributionPath: rel.distributionPath || "",
+            distributionNotes: (rel as any).distributionNotes || "",
+            hasMainReleaseLink: Boolean(resolvedLinks.hasMainReleaseLink),
+            smartLinkUrl: rel.smartLinkUrl || rel.streamingLink || "",
+            preSaveUrl: rel.preSaveUrl || rel.preSaveLink || "",
+            dspLinks: rel.dspLinks || {},
+            campaignActivated: isCampaignActive,
+            campaignDeliverablesTotal: deliverables.length,
+            campaignDeliverablesPosted: postedDeliverables,
+            releaseBlueprint: rel.releaseBlueprint || null,
+            updatedAt: rel.updatedAt || rel.createdAt || "",
+            createdAt: rel.createdAt || "",
+          };
+
+          if (search) {
+            const hay = `${row.title} ${row.artistName} ${row.workspaceName} ${row.ownerEmail} ${row.genre}`.toLowerCase();
+            if (!hay.includes(search)) continue;
+          }
+          if (statusFilter !== "all") {
+            if (statusFilter === "archived" && !row.archived) continue;
+            if (statusFilter === "draft" && (row.archived || relStatus !== "draft")) continue;
+            if (statusFilter === "active" && (row.archived || relStatus === "draft" || relStatus === "cancelled")) continue;
+            if (statusFilter === "needs_assets" && row.hasCover && row.hasAudio) continue;
+            if (statusFilter !== "archived" && statusFilter !== "draft" && statusFilter !== "active" && statusFilter !== "needs_assets" && relStatus !== statusFilter) {
+              continue;
+            }
+          }
+          if (distFilter !== "all" && distStatus !== distFilter) continue;
+
+          rows.push(row);
+        }
+      }
+
+      rows.sort((a, b) => String(b.updatedAt || b.createdAt || "").localeCompare(String(a.updatedAt || a.createdAt || "")));
+      const paged = applyOptionalPagination(rows, req.query as Record<string, any>);
+      res.json({
+        success: true,
+        releases: paged.items,
+        total: rows.length,
+        summary: {
+          totalAll,
+          readyCount,
+          attentionCount,
+          liveCount,
+          activeCampaignsCount,
+        },
+        pagination: paged.pagination,
+      });
+    } catch (err: any) {
+      console.error("[Admin Releases List Error]", err);
+      res.status(500).json({ error: "Failed to retrieve releases" });
+    }
   }
 );
 
@@ -16009,6 +16215,17 @@ apiRouter.post(
         `Invited ${name} (${email}) as ${role.toUpperCase()}`
       );
 
+      const inviteWs = db.getWorkspaceById(workspaceId);
+      void notificationService.sendWorkspaceInvitationEmail({
+        workspaceId,
+        workspaceName: inviteWs?.name || "KeedoHub Workspace",
+        recipientEmail: email,
+        recipientName: name,
+        inviterName: req.user!.fullName || req.user!.email,
+        role,
+        memberId: newMember.id,
+      });
+
       db.emitOperationalNotification(workspaceId, {
         eventType: "lifecycleUpdates",
         fingerprint: `member_invited:${newMember.id}`,
@@ -18362,6 +18579,66 @@ apiRouter.post(
   }
 );
 
+apiRouter.post(
+  "/admin/notifications/test",
+  requireAuth,
+  requireAdmin(["super_admin", "admin"]),
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const requestedTo =
+        typeof req.body?.to === "string" && req.body.to.trim()
+          ? req.body.to.trim()
+          : req.user!.email;
+      const rendered = buildTransactionalEmail({
+        eventType: "security.admin_action",
+        title: "KeedoHub Resend Diagnostic Test",
+        message:
+          "This is a diagnostic transactional email sent from KeedoHub Admin to verify Resend configuration and delivery.",
+        recipientName: req.user!.fullName || "Administrator",
+        actionUrl: emailDeliveryService.getConfig().appBaseUrl || null,
+        actionLabel: "Open KeedoHub",
+      });
+      const sendResult = await emailDeliveryService.sendEmail({
+        to: requestedTo,
+        subject: rendered.subject,
+        text: rendered.text,
+        html: rendered.html,
+        idempotencyKey: `admin_email_test:${req.user!.id}:${Date.now()}`,
+        metadata: { eventType: "security.admin_action", triggeredBy: req.user!.id },
+      });
+
+      db.createAdminAuditLog({
+        adminUserId: req.user!.id,
+        adminEmail: req.user!.email,
+        adminName: req.user!.fullName,
+        adminRole: req.user!.systemRole || "admin",
+        action: "NOTIFICATION_TEST_EMAIL",
+        targetType: "system",
+        targetId: "email_delivery",
+        targetName: sendResult.deliveredTo || requestedTo,
+        details: {
+          provider: sendResult.provider,
+          status: sendResult.status,
+          isTestMode: Boolean(sendResult.isTestMode),
+          messageId: sendResult.messageId || null,
+          error: sendResult.error || null,
+        },
+        ipAddress: req.ip || "127.0.0.1",
+        result: sendResult.success ? "success" : "failed",
+      });
+
+      res.status(sendResult.success ? 200 : 502).json({
+        success: sendResult.success,
+        result: sendResult,
+        readiness: emailDeliveryService.getReadiness(),
+      });
+    } catch (err: any) {
+      console.error("[Admin Test Email Error]", err?.message || err);
+      res.status(500).json({ error: "Failed to run email delivery test" });
+    }
+  }
+);
+
 // 16. Feature Flags — List
 apiRouter.get(
   "/admin/feature-flags",
@@ -18627,11 +18904,14 @@ apiRouter.get(
         },
         {
           id: "transactional_email",
-          label: "Email Delivery (RESEND_API_KEY / SENDGRID_API_KEY)",
-          configured: prodConfig.summary.emailConfigured,
-          detail: prodConfig.summary.emailConfigured
-            ? `Provider=${emailHealth.activeProvider}`
-            : `Outbox mode=${emailHealth.activeProvider} (external delivery disabled)`,
+          label: "Email Delivery (Resend)",
+          configured: emailHealth.providerReadiness === "ready" || emailHealth.providerReadiness === "test_mode",
+          detail:
+            emailHealth.providerReadiness === "ready"
+              ? `Resend live mode (${emailHealth.fromAddress})`
+              : emailHealth.providerReadiness === "test_mode"
+              ? `Resend test mode (${emailHealth.fromAddress} → EMAIL_TEST_RECIPIENT)`
+              : emailHealth.issues?.[0] || `Outbox mode=${emailHealth.mode} (external delivery disabled)`,
         },
         {
           id: "paystack",

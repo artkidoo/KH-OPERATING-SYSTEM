@@ -5,6 +5,7 @@ import { validateHttpUrl } from "../domain/artistGrowthEngine";
 import { isGeminiConfigured } from "../ai/geminiClient";
 import { getPaymentProviderStatuses } from "../billing/paymentProviders";
 import { buildArtistGrowthIntelligence } from "../domain/artistGrowthIntelligence";
+import { emailDeliveryService } from "../notifications/emailDeliveryService";
 
 interface CareerNetworkRouteDeps {
   requireAuth: (req: AuthenticatedRequest, res: Response, next: NextFunction) => any;
@@ -588,9 +589,8 @@ export function registerCareerNetworkRoutes(
       const geminiReady = isGeminiConfigured();
       const paymentProviders = getPaymentProviderStatuses();
       const anyPaymentConnected = paymentProviders.some((p) => p.configured);
-      const emailConfigured = Boolean(
-        process.env.RESEND_API_KEY?.trim() || process.env.SENDGRID_API_KEY?.trim()
-      );
+      const emailReadiness = emailDeliveryService.getReadiness();
+      const emailConfigured = emailReadiness.status === "ready";
       const musicConns = db.getConnectedMusicConnections(workspaceId);
       const spotifyConn = musicConns.find((c) => c.provider === "spotify");
       const appleConn = musicConns.find((c) => c.provider === "apple_music");
@@ -679,13 +679,20 @@ export function registerCareerNetworkRoutes(
         },
         {
           id: "email_outbox",
-          name: "Fan Release Alert Delivery (Resend / SendGrid)",
+          name: "Fan Release Alert Delivery (Resend)",
           category: "email_sms" as const,
-          status: emailConfigured ? ("Connected" as const) : ("Unavailable" as const),
+          status:
+            emailReadiness.status === "ready"
+              ? ("Connected" as const)
+              : ("Unavailable" as const),
           supportedWorkflow: "Queues consented release alerts in workspace notification outbox",
-          honestNote: emailConfigured
-            ? "External email delivery is active for queued fan release alerts."
-            : "Alerts queue cleanly in the workspace outbox and require RESEND_API_KEY or SENDGRID_API_KEY to dispatch externally.",
+          honestNote:
+            emailReadiness.status === "ready"
+              ? "Live Resend email delivery is active for consented fan release alerts."
+              : emailReadiness.status === "test_mode"
+              ? "Resend test mode is active (alerts redirect to EMAIL_TEST_RECIPIENT until a custom domain is verified)."
+              : emailReadiness.issues[0] ||
+                "Alerts queue cleanly in the workspace outbox and require RESEND_API_KEY, EMAIL_FROM, and APP_BASE_URL to dispatch externally.",
         },
         {
           id: "payments",

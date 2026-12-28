@@ -4,6 +4,8 @@ import type { AuthenticatedRequest } from "../routes";
 import { db } from "../db";
 import { sanitizeCsvCell, validateHttpUrl } from "../domain/artistGrowthEngine";
 import { isReleaseCoverPubliclyEligible } from "../audio/campaignObjectStorage";
+import { emailDeliveryService } from "../notifications/emailDeliveryService";
+import { notificationService } from "../notifications/notificationService";
 
 interface AudienceDiscoveryRouteDeps {
   requireAuth: (req: AuthenticatedRequest, res: Response, next: NextFunction) => any;
@@ -467,19 +469,30 @@ export function registerAudienceDiscoveryRoutes(
 
       const now = new Date().toISOString();
       const batchId = `alert_${crypto.randomUUID().slice(0, 8)}`;
+      const emailReadiness = emailDeliveryService.getReadiness();
+      const canAttemptSend =
+        emailReadiness.status === "ready" ||
+        emailReadiness.status === "test_mode" ||
+        emailReadiness.status === "sandbox";
+      const createdOutboxIds: string[] = [];
+
       for (const fan of activeFans) {
+        const outboxId = `out_${crypto.randomUUID().slice(0, 10)}`;
         db.addNotificationOutboxRecord({
-          id: `out_${crypto.randomUUID().slice(0, 10)}`,
+          id: outboxId,
           workspaceId,
           recipientEmail: fan.email,
           recipientName: fan.name || fan.email,
           channel: "email",
           eventType: "FAN_RELEASE_ALERT",
           title: subject,
-          message: `${message}\n\nUnsubscribe token: ${fan.unsubscribeToken}`,
-          status: "pending",
+          message,
+          status: canAttemptSend ? "pending" : "disabled",
           attempts: 0,
           maxAttempts: 3,
+          lastError: canAttemptSend
+            ? undefined
+            : emailReadiness.issues[0] || "Email delivery is unconfigured on this server.",
           idempotencyKey: `${batchId}:${fan.id}`,
           metadata: {
             fanId: fan.id,
@@ -489,6 +502,15 @@ export function registerAudienceDiscoveryRoutes(
           createdAt: now,
           updatedAt: now,
         });
+        if (canAttemptSend) {
+          createdOutboxIds.push(outboxId);
+        }
+      }
+
+      if (createdOutboxIds.length > 0) {
+        void Promise.allSettled(
+          createdOutboxIds.map((id) => notificationService.dispatchOutboxRecord(id))
+        );
       }
 
       db.logActivity(
@@ -505,8 +527,15 @@ export function registerAudienceDiscoveryRoutes(
         success: true,
         queuedCount: activeFans.length,
         batchId,
+        emailMode: emailReadiness.mode,
         deliveryNote:
-          "Queued in workspace notification outbox. External email delivery activates when an email provider is configured.",
+          emailReadiness.status === "ready"
+            ? "Queued for live delivery via Resend."
+            : emailReadiness.status === "test_mode"
+            ? "Queued in Resend test mode (redirected to EMAIL_TEST_RECIPIENT)."
+            : emailReadiness.status === "sandbox"
+            ? "Simulated in sandbox mode (no external emails sent)."
+            : "Saved in workspace outbox as disabled. Configure RESEND_API_KEY, EMAIL_FROM, and APP_BASE_URL to enable external delivery.",
       });
     }
   );

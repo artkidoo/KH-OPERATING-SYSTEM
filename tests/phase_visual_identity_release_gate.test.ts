@@ -430,7 +430,9 @@ describe("KEEDOHUB — VISUAL IDENTITY CREATIVE BRAIN & MANDATORY RELEASE ASSET 
 
     const evergreenSrc = read("src/components/workspace/ArtistContentStudioView.tsx");
     assert.ok(evergreenSrc.includes("grid-cols-2 lg:grid-cols-4"));
-    assert.ok(evergreenSrc.includes("line-clamp-2"));
+    assert.ok(evergreenSrc.includes("Artist Presence Studio"));
+    assert.ok(evergreenSrc.includes("My Plan"));
+    assert.ok(evergreenSrc.includes("Publishing Desk"));
 
     const skeletonSrc = read("src/components/skeletons/ModuleSkeletons.tsx");
     assert.ok(skeletonSrc.includes("opacity-100"));

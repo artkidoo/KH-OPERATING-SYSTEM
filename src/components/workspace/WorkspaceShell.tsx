@@ -228,7 +228,7 @@ export function WorkspaceShell({
             section === "presentations" ||
             section === "marketing" ||
             section === "creative"
-          ? "Content Studio"
+          ? "Artist Presence Studio"
           : section === "opportunities" ||
             section === "playlists" ||
             section === "collaborations"

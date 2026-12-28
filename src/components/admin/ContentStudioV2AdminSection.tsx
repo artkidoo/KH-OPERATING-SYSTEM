@@ -16,6 +16,7 @@ import {
   RotateCcw,
   Save,
   Send,
+  ShieldCheck,
   Sparkles,
   Upload,
   Wand2,
@@ -46,6 +47,8 @@ import type {
   CreativeBrainPhotoFocalPosition,
   CreativeBrainPlatformDestination,
   CreativeQualityControlReport,
+  PresenceMemoryPreference,
+  PresenceOnboardingReadiness,
 } from "../../types";
 
 interface StudioV2Totals {
@@ -295,6 +298,56 @@ export function ContentStudioV2AdminSection({
   const [openHistory, setOpenHistory] = useState(false);
   const [openJobs, setOpenJobs] = useState(false);
   const [openPlans, setOpenPlans] = useState(false);
+  const [openPresenceMemory, setOpenPresenceMemory] = useState(false);
+
+  // Admin HQ Artist Presence Operations state
+  const [presenceOverview, setPresenceOverview] = useState<{
+    totalArtistWorkspaces: number;
+    artistsWithActiveProgrammeCount: number;
+    artistsWithoutActiveProgrammeCount: number;
+    artistsWithoutActiveProgramme: Array<{
+      workspaceId: string;
+      artistName: string;
+      readinessTier: PresenceOnboardingReadiness["readinessTier"];
+      hasApprovedIdentity: boolean;
+    }>;
+    activeProgrammesSummary: Array<{
+      workspaceId: string;
+      artistName: string;
+      programmeId: string;
+      weekPlansCount: number;
+      acceptedSlots: number;
+      totalSlots: number;
+      qcBlockersCount: number;
+      pendingArtistApprovals: number;
+      learnedRulesCount: number;
+    }>;
+    qcBlockersQueue: Array<{
+      workspaceId: string;
+      artistName: string;
+      itemId: string;
+      title: string;
+      blockersCount: number;
+      criticalFailures: string[];
+    }>;
+    workspaceMemorySummaries: Array<{
+      workspaceId: string;
+      artistName: string;
+      activePreferences: PresenceMemoryPreference[];
+      pendingSignalsCount: number;
+    }>;
+    schedulerStatus: {
+      proactiveWorkspaceBootstrap: boolean;
+      backgroundCronActive: false;
+      note: string;
+    };
+  } | null>(null);
+  const [preparingProgrammeWsId, setPreparingProgrammeWsId] = useState<string | null>(null);
+  const [memoryRuleTitle, setMemoryRuleTitle] = useState("");
+  const [memoryRuleContent, setMemoryRuleContent] = useState("");
+  const [memoryRuleCategory, setMemoryRuleCategory] = useState<"rule" | "preference" | "strategy" | "identity">("rule");
+  const [savingMemoryOverride, setSavingMemoryOverride] = useState(false);
+  const [deliverQcError, setDeliverQcError] = useState<{ itemId: string; failures: string[]; message: string } | null>(null);
 
   // Item form fields
   const [editTitle, setEditTitle] = useState("");
@@ -395,14 +448,18 @@ export function ContentStudioV2AdminSection({
   const loadOverview = useCallback(async () => {
     setOverviewLoading(true);
     try {
-      const [res, aiCfgRes] = await Promise.all([
+      const [res, aiCfgRes, presenceRes] = await Promise.all([
         api.contentStudio.adminV2.getOverview(),
         api.contentStudio.adminV2.getAiConfig().catch(() => null),
+        api.contentStudio.adminV2.getPresenceOverview().catch(() => null),
       ]);
       setTotals(res.totals);
       setRecentPublications(res.recentPublications || []);
       setRecentApprovals(res.recentApprovals || []);
       setAiConfigured(Boolean(res.readiness?.aiCapabilities?.configured));
+      if (presenceRes?.presenceOverview) {
+        setPresenceOverview(presenceRes.presenceOverview);
+      }
       if (aiCfgRes?.aiConfig) {
         setAiConfigForm(aiCfgRes.aiConfig);
       }
@@ -1178,9 +1235,76 @@ export function ContentStudioV2AdminSection({
     }
   };
 
+  const handlePrepare30DayProgramme = async (targetWorkspaceId: string) => {
+    setPreparingProgrammeWsId(targetWorkspaceId);
+    try {
+      const res = await api.contentStudio.adminV2.prepareWorkspaceProgramme(targetWorkspaceId, {
+        postsPerWeek: 4,
+      });
+      await loadOverview();
+      if (selectedWorkspaceId === targetWorkspaceId) {
+        await loadWorkspace();
+      }
+      onNotice?.({
+        type: "success",
+        text: `Prepared rolling 30-day Presence programme (${res.weekPlansCount} weekly batches).`,
+      });
+    } catch (err: any) {
+      onNotice?.({
+        type: "error",
+        text: err?.message || "Could not prepare 30-day Presence programme.",
+      });
+    } finally {
+      setPreparingProgrammeWsId(null);
+    }
+  };
+
+  const handleCorrectWorkspaceMemory = async (opts?: {
+    supersedesMemoryId?: string;
+    archiveOnly?: boolean;
+    title?: string;
+    content?: string;
+  }) => {
+    if (!selectedWorkspaceId) return;
+    const text = (opts?.content ?? memoryRuleContent).trim();
+    if (!opts?.archiveOnly && text.length < 4) {
+      onNotice?.({ type: "error", text: "Enter a clear creative direction or memory rule first." });
+      return;
+    }
+    setSavingMemoryOverride(true);
+    try {
+      await api.contentStudio.adminV2.correctWorkspaceMemory(selectedWorkspaceId, {
+        title: (opts?.title ?? memoryRuleTitle).trim() || undefined,
+        content: text || "Archived rule via Admin HQ",
+        category: memoryRuleCategory,
+        supersedesMemoryId: opts?.supersedesMemoryId,
+        archiveOnly: opts?.archiveOnly,
+      });
+      if (!opts?.archiveOnly) {
+        setMemoryRuleTitle("");
+        setMemoryRuleContent("");
+      }
+      await loadOverview();
+      onNotice?.({
+        type: "success",
+        text: opts?.archiveOnly
+          ? "Archived outdated Creative Memory rule."
+          : "Saved Admin Creative Memory override for future Presence plans.",
+      });
+    } catch (err: any) {
+      onNotice?.({
+        type: "error",
+        text: err?.message || "Could not update workspace creative memory.",
+      });
+    } finally {
+      setSavingMemoryOverride(false);
+    }
+  };
+
   const handleDeliverItem = async () => {
     if (!selectedWorkspaceId || !selectedItem) return;
     setDeliveringItem(true);
+    setDeliverQcError(null);
     try {
       await api.contentStudio.adminV2.deliverItem(selectedWorkspaceId, selectedItem.id, {
         title: editTitle.trim() || undefined,
@@ -1189,8 +1313,17 @@ export function ContentStudioV2AdminSection({
         ctaText: editCta.trim() || undefined,
       });
       await Promise.all([loadWorkspace(), loadOverview()]);
-      onNotice?.({ type: "success", text: "Delivered draft to artist for review." });
+      onNotice?.({ type: "success", text: "Passed 10-Point Quality Gate & delivered draft to artist." });
     } catch (err: any) {
+      const gatePayload = err?.presenceQualityGate || err?.details?.presenceQualityGate || err?.details?.report;
+      const failures = Array.isArray(gatePayload?.criticalFailures)
+        ? gatePayload.criticalFailures
+        : [];
+      setDeliverQcError({
+        itemId: selectedItem.id,
+        failures,
+        message: err?.message || "Blocked by 10-Point Presence Quality Gate.",
+      });
       onNotice?.({ type: "error", text: err?.message || "Could not deliver draft to artist." });
     } finally {
       setDeliveringItem(false);
@@ -1419,9 +1552,9 @@ export function ContentStudioV2AdminSection({
           {activeTab === "queue" && (
             <>
               {!selectedWorkspaceId ? (
-                <div className="px-5 py-6 space-y-5">
+                <div className="px-5 py-6 space-y-6">
                   <p className="text-sm text-white/60">
-                    Select an artist workspace above to triage incoming requests, manage briefs, produce artwork, and review weekly plans.
+                    Select an artist workspace above to triage incoming requests, manage briefs, produce artwork, and review 30-day Artist Presence plans.
                   </p>
                   {totals && (
                     <div className="grid grid-cols-2 sm:grid-cols-5 border-y border-white/[0.08] divide-y sm:divide-y-0 sm:divide-x divide-white/[0.06]">
@@ -1437,6 +1570,124 @@ export function ContentStudioV2AdminSection({
                           <div className="text-xl font-semibold text-white tabular-nums mt-0.5">{row.value}</div>
                         </div>
                       ))}
+                    </div>
+                  )}
+
+                  {/* Admin HQ Artist Presence Operations */}
+                  {presenceOverview && (
+                    <div className="space-y-5 pt-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <h4 className="text-sm font-semibold text-white flex items-center gap-2">
+                            <ShieldCheck className="w-4 h-4 text-[#FF1E1E]" />
+                            <span>Artist Presence Studio Operations</span>
+                          </h4>
+                          <p className="text-xs text-white/45 mt-0.5">
+                            {presenceOverview.artistsWithActiveProgrammeCount} active 30-day programmes ·{" "}
+                            {presenceOverview.artistsWithoutActiveProgrammeCount} without active programme ·{" "}
+                            {presenceOverview.qcBlockersQueue.length} quality gate blocker(s)
+                          </p>
+                        </div>
+                        <span className="text-[11px] font-mono text-white/40">
+                          Proactive workspace bootstrap active
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                        {/* Artists without active programme */}
+                        <div className="rounded-lg border border-white/[0.08] bg-[#111115] p-4 space-y-3">
+                          <div className="flex items-center justify-between">
+                            <span className="text-xs font-semibold text-white">
+                              Artists Without Active Programme ({presenceOverview.artistsWithoutActiveProgrammeCount})
+                            </span>
+                            <span className="text-[11px] text-white/40">Actionable onboarding</span>
+                          </div>
+                          {presenceOverview.artistsWithoutActiveProgramme.length === 0 ? (
+                            <p className="text-xs text-emerald-400">
+                              All active artist workspaces currently have an active Presence programme.
+                            </p>
+                          ) : (
+                            <div className="divide-y divide-white/[0.06] max-h-60 overflow-y-auto">
+                              {presenceOverview.artistsWithoutActiveProgramme.map((w) => (
+                                <div key={w.workspaceId} className="py-2.5 flex items-center justify-between gap-3">
+                                  <div className="min-w-0">
+                                    <div className="text-xs font-medium text-white truncate">{w.artistName}</div>
+                                    <div className="text-[11px] text-white/45">
+                                      Readiness: {w.readinessTier.replace(/_/g, " ")} ·{" "}
+                                      {w.hasApprovedIdentity ? "Identity approved" : "DNA fallback"}
+                                    </div>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    disabled={preparingProgrammeWsId === w.workspaceId}
+                                    onClick={() => void handlePrepare30DayProgramme(w.workspaceId)}
+                                    className={secondaryBtnClass}
+                                  >
+                                    {preparingProgrammeWsId === w.workspaceId ? "Preparing…" : "Prepare 30-Day Programme"}
+                                  </button>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+
+                        {/* 10-Point Quality Gate blockers */}
+                        <div className="rounded-lg border border-white/[0.08] bg-[#111115] p-4 space-y-3">
+                          <div className="flex items-center justify-between">
+                            <span className="text-xs font-semibold text-white">
+                              10-Point Quality Gate Blockers ({presenceOverview.qcBlockersQueue.length})
+                            </span>
+                            <span className="text-[11px] text-white/40">Pre-delivery safety checks</span>
+                          </div>
+                          {presenceOverview.qcBlockersQueue.length === 0 ? (
+                            <p className="text-xs text-white/45">
+                              No deliverables currently blocked by quality gate checks.
+                            </p>
+                          ) : (
+                            <div className="divide-y divide-white/[0.06] max-h-60 overflow-y-auto">
+                              {presenceOverview.qcBlockersQueue.map((b) => (
+                                <div key={b.itemId} className="py-2.5 space-y-1">
+                                  <div className="flex items-center justify-between gap-2 text-xs">
+                                    <span className="font-medium text-amber-300 truncate">
+                                      {b.artistName} — {b.title}
+                                    </span>
+                                    <span className="text-[11px] font-mono text-red-400 shrink-0">
+                                      {b.blockersCount} blocker(s)
+                                    </span>
+                                  </div>
+                                  {b.criticalFailures.slice(0, 2).map((cf, i) => (
+                                    <div key={i} className="text-[11px] text-white/55 truncate">
+                                      · {cf}
+                                    </div>
+                                  ))}
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Active Rolling 30-Day Programmes */}
+                      {presenceOverview.activeProgrammesSummary.length > 0 && (
+                        <div className="rounded-lg border border-white/[0.08] bg-[#111115] p-4 space-y-2.5">
+                          <div className="text-xs font-semibold text-white">
+                            Active Rolling 30-Day Programmes ({presenceOverview.activeProgrammesSummary.length})
+                          </div>
+                          <div className="divide-y divide-white/[0.06]">
+                            {presenceOverview.activeProgrammesSummary.slice(0, 8).map((p) => (
+                              <div key={p.programmeId} className="py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+                                <div className="font-medium text-white/90">{p.artistName}</div>
+                                <div className="text-[11px] text-white/55 tabular-nums flex flex-wrap items-center gap-3">
+                                  <span>{p.weekPlansCount} wks</span>
+                                  <span>{p.acceptedSlots}/{p.totalSlots} slots accepted</span>
+                                  <span>{p.pendingArtistApprovals} awaiting approval</span>
+                                  <span>{p.learnedRulesCount} learned rules</span>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
@@ -1673,6 +1924,36 @@ export function ContentStudioV2AdminSection({
                             </div>
                             {renderPrimaryItemAction(selectedItem, "queue")}
                           </div>
+
+                          {/* 10-Point Presence Quality Gate Block / Status */}
+                          {(deliverQcError?.itemId === selectedItem.id || selectedItem.presenceQualityGate) && (() => {
+                            const gate = selectedItem.presenceQualityGate;
+                            const isBlocked = deliverQcError?.itemId === selectedItem.id;
+                            return (
+                              <div
+                                className={`rounded-lg border px-4 py-3 space-y-1.5 ${
+                                  isBlocked || gate?.passed === false
+                                    ? "border-red-500/35 bg-red-500/[0.08]"
+                                    : "border-emerald-500/25 bg-emerald-500/[0.06]"
+                                }`}
+                              >
+                                <div className="flex items-center justify-between gap-2 text-xs font-medium">
+                                  <span className={isBlocked || gate?.passed === false ? "text-red-200" : "text-emerald-300"}>
+                                    {isBlocked
+                                      ? deliverQcError.message
+                                      : `10-Point Presence Quality Gate: ${gate?.summary} (${gate?.overallScore}/100)`}
+                                  </span>
+                                </div>
+                                {isBlocked && deliverQcError.failures.length > 0 && (
+                                  <ul className="space-y-0.5 text-[11px] text-red-200/85">
+                                    {deliverQcError.failures.map((f, idx) => (
+                                      <li key={idx}>· {f}</li>
+                                    ))}
+                                  </ul>
+                                )}
+                              </div>
+                            );
+                          })()}
 
                           {/* Open Artist Revision Feedback */}
                           {selectedItemOpenRevisions.length > 0 && (
@@ -3054,103 +3335,225 @@ export function ContentStudioV2AdminSection({
                     </div>
                   </div>
 
-                  {/* Consolidated Weekly Plans Drawer (Preserves Full Functionality Without a 4th Tab) */}
+                  {/* Consolidated Weekly & 30-Day Presence Plans + Creative Memory Override */}
                   <div className="px-5 border-t border-white/[0.08]">
                     <CollapsibleSection
-                      title="Artist Weekly Plans"
+                      title="Artist Weekly & 30-Day Presence Plans"
                       meta={`${plans.length} plan${plans.length === 1 ? "" : "s"}`}
                       open={openPlans}
                       onToggle={() => setOpenPlans((v) => !v)}
                     >
-                      {plans.length === 0 ? (
-                        <p className="text-xs text-white/45">
-                          This artist has not generated a weekly content plan yet.
-                        </p>
-                      ) : (
-                        <div className="divide-y divide-white/[0.08]">
-                          {plans.map((plan) => {
-                            const acceptedCount = plan.slots.filter((s) => s.decision === "accepted").length;
-                            const requestedCount = plan.slots.filter(
-                              (s) => Boolean(s.linkedRequestId) || s.status === "requested"
-                            ).length;
-                            const skippedCount = plan.slots.filter(
-                              (s) => s.decision === "rejected" || s.status === "skipped"
-                            ).length;
-                            const editedCount = plan.slots.filter((s) => Boolean(s.artistEditedAt)).length;
+                      <div className="space-y-4">
+                        <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-white/[0.06]">
+                          <span className="text-xs text-white/55">
+                            Rolling 30-day presence schedule grounded in Artist DNA, approved lyrics, and non-release photos.
+                          </span>
+                          <button
+                            type="button"
+                            disabled={preparingProgrammeWsId === selectedWorkspaceId}
+                            onClick={() => void handlePrepare30DayProgramme(selectedWorkspaceId)}
+                            className={secondaryBtnClass}
+                          >
+                            <CalendarDays className="w-3.5 h-3.5" />
+                            <span>
+                              {preparingProgrammeWsId === selectedWorkspaceId
+                                ? "Preparing 30-Day Programme…"
+                                : "Prepare 30-Day Programme"}
+                            </span>
+                          </button>
+                        </div>
 
-                            return (
-                              <div key={plan.id} className="py-4 first:pt-1 space-y-3">
-                                <div className="flex flex-wrap items-center justify-between gap-2">
-                                  <div>
-                                    <div className="text-sm font-medium text-white flex items-center gap-2">
-                                      <CalendarDays className="w-3.5 h-3.5 text-white/45" />
-                                      <span>{plan.title}</span>
+                        {plans.length === 0 ? (
+                          <p className="text-xs text-white/45">
+                            This artist has no active Presence plan yet. Use "Prepare 30-Day Programme" above to generate a non-release schedule.
+                          </p>
+                        ) : (
+                          <div className="divide-y divide-white/[0.08]">
+                            {plans.map((plan) => {
+                              const acceptedCount = plan.slots.filter((s) => s.decision === "accepted").length;
+                              const requestedCount = plan.slots.filter(
+                                (s) => Boolean(s.linkedRequestId) || s.status === "requested"
+                              ).length;
+                              const skippedCount = plan.slots.filter(
+                                (s) => s.decision === "rejected" || s.status === "skipped"
+                              ).length;
+                              const editedCount = plan.slots.filter((s) => Boolean(s.artistEditedAt)).length;
+
+                              return (
+                                <div key={plan.id} className="py-4 first:pt-1 space-y-3">
+                                  <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <div>
+                                      <div className="text-sm font-medium text-white flex items-center gap-2">
+                                        <CalendarDays className="w-3.5 h-3.5 text-white/45" />
+                                        <span>{plan.title}</span>
+                                        {plan.horizon === "monthly_30d" && (
+                                          <span className="text-[10px] font-mono text-emerald-400">
+                                            30D PROGRAMME{plan.programmeWeekIndex ? ` WK ${plan.programmeWeekIndex}` : ""}
+                                          </span>
+                                        )}
+                                      </div>
+                                      <div className="text-xs text-white/45 tabular-nums mt-0.5">
+                                        {plan.weekStartDate} – {plan.weekEndDate} · {plan.slots.length} slots ·{" "}
+                                        {acceptedCount} accepted · {requestedCount} requested · {editedCount} edited · {skippedCount} skipped
+                                      </div>
                                     </div>
-                                    <div className="text-xs text-white/45 tabular-nums mt-0.5">
-                                      {plan.weekStartDate} – {plan.weekEndDate} · {plan.slots.length} slots ·{" "}
-                                      {acceptedCount} accepted · {requestedCount} requested · {editedCount} edited · {skippedCount} skipped
+                                    <span className="text-xs text-white/40">
+                                      {(plan.generationSource || "planner").replace(/_/g, " ")}
+                                    </span>
+                                  </div>
+
+                                  <div className="divide-y divide-white/[0.06] border-y border-white/[0.06]">
+                                    {plan.slots.map((slot) => (
+                                      <div
+                                        key={slot.id}
+                                        className="py-2 flex flex-wrap items-baseline justify-between gap-2 text-xs"
+                                      >
+                                        <div className="min-w-0">
+                                          <span className="text-white/40 mr-2 tabular-nums">
+                                            {slot.recommendedDate || `Day ${slot.dayOfWeek}`}
+                                          </span>
+                                          <span className="text-white/90">{slot.title}</span>
+                                        </div>
+                                        <span className="text-[11px] text-white/45 shrink-0">
+                                          {formatStatus(slot.linkedRequestId ? "requested" : slot.decision || slot.status)}
+                                        </span>
+                                      </div>
+                                    ))}
+                                  </div>
+
+                                  <div className="space-y-2">
+                                    <label className="text-xs text-white/50 block">
+                                      Internal Production Notes (Admin only)
+                                    </label>
+                                    <textarea
+                                      rows={2}
+                                      value={noteDrafts[plan.id] ?? ""}
+                                      onChange={(e) =>
+                                        setNoteDrafts((prev) => ({ ...prev, [plan.id]: e.target.value }))
+                                      }
+                                      placeholder="Private scheduling, staffing, or creative notes…"
+                                      className={inputBaseClass}
+                                    />
+                                    <div className="flex items-center justify-end gap-3">
+                                      {savedPlanId === plan.id && (
+                                        <span className="inline-flex items-center gap-1 text-xs text-emerald-400">
+                                          <CheckCircle2 className="w-3.5 h-3.5" />
+                                          <span>Saved</span>
+                                        </span>
+                                      )}
+                                      <button
+                                        type="button"
+                                        disabled={savingPlanId === plan.id}
+                                        onClick={() => void handleSaveNotes(plan.id)}
+                                        className={secondaryBtnClass}
+                                      >
+                                        <Save className="w-3.5 h-3.5" />
+                                        <span>{savingPlanId === plan.id ? "Saving…" : "Save Internal Notes"}</span>
+                                      </button>
                                     </div>
                                   </div>
-                                  <span className="text-xs text-white/40">
-                                    {(plan.generationSource || "planner").replace(/_/g, " ")}
-                                  </span>
                                 </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    </CollapsibleSection>
 
-                                <div className="divide-y divide-white/[0.06] border-y border-white/[0.06]">
-                                  {plan.slots.map((slot) => (
-                                    <div
-                                      key={slot.id}
-                                      className="py-2 flex flex-wrap items-baseline justify-between gap-2 text-xs"
-                                    >
-                                      <div className="min-w-0">
-                                        <span className="text-white/40 mr-2 tabular-nums">
-                                          {slot.recommendedDate || `Day ${slot.dayOfWeek}`}
+                    <CollapsibleSection
+                      title="Artist Creative Memory & Direction Control"
+                      meta={(() => {
+                        const mem = presenceOverview?.workspaceMemorySummaries.find(
+                          (m) => m.workspaceId === selectedWorkspaceId
+                        );
+                        return mem
+                          ? `${mem.activePreferences.length} active · ${mem.pendingSignalsCount} pending`
+                          : "Learned preferences";
+                      })()}
+                      open={openPresenceMemory}
+                      onToggle={() => setOpenPresenceMemory((v) => !v)}
+                    >
+                      {(() => {
+                        const mem = presenceOverview?.workspaceMemorySummaries.find(
+                          (m) => m.workspaceId === selectedWorkspaceId
+                        );
+                        const activePrefs = mem?.activePreferences || [];
+                        return (
+                          <div className="space-y-4">
+                            <p className="text-xs text-white/50">
+                              Learned direction rules require at least 2 consistent artist feedback signals before auto-activating, or an explicit Admin override below.
+                            </p>
+
+                            {activePrefs.length > 0 && (
+                              <div className="divide-y divide-white/[0.06] border-y border-white/[0.06]">
+                                {activePrefs.map((pref) => (
+                                  <div key={pref.id} className="py-2.5 flex items-start justify-between gap-3 text-xs">
+                                    <div className="min-w-0">
+                                      <div className="font-medium text-white">
+                                        {pref.title}{" "}
+                                        <span className="text-[10px] font-mono text-white/40 uppercase ml-1">
+                                          {pref.source} · {pref.evidenceCount} signals
                                         </span>
-                                        <span className="text-white/90">{slot.title}</span>
                                       </div>
-                                      <span className="text-[11px] text-white/45 shrink-0">
-                                        {formatStatus(slot.linkedRequestId ? "requested" : slot.decision || slot.status)}
-                                      </span>
+                                      <div className="text-white/60 mt-0.5">{pref.content}</div>
                                     </div>
-                                  ))}
-                                </div>
-
-                                <div className="space-y-2">
-                                  <label className="text-xs text-white/50 block">
-                                    Internal Production Notes (Admin only)
-                                  </label>
-                                  <textarea
-                                    rows={2}
-                                    value={noteDrafts[plan.id] ?? ""}
-                                    onChange={(e) =>
-                                      setNoteDrafts((prev) => ({ ...prev, [plan.id]: e.target.value }))
-                                    }
-                                    placeholder="Private scheduling, staffing, or creative notes…"
-                                    className={inputBaseClass}
-                                  />
-                                  <div className="flex items-center justify-end gap-3">
-                                    {savedPlanId === plan.id && (
-                                      <span className="inline-flex items-center gap-1 text-xs text-emerald-400">
-                                        <CheckCircle2 className="w-3.5 h-3.5" />
-                                        <span>Saved</span>
-                                      </span>
-                                    )}
                                     <button
                                       type="button"
-                                      disabled={savingPlanId === plan.id}
-                                      onClick={() => void handleSaveNotes(plan.id)}
-                                      className={secondaryBtnClass}
+                                      disabled={savingMemoryOverride}
+                                      onClick={() =>
+                                        void handleCorrectWorkspaceMemory({
+                                          supersedesMemoryId: pref.id,
+                                          archiveOnly: true,
+                                          content: pref.content,
+                                        })
+                                      }
+                                      className="text-[11px] text-white/45 hover:text-red-300 shrink-0 cursor-pointer"
                                     >
-                                      <Save className="w-3.5 h-3.5" />
-                                      <span>{savingPlanId === plan.id ? "Saving…" : "Save Internal Notes"}</span>
+                                      Archive
                                     </button>
                                   </div>
-                                </div>
+                                ))}
                               </div>
-                            );
-                          })}
-                        </div>
-                      )}
+                            )}
+
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                              <input
+                                type="text"
+                                value={memoryRuleTitle}
+                                onChange={(e) => setMemoryRuleTitle(e.target.value)}
+                                placeholder="Rule title (e.g., Warm Minimal Tone)"
+                                className={inputBaseClass}
+                              />
+                              <select
+                                value={memoryRuleCategory}
+                                onChange={(e) => setMemoryRuleCategory(e.target.value as any)}
+                                className={inputBaseClass}
+                              >
+                                <option value="rule">Direction Rule</option>
+                                <option value="preference">Tone / Visual Preference</option>
+                                <option value="strategy">Cadence / Channel Strategy</option>
+                                <option value="identity">Identity Guardrail</option>
+                              </select>
+                              <button
+                                type="button"
+                                disabled={savingMemoryOverride}
+                                onClick={() => void handleCorrectWorkspaceMemory()}
+                                className={secondaryBtnClass}
+                              >
+                                <Save className="w-3.5 h-3.5" />
+                                <span>{savingMemoryOverride ? "Saving…" : "Save Direction Override"}</span>
+                              </button>
+                            </div>
+                            <textarea
+                              rows={2}
+                              value={memoryRuleContent}
+                              onChange={(e) => setMemoryRuleContent(e.target.value)}
+                              placeholder="Explain the verified editorial direction rule for this artist's future Presence generations…"
+                              className={inputBaseClass}
+                            />
+                          </div>
+                        );
+                      })()}
                     </CollapsibleSection>
                   </div>
                 </div>

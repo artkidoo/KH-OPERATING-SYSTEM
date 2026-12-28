@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   Archive,
   BarChart3,
-  Calendar,
   Check,
   ChevronDown,
   ChevronUp,
@@ -11,26 +10,23 @@ import {
   ExternalLink,
   FileText,
   Image as ImageIcon,
-  MessageSquarePlus,
   Plus,
   RefreshCw,
   RotateCcw,
   Send,
-  ShieldCheck,
   Share2,
 } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
 import { api } from "../../services/api";
 import type {
   ArtistContentAssetPublicDTO,
-  ArtistContentStudioAspectRatio,
+  ArtistContentStudioSavedItem,
   ContentStudioEnrichedContentItemDTO,
   ContentStudioItemStatus,
   ContentStudioPillarId,
   ContentStudioPillarMeta,
   ContentStudioPlatform,
   ContentStudioPlatformMeta,
-  ContentStudioSocialConnectorReadiness,
   ContentStudioWorkflowInsights,
 } from "../../types";
 
@@ -70,10 +66,12 @@ export function ArtistMyContentLibraryPanel({
   onNotify,
   onCountChange,
   onGoToProducer,
+  onOpenPublishingDesk,
 }: {
   onNotify: (m: string, t?: "success" | "info" | "error") => void;
   onCountChange?: (count: number) => void;
   onGoToProducer?: () => void;
+  onOpenPublishingDesk?: (itemId?: string) => void;
 }) {
   const { activeWorkspace } = useAuth();
   const workspaceId = activeWorkspace?.id;
@@ -85,13 +83,30 @@ export function ArtistMyContentLibraryPanel({
   const [pillars, setPillars] = useState<ContentStudioPillarMeta[]>([]);
   const [platforms, setPlatforms] = useState<ContentStudioPlatformMeta[]>([]);
   const [items, setItems] = useState<ContentStudioEnrichedContentItemDTO[]>([]);
+  const [legacySavedItems, setLegacySavedItems] = useState<ArtistContentStudioSavedItem[]>([]);
+  const [readOnlyReleases, setReadOnlyReleases] = useState<
+    Array<{ id: string; title: string; status: string; releaseDate?: string; readOnly: true }>
+  >([]);
   const [totalItemsCount, setTotalItemsCount] = useState(0);
   const [insights, setInsights] = useState<ContentStudioWorkflowInsights | null>(null);
-  const [readiness, setReadiness] = useState<ContentStudioSocialConnectorReadiness | null>(null);
+
+  // 6 Mandatory Archive Filters
+  const [filterSearch, setFilterSearch] = useState("");
+  const [filterContentType, setFilterContentType] = useState("");
+  const [filterDateFrom, setFilterDateFrom] = useState("");
+  const [filterDateTo, setFilterDateTo] = useState("");
+  const [filterPlatform, setFilterPlatform] = useState<ContentStudioPlatform | "">("");
+  const [filterApprovalStatus, setFilterApprovalStatus] = useState<
+    "all" | "awaiting_approval" | "approved" | "revision_requested" | "rejected"
+  >("all");
+  const [filterProductionStatus, setFilterProductionStatus] = useState("");
+  const [filterContextScope, setFilterContextScope] = useState<
+    "all" | "campaign_independent" | "release_context"
+  >("all");
 
   // Selected item & pane tabs
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
-  const [detailTab, setDetailTab] = useState<"dossier" | "publish" | "history">("dossier");
+  const [detailTab, setDetailTab] = useState<"dossier" | "history">("dossier");
   const [showInsightsDetail, setShowInsightsDetail] = useState(false);
 
   // Quick Save Idea form
@@ -102,14 +117,6 @@ export function ArtistMyContentLibraryPanel({
   const [ideaPlatform, setIdeaPlatform] = useState<ContentStudioPlatform>("instagram");
   const [ideaDate, setIdeaDate] = useState("");
   const [savingIdea, setSavingIdea] = useState(false);
-
-  // Social Publishing Desk state
-  const [deskPlatform, setDeskPlatform] = useState<ContentStudioPlatform>("instagram");
-  const [pubDate, setPubDate] = useState(() => new Date().toISOString().slice(0, 10));
-  const [pubUrl, setPubUrl] = useState("");
-  const [pubNotes, setPubNotes] = useState("");
-  const [confirmedPosted, setConfirmedPosted] = useState(false);
-  const [markingPublished, setMarkingPublished] = useState(false);
 
   // Item actions
   const [statusUpdating, setStatusUpdating] = useState(false);
@@ -137,7 +144,15 @@ export function ArtistMyContentLibraryPanel({
       try {
         const [foundationRes, listRes] = await Promise.all([
           api.contentStudio.planner.getFoundation(workspaceId),
-          api.contentStudio.producer.listItems(workspaceId, {
+          api.contentStudio.v2.listItems(workspaceId, {
+            q: filterSearch.trim() || undefined,
+            contentType: filterContentType || undefined,
+            dateFrom: filterDateFrom || undefined,
+            dateTo: filterDateTo || undefined,
+            platform: filterPlatform || undefined,
+            approvalStatus: filterApprovalStatus !== "all" ? filterApprovalStatus : undefined,
+            productionStatus: filterProductionStatus || undefined,
+            contextScope: filterContextScope,
             sort: "updated_desc",
           }),
         ]);
@@ -145,11 +160,12 @@ export function ArtistMyContentLibraryPanel({
         setPlatforms(foundationRes.platforms || []);
         const loaded = listRes.items || [];
         setItems(loaded);
+        setLegacySavedItems(listRes.legacySavedItems || []);
+        setReadOnlyReleases(listRes.readOnlyReleaseContext || []);
         setTotalItemsCount(listRes.totalItemsCount ?? loaded.length);
         setInsights(listRes.insights || null);
-        setReadiness(listRes.publishingReadiness || null);
         if (onCountChange) {
-          onCountChange(listRes.totalItemsCount ?? loaded.length);
+          onCountChange((listRes.totalItemsCount ?? loaded.length) + (listRes.legacySavedItems?.length || 0));
         }
         setSelectedItemId((prev) =>
           prev && loaded.some((i) => i.id === prev) ? prev : loaded[0]?.id || null
@@ -163,7 +179,19 @@ export function ArtistMyContentLibraryPanel({
         setRefreshing(false);
       }
     },
-    [workspaceId, onCountChange, onNotify]
+    [
+      workspaceId,
+      filterSearch,
+      filterContentType,
+      filterDateFrom,
+      filterDateTo,
+      filterPlatform,
+      filterApprovalStatus,
+      filterProductionStatus,
+      filterContextScope,
+      onCountChange,
+      onNotify,
+    ]
   );
 
   useEffect(() => {
@@ -172,7 +200,7 @@ export function ArtistMyContentLibraryPanel({
     assetRequestedRef.current.clear();
     setAssetUrls({});
     void loadLibrary(false);
-  }, [workspaceId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [workspaceId, filterContentType, filterDateFrom, filterDateTo, filterPlatform, filterApprovalStatus, filterProductionStatus, filterContextScope]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Fetch private authenticated artwork thumbnails for visible library items
   useEffect(() => {
@@ -207,35 +235,6 @@ export function ArtistMyContentLibraryPanel({
     () => items.find((i) => i.id === selectedItemId) || null,
     [items, selectedItemId]
   );
-
-  // Sync default Social Publishing Desk platform when item changes
-  useEffect(() => {
-    if (!selectedItem) return;
-    const preferred = selectedItem.targetPlatforms[0] || "instagram";
-    setDeskPlatform(preferred);
-    setPubUrl("");
-    setPubNotes("");
-    setConfirmedPosted(false);
-  }, [selectedItem?.id]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const activePlatformPackage = useMemo(() => {
-    if (!selectedItem) return null;
-    return (
-      selectedItem.platformPackages?.[deskPlatform] ||
-      selectedItem.platformPackages?.[selectedItem.targetPlatforms[0] || "instagram"] ||
-      Object.values(selectedItem.platformPackages || {})[0] ||
-      null
-    );
-  }, [selectedItem, deskPlatform]);
-
-  const deskMatchedAsset = useMemo(() => {
-    if (!selectedItem || !selectedItem.assets?.length) return null;
-    if (activePlatformPackage?.recommendedAssetId) {
-      const hit = selectedItem.assets.find((a) => a.id === activePlatformPackage.recommendedAssetId);
-      if (hit) return hit;
-    }
-    return selectedItem.assets[0];
-  }, [selectedItem, activePlatformPackage]);
 
   const handleCopy = async (key: string, text: string, label = "Copied text.") => {
     if (!text) return;
@@ -308,35 +307,6 @@ export function ArtistMyContentLibraryPanel({
       onNotify(err?.message || "Could not approve item.", "error");
     } finally {
       setStatusUpdating(false);
-    }
-  };
-
-  const handleMarkPublished = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!workspaceId || !selectedItem) return;
-    if (!confirmedPosted) {
-      onNotify("Please confirm you have manually posted this content first.", "error");
-      return;
-    }
-    setMarkingPublished(true);
-    try {
-      await api.contentStudio.producer.markPublished(workspaceId, selectedItem.id, {
-        platform: deskPlatform,
-        publishedDate: pubDate || undefined,
-        assetId: deskMatchedAsset?.id,
-        aspectRatio: deskMatchedAsset?.aspectRatio,
-        postUrl: pubUrl.trim() || undefined,
-        notes: pubNotes.trim() || undefined,
-      });
-      setPubUrl("");
-      setPubNotes("");
-      setConfirmedPosted(false);
-      await loadLibrary(true);
-      onNotify(`Recorded manual post for ${activePlatformPackage?.label || deskPlatform}.`, "success");
-    } catch (err: any) {
-      onNotify(err?.message || "Could not save publishing record.", "error");
-    } finally {
-      setMarkingPublished(false);
     }
   };
 
@@ -536,18 +506,127 @@ export function ArtistMyContentLibraryPanel({
         </section>
       )}
 
-      {/* 2. QUICK IDEA CAPTURE */}
+      {/* 2. SIX-DIMENSION ARCHIVE FILTERS & QUICK IDEA CAPTURE */}
       <section className="rounded-xl border border-white/[0.08] bg-[#111115] p-4 space-y-3">
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-xs font-bold text-white">Content Library ({totalItemsCount})</span>
-          <button
-            type="button"
-            onClick={() => setIdeaOpen((v) => !v)}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[#FF1E1E] hover:bg-[#e01919] px-3 py-2 text-xs font-bold text-white cursor-pointer whitespace-nowrap"
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-xs font-bold text-white">
+            Permanent Archive ({totalItemsCount} deliverables · {legacySavedItems.length} preserved V1 creations)
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setFilterSearch("");
+                setFilterContentType("");
+                setFilterDateFrom("");
+                setFilterDateTo("");
+                setFilterPlatform("");
+                setFilterApprovalStatus("all");
+                setFilterProductionStatus("");
+                setFilterContextScope("all");
+              }}
+              className="rounded-lg border border-white/[0.1] px-2.5 py-1.5 text-[11px] font-bold text-zinc-400 hover:text-white cursor-pointer"
+            >
+              Reset Filters
+            </button>
+            <button
+              type="button"
+              onClick={() => setIdeaOpen((v) => !v)}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#FF1E1E] hover:bg-[#e01919] px-3 py-1.5 text-xs font-bold text-white cursor-pointer whitespace-nowrap"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Save Idea</span>
+            </button>
+          </div>
+        </div>
+
+        {/* 6 Required Archive Filters: Content Type, Date, Platform, Approval Status, Production Status, Context */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2 pt-2 border-t border-white/[0.06]">
+          <select
+            aria-label="Filter by Content Type"
+            value={filterContentType}
+            onChange={(e) => setFilterContentType(e.target.value)}
+            className="rounded-lg border border-white/[0.1] bg-[#0B0B0E] px-2.5 py-2 text-xs text-zinc-200"
           >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Save Idea</span>
-          </button>
+            <option value="">All Content Types</option>
+            <option value="quote_identity_card">Quote &amp; Identity Cards</option>
+            <option value="storytelling">Storytelling</option>
+            <option value="music_led">Music-Led &amp; Lyrics</option>
+            <option value="editorial_portrait">Editorial Portraits</option>
+            <option value="motion_short_form">Motion &amp; Short-Form</option>
+            <option value="fan_community">Fan &amp; Community</option>
+            <option value="seasonal_cultural">Seasonal &amp; Cultural</option>
+          </select>
+
+          <select
+            aria-label="Filter by Platform"
+            value={filterPlatform}
+            onChange={(e) => setFilterPlatform(e.target.value as ContentStudioPlatform | "")}
+            className="rounded-lg border border-white/[0.1] bg-[#0B0B0E] px-2.5 py-2 text-xs text-zinc-200"
+          >
+            <option value="">All Platforms</option>
+            {platforms.map((pl) => (
+              <option key={pl.id} value={pl.id}>
+                {pl.label}
+              </option>
+            ))}
+          </select>
+
+          <select
+            aria-label="Filter by Approval Status"
+            value={filterApprovalStatus}
+            onChange={(e) => setFilterApprovalStatus(e.target.value as any)}
+            className="rounded-lg border border-white/[0.1] bg-[#0B0B0E] px-2.5 py-2 text-xs text-zinc-200"
+          >
+            <option value="all">All Approval States</option>
+            <option value="awaiting_approval">Awaiting Approval</option>
+            <option value="approved">Approved</option>
+            <option value="revision_requested">Revision Requested</option>
+            <option value="rejected">Declined / Rejected</option>
+          </select>
+
+          <select
+            aria-label="Filter by Production Status"
+            value={filterProductionStatus}
+            onChange={(e) => setFilterProductionStatus(e.target.value)}
+            className="rounded-lg border border-white/[0.1] bg-[#0B0B0E] px-2.5 py-2 text-xs text-zinc-200"
+          >
+            <option value="">All Production Stages</option>
+            <option value="idea">Planned / Idea</option>
+            <option value="in_production">In Production</option>
+            <option value="awaiting_artist_review">Awaiting Artist Review</option>
+            <option value="approved">Approved</option>
+            <option value="ready_to_publish">Ready to Publish</option>
+            <option value="published">Published</option>
+          </select>
+
+          <select
+            aria-label="Filter by Context"
+            value={filterContextScope}
+            onChange={(e) => setFilterContextScope(e.target.value as any)}
+            className="rounded-lg border border-white/[0.1] bg-[#0B0B0E] px-2.5 py-2 text-xs text-zinc-200"
+          >
+            <option value="all">Context: All Workspace</option>
+            <option value="campaign_independent">Non-Release Presence Only</option>
+            <option value="release_context">Released Catalog Context (Read-Only)</option>
+          </select>
+
+          <div className="grid grid-cols-2 gap-1">
+            <input
+              type="date"
+              aria-label="Filter Date From"
+              value={filterDateFrom}
+              onChange={(e) => setFilterDateFrom(e.target.value)}
+              className="rounded-lg border border-white/[0.1] bg-[#0B0B0E] px-2 py-2 text-[11px] text-zinc-200 font-mono"
+            />
+            <input
+              type="date"
+              aria-label="Filter Date To"
+              value={filterDateTo}
+              onChange={(e) => setFilterDateTo(e.target.value)}
+              className="rounded-lg border border-white/[0.1] bg-[#0B0B0E] px-2 py-2 text-[11px] text-zinc-200 font-mono"
+            />
+          </div>
         </div>
 
         {/* Quick Idea Saver Drawer */}
@@ -805,29 +884,41 @@ export function ArtistMyContentLibraryPanel({
                   <p className="text-xs text-zinc-400 leading-relaxed mt-1">{selectedItem.conceptSummary}</p>
                 </div>
 
-                {/* Sub-pane switcher */}
-                <div className="flex items-center gap-1 pt-2">
-                  {[
-                    { id: "dossier" as const, label: "Content Details & Assets" },
-                    { id: "publish" as const, label: "Social Publishing Desk" },
-                    {
-                      id: "history" as const,
-                      label: `Brief & History (${selectedItem.approvals.length + selectedItem.revisions.length + selectedItem.publications.length})`,
-                    },
-                  ].map((tab) => (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      onClick={() => setDetailTab(tab.id)}
-                      className={`rounded-md px-3 py-1.5 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
-                        detailTab === tab.id
-                          ? "bg-[#FF1E1E] text-white"
-                          : "bg-white/[0.04] text-zinc-400 hover:text-white"
-                      }`}
-                    >
-                      {tab.label}
-                    </button>
-                  ))}
+                {/* Sub-pane switcher + Publishing Desk Handoff */}
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+                  <div className="flex items-center gap-1">
+                    {[
+                      { id: "dossier" as const, label: "Content Details & Assets" },
+                      {
+                        id: "history" as const,
+                        label: `Brief & History (${selectedItem.approvals.length + selectedItem.revisions.length + selectedItem.publications.length})`,
+                      },
+                    ].map((tab) => (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => setDetailTab(tab.id)}
+                        className={`rounded-md px-3 py-1.5 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                          detailTab === tab.id
+                            ? "bg-[#FF1E1E] text-white"
+                            : "bg-white/[0.04] text-zinc-400 hover:text-white"
+                        }`}
+                      >
+                        {tab.label}
+                      </button>
+                    ))}
+                  </div>
+                  {onOpenPublishingDesk &&
+                    ["approved", "ready_to_publish", "published"].includes(selectedItem.status) && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenPublishingDesk(selectedItem.id)}
+                        className="inline-flex items-center gap-1.5 rounded-md bg-white text-black px-3 py-1.5 text-xs font-bold cursor-pointer whitespace-nowrap"
+                      >
+                        <Share2 className="w-3.5 h-3.5" />
+                        <span>Open in Publishing Desk</span>
+                      </button>
+                    )}
                 </div>
               </div>
 
@@ -925,14 +1016,16 @@ export function ArtistMyContentLibraryPanel({
                       <h4 className="text-xs font-bold uppercase tracking-wider text-zinc-300">
                         Master Caption &amp; Alternatives
                       </h4>
-                      <button
-                        type="button"
-                        onClick={() => setDetailTab("publish")}
-                        className="inline-flex items-center gap-1 text-xs font-bold text-[#FF1E1E] hover:underline cursor-pointer"
-                      >
-                        <Share2 className="w-3 h-3" />
-                        <span>Prepare for Platforms in Publishing Desk</span>
-                      </button>
+                      {onOpenPublishingDesk && (
+                        <button
+                          type="button"
+                          onClick={() => onOpenPublishingDesk(selectedItem.id)}
+                          className="inline-flex items-center gap-1 text-xs font-bold text-[#FF1E1E] hover:underline cursor-pointer"
+                        >
+                          <Share2 className="w-3 h-3" />
+                          <span>Prepare for Platforms in Publishing Desk</span>
+                        </button>
+                      )}
                     </div>
                     {selectedItem.captionDraft && (
                       <div className="rounded-lg border border-white/[0.07] bg-[#111115] p-3.5 space-y-2">
@@ -983,267 +1076,6 @@ export function ArtistMyContentLibraryPanel({
                       </div>
                     )}
                   </div>
-                </div>
-              )}
-
-              {/* PANE B: SOCIAL PUBLISHING DESK & PLATFORM PREPARATION */}
-              {detailTab === "publish" && (
-                <div className="p-5 space-y-5">
-                  {/* Platform Selector Buttons */}
-                  <div className="space-y-2">
-                    <label className="text-xs font-bold text-zinc-200 block">
-                      01. Choose Destination Platform
-                    </label>
-                    <div className="flex flex-wrap gap-1.5">
-                      {(
-                        [
-                          "instagram",
-                          "facebook_page",
-                          "facebook_profile",
-                          "whatsapp_status",
-                          "tiktok",
-                          "x_twitter",
-                          "youtube_community",
-                          "other",
-                        ] as ContentStudioPlatform[]
-                      ).map((pid) => {
-                        const pkg = selectedItem.platformPackages?.[pid];
-                        const label =
-                          pkg?.label || platforms.find((p) => p.id === pid)?.label || pid;
-                        const active = deskPlatform === pid;
-                        return (
-                          <button
-                            key={pid}
-                            type="button"
-                            onClick={() => {
-                              setDeskPlatform(pid);
-                              setConfirmedPosted(false);
-                            }}
-                            className={`rounded-md px-3 py-1.5 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
-                              active
-                                ? "bg-[#FF1E1E] text-white"
-                                : "border border-white/[0.1] bg-[#111115] text-zinc-300 hover:text-white"
-                            }`}
-                          >
-                            {label}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  {activePlatformPackage && (
-                    <>
-                      {/* Format Check + Preview */}
-                      <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-start pt-2 border-t border-white/[0.06]">
-                        <div className="md:col-span-5 space-y-2">
-                          <div className="text-xs font-bold text-zinc-200">
-                            02. Platform Artwork ({activePlatformPackage.recommendedAspectRatio || "Unrendered"})
-                          </div>
-                          <div className="aspect-square rounded-lg border border-white/[0.08] bg-[#08080A] overflow-hidden flex items-center justify-center">
-                            {deskMatchedAsset && assetUrls[deskMatchedAsset.id] ? (
-                              <img
-                                src={assetUrls[deskMatchedAsset.id]}
-                                alt={`${selectedItem.title} for ${activePlatformPackage.label}`}
-                                className="w-full h-full object-contain"
-                              />
-                            ) : (
-                              <div className="p-4 text-center text-xs text-zinc-500">
-                                {selectedItem.assets.length === 0
-                                  ? "No artwork delivered yet."
-                                  : "Loading format preview…"}
-                              </div>
-                            )}
-                          </div>
-                          {deskMatchedAsset && (
-                            <button
-                              type="button"
-                              disabled={downloadingAssetId === deskMatchedAsset.id}
-                              onClick={() => void handleDownloadAsset(selectedItem, deskMatchedAsset)}
-                              className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg border border-white/[0.15] bg-white/[0.06] px-3 py-2 text-xs font-bold text-white hover:bg-white/[0.12] cursor-pointer"
-                            >
-                              <Download className="w-3.5 h-3.5" />
-                              <span>
-                                {downloadingAssetId === deskMatchedAsset.id
-                                  ? "Downloading…"
-                                  : `Download ${deskMatchedAsset.aspectRatio} Artwork`}
-                              </span>
-                            </button>
-                          )}
-                          <p className="text-[11px] text-zinc-400 leading-relaxed">
-                            {activePlatformPackage.formatGuidance}
-                          </p>
-                          {activePlatformPackage.missingFormatNotice && (
-                            <p className="text-[11px] text-amber-300 leading-relaxed">
-                              {activePlatformPackage.missingFormatNotice}
-                            </p>
-                          )}
-                        </div>
-
-                        {/* Tailored Platform Caption & Checklist */}
-                        <div className="md:col-span-7 space-y-3">
-                          <div className="flex items-center justify-between gap-2">
-                            <div className="text-xs font-bold text-zinc-200">
-                              03. {activePlatformPackage.label} Caption
-                            </div>
-                            <span className="text-[11px] font-mono tabular-nums text-zinc-400">
-                              {activePlatformPackage.characterCount} / {activePlatformPackage.maxCaptionChars} chars
-                            </span>
-                          </div>
-                          <p className="text-[11px] text-zinc-400">
-                            {activePlatformPackage.adaptationSummary}
-                          </p>
-                          <div className="rounded-lg border border-white/[0.08] bg-[#111115] p-3.5 space-y-2.5">
-                            <p className="text-xs text-zinc-100 whitespace-pre-line leading-relaxed">
-                              {activePlatformPackage.fullPostText}
-                            </p>
-                            <div className="flex justify-end">
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  void handleCopy(
-                                    `plat-${selectedItem.id}-${deskPlatform}`,
-                                    activePlatformPackage.fullPostText,
-                                    `Copied ${activePlatformPackage.label} caption.`
-                                  )
-                                }
-                                className="inline-flex items-center gap-1.5 rounded-md bg-white text-black px-3 py-1.5 text-xs font-bold cursor-pointer"
-                              >
-                                {copiedKey === `plat-${selectedItem.id}-${deskPlatform}` ? (
-                                  <Check className="w-3.5 h-3.5 text-emerald-700" />
-                                ) : (
-                                  <Copy className="w-3.5 h-3.5" />
-                                )}
-                                <span>
-                                  {copiedKey === `plat-${selectedItem.id}-${deskPlatform}`
-                                    ? "Copied"
-                                    : `Copy ${activePlatformPackage.label} Text`}
-                                </span>
-                              </button>
-                            </div>
-                          </div>
-
-                          <div className="space-y-1.5 pt-1">
-                            <div className="text-xs font-bold text-zinc-200">Manual Publishing Checklist</div>
-                            <ol className="space-y-1 text-xs text-zinc-400 list-decimal list-inside leading-relaxed">
-                              {activePlatformPackage.manualPublishingSteps.map((step, i) => (
-                                <li key={i}>{step}</li>
-                              ))}
-                            </ol>
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* 04. Explicit Manual Confirmation Form */}
-                      <form
-                        onSubmit={handleMarkPublished}
-                        className="pt-4 border-t border-white/[0.08] space-y-3"
-                      >
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="text-xs font-bold text-white">
-                            04. Explicitly Record Manual Post in KeedoHub
-                          </div>
-                          <span className="text-[11px] text-zinc-500">
-                            Recorded strictly when you confirm it is live
-                          </span>
-                        </div>
-
-                        {selectedItem.status !== "approved" &&
-                        selectedItem.status !== "ready_to_publish" &&
-                        selectedItem.status !== "published" ? (
-                          <div className="rounded-lg border border-amber-500/30 bg-amber-500/[0.06] px-3.5 py-2.5 text-xs text-amber-200 flex flex-wrap items-center justify-between gap-2">
-                            <span>
-                              Approve this item first before marking it posted (current state: {formatLifecycleLabel(selectedItem.status)}).
-                            </span>
-                            {selectedItem.status === "awaiting_artist_review" && (
-                              <button
-                                type="button"
-                                onClick={() => void handleQuickApprove(selectedItem.id, true)}
-                                className="rounded-md bg-emerald-600 px-2.5 py-1 text-[11px] font-bold text-white cursor-pointer"
-                              >
-                                Approve &amp; Ready Now
-                              </button>
-                            )}
-                          </div>
-                        ) : (
-                          <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
-                            <div className="sm:col-span-3">
-                              <label className="text-[11px] text-zinc-400 block mb-1">Date Posted</label>
-                              <input
-                                type="date"
-                                value={pubDate}
-                                onChange={(e) => setPubDate(e.target.value)}
-                                required
-                                className="w-full rounded-lg border border-white/[0.12] bg-[#111115] px-2.5 py-2 text-xs text-white font-mono"
-                              />
-                            </div>
-                            <div className="sm:col-span-5">
-                              <label className="text-[11px] text-zinc-400 block mb-1">
-                                Post URL (optional)
-                              </label>
-                              <input
-                                type="url"
-                                value={pubUrl}
-                                onChange={(e) => setPubUrl(e.target.value)}
-                                placeholder="https://instagram.com/p/..."
-                                className="w-full rounded-lg border border-white/[0.12] bg-[#111115] px-3 py-2 text-xs text-white"
-                              />
-                            </div>
-                            <div className="sm:col-span-4">
-                              <label className="text-[11px] text-zinc-400 block mb-1">Notes (optional)</label>
-                              <input
-                                type="text"
-                                value={pubNotes}
-                                onChange={(e) => setPubNotes(e.target.value)}
-                                placeholder="Carousel feed post"
-                                className="w-full rounded-lg border border-white/[0.12] bg-[#111115] px-3 py-2 text-xs text-white"
-                              />
-                            </div>
-                            <div className="sm:col-span-12 flex flex-wrap items-center justify-between gap-3 pt-1">
-                              <label className="inline-flex items-center gap-2 text-xs text-zinc-300 cursor-pointer select-none">
-                                <input
-                                  type="checkbox"
-                                  checked={confirmedPosted}
-                                  onChange={(e) => setConfirmedPosted(e.target.checked)}
-                                  className="h-3.5 w-3.5 rounded border-white/20 bg-[#111115] accent-emerald-500"
-                                />
-                                <span>
-                                  I confirm I have manually posted this on {activePlatformPackage.label}
-                                </span>
-                              </label>
-                              <button
-                                type="submit"
-                                disabled={markingPublished || !confirmedPosted}
-                                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 px-4 py-2 text-xs font-bold text-white cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
-                              >
-                                <Check className="w-3.5 h-3.5" />
-                                <span>
-                                  {markingPublished
-                                    ? "Recording…"
-                                    : `Mark as Posted on ${activePlatformPackage.label}`}
-                                </span>
-                              </button>
-                            </div>
-                          </div>
-                        )}
-                      </form>
-
-                      {/* Official Integration Readiness Note */}
-                      {readiness && (
-                        <div className="rounded-lg border border-white/[0.06] bg-[#111115] p-3.5 flex items-start gap-2.5 text-xs text-zinc-400">
-                          <ShieldCheck className="w-4 h-4 text-zinc-300 shrink-0 mt-0.5" />
-                          <div className="space-y-1">
-                            <div className="font-semibold text-zinc-200">
-                              Social Connections: Manual Workflow Active · OAuth Readiness Enabled
-                            </div>
-                            <p className="text-[11px] leading-relaxed">
-                              Direct social publishing requires an official OAuth connection with encrypted tokens, explicit permission checks, token refresh, and media validation ({readiness.connectedAccounts.length} connected accounts). Manual publishing will always remain supported.
-                            </p>
-                          </div>
-                        </div>
-                      )}
-                    </>
-                  )}
                 </div>
               )}
 
@@ -1380,6 +1212,69 @@ export function ArtistMyContentLibraryPanel({
             </section>
           )}
         </div>
+      )}
+
+      {/* 4. PRESERVED LEGACY STUDIO ITEMS & READ-ONLY RELEASE CATALOG CONTEXT */}
+      {legacySavedItems.length > 0 && (
+        <section className="rounded-xl border border-white/[0.08] bg-[#0B0B0E] p-4 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h3 className="text-xs font-bold uppercase tracking-wider text-white">
+                Preserved Legacy Studio Creations ({legacySavedItems.length})
+              </h3>
+              <p className="text-[11px] text-zinc-400">
+                Historical templates and captions saved prior to Artist Presence Studio—preserved cleanly in your archive.
+              </p>
+            </div>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            {legacySavedItems.map((legacy) => (
+              <div
+                key={legacy.id}
+                className="rounded-lg border border-white/[0.07] bg-[#111115] p-3 space-y-1.5"
+              >
+                <div className="flex items-center justify-between gap-2 text-[10px] font-mono text-zinc-400">
+                  <span>{legacy.aspectRatio}</span>
+                  <span>{legacy.updatedAt.slice(0, 10)}</span>
+                </div>
+                <div className="text-xs font-bold text-white truncate">{legacy.title}</div>
+                {legacy.caption && (
+                  <p className="text-[11px] text-zinc-400 line-clamp-2">{legacy.caption}</p>
+                )}
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {filterContextScope === "release_context" && (
+        <section className="rounded-xl border border-white/[0.08] bg-[#0B0B0E] p-4 space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-white">
+              Released Catalog Context (Read-Only · {readOnlyReleases.length})
+            </h3>
+            <span className="text-[11px] text-zinc-500">
+              Non-editable reference only · Release campaigns stay in Releases
+            </span>
+          </div>
+          {readOnlyReleases.length === 0 ? (
+            <p className="text-xs text-zinc-500">No released tracks found in your catalog yet.</p>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+              {readOnlyReleases.map((rel) => (
+                <div
+                  key={rel.id}
+                  className="rounded-lg border border-white/[0.07] bg-[#111115] px-3 py-2 text-xs flex items-center justify-between gap-2"
+                >
+                  <span className="font-semibold text-white truncate">{rel.title}</span>
+                  <span className="font-mono text-[10px] text-emerald-400 shrink-0">
+                    {rel.status}{rel.releaseDate ? ` · ${rel.releaseDate.slice(0, 10)}` : ""}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
       )}
     </div>
   );

@@ -794,42 +794,60 @@ export async function getSystemInventory(): Promise<SystemInventoryReport> {
       category: "Messaging",
       provider: email.activeProvider || "Disabled / Logged Outbox",
       purpose:
-        "Queues transactional notifications with retry/backoff and optional Resend or SendGrid HTTPS API delivery.",
-      configSource: "EMAIL_DELIVERY_MODE / RESEND_API_KEY / SENDGRID_API_KEY / EMAIL_FROM",
+        "Queues transactional notifications with retry/backoff and Resend API delivery.",
+      configSource: "RESEND_API_KEY / EMAIL_FROM / APP_BASE_URL / EMAIL_TEST_MODE / EMAIL_TEST_RECIPIENT",
       backendModule: "server/notifications/notificationService.ts & server/notifications/emailDeliveryService.ts",
       apiRoutes: [
         "/api/notifications",
         "/api/admin/notifications/health",
         "/api/admin/notifications/retry",
+        "/api/admin/notifications/test",
       ],
       frontendSurface: "Header Notification Popover + Admin Operations Outbox",
       persistence: "notifications & notification_outbox",
-      status: email.providerReadiness === "configured" ? "Configured" : "Fallback Active",
+      status:
+        email.providerReadiness === "ready"
+          ? "Configured"
+          : email.providerReadiness === "test_mode"
+          ? "Fallback Active"
+          : email.providerReadiness === "misconfigured"
+          ? "Error"
+          : "Fallback Active",
       operationalState:
-        email.providerReadiness === "configured"
-          ? email.activeProvider === "sandbox"
-            ? "Fallback Mode"
-            : "Configured, Unverified"
+        email.providerReadiness === "ready"
+          ? "Configured, Unverified"
+          : email.providerReadiness === "test_mode"
+          ? "Fallback Mode"
+          : email.providerReadiness === "misconfigured"
+          ? "Degraded"
           : "Fallback Mode",
       healthCheckMethod: "env_presence",
       capabilities: [
         "Persistent outbox queueing with retry/backoff worker",
-        "Supports Resend & SendGrid HTTPS APIs plus honest sandbox/disabled mode",
+        "Official Resend SDK transactional email delivery with explicit test-mode redirect guards",
       ],
       remediationGuidance:
-        email.providerReadiness === "configured"
-          ? "Verify sender domain and test an outbox dispatch from Admin Operations."
-          : "Set RESEND_API_KEY or SENDGRID_API_KEY (and optional EMAIL_FROM, EMAIL_DELIVERY_MODE) to enable live outbound email.",
+        email.providerReadiness === "ready"
+          ? "Verify sender domain and send a diagnostic email from Admin Operations."
+          : email.providerReadiness === "test_mode"
+          ? "Test mode active (onboarding@resend.dev redirecting to EMAIL_TEST_RECIPIENT). Verify a custom domain in Resend for unrestricted delivery."
+          : email.issues?.[0] ||
+            "Set RESEND_API_KEY, EMAIL_FROM, and APP_BASE_URL to enable live outbound email.",
       canTestSafe: true,
-      environmentMode: email.activeProvider || "disabled",
-      credentialPresence: email.providerReadiness === "configured" ? "Configured" : "Not Set",
+      environmentMode: email.mode || email.activeProvider || "disabled",
+      credentialPresence:
+        email.providerReadiness === "ready" || email.providerReadiness === "test_mode"
+          ? "Configured"
+          : "Not Set",
       dependencies: ["db_persistence"],
       operationalLimitations:
-        email.providerReadiness === "configured"
+        email.providerReadiness === "ready"
           ? `Provider (${email.activeProvider}) configured; external inbox delivery depends on sender domain verification.`
-          : "Outbox persists records honestly without pretending live email delivery until RESEND_API_KEY or SENDGRID_API_KEY is configured.",
+          : email.providerReadiness === "test_mode"
+          ? "Resend test mode redirects outbound email to EMAIL_TEST_RECIPIENT until a custom sender domain is verified."
+          : "Outbox persists records honestly without pretending live email delivery until RESEND_API_KEY, EMAIL_FROM, and APP_BASE_URL are configured.",
       lastVerifiedAt: checkedAt,
-      honestNote: `Active provider: ${email.activeProvider}. Worker active: ${email.workerActive ? "yes" : "no"}. ${email.stats.pending} pending outbox records.`,
+      honestNote: `Active provider: ${email.activeProvider} (mode: ${email.mode}). Worker active: ${email.workerActive ? "yes" : "no"}. ${email.stats.pending} pending outbox records.`,
     },
     {
       id: "msg_whatsapp_sms",

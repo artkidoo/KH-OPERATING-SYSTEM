@@ -245,6 +245,30 @@ function applyVerifiedPaymentSuccess(params: {
     });
     if (ws) {
       try {
+        void notificationService.emit({
+          workspaceId: ws.id,
+          eventType: "billing.release_activation_confirmed",
+          title: "Release Campaign Activated",
+          message: `Your ${pkgKey.replace(/_/g, " ").toUpperCase()} release activation (${params.tx.currency} ${params.tx.amount}) has been verified via Paystack and unlocked for your release.`,
+          category: "billing",
+          severity: "medium",
+          type: "success",
+          userId: params.tx.userId,
+          entityType: "release",
+          entityId: params.tx.releaseId,
+          entityTitle: `${pkgKey} release activation`,
+          actionTab: "releases",
+          actionLabel: "Open Release",
+          idempotencyKey: `billing.release_activation_confirmed:${params.tx.id}`,
+          channels: ["in_app", "email"],
+          metadata: {
+            planLabel: `${pkgKey.replace(/_/g, " ").toUpperCase()} Release Activation`,
+            amountLabel: `${params.tx.currency} ${params.tx.amount}`,
+            reference: params.tx.reference,
+            paymentMode: resolvedPaymentMode,
+            isTestTransaction: eligibility.isTest,
+          },
+        });
         db.logActivity(
           ws.id,
           params.actorUserId,
@@ -403,6 +427,14 @@ function applyVerifiedPaymentSuccess(params: {
         actionLabel: "View Membership",
         idempotencyKey: `billing.payment_confirmed:${params.tx.id}`,
         channels: ["in_app", "email"],
+        metadata: {
+          planLabel: subscription.planCode.replace(/_/g, " ").toUpperCase(),
+          amountLabel: `${params.tx.currency} ${params.tx.amount}`,
+          reference: params.tx.reference,
+          periodEnd: periodEnd.slice(0, 10),
+          paymentMode: resolvedPaymentMode,
+          isTestTransaction: eligibility.isTest,
+        },
       });
       db.logActivity(
         ws.id,
@@ -494,6 +526,13 @@ function applyFailedOrGracePayment(params: {
     actionLabel: "Resolve Billing",
     idempotencyKey: `billing.failed:${params.tx.id}`,
     channels: ["in_app", "email"],
+    metadata: {
+      planLabel: sub?.planCode ? sub.planCode.replace(/_/g, " ").toUpperCase() : undefined,
+      amountLabel: `${params.tx.currency} ${params.tx.amount}`,
+      reference: params.tx.reference,
+      paymentMode: params.tx.paymentMode,
+      isTestTransaction: params.tx.paymentMode === "test",
+    },
   });
 
   void nowIso;

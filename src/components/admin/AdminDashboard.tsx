@@ -1,57 +1,26 @@
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
-  ShieldAlert,
-  ShieldCheck,
-  Shield,
-  LayoutDashboard,
-  Users,
-  HardDrive,
-  Activity,
-  LifeBuoy,
-  Cpu,
-  Sliders,
-  Settings,
-  RefreshCw,
-  Sparkles,
-  Lock,
+  AlertTriangle,
   ArrowLeft,
-  FileText,
-  Factory,
-  PanelLeftClose,
-  PanelLeftOpen,
-  Search,
-  FolderOpen,
-  AudioLines,
-  Database,
-  Eye,
-  Clock,
+  Bell,
+  BookOpen,
+  Briefcase,
   Boxes,
+  Cpu,
+  Flag,
+  Globe,
+  Lock,
   LogIn,
   LogOut,
-  Info,
-  Globe,
   Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
+  RefreshCw,
+  Search,
+  Shield,
+  ShieldAlert,
+  ShieldCheck,
   X,
-  CreditCard,
-  Wand2,
-  FileEdit,
-  MailCheck,
-  AlertTriangle,
-  ChevronDown,
-  ChevronRight,
-  Compass,
-  Briefcase,
-  Layers,
-  Megaphone,
-  Bell,
-  Flag,
-  TrendingUp,
-  Award,
-  Wrench,
-  BookOpen,
-  CheckCircle2,
-  Palette,
-  Tv,
 } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
 import { api } from "../../services/api";
@@ -83,223 +52,94 @@ import { CultureGrowthStudio } from "./CultureGrowthStudio";
 import { AdminKhSessionsPanel } from "./AdminKhSessionsPanel";
 import { CreativeIdentityHub } from "./CreativeIdentityHub";
 import { LyricsStudioWorkbench } from "../studio/LyricsStudioWorkbench";
-import { CampaignPackageApprovalPanel } from "./CampaignPackageApprovalPanel";
 import { KhMarketingStudio, type KhMarketingSection } from "./marketing/KhMarketingStudio";
-import { ProductionCenter } from "../ProductionCenter";
+import { OpsConsole } from "./OpsConsole";
+import { ReleasesDistributionView } from "./ReleasesDistributionView";
+import { ProductionDeliveryView } from "./ProductionDeliveryView";
+import { AdminQuickJump } from "./AdminQuickJump";
+import {
+  AdminDomainId,
+  AdminSubTab,
+  SUB_TAB_PATH,
+  buildAdminDomains,
+  findDomainForTab,
+  findItemForTab,
+  resolveAdminPath,
+  resolveAdminTarget,
+  sanitizeTabForRole,
+} from "./adminNavigation";
 import { hasAdminAccess, hasFullAdminAccess, getEffectiveAdminRole } from "../../utils/adminAccess";
-import { OpsConsole, OpsSection } from "./OpsConsole";
 import { AuthHydrationSkeleton } from "../skeletons/ModuleSkeletons";
 import { WorkspaceVectorScene } from "../workspace/WorkspaceVectorScene";
 
-export type AdminSubTab =
-  | OpsSection
-  | "users"
-  | "ws-mgmt"
-  | "lifecycle-command"
-  | "billing"
-  | "overview"
-  | "production-jobs"
-  | "production-config"
-  | "artist-artwork"
-  | "cms"
-  | "homepage"
-  | "seo"
-  | "portfolio"
-  | "growth-discovery"
-  | "comms-integrations"
-  | "systems-inventory"
-  | "activity"
-  | "support"
-  | "system-health"
-  | "feature-flags"
-  | "settings"
-  | "campaigns"
-  | "studio-tools"
-  | "culture-community"
-  | "public-site"
-  | "culture-promotions"
-  | "marketing-overview"
-  | "marketing-calendar"
-  | "marketing-kits"
-  | "marketing-workshop"
-  | "marketing-library"
-  | "marketing-seo"
-  | "diagnostics"
-  | "creative-identity"
-  | "lyrics-studio"
-  | "release-campaigns"
-  | "content-engine"
-  | "kh-sessions";
-
-export type AdminDomainId =
-  | "overview"
-  | "artists"
-  | "creative-department"
-  | "production"
-  | "culture"
-  | "finance-settings";
-
-const SUB_TAB_PATH: Record<AdminSubTab, string> = {
-  operations: "command-center",
-  customers: "customers",
-  workspaces: "workspaces",
-  requests: "requests",
-  projects: "projects",
-  queue: "production",
-  review: "review",
-  deliveries: "deliveries",
-  library: "library",
-  studio: "studio",
-  audio: "audio",
-  attention: "attention",
-  search: "search",
-  users: "account",
-  "ws-mgmt": "workspace-mgmt",
-  "lifecycle-command": "lifecycle",
-  billing: "billing",
-  overview: "pulse",
-  "production-jobs": "production-engine",
-  "production-config": "services",
-  "artist-artwork": "artwork",
-  cms: "cms",
-  homepage: "homepage",
-  seo: "seo",
-  portfolio: "portfolio",
-  "growth-discovery": "growth-discovery",
-  "comms-integrations": "integrations",
-  "systems-inventory": "inventory",
-  activity: "activity",
-  support: "support",
-  "system-health": "system-health",
-  "feature-flags": "feature-flags",
-  settings: "settings",
-  campaigns: "campaigns",
-  "studio-tools": "studio-tools",
-  "culture-community": "community",
-  "public-site": "public-site",
-  "culture-promotions": "promotions",
-  "marketing-overview": "marketing",
-  "marketing-calendar": "marketing-calendar",
-  "marketing-kits": "marketing-kits",
-  "marketing-workshop": "marketing-workshop",
-  "marketing-library": "marketing-library",
-  "marketing-seo": "marketing-seo",
-  diagnostics: "diagnostics",
-  "creative-identity": "creative-identity",
-  "lyrics-studio": "lyrics-studio",
-  "release-campaigns": "release-campaigns",
-  "content-engine": "content-studio",
-  "kh-sessions": "kh-sessions",
-};
-
-const PATH_TO_SUB_TAB: Record<string, AdminSubTab> = Object.fromEntries(
-  Object.entries(SUB_TAB_PATH).map(([k, v]) => [v, k as AdminSubTab])
-);
-
-const OPS_SECTIONS: OpsSection[] = [
-  "operations",
-  "customers",
-  "workspaces",
-  "requests",
-  "projects",
-  "queue",
-  "review",
-  "deliveries",
-  "library",
-  "studio",
-  "audio",
-  "attention",
-  "search",
-];
-
-const PRODUCTION_ONLY_TABS = new Set<AdminSubTab>([
-  "operations",
-  "requests",
-  "projects",
-  "queue",
-  "review",
-  "deliveries",
-  "library",
-  "studio",
-  "audio",
-  "attention",
-  "production-jobs",
-  "production-config",
-  "campaigns",
-  "studio-tools",
-  "content-engine",
-  "production-jobs",
-]);
-
-function subTabFromPath(path: string): AdminSubTab {
-  const slug = path.replace(/^\/+/, "").replace(/\/+$/, "").split("/")[1] || "";
-  return PATH_TO_SUB_TAB[slug] || "overview";
-}
-
-interface DomainItem {
-  id: AdminSubTab;
-  label: string;
-  shortLabel: string;
-  icon: React.ReactNode;
-  badge?: string;
-  productionOnly?: boolean;
-  description: string;
-}
-
-interface DomainHub {
-  id: AdminDomainId;
-  label: string;
-  icon: React.ReactNode;
-  summary: string;
-  defaultTab: AdminSubTab;
-  badge?: string;
-  items: DomainItem[];
-}
+export type { AdminSubTab, AdminDomainId };
 
 interface AdminDashboardProps {
   onBackToApp?: () => void;
   onOpenPublicHome?: () => void;
 }
 
+const SegmentedSubNav: React.FC<{
+  options: Array<{ id: AdminSubTab; label: string; icon: React.FC<{ className?: string }> }>;
+  activeId: AdminSubTab;
+  onSelect: (id: AdminSubTab) => void;
+}> = ({ options, activeId, onSelect }) => (
+  <div className="inline-flex items-center gap-1 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-card)] p-1">
+    {options.map((item) => {
+      const Icon = item.icon;
+      const active = activeId === item.id;
+      return (
+        <button
+          key={item.id}
+          type="button"
+          onClick={() => onSelect(item.id)}
+          className={`px-3 py-1.5 rounded-md text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer ${
+            active
+              ? "bg-theme-accent text-white font-semibold"
+              : "text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
+          }`}
+        >
+          <Icon className="w-3.5 h-3.5" />
+          <span>{item.label}</span>
+        </button>
+      );
+    })}
+  </div>
+);
+
 export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   onBackToApp,
   onOpenPublicHome,
 }) => {
   const { user, isLoading, isDemo, logout } = useAuth();
-  const [activeSubTab, setActiveSubTabState] = useState<AdminSubTab>(() =>
-    typeof window !== "undefined" ? subTabFromPath(window.location.pathname) : "overview"
+  const initialRoute = useMemo(
+    () => (typeof window !== "undefined" ? resolveAdminPath(window.location.pathname) : { tab: "overview" as AdminSubTab }),
+    []
+  );
+
+  const [activeSubTab, setActiveSubTabState] = useState<AdminSubTab>(initialRoute.tab);
+  const [queueMode, setQueueMode] = useState<"jobs" | "requests">(initialRoute.queueView || "jobs");
+  const [deliveryMode, setDeliveryMode] = useState<"review" | "deliveries" | "library">(
+    initialRoute.deliveryView || "review"
   );
   const [pendingJobId, setPendingJobId] = useState<string | null>(null);
   const [contextWorkspaceId, setContextWorkspaceId] = useState<string | null>(null);
   const [contextSearch, setContextSearch] = useState<string | null>(null);
-  const [stats, setStats] = useState<AdminOverviewStats | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
-  const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
-  const [isQuickJumpOpen, setIsQuickJumpOpen] = useState(false);
-  const [selectedQuickIndex, setSelectedQuickIndex] = useState(0);
-  const [navSearch, setNavSearch] = useState("");
-  const [isAdminNotifOpen, setIsAdminNotifOpen] = useState(false);
-  const [adminUnreadCount, setAdminUnreadCount] = useState(0);
-  const [dismissSandboxNotice, setDismissSandboxNotice] = useState(false);
-  const [showAdvancedOpsLedgers, setShowAdvancedOpsLedgers] = useState(false);
-
-  // Sub-selector states for consolidated views
-  const [publicSiteView, setPublicSiteView] = useState<"homepage" | "portfolio">("homepage");
-  const [platformSettingsView, setPlatformSettingsView] = useState<"settings" | "feature-flags" | "activity">("settings");
-  const [diagnosticsView, setDiagnosticsView] = useState<"system-health" | "systems-inventory">("system-health");
-  const [quickArtists, setQuickArtists] = useState<
-    Array<{ id: string; name: string; releases: Array<{ id: string; title: string }> }>
-  >([]);
-
-  // Cross-Navigation Artist Context
   const [artistContext, setArtistContext] = useState<{
     name: string;
     workspaceId?: string;
     email?: string;
   } | null>(null);
 
+  const [stats, setStats] = useState<AdminOverviewStats | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
+  const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
+  const [isQuickJumpOpen, setIsQuickJumpOpen] = useState(false);
+  const [isAdminNotifOpen, setIsAdminNotifOpen] = useState(false);
+  const [adminUnreadCount, setAdminUnreadCount] = useState(0);
+  const [dismissSandboxNotice, setDismissSandboxNotice] = useState(false);
   const [adminNotice, setAdminNotice] = useState<{
     msg: string;
     type?: "success" | "error" | "info";
@@ -315,97 +155,65 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const effectiveRole: SystemAdminRole = getEffectiveAdminRole(user?.systemRole);
   const canAccessProduction = hasFullAdminAccess(effectiveRole);
 
+  const notify = (msg: string, type?: "success" | "error" | "info") => {
+    setAdminNotice({ msg, type: type === "error" || type === "success" ? type : "info" });
+  };
+
   const navigateAdmin = (
-    tab: AdminSubTab,
-    opts?: { jobId?: string | null; workspaceId?: string | null; search?: string | null }
+    rawTab: string,
+    opts?: {
+      jobId?: string | null;
+      workspaceId?: string | null;
+      search?: string | null;
+      releaseId?: string | null;
+      queueView?: "jobs" | "requests";
+      deliveryView?: "review" | "deliveries" | "library";
+    }
   ) => {
-    const safeTab =
-      !canAccessProduction && PRODUCTION_ONLY_TABS.has(tab) ? "overview" : tab;
+    const resolved = resolveAdminTarget(rawTab);
+    const safeTab = sanitizeTabForRole(resolved.tab, effectiveRole);
+    if (opts?.queueView || resolved.queueView) setQueueMode(opts?.queueView || resolved.queueView!);
+    if (opts?.deliveryView || resolved.deliveryView) setDeliveryMode(opts?.deliveryView || resolved.deliveryView!);
     if (opts?.jobId !== undefined) setPendingJobId(opts.jobId);
     if (opts?.workspaceId !== undefined) setContextWorkspaceId(opts.workspaceId);
     if (opts?.search !== undefined) setContextSearch(opts.search);
 
-    // Normalize legacy redirects cleanly
-    const normalizedTab: AdminSubTab =
-      safeTab === "seo"
-        ? "marketing-seo"
-        : safeTab === "studio-tools"
-        ? "artist-artwork"
-        : safeTab;
-
-    // Sync sub-selectors if direct subTab was triggered
-    if (["homepage", "portfolio"].includes(normalizedTab)) {
-      setPublicSiteView(normalizedTab as "homepage" | "portfolio");
-    }
-    if (["settings", "feature-flags", "activity"].includes(normalizedTab)) {
-      setPlatformSettingsView(normalizedTab as "settings" | "feature-flags" | "activity");
-    }
-    if (["system-health", "systems-inventory"].includes(normalizedTab)) {
-      setDiagnosticsView(normalizedTab as "system-health" | "systems-inventory");
-    }
-
-    setActiveSubTabState(normalizedTab);
+    setActiveSubTabState(safeTab);
     if (typeof window !== "undefined") {
-      const target = "/admin/" + SUB_TAB_PATH[normalizedTab];
+      const target = "/admin/" + SUB_TAB_PATH[safeTab];
       if (window.location.pathname !== target) {
-        window.history.pushState({ tab: "admin", sub: normalizedTab }, "", target);
+        window.history.pushState({ tab: "admin", sub: safeTab }, "", target);
       }
     }
   };
 
-  const setActiveSubTab = (tab: AdminSubTab) => navigateAdmin(tab);
-
   useEffect(() => {
-    const handleBack = (e: PopStateEvent) => {
-      const sub: AdminSubTab = (e.state && e.state.sub) || subTabFromPath(window.location.pathname);
-      setActiveSubTabState(
-        !canAccessProduction && PRODUCTION_ONLY_TABS.has(sub) ? "overview" : sub
-      );
+    const handlePop = (e: PopStateEvent) => {
+      const raw = (e.state && e.state.sub) || window.location.pathname;
+      const resolved =
+        typeof raw === "string" && raw.startsWith("/admin")
+          ? resolveAdminPath(raw)
+          : resolveAdminTarget(String(raw || "overview"));
+      const safe = sanitizeTabForRole(resolved.tab, effectiveRole);
+      if (resolved.queueView) setQueueMode(resolved.queueView);
+      if (resolved.deliveryView) setDeliveryMode(resolved.deliveryView);
+      setActiveSubTabState(safe);
     };
-    window.addEventListener("popstate", handleBack);
-    return () => window.removeEventListener("popstate", handleBack);
-  }, [canAccessProduction]);
+    window.addEventListener("popstate", handlePop);
+    return () => window.removeEventListener("popstate", handlePop);
+  }, [effectiveRole]);
 
   useEffect(() => {
-    if (
-      !isLoading &&
-      hasAdminAccess(effectiveRole) &&
-      !canAccessProduction &&
-      PRODUCTION_ONLY_TABS.has(activeSubTab)
-    ) {
-      setActiveSubTabState("overview");
-      if (typeof window !== "undefined") {
-        window.history.replaceState(
-          { tab: "admin", sub: "overview" },
-          "",
-          "/admin/" + SUB_TAB_PATH.overview
-        );
+    if (!isLoading && hasAdminAccess(effectiveRole)) {
+      const safe = sanitizeTabForRole(activeSubTab, effectiveRole);
+      if (safe !== activeSubTab) {
+        setActiveSubTabState(safe);
+        if (typeof window !== "undefined") {
+          window.history.replaceState({ tab: "admin", sub: safe }, "", "/admin/" + SUB_TAB_PATH[safe]);
+        }
       }
     }
-  }, [isLoading, effectiveRole, canAccessProduction, activeSubTab]);
-
-  useEffect(() => {
-    if (isQuickJumpOpen) {
-      setSelectedQuickIndex(0);
-      if (quickArtists.length === 0 && hasAdminAccess(effectiveRole)) {
-        api.admin
-          .getWorkspaces()
-          .then((res: any) => {
-            const list = (res?.workspaces || res?.items || []) as any[];
-            setQuickArtists(
-              list.map((w) => ({
-                id: w.id,
-                name: w.artistName || w.name || "Artist Workspace",
-                releases: Array.isArray(w.releases)
-                  ? w.releases.map((r: any) => ({ id: r.id, title: r.title || "Untitled Release" }))
-                  : [],
-              }))
-            );
-          })
-          .catch(() => {});
-      }
-    }
-  }, [isQuickJumpOpen, quickArtists.length, effectiveRole]);
+  }, [isLoading, effectiveRole, activeSubTab]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -414,6 +222,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         setIsQuickJumpOpen((prev) => !prev);
       } else if (e.key === "Escape") {
         setIsQuickJumpOpen(false);
+        setIsMobileDrawerOpen(false);
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -423,15 +232,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const fetchAdminUnreadCount = async (signal?: AbortSignal) => {
     try {
       const res = await api.admin.notifications.list({ signal });
-      if (!signal?.aborted) {
-        setAdminUnreadCount(res.unreadCount ?? 0);
-      }
+      if (!signal?.aborted) setAdminUnreadCount(res.unreadCount ?? 0);
     } catch {
-      // Ignore transient fetch errors
+      // Ignore transient notification fetch errors
     }
   };
 
-  const fetchOverviewStats = async () => {
+  const fetchOverviewStats = async (includeUnread = false) => {
     setLoading(true);
     try {
       const res = await api.admin.getOverviewStats();
@@ -441,16 +248,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     } finally {
       setLoading(false);
     }
-    void fetchAdminUnreadCount();
+    if (includeUnread) void fetchAdminUnreadCount();
   };
 
   useEffect(() => {
     if (!hasAdminAccess(effectiveRole)) return;
     const controller = new AbortController();
-    void fetchOverviewStats();
+    void fetchOverviewStats(false);
 
     let latestReqId = 0;
-    const runFetchAdminUnread = async () => {
+    const runFetchUnread = async () => {
       const reqId = ++latestReqId;
       try {
         const res = await api.admin.notifications.list({ signal: controller.signal });
@@ -458,18 +265,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           setAdminUnreadCount(res.unreadCount ?? 0);
         }
       } catch {
-        // Ignore transient fetch errors
+        // Ignore transient errors
       }
     };
 
     let streamConnected = false;
     let fallbackTimer: ReturnType<typeof setInterval> | null = null;
-    const resetFallbackTimer = () => {
+    const resetTimer = () => {
       if (fallbackTimer) clearInterval(fallbackTimer);
-      const intervalMs = streamConnected ? 10000 : 3000;
-      fallbackTimer = setInterval(() => void runFetchAdminUnread(), intervalMs);
+      fallbackTimer = setInterval(() => void runFetchUnread(), streamConnected ? 10000 : 3000);
     };
-    resetFallbackTimer();
+    resetTimer();
 
     let debounceTimer: ReturnType<typeof setTimeout> | null = null;
     const onChanged = (event: Event) => {
@@ -481,26 +287,24 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         return;
       }
       if (debounceTimer) clearTimeout(debounceTimer);
-      debounceTimer = setTimeout(() => void runFetchAdminUnread(), 50);
+      debounceTimer = setTimeout(() => void runFetchUnread(), 50);
     };
-    const onFocus = () => void runFetchAdminUnread();
+    const onFocus = () => void runFetchUnread();
     const onVisibility = () => {
-      if (document.visibilityState === "visible") {
-        void runFetchAdminUnread();
-      }
+      if (document.visibilityState === "visible") void runFetchUnread();
     };
 
     const unsubscribeStream = subscribeToNotificationStream({
       url: "/api/admin/notifications/stream",
       onUpdate: () => {
-        void runFetchAdminUnread();
+        void runFetchUnread();
         window.dispatchEvent(
           new CustomEvent("keedohub:notifications-changed", { detail: { source: "sse" } })
         );
       },
       onStatusChange: (connected) => {
         streamConnected = connected;
-        resetFallbackTimer();
+        resetTimer();
       },
     });
 
@@ -518,549 +322,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     };
   }, [effectiveRole]);
 
-  const alertsCount = stats?.operationalAlerts?.length || 0;
+  const domains = useMemo(() => buildAdminDomains(stats, effectiveRole), [stats, effectiveRole]);
+  const safeSubTab = sanitizeTabForRole(activeSubTab, effectiveRole);
+  const activeDomain = useMemo(() => findDomainForTab(domains, safeSubTab), [domains, safeSubTab]);
+  const activeItem = useMemo(() => findItemForTab(activeDomain, safeSubTab), [activeDomain, safeSubTab]);
 
-  // CANONICAL 6-GROUP ADMIN HQ ARCHITECTURE
-  const domainHubs: DomainHub[] = useMemo(
-    () => [
-      {
-        id: "overview",
-        label: "Command Centre",
-        icon: <Compass className="w-4 h-4" />,
-        summary: "Operational overview: pending approvals, blockers, support, and billing",
-        defaultTab: "overview",
-        badge: alertsCount > 0 ? `${alertsCount}` : undefined,
-        items: [
-          {
-            id: "overview",
-            label: "Command Centre",
-            shortLabel: "Overview",
-            icon: <Activity className="w-3.5 h-3.5" />,
-            description: "Actionable triage for founder approvals, blockers, support, and billing issues",
-          },
-        ],
-      },
-      {
-        id: "artists",
-        label: "Artists",
-        icon: <Users className="w-4 h-4" />,
-        summary: "Artist accounts, workspaces, release blueprints, lifecycle, and support queue",
-        defaultTab: "ws-mgmt",
-        badge:
-          stats && stats.openSupportTickets > 0
-            ? `${stats.openSupportTickets}`
-            : stats
-            ? `${stats.totalUsers}`
-            : undefined,
-        items: [
-          {
-            id: "ws-mgmt",
-            label: "Workspaces & Releases",
-            shortLabel: "Workspaces",
-            icon: <HardDrive className="w-3.5 h-3.5" />,
-            badge: stats ? `${stats.totalWorkspaces}` : undefined,
-            description: "Inspect artist workspaces, release blueprints, diagnostics, and status controls",
-          },
-          {
-            id: "users",
-            label: "Accounts & Roles",
-            shortLabel: "Accounts",
-            icon: <Users className="w-3.5 h-3.5" />,
-            badge: stats ? `${stats.totalUsers}` : undefined,
-            description: "Staff role governance, account status controls, and tenant memberships",
-          },
-          {
-            id: "lifecycle-command",
-            label: "Artist Lifecycle",
-            shortLabel: "Lifecycle",
-            icon: <TrendingUp className="w-3.5 h-3.5" />,
-            description: "Onboarding funnel, activation states, and retention sweeps",
-          },
-          {
-            id: "support",
-            label: "Support",
-            shortLabel: "Support",
-            icon: <LifeBuoy className="w-3.5 h-3.5" />,
-            badge: stats && stats.openSupportTickets > 0 ? `${stats.openSupportTickets}` : undefined,
-            description: "Artist support tickets, sanitized diagnostics, and operator resolutions",
-          },
-        ],
-      },
-      {
-        id: "creative-department",
-        label: "Creative Department",
-        icon: <Palette className="w-4 h-4" />,
-        summary: "Creative Identity (23 Styles & Scale Engine), Artwork Engine (36 Cover Styles), Lyrics Studio, Campaign Kits (30-Day + 10-Post Promo), Content Studio, KH Sessions, Audio QA, and Studio Config",
-        defaultTab: "creative-identity",
-        items: [
-          {
-            id: "creative-identity",
-            label: "Creative Identity",
-            shortLabel: "Identity",
-            icon: <Palette className="w-3.5 h-3.5" />,
-            description: "Unified 23 illustrated styles, Identity Scale Engine, private notes, and mandatory artist approval",
-          },
-          {
-            id: "artist-artwork",
-            label: "Artwork Engine",
-            shortLabel: "Artwork",
-            icon: <Wand2 className="w-3.5 h-3.5" />,
-            description: "36 curated cover art styles: 10 photo-composite + 26 hand-drawn ink, charcoal & comic cartoon drawings",
-          },
-          {
-            id: "lyrics-studio",
-            label: "Lyrics Studio",
-            shortLabel: "Lyrics",
-            icon: <FileText className="w-3.5 h-3.5" />,
-            description: "Songwriting topline, syllable/rhyme cadence, live .LRC audio sync, kinetic visuals, Artist DNA sync, and release save",
-          },
-          {
-            id: "release-campaigns",
-            label: "Campaign Kits",
-            shortLabel: "Campaigns",
-            icon: <Megaphone className="w-3.5 h-3.5" />,
-            description: "Manage every artist release's 30-day rollout kit and 10-post Promo Pack, QC approval, and delivery",
-          },
-          {
-            id: "content-engine",
-            label: "Artist Content Studio",
-            shortLabel: "Content Studio",
-            icon: <Sparkles className="w-3.5 h-3.5" />,
-            productionOnly: true,
-            description: "Managed ongoing artist content queue, deliveries, and performance review",
-          },
-          {
-            id: "kh-sessions",
-            label: "KH Sessions",
-            shortLabel: "Sessions",
-            icon: <Tv className="w-3.5 h-3.5" />,
-            description: "Host identity, guest episodes, assets, and likeness consent approvals",
-          },
-          {
-            id: "audio",
-            label: "Audio QA",
-            shortLabel: "Audio QA",
-            icon: <AudioLines className="w-3.5 h-3.5" />,
-            productionOnly: true,
-            description: "Inspect master audio uploads, loudness checks, and delivery readiness",
-          },
-          {
-            id: "production-config",
-            label: "Studio Config",
-            shortLabel: "Config",
-            icon: <Sliders className="w-3.5 h-3.5" />,
-            productionOnly: true,
-            description: "Creative production service presets, turnaround settings, and pricing links",
-          },
-        ],
-      },
-      {
-        id: "production",
-        label: "Work Queue",
-        icon: <Factory className="w-4 h-4" />,
-        summary: "All creative production, intake, QC review, and deliveries unified inside Work Queue",
-        defaultTab: canAccessProduction ? "production-jobs" : "deliveries",
-        badge:
-          stats?.activeProjects || stats?.pendingApprovals
-            ? `${(stats?.activeProjects || 0) + (stats?.pendingApprovals || 0)}`
-            : undefined,
-        items: [
-          {
-            id: "production-jobs",
-            label: "Work Queue",
-            shortLabel: "Work Queue",
-            icon: <Wrench className="w-3.5 h-3.5" />,
-            badge:
-              stats?.activeProjects || stats?.pendingApprovals
-                ? `${(stats?.activeProjects || 0) + (stats?.pendingApprovals || 0)}`
-                : undefined,
-            productionOnly: true,
-            description: "Unified queue for all production jobs, intake requests, internal QC, client review, and deliveries",
-          },
-        ],
-      },
-      {
-        id: "culture",
-        label: "KH Culture",
-        icon: <Megaphone className="w-4 h-4" />,
-        summary: "Editorial Journal, Opportunities & Radar, Community, Promotions, and KH Marketing",
-        defaultTab: "cms",
-        items: [
-          {
-            id: "cms",
-            label: "Journal & Editorial",
-            shortLabel: "Journal",
-            icon: <FileEdit className="w-3.5 h-3.5" />,
-            description: "Manage editorial articles, essays, and dossier monographs on /journal",
-          },
-          {
-            id: "growth-discovery",
-            label: "Opportunities & Radar",
-            shortLabel: "Opportunities",
-            icon: <Award className="w-3.5 h-3.5" />,
-            description: "Curated artist opportunities, radar signals, and Artist Feed announcements",
-          },
-          {
-            id: "culture-community",
-            label: "Community & Submissions",
-            shortLabel: "Community",
-            icon: <Users className="w-3.5 h-3.5" />,
-            description: "Community challenge submissions moderation, creative drops, and spotlights",
-          },
-          {
-            id: "culture-promotions",
-            label: "Promotions",
-            shortLabel: "Promotions",
-            icon: <Megaphone className="w-3.5 h-3.5" />,
-            description: "First-party native promotion campaigns and honest deduplicated reach",
-          },
-          {
-            id: "marketing-overview",
-            label: "KH Marketing",
-            shortLabel: "Marketing",
-            icon: <Sparkles className="w-3.5 h-3.5" />,
-            description: "Marketing calendar, campaign kits, creative workshop, library, and canonical SEO",
-          },
-        ],
-      },
-      {
-        id: "finance-settings",
-        label: "Finance & Platform",
-        icon: <Settings className="w-4 h-4" />,
-        summary: "Paystack billing, public homepage, integrations, settings, flags, and diagnostics",
-        defaultTab: "billing",
-        items: [
-          {
-            id: "billing",
-            label: "Billing & Plans",
-            shortLabel: "Billing",
-            icon: <CreditCard className="w-3.5 h-3.5" />,
-            description: "Paystack reconciliation, webhooks, Pro/Premier overrides, and plan catalog pricing",
-          },
-          {
-            id: "public-site",
-            label: "Homepage & Portfolio",
-            shortLabel: "Public Site",
-            icon: <Globe className="w-3.5 h-3.5" />,
-            description: "Configure public homepage sections and showcase portfolio (SEO lives in KH Marketing)",
-          },
-          {
-            id: "comms-integrations",
-            label: "Integrations & Outbox",
-            shortLabel: "Integrations",
-            icon: <MailCheck className="w-3.5 h-3.5" />,
-            description: "Actionable email outbox failures, Paystack status, and connector posture",
-          },
-          {
-            id: "settings",
-            label: "Settings, Flags & Audit",
-            shortLabel: "Settings",
-            icon: <Lock className="w-3.5 h-3.5" />,
-            description: "Platform guardrails, maintenance gates, feature flags, and audit logs",
-          },
-          {
-            id: "diagnostics",
-            label: "Diagnostics & Inventory",
-            shortLabel: "Diagnostics",
-            icon: <Cpu className="w-3.5 h-3.5" />,
-            description: "System health telemetry, database state, AI readiness, and complete system inventory",
-          },
-        ],
-      },
-    ],
-    [stats, alertsCount, canAccessProduction]
-  );
-
-  const visibleDomains = useMemo(
-    () =>
-      domainHubs
-        .map((hub) => {
-          const items = hub.items.filter((item) => canAccessProduction || !item.productionOnly);
-          const defaultTab = items.some((i) => i.id === hub.defaultTab)
-            ? hub.defaultTab
-            : items[0]?.id || hub.defaultTab;
-          return {
-            ...hub,
-            defaultTab,
-            items,
-          };
-        })
-        .filter((hub) => hub.items.length > 0),
-    [domainHubs, canAccessProduction]
-  );
-
-  const safeSubTab: AdminSubTab =
-    !canAccessProduction && PRODUCTION_ONLY_TABS.has(activeSubTab)
-      ? "overview"
-      : activeSubTab === "seo"
-      ? "marketing-seo"
-      : activeSubTab;
-
-  const activeDomain = useMemo(() => {
-    if (safeSubTab === "overview") return visibleDomains.find((h) => h.id === "overview") || visibleDomains[0];
-    if (["users", "ws-mgmt", "lifecycle-command", "support"].includes(safeSubTab)) {
-      return visibleDomains.find((h) => h.id === "artists") || visibleDomains[0];
-    }
-    if (
-      [
-        "creative-identity",
-        "studio-tools",
-        "artist-artwork",
-        "lyrics-studio",
-        "release-campaigns",
-        "content-engine",
-        "kh-sessions",
-        "audio",
-        "production-config",
-      ].includes(safeSubTab)
-    ) {
-      return visibleDomains.find((h) => h.id === "creative-department") || visibleDomains[0];
-    }
-    if (
-      ["campaigns", "requests", "production-jobs", "deliveries", ...OPS_SECTIONS].includes(
-        safeSubTab as any
-      )
-    ) {
-      return visibleDomains.find((h) => h.id === "production") || visibleDomains[0];
-    }
-    if (
-      [
-        "cms",
-        "growth-discovery",
-        "culture-community",
-        "culture-promotions",
-        "marketing-overview",
-        "marketing-calendar",
-        "marketing-kits",
-        "marketing-workshop",
-        "marketing-library",
-        "marketing-seo",
-      ].includes(safeSubTab)
-    ) {
-      return visibleDomains.find((h) => h.id === "culture") || visibleDomains[0];
-    }
-    if (
-      [
-        "billing",
-        "public-site",
-        "homepage",
-        "portfolio",
-        "comms-integrations",
-        "settings",
-        "diagnostics",
-        "system-health",
-        "systems-inventory",
-        "feature-flags",
-        "activity",
-      ].includes(safeSubTab)
-    ) {
-      return visibleDomains.find((h) => h.id === "finance-settings") || visibleDomains[0];
-    }
-    return (
-      visibleDomains.find((hub) => hub.items.some((item) => item.id === safeSubTab)) ||
-      visibleDomains[0]
-    );
-  }, [visibleDomains, safeSubTab]);
-
-  const activeItem = useMemo(() => {
-    const exact = activeDomain.items.find((item) => item.id === safeSubTab);
-    if (exact) return exact;
-    if (safeSubTab === "studio-tools") {
-      return activeDomain.items.find((i) => i.id === "artist-artwork") || activeDomain.items[0];
-    }
-    if (safeSubTab.startsWith("marketing-")) {
-      return activeDomain.items.find((i) => i.id === "marketing-overview") || activeDomain.items[0];
-    }
-    if (["queue", "review", "attention", "campaigns", "requests", "deliveries"].includes(safeSubTab)) {
-      return activeDomain.items.find((i) => i.id === "production-jobs") || activeDomain.items[0];
-    }
-    if (["homepage", "portfolio"].includes(safeSubTab)) {
-      return activeDomain.items.find((i) => i.id === "public-site") || activeDomain.items[0];
-    }
-    if (["feature-flags", "activity"].includes(safeSubTab)) {
-      return activeDomain.items.find((i) => i.id === "settings") || activeDomain.items[0];
-    }
-    if (["system-health", "systems-inventory"].includes(safeSubTab)) {
-      return activeDomain.items.find((i) => i.id === "diagnostics") || activeDomain.items[0];
-    }
-    if (OPS_SECTIONS.includes(safeSubTab as OpsSection)) {
-      return activeDomain.items.find((i) => i.id === "production-jobs") || activeDomain.items[0];
-    }
-    return activeDomain.items[0];
-  }, [activeDomain, safeSubTab]);
-
-  type QuickJumpEntry = {
-    key: string;
-    id: AdminSubTab;
-    label: string;
-    description: string;
-    domainLabel: string;
-    icon: React.ReactNode;
-    opts?: { workspaceId?: string | null; search?: string | null };
-  };
-
-  const allFlatItems: QuickJumpEntry[] = useMemo(() => {
-    const primary: QuickJumpEntry[] = visibleDomains.flatMap((hub) =>
-      hub.items.map((item) => ({
-        key: `nav-${item.id}`,
-        id: item.id,
-        label: item.label,
-        description: item.description,
-        domainLabel: hub.label,
-        icon: item.icon,
-      }))
-    );
-
-    const nestedShortcuts: QuickJumpEntry[] = [
-      {
-        key: "sub-feature-flags",
-        id: "feature-flags",
-        label: "Feature Flags",
-        description: "Toggle platform capabilities and controlled rollouts",
-        domainLabel: "Finance & Platform",
-        icon: <Flag className="w-3.5 h-3.5" />,
-      },
-      {
-        key: "sub-activity",
-        id: "activity",
-        label: "Audit & Activity Logs",
-        description: "Track administrative changes, overrides, and platform events",
-        domainLabel: "Finance & Platform",
-        icon: <ShieldCheck className="w-3.5 h-3.5" />,
-      },
-      {
-        key: "sub-system-health",
-        id: "system-health",
-        label: "System Health Telemetry",
-        description: "Runtime health, database status, and AI configuration",
-        domainLabel: "Finance & Platform",
-        icon: <Cpu className="w-3.5 h-3.5" />,
-      },
-      {
-        key: "sub-systems-inventory",
-        id: "systems-inventory",
-        label: "Complete Systems Inventory",
-        description: "Full platform modules, endpoints, and capability catalog",
-        domainLabel: "Finance & Platform",
-        icon: <Boxes className="w-3.5 h-3.5" />,
-      },
-      {
-        key: "sub-homepage",
-        id: "homepage",
-        label: "Homepage Experience",
-        description: "Public landing sections, editorial slots, and CTAs",
-        domainLabel: "Finance & Platform",
-        icon: <BookOpen className="w-3.5 h-3.5" />,
-      },
-      {
-        key: "sub-portfolio",
-        id: "portfolio",
-        label: "Portfolio Showcase",
-        description: "Public showcase case studies and portfolio items",
-        domainLabel: "Finance & Platform",
-        icon: <Briefcase className="w-3.5 h-3.5" />,
-      },
-      {
-        key: "sub-marketing-calendar",
-        id: "marketing-calendar",
-        label: "Marketing Content Calendar",
-        description: "Week and Month planning with drag-and-drop rescheduling and franchise filters",
-        domainLabel: "KH Culture · Marketing",
-        icon: <Clock className="w-3.5 h-3.5" />,
-      },
-      {
-        key: "sub-marketing-kits",
-        id: "marketing-kits",
-        label: "Marketing Kits",
-        description: "Coordinated multi-asset campaign kits linking posts, stories, carousels, and reels",
-        domainLabel: "KH Culture · Marketing",
-        icon: <Layers className="w-3.5 h-3.5" />,
-      },
-      {
-        key: "sub-marketing-workshop",
-        id: "marketing-workshop",
-        label: "Creative Workshop",
-        description: "Live PNG preview, WhatsApp Status safe zones, anti-repetition alerts, and approvals",
-        domainLabel: "KH Culture · Marketing",
-        icon: <Wand2 className="w-3.5 h-3.5" />,
-      },
-      {
-        key: "sub-marketing-library",
-        id: "marketing-library",
-        label: "Marketing Content Library",
-        description: "All campaign posts, 9-pillar starter Idea Bank, and 5×4 contact sheet viewer",
-        domainLabel: "KH Culture · Marketing",
-        icon: <FolderOpen className="w-3.5 h-3.5" />,
-      },
-      {
-        key: "sub-marketing-seo",
-        id: "marketing-seo",
-        label: "SEO & Discoverability",
-        description: "Canonical platform meta audit, sitemap, and robots.txt controls",
-        domainLabel: "KH Culture · Marketing",
-        icon: <Globe className="w-3.5 h-3.5" />,
-      },
-    ];
-
-    const entityEntries: QuickJumpEntry[] = quickArtists.flatMap((ws) => {
-      const entries: QuickJumpEntry[] = [
-        {
-          key: `ws-${ws.id}`,
-          id: "ws-mgmt",
-          label: ws.name,
-          description: `Open artist workspace (${ws.releases.length} release${ws.releases.length === 1 ? "" : "s"})`,
-          domainLabel: "Artist",
-          icon: <Users className="w-3.5 h-3.5" />,
-          opts: { search: ws.name, workspaceId: ws.id },
-        },
-        {
-          key: `ws-ci-${ws.id}`,
-          id: "creative-identity",
-          label: `${ws.name} — Creative Identity`,
-          description: "Open artist visual identity proposal and version history",
-          domainLabel: "Creative Department",
-          icon: <Palette className="w-3.5 h-3.5" />,
-          opts: { workspaceId: ws.id },
-        },
-      ];
-      for (const rel of ws.releases) {
-        entries.push({
-          key: `rel-${rel.id}`,
-          id: "ws-mgmt",
-          label: rel.title,
-          description: `Release by ${ws.name}`,
-          domainLabel: "Release",
-          icon: <Sparkles className="w-3.5 h-3.5" />,
-          opts: { search: ws.name, workspaceId: ws.id },
-        });
-      }
-      return entries;
-    });
-
-    return [...primary, ...nestedShortcuts, ...entityEntries];
-  }, [visibleDomains, quickArtists]);
-
-  const quickSearchMatches = useMemo(() => {
-    const q = navSearch.trim().toLowerCase();
-    if (!q) return allFlatItems.slice(0, 18);
-    const score = (item: QuickJumpEntry) => {
-      const lbl = item.label.toLowerCase();
-      if (lbl === q) return 4;
-      if (lbl.startsWith(q)) return 3;
-      if (lbl.includes(q)) return 2;
-      if (item.domainLabel.toLowerCase().includes(q)) return 1;
-      return 0;
-    };
-    return allFlatItems
-      .filter(
-        (i) =>
-          i.label.toLowerCase().includes(q) ||
-          i.domainLabel.toLowerCase().includes(q) ||
-          i.description.toLowerCase().includes(q)
-      )
-      .sort((a, b) => score(b) - score(a))
-      .slice(0, 24);
-  }, [allFlatItems, navSearch]);
+  // Derived sub-views eliminate popstate desync
+  const publicSiteView: "homepage" | "portfolio" = safeSubTab === "portfolio" ? "portfolio" : "homepage";
+  const settingsView: "settings" | "feature-flags" = safeSubTab === "feature-flags" ? "feature-flags" : "settings";
+  const diagnosticsView: "system-health" | "systems-inventory" =
+    safeSubTab === "systems-inventory" ? "systems-inventory" : "system-health";
 
   if (isLoading) {
     return (
@@ -1075,78 +346,57 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   if (!hasAdminAccess(effectiveRole)) {
     return (
       <main className="relative min-h-screen bg-theme-main text-theme-main flex items-center justify-center p-4 sm:p-6">
-        <div className="pointer-events-none fixed inset-0 bg-bento-dots opacity-25" />
-        <section className="workspace-os-glass relative z-10 w-full max-w-xl p-6 sm:p-8 text-center space-y-6">
-          <div className="max-w-[240px] mx-auto">
+        <div className="pointer-events-none fixed inset-0 bg-bento-dots opacity-20" />
+        <section className="relative z-10 w-full max-w-xl rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-6 sm:p-8 text-center space-y-6">
+          <div className="max-w-[220px] mx-auto">
             <WorkspaceVectorScene variant="admin-os" />
           </div>
-
           <div className="space-y-2">
-            <div className="inline-flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-[var(--accent-pill-text)]">
+            <div className="inline-flex items-center gap-1.5 font-mono text-[11px] font-semibold text-[var(--accent-pill-text)]">
               <ShieldAlert className="w-3.5 h-3.5" />
               <span>Operations Gateway</span>
             </div>
-            <h1 className="text-2xl sm:text-3xl font-bold font-['Space_Grotesk'] tracking-tight">
-              Admin Access Required
-            </h1>
+            <h1 className="text-2xl font-bold tracking-tight">Admin Access Required</h1>
             <p className="text-sm text-[var(--bento-muted)] max-w-md mx-auto">
-              This control center is restricted to authorized KeedoHub operations roles (
-              <span className="font-mono text-[var(--bento-text)]">super_admin</span>,{" "}
-              <span className="font-mono text-[var(--bento-text)]">admin</span>,{" "}
-              <span className="font-mono text-[var(--bento-text)]">support</span>).
+              This console is restricted to authorized KeedoHub operations accounts (super_admin, admin, support).
             </p>
           </div>
-
-          <div className="p-3.5 rounded-xl border border-[var(--bento-border)] bg-transparent text-left text-xs space-y-1.5">
-            <div className="flex items-center justify-between">
-              <span className="text-[var(--bento-muted)] font-medium">Currently signed in:</span>
-              <span className="font-mono font-bold text-[11px] text-[var(--bento-text)]">
-                role: {effectiveRole}
-              </span>
+          <div className="p-3.5 rounded-xl border border-[var(--bento-border)] text-left text-xs space-y-1">
+            <div className="flex items-center justify-between text-[var(--bento-muted)]">
+              <span>Active session</span>
+              <span className="font-mono font-semibold text-[var(--bento-text)]">role: {effectiveRole}</span>
             </div>
-            <div className="font-mono text-[var(--bento-text)] truncate font-semibold">
-              {user?.email || "anonymous / no active session"}
+            <div className="font-mono font-semibold text-[var(--bento-text)] truncate">
+              {user?.email || "Not signed in"}
             </div>
           </div>
-
-          <div className="flex flex-col sm:flex-row items-center gap-2.5 pt-1">
+          <div className="flex flex-col sm:flex-row items-center gap-2.5">
             <button
               onClick={() => setIsAuthModalOpen(true)}
-              className="w-full sm:flex-1 py-3 px-4 rounded-xl bg-theme-accent hover:opacity-95 text-xs sm:text-sm font-bold text-white flex items-center justify-center gap-2 transition-opacity cursor-pointer shadow-lg"
+              className="w-full sm:flex-1 py-2.5 px-4 rounded-lg bg-theme-accent text-xs font-bold text-white inline-flex items-center justify-center gap-2 cursor-pointer"
             >
               <LogIn className="w-4 h-4" />
               <span>Sign In with Staff Account</span>
             </button>
-
             <button
-              onClick={async () => {
-                await logout();
-              }}
-              className="w-full sm:w-auto py-3 px-4 rounded-xl border border-[var(--bento-border)] bg-transparent hover:bg-[var(--bento-elevated)]/45 text-xs font-semibold text-[var(--bento-muted)] hover:text-red-500 flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+              onClick={() => void logout()}
+              className="w-full sm:w-auto py-2.5 px-4 rounded-lg border border-[var(--bento-border)] text-xs font-semibold text-[var(--bento-muted)] hover:text-red-500 inline-flex items-center justify-center gap-1.5 cursor-pointer"
             >
               <LogOut className="w-3.5 h-3.5" />
               <span>Sign Out</span>
             </button>
           </div>
-
           {onBackToApp && (
-            <div className="pt-2 border-t border-[var(--bento-border)]">
-              <button
-                onClick={onBackToApp}
-                className="text-xs text-[var(--bento-muted)] hover:text-[var(--bento-text)] flex items-center justify-center gap-1.5 mx-auto transition-colors cursor-pointer"
-              >
-                <ArrowLeft className="w-3.5 h-3.5" />
-                <span>Return to Artist Workspace</span>
-              </button>
-            </div>
+            <button
+              onClick={onBackToApp}
+              className="text-xs text-[var(--bento-muted)] hover:text-[var(--bento-text)] inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Return to Artist Workspace</span>
+            </button>
           )}
         </section>
-
-        <AuthModal
-          isOpen={isAuthModalOpen}
-          onClose={() => setIsAuthModalOpen(false)}
-          adminContext={true}
-        />
+        <AuthModal isOpen={isAuthModalOpen} onClose={() => setIsAuthModalOpen(false)} adminContext={true} />
       </main>
     );
   }
@@ -1154,67 +404,64 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const isDemoSession = Boolean(isDemo || user?.isDemo);
 
   return (
-    <div className="relative min-h-screen bg-theme-main text-theme-main flex flex-col antialiased">
-      <div className="pointer-events-none fixed inset-0 bg-bento-dots opacity-25 z-0" />
-
-      {/* SINGLE COMPACT OS TOP COMMAND BAR */}
-      <header className="sticky top-0 z-40 h-14 border-b border-[var(--bento-border)] bg-[var(--bento-card)] px-3 sm:px-5 flex items-center justify-between gap-2 sm:gap-4 shrink-0">
+    <div className="relative min-h-screen bg-[var(--bento-bg)] text-[var(--bento-text)] flex flex-col antialiased">
+      {/* Compact Top Command Bar */}
+      <header className="sticky top-0 z-40 h-14 border-b border-[var(--bento-border)] bg-[var(--bento-bg-deep)] px-3 sm:px-5 flex items-center justify-between gap-3 shrink-0">
         <div className="flex items-center gap-2.5 min-w-0">
           <button
+            type="button"
             onClick={() => setIsMobileDrawerOpen(true)}
-            className="p-2 rounded-lg border border-[var(--bento-border)] hover:bg-[var(--bento-elevated)]/50 text-[var(--bento-muted)] hover:text-[var(--bento-text)] md:hidden transition-colors cursor-pointer shrink-0"
-            aria-label="Open admin menu"
-            title="Browse Admin HQ destinations"
+            className="p-2 rounded-lg border border-[var(--bento-border)] text-[var(--bento-muted)] hover:text-[var(--bento-text)] md:hidden cursor-pointer shrink-0"
+            aria-label="Open admin navigation"
           >
-            <Menu className="w-4 h-4 text-[var(--accent-pill-text)]" />
+            <Menu className="w-4 h-4" />
           </button>
 
           <button
             type="button"
-            onClick={() => setActiveSubTab("overview")}
-            className="flex items-center gap-2 min-w-0 cursor-pointer group"
-            title="Admin HQ Home"
+            onClick={() => navigateAdmin("overview")}
+            className="flex items-center gap-2 cursor-pointer whitespace-nowrap shrink-0"
           >
             <KeedohubLogo showText={false} size="xs" animateOnHover={false} />
-            <span className="text-xs sm:text-sm font-extrabold tracking-tight text-[var(--bento-text)] uppercase font-['Space_Grotesk'] shrink-0">
-              Admin HQ
+            <span className="text-xs sm:text-sm font-bold tracking-tight text-[var(--bento-text)]">
+              KeedoHub Admin
             </span>
           </button>
 
-          <div className="hidden md:flex items-center gap-1.5 text-xs text-[var(--bento-muted)] min-w-0 pl-2 border-l border-[var(--bento-border)]">
-            <span className="truncate">{activeDomain.label}</span>
-            {activeItem && activeDomain.label !== activeItem.label && (
+          <nav
+            aria-label="Breadcrumb"
+            className="hidden md:flex items-center gap-1.5 text-xs text-[var(--bento-muted)] pl-2.5 border-l border-[var(--bento-border)] min-w-0"
+          >
+            <span className="truncate whitespace-nowrap">{activeDomain.label}</span>
+            {activeItem && activeItem.label !== activeDomain.label && (
               <>
-                <span>/</span>
-                <span className="font-semibold text-[var(--bento-text)] truncate">{activeItem.label}</span>
+                <span aria-hidden="true">/</span>
+                <span className="font-semibold text-[var(--bento-text)] truncate whitespace-nowrap">
+                  {activeItem.label}
+                </span>
               </>
             )}
-          </div>
+          </nav>
 
-          {isDemoSession ? (
-            <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase bg-amber-500/15 text-amber-500 border border-amber-500/35 shrink-0">
-              Demo Sandbox
-            </span>
-          ) : (
-            <span className="hidden lg:inline-flex items-center px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase bg-emerald-500/15 text-emerald-400 border border-emerald-500/35 shrink-0">
-              Provisioned Admin
-            </span>
-          )}
+          <span
+            className={`hidden lg:inline-block text-[11px] font-mono whitespace-nowrap shrink-0 ${
+              isDemoSession ? "text-amber-500" : "text-emerald-500"
+            }`}
+          >
+            · {isDemoSession ? "Demo Sandbox" : "Production"}
+          </span>
         </div>
 
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           <button
             type="button"
-            onClick={() => {
-              setNavSearch("");
-              setIsQuickJumpOpen(true);
-            }}
-            className="p-1.5 sm:px-2.5 sm:py-1.5 rounded-lg border border-[var(--bento-border)] bg-transparent hover:bg-[var(--bento-elevated)]/45 text-xs font-medium text-[var(--bento-muted)] hover:text-[var(--bento-text)] flex items-center gap-1.5 transition-colors cursor-pointer"
+            onClick={() => setIsQuickJumpOpen(true)}
+            className="px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] hover:border-[var(--accent-border)] text-xs text-[var(--bento-muted)] hover:text-[var(--bento-text)] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             title={`Quick jump (${isMac ? "⌘K" : "Ctrl+K"})`}
           >
             <Search className="w-3.5 h-3.5" />
-            <span className="hidden xl:inline">Quick Jump</span>
-            <kbd className="hidden xl:inline text-[10px] font-mono opacity-65 px-1 rounded border border-[var(--bento-border)]">
+            <span className="hidden xl:inline">Search</span>
+            <kbd className="hidden xl:inline text-[10px] font-mono opacity-65">
               {isMac ? "⌘K" : "Ctrl+K"}
             </kbd>
           </button>
@@ -1223,16 +470,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             id="admin-notification-center-btn"
             type="button"
             onClick={() => setIsAdminNotifOpen(true)}
-            className="relative p-1.5 rounded-lg border border-[var(--bento-border)] bg-transparent hover:bg-[var(--bento-elevated)]/45 text-[var(--bento-muted)] hover:text-[var(--bento-text)] flex items-center justify-center transition-colors cursor-pointer"
-            title={adminUnreadCount > 0 ? `Admin Alerts (${adminUnreadCount})` : "Admin Alerts"}
-            aria-label={adminUnreadCount > 0 ? `Admin Alerts (${adminUnreadCount})` : "Admin Alerts"}
+            aria-label={adminUnreadCount > 0 ? `Admin alerts (${adminUnreadCount} unread)` : "Admin alerts"}
+            className="relative p-1.5 rounded-lg border border-[var(--bento-border)] text-[var(--bento-muted)] hover:text-[var(--bento-text)] cursor-pointer"
           >
             <Bell className="w-3.5 h-3.5" />
             {adminUnreadCount > 0 && (
-              <span
-                aria-hidden="true"
-                className="absolute -top-1 -right-1 min-w-[14px] h-3.5 px-1 rounded-full bg-theme-accent text-[var(--accent-text)] text-[9px] font-mono font-bold flex items-center justify-center leading-none tabular-nums"
-              >
+              <span className="absolute -top-1 -right-1 min-w-[15px] h-[15px] px-1 rounded-full bg-[#FF1E1E] text-white text-[9px] font-mono font-bold flex items-center justify-center tabular-nums">
                 {adminUnreadCount > 9 ? "9+" : adminUnreadCount}
               </span>
             )}
@@ -1240,24 +483,22 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
           <button
             type="button"
-            onClick={() => fetchOverviewStats()}
+            onClick={() => void fetchOverviewStats(true)}
             disabled={loading}
-            className="p-1.5 sm:px-2.5 sm:py-1.5 rounded-lg border border-[var(--bento-border)] bg-transparent hover:bg-[var(--bento-elevated)]/45 text-xs font-medium text-[var(--bento-muted)] hover:text-[var(--bento-text)] flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
-            title="Refresh platform data"
+            aria-label="Refresh admin overview"
+            className="p-1.5 rounded-lg border border-[var(--bento-border)] text-[var(--bento-muted)] hover:text-[var(--bento-text)] cursor-pointer disabled:opacity-50"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin text-[var(--accent-pill-text)]" : ""}`} />
-            <span className="hidden xl:inline">Refresh</span>
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
           </button>
 
           {onBackToApp && (
             <button
               type="button"
               onClick={onBackToApp}
-              className="hidden sm:flex px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] bg-transparent hover:bg-[var(--bento-elevated)]/45 text-xs font-medium text-[var(--bento-muted)] hover:text-[var(--bento-text)] items-center gap-1.5 transition-colors cursor-pointer"
-              title="Return to Artist Workspace"
+              className="hidden sm:inline-flex px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] text-xs font-medium text-[var(--bento-muted)] hover:text-[var(--bento-text)] items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
-              <span className="hidden lg:inline">Artist Workspace</span>
+              <span className="hidden lg:inline">Artist App</span>
             </button>
           )}
 
@@ -1265,37 +506,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <button
               type="button"
               onClick={onOpenPublicHome}
-              className="hidden md:flex px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] bg-transparent hover:bg-[var(--bento-elevated)]/45 text-xs font-medium text-[var(--bento-muted)] hover:text-[var(--bento-text)] items-center gap-1.5 transition-colors cursor-pointer"
-              title="Open KeedoHub public site"
+              className="hidden xl:inline-flex px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] text-xs font-medium text-[var(--bento-muted)] hover:text-[var(--bento-text)] items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
               <Globe className="w-3.5 h-3.5" />
-              <span className="hidden lg:inline">Public Site</span>
+              <span>Public Site</span>
             </button>
           )}
 
-          <div className="hidden sm:flex items-center">
-            {effectiveRole === "super_admin" ? (
-              <span className="px-2 py-0.5 rounded text-[10px] font-bold font-mono bg-red-500/15 text-red-400 border border-red-500/40 flex items-center gap-1">
-                <ShieldAlert className="w-3 h-3" /> SUPER ADMIN
-              </span>
-            ) : effectiveRole === "admin" ? (
-              <span className="px-2 py-0.5 rounded text-[10px] font-bold font-mono bg-theme-elevated text-theme-main border border-theme-main flex items-center gap-1">
-                <Shield className="w-3 h-3 text-theme-accent" /> ADMIN
-              </span>
-            ) : (
-              <span className="px-2 py-0.5 rounded text-[10px] font-bold font-mono bg-amber-500/15 text-amber-400 border border-amber-500/40 flex items-center gap-1">
-                <ShieldCheck className="w-3 h-3" /> SUPPORT
-              </span>
-            )}
-          </div>
-
           <button
             type="button"
-            onClick={() => {
-              void logout();
-            }}
-            className="p-1.5 sm:px-2.5 sm:py-1.5 rounded-lg border border-[var(--bento-border)] bg-transparent hover:border-red-500/40 hover:bg-red-500/10 text-xs font-medium text-[var(--bento-muted)] hover:text-red-500 flex items-center gap-1.5 transition-colors cursor-pointer"
-            title="Sign out of Admin HQ"
+            onClick={() => void logout()}
+            className="p-1.5 sm:px-2.5 sm:py-1.5 rounded-lg border border-[var(--bento-border)] hover:border-red-500/40 text-xs font-medium text-[var(--bento-muted)] hover:text-red-400 inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+            title="Sign out"
           >
             <LogOut className="w-3.5 h-3.5" />
             <span className="hidden xl:inline">Sign Out</span>
@@ -1303,90 +525,82 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         </div>
       </header>
 
-      {/* DEMO SANDBOX ISOLATION NOTICE BANNER */}
+      {/* Demo sandbox notice */}
       {isDemoSession && !dismissSandboxNotice && (
         <div className="bg-amber-500/10 border-b border-amber-500/30 px-4 py-2 text-xs text-amber-400 flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
-            <AlertTriangle className="w-4 h-4 shrink-0 text-amber-500" />
+            <AlertTriangle className="w-4 h-4 shrink-0" />
             <span className="truncate">
-              <strong>Demo Super Admin Sandbox:</strong> Full non-production Admin HQ and Production Brain controls are enabled for testing. Demo admin login is strictly disabled in production.
+              <strong>Demo Sandbox:</strong> Non-production environment for testing Admin HQ. Demo admin access is disabled in production.
             </span>
           </div>
           <button
             type="button"
             onClick={() => setDismissSandboxNotice(true)}
-            className="text-[11px] font-semibold text-amber-300 hover:text-white cursor-pointer shrink-0"
+            className="text-[11px] font-semibold hover:text-white cursor-pointer whitespace-nowrap shrink-0"
           >
             Dismiss
           </button>
         </div>
       )}
 
-      {/* MAIN 6-GROUP OS LAYOUT */}
+      {/* Main 8-Destination Shell */}
       <div
         id="admin-container"
-        className={`relative z-10 flex-1 w-full overflow-hidden grid transition-all duration-200 ${
+        className={`relative flex-1 w-full overflow-hidden grid transition-all duration-200 ${
           sidebarCollapsed ? "is-collapsed" : ""
         }`}
       >
-        {/* DESKTOP 6-GROUP SIDEBAR */}
+        {/* Desktop Sidebar */}
         <aside
           id="admin-sidebar"
-          className="w-full min-w-0 flex flex-col h-[calc(100vh-56px)] sticky top-[56px] overflow-hidden z-20 bg-[var(--bento-bg)] border-r border-[var(--bento-border)]"
+          className="w-full min-w-0 flex flex-col h-[calc(100vh-56px)] sticky top-[56px] overflow-hidden bg-[var(--bento-bg-deep)] border-r border-[var(--bento-border)]"
         >
           <div className="px-3 py-2.5 border-b border-[var(--bento-border)] flex items-center justify-between gap-2">
             {!sidebarCollapsed && (
-              <span className="text-[10px] font-mono font-bold uppercase tracking-[0.18em] text-[var(--accent-pill-text)]">
-                Admin HQ
+              <span className="text-[11px] font-semibold text-[var(--bento-muted)]">
+                Operations
               </span>
             )}
             <button
-              onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
-              className="p-1.5 rounded-lg text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:bg-[var(--bento-elevated)]/50 transition-colors ml-auto cursor-pointer"
+              type="button"
+              onClick={() => setSidebarCollapsed((c) => !c)}
+              className="p-1.5 rounded-lg text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:bg-[var(--bento-elevated)]/40 ml-auto cursor-pointer"
+              aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
               title={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
-              aria-label={sidebarCollapsed ? "Expand admin navigation" : "Collapse admin navigation"}
             >
               {sidebarCollapsed ? <PanelLeftOpen className="w-4 h-4" /> : <PanelLeftClose className="w-4 h-4" />}
             </button>
           </div>
 
           <nav aria-label="Admin HQ primary destinations" className="flex-1 overflow-y-auto p-2 space-y-1">
-            {visibleDomains.map((hub) => {
-              const isHubActive = activeDomain.id === hub.id;
+            {domains.map((hub) => {
+              const isActive = activeDomain.id === hub.id;
               return (
                 <button
                   key={hub.id}
                   type="button"
-                  onClick={() => setActiveSubTab(hub.defaultTab)}
+                  onClick={() => navigateAdmin(hub.defaultTab)}
+                  aria-current={isActive ? "page" : undefined}
                   title={hub.label}
-                  aria-current={isHubActive ? "page" : undefined}
-                  className={`w-full group flex items-center rounded-xl transition-colors cursor-pointer ${
-                    sidebarCollapsed ? "justify-center p-2.5" : "justify-between px-3 py-2.5"
+                  className={`w-full flex items-center rounded-lg transition-colors cursor-pointer ${
+                    sidebarCollapsed ? "justify-center p-2.5" : "justify-between px-3 py-2"
                   } ${
-                    isHubActive
-                      ? "bg-theme-accent text-white shadow-sm font-semibold"
-                      : "text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:bg-[var(--bento-elevated)]/50"
+                    isActive
+                      ? "bg-[#FF1E1E] text-white font-semibold"
+                      : "text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:bg-[var(--bento-elevated)]/45"
                   }`}
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
-                    <span
-                      className={`shrink-0 ${
-                        isHubActive ? "text-white" : "text-[var(--bento-muted)] group-hover:text-[var(--bento-text)]"
-                      }`}
-                    >
-                      {hub.icon}
-                    </span>
+                    <span className="shrink-0">{hub.icon}</span>
                     {!sidebarCollapsed && (
-                      <span className="text-[13px] font-semibold truncate">{hub.label}</span>
+                      <span className="text-[13px] truncate whitespace-nowrap">{hub.label}</span>
                     )}
                   </div>
-
                   {!sidebarCollapsed && hub.badge && (
                     <span
-                      className={`px-1.5 py-0.5 rounded text-[10px] font-mono tabular-nums font-bold shrink-0 ${
-                        isHubActive
-                          ? "bg-white/20 text-white"
-                          : "text-[var(--bento-muted)] group-hover:text-[var(--bento-text)]"
+                      className={`text-[11px] font-mono tabular-nums shrink-0 ${
+                        isActive ? "text-white/90" : "text-[var(--bento-subtle)]"
                       }`}
                     >
                       {hub.badge}
@@ -1398,129 +612,72 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </nav>
 
           {!sidebarCollapsed && (
-            <div className="p-3 border-t border-[var(--bento-border)] bg-transparent text-[11px] text-[var(--bento-muted)] space-y-1">
-              <div className="flex items-center gap-1.5 font-bold text-[var(--bento-text)]">
-                <ShieldCheck className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-                <span>{effectiveRole.replace("_", " ").toUpperCase()}</span>
+            <div className="p-3 border-t border-[var(--bento-border)] space-y-1 text-[11px]">
+              <div className="flex items-center gap-1.5 font-semibold text-[var(--bento-text)]">
+                {effectiveRole === "super_admin" ? (
+                  <ShieldAlert className="w-3.5 h-3.5 text-[#FF1E1E] shrink-0" />
+                ) : effectiveRole === "admin" ? (
+                  <Shield className="w-3.5 h-3.5 text-[var(--accent-pill-text)] shrink-0" />
+                ) : (
+                  <ShieldCheck className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                )}
+                <span>{effectiveRole.replace("_", " ")}</span>
               </div>
-              <div
-                title={user?.email || ""}
-                className="text-[10px] font-mono text-[var(--bento-muted)] break-all leading-snug"
-              >
+              <div className="font-mono text-[10px] text-[var(--bento-muted)] truncate" title={user?.email || ""}>
                 {user?.email}
               </div>
-              <p className="text-[10px] text-[var(--bento-subtle)] leading-tight pt-1">
-                Press {isMac ? "⌘K" : "Ctrl+K"} for quick jump.
-              </p>
             </div>
           )}
         </aside>
 
-        {/* WORKSPACE CONTENT PANE */}
+        {/* Main Content Pane */}
         <main
           id="admin-main-content"
-          className="w-full min-w-0 h-[calc(100vh-56px)] overflow-y-auto flex flex-col"
+          className="w-full min-w-0 h-[calc(100vh-56px)] overflow-y-auto bg-[var(--bento-bg)] flex flex-col"
         >
-          {/* CONTEXTUAL ACTIVE DESTINATION HEADER */}
-          <div className="border-b border-[var(--bento-border)] bg-[var(--bento-card)] px-4 sm:px-6 lg:px-8 pt-3.5 pb-3 space-y-3 shrink-0">
-            {/* Mobile 6-Group Pill Strip (< md) */}
-            <div className="flex md:hidden items-center gap-1.5 overflow-x-auto pb-1 scrollbar-thin">
-              {visibleDomains.map((hub) => {
-                const isHubActive = activeDomain.id === hub.id;
-                return (
-                  <button
-                    key={hub.id}
-                    type="button"
-                    onClick={() => setActiveSubTab(hub.defaultTab)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
-                      isHubActive
-                        ? "bg-theme-accent text-white"
-                        : "bg-transparent border border-[var(--bento-border)] text-[var(--bento-muted)]"
-                    }`}
-                  >
-                    {hub.icon}
-                    <span>{hub.label}</span>
-                  </button>
-                );
-              })}
+          {/* Destination Header + Subnavigation */}
+          <div className="border-b border-[var(--bento-border)] bg-[var(--bento-bg-deep)] px-4 sm:px-6 lg:px-8 pt-4 pb-3 space-y-3 shrink-0">
+
+            <div className="space-y-0.5 min-w-0">
+              <h1 className="text-lg font-bold tracking-tight text-[var(--bento-text)]">
+                {activeItem?.label || activeDomain.label}
+              </h1>
+              <p className="text-xs text-[var(--bento-muted)]">
+                {activeItem?.description || activeDomain.summary}
+              </p>
             </div>
 
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-              <div className="space-y-0.5 min-w-0">
-                <div className="flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-[0.14em] text-[var(--bento-subtle)]">
-                  <button
-                    type="button"
-                    onClick={() => setActiveSubTab("overview")}
-                    className="hover:text-[var(--bento-text)] cursor-pointer"
-                  >
-                    Admin HQ
-                  </button>
-                  <span>/</span>
-                  <button
-                    type="button"
-                    onClick={() => setActiveSubTab(activeDomain.defaultTab)}
-                    className="hover:text-[var(--bento-text)] cursor-pointer"
-                  >
-                    {activeDomain.label}
-                  </button>
-                  {activeItem?.label && activeItem.label !== activeDomain.label && (
-                    <>
-                      <span>/</span>
-                      <span className="text-[var(--accent-pill-text)] font-bold">
-                        {activeItem.label}
-                      </span>
-                    </>
-                  )}
-                </div>
-                <h1 className="text-base sm:text-lg font-bold tracking-tight text-[var(--bento-text)] font-['Space_Grotesk']">
-                  {activeItem?.label || activeDomain.label}
-                </h1>
-                <p className="text-xs text-[var(--bento-muted)]">
-                  {activeItem?.description || activeDomain.summary}
-                </p>
-              </div>
-            </div>
-
-            {/* Horizontal Sub-Views Tabs (Shown for Destinations with >1 Sub-View) */}
             {activeDomain.items.length > 1 && (
               <div
                 role="tablist"
                 aria-label={`${activeDomain.label} sections`}
-                className="flex items-center gap-1.5 overflow-x-auto pb-0.5 scrollbar-thin"
+                className="flex items-center gap-1 overflow-x-auto pb-0.5"
               >
                 {activeDomain.items.map((tab) => {
                   const isActive =
-                    activeSubTab === tab.id ||
-                    (tab.id === "marketing-overview" &&
-                      activeSubTab.startsWith("marketing-")) ||
-                    (tab.id === "production-jobs" &&
-                      ["queue", "review", "attention"].includes(activeSubTab)) ||
-                    (tab.id === "public-site" &&
-                      ["homepage", "portfolio"].includes(activeSubTab)) ||
-                    (tab.id === "settings" &&
-                      ["feature-flags", "activity"].includes(activeSubTab)) ||
+                    safeSubTab === tab.id ||
+                    (tab.id === "marketing-overview" && safeSubTab.startsWith("marketing-")) ||
+                    (tab.id === "public-site" && (safeSubTab === "homepage" || safeSubTab === "portfolio")) ||
+                    (tab.id === "settings" && safeSubTab === "feature-flags") ||
                     (tab.id === "diagnostics" &&
-                      ["system-health", "systems-inventory"].includes(activeSubTab));
-
+                      (safeSubTab === "system-health" || safeSubTab === "systems-inventory"));
                   return (
                     <button
                       key={tab.id}
                       type="button"
                       role="tab"
                       aria-selected={isActive}
-                      onClick={() => setActiveSubTab(tab.id)}
-                      className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                      onClick={() => navigateAdmin(tab.id)}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                         isActive
-                          ? "bg-[var(--accent-light)] text-[var(--accent-pill-text)] border border-[var(--accent-border)] font-bold"
-                          : "bg-transparent text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:bg-[var(--bento-elevated)]/40 border border-transparent"
+                          ? "bg-[var(--bento-elevated)] text-[var(--bento-text)] font-semibold border border-[var(--bento-border)]"
+                          : "text-[var(--bento-muted)] hover:text-[var(--bento-text)] border border-transparent"
                       }`}
                     >
-                      <span className={isActive ? "text-[var(--accent-pill-text)]" : "text-[var(--bento-muted)]"}>
-                        {tab.icon}
-                      </span>
+                      {tab.icon}
                       <span>{tab.label}</span>
                       {tab.badge && (
-                        <span className="font-mono tabular-nums text-[10px] opacity-80">
+                        <span className="font-mono tabular-nums text-[11px] opacity-75">
                           {tab.badge}
                         </span>
                       )}
@@ -1531,120 +688,87 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             )}
           </div>
 
-          <div className="flex-1 w-full max-w-[1600px] mx-auto p-4 sm:p-6 lg:p-8 space-y-6">
+          {/* Active Destination Body */}
+          <div className="flex-1 w-full max-w-[1600px] mx-auto p-4 sm:p-6 lg:p-8 space-y-5">
             {adminNotice && (
               <div
                 role="status"
-                className={`rounded-xl border px-4 py-2.5 text-xs font-medium flex items-center justify-between gap-3 ${
+                className={`rounded-lg border px-4 py-2.5 text-xs font-medium flex items-center justify-between gap-3 ${
                   adminNotice.type === "error"
                     ? "border-red-500/40 bg-red-500/10 text-red-300"
                     : adminNotice.type === "success"
                     ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
-                    : "border-theme-main bg-theme-card text-theme-main"
+                    : "border-[var(--bento-border)] bg-[var(--bento-card)] text-[var(--bento-text)]"
                 }`}
               >
                 <span>{adminNotice.msg}</span>
                 <button
                   type="button"
                   onClick={() => setAdminNotice(null)}
-                  className="text-theme-muted hover:text-theme-main p-0.5 cursor-pointer"
                   aria-label="Dismiss notification"
+                  className="text-[var(--bento-muted)] hover:text-[var(--bento-text)] cursor-pointer"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
               </div>
             )}
 
-            {/* 1. HQ HOME DESTINATION */}
+            {/* 1. COMMAND CENTRE */}
             {activeDomain.id === "overview" && (
               <AdminOverviewTab
                 stats={stats}
                 loading={loading}
-                onRefresh={fetchOverviewStats}
-                onNavigateTab={(tabId, opts) => navigateAdmin(tabId as AdminSubTab, opts)}
+                currentUserRole={effectiveRole}
+                onRefresh={() => void fetchOverviewStats(true)}
+                onNavigateTab={(tabId, opts) => navigateAdmin(tabId, opts)}
               />
             )}
 
-            {/* 2. ARTISTS DESTINATION */}
+            {/* 2. ARTIST MANAGEMENT */}
             {activeDomain.id === "artists" && (
-              <div className="space-y-5 animate-fadeIn">
-                {/* Connected Artist Context Bar */}
+              <div className="space-y-4">
                 {artistContext && (
-                  <div className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs">
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono text-[10px] uppercase font-bold text-[var(--accent-pill-text)]">
-                        Connected Artist Context:
-                      </span>
-                      <span className="font-bold text-[var(--bento-text)]">{artistContext.name}</span>
+                  <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="text-[var(--bento-muted)]">Selected artist:</span>
+                      <span className="font-semibold text-[var(--bento-text)] truncate">{artistContext.name}</span>
                       {artistContext.email && (
-                        <span className="font-mono text-[11px] text-[var(--bento-muted)]">
+                        <span className="font-mono text-[11px] text-[var(--bento-muted)] truncate">
                           ({artistContext.email})
                         </span>
                       )}
                     </div>
-                    <div className="flex flex-wrap items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
                         onClick={() =>
-                          navigateAdmin("users", {
-                            search: artistContext.email || artistContext.name,
-                          })
+                          navigateAdmin("creative-identity", { workspaceId: artistContext.workspaceId || null })
                         }
-                        className={`px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer ${
-                          activeSubTab === "users"
-                            ? "bg-theme-accent text-white"
-                            : "border border-[var(--bento-border)] hover:bg-[var(--bento-elevated)]"
-                        }`}
+                        className="text-xs font-medium text-[var(--accent-pill-text)] hover:underline cursor-pointer"
                       >
-                        Accounts &amp; Roles
+                        Creative Identity
                       </button>
                       <button
                         type="button"
                         onClick={() =>
-                          navigateAdmin("ws-mgmt", {
-                            search: artistContext.name,
-                            workspaceId: artistContext.workspaceId || null,
-                          })
+                          navigateAdmin("release-registry", { workspaceId: artistContext.workspaceId || null })
                         }
-                        className={`px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer ${
-                          activeSubTab === "ws-mgmt"
-                            ? "bg-theme-accent text-white"
-                            : "border border-[var(--bento-border)] hover:bg-[var(--bento-elevated)]"
-                        }`}
+                        className="text-xs font-medium text-[var(--accent-pill-text)] hover:underline cursor-pointer"
                       >
-                        Workspaces &amp; Releases
+                        Releases
                       </button>
                       <button
                         type="button"
-                        onClick={() => navigateAdmin("lifecycle-command")}
-                        className={`px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer ${
-                          activeSubTab === "lifecycle-command"
-                            ? "bg-theme-accent text-white"
-                            : "border border-[var(--bento-border)] hover:bg-[var(--bento-elevated)]"
-                        }`}
+                        onClick={() => navigateAdmin("billing", { search: artistContext.name })}
+                        className="text-xs font-medium text-[var(--accent-pill-text)] hover:underline cursor-pointer"
                       >
-                        Artist Lifecycle
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          navigateAdmin("support", {
-                            search: artistContext.name || artistContext.email,
-                          })
-                        }
-                        className={`px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer ${
-                          activeSubTab === "support"
-                            ? "bg-theme-accent text-white"
-                            : "border border-[var(--bento-border)] hover:bg-[var(--bento-elevated)]"
-                        }`}
-                      >
-                        Support
+                        Billing
                       </button>
                       <button
                         type="button"
                         onClick={() => setArtistContext(null)}
-                        className="p-1 text-[var(--bento-muted)] hover:text-rose-500 cursor-pointer ml-1"
-                        title="Clear connected artist context"
+                        aria-label="Clear artist context"
+                        className="text-[var(--bento-muted)] hover:text-red-400 cursor-pointer"
                       >
                         <X className="w-3.5 h-3.5" />
                       </button>
@@ -1652,32 +776,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   </div>
                 )}
 
-                {activeSubTab === "users" && (
-                  <UserManagementTab
-                    currentUserRole={effectiveRole}
-                    onRefreshStats={fetchOverviewStats}
-                    initialSearch={contextSearch}
-                    onClearInitialSearch={() => setContextSearch(null)}
-                    onOpenWorkspace={(wsName, wsId) => {
-                      setArtistContext((prev) => ({
-                        name: wsName,
-                        workspaceId: wsId,
-                        email: prev?.email,
-                      }));
-                      navigateAdmin("ws-mgmt", { search: wsName, workspaceId: wsId || null });
-                    }}
-                    onOpenSupport={(userEmail) => {
-                      setArtistContext((prev) => ({
-                        name: prev?.name || userEmail,
-                        workspaceId: prev?.workspaceId,
-                        email: userEmail,
-                      }));
-                      navigateAdmin("support", { search: userEmail });
-                    }}
-                  />
-                )}
-
-                {activeSubTab === "ws-mgmt" && (
+                {safeSubTab === "ws-mgmt" && (
                   <WorkspaceManagementTab
                     currentUserRole={effectiveRole}
                     onRefreshStats={fetchOverviewStats}
@@ -1686,45 +785,50 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     initialWorkspaceId={contextWorkspaceId}
                     onClearInitialWorkspace={() => setContextWorkspaceId(null)}
                     onOpenArtworkStudio={(wsId) => navigateAdmin("creative-identity", { workspaceId: wsId })}
-                    onOpenOpsWorkspace={(wsId) => navigateAdmin("operations", { workspaceId: wsId })}
+                    onOpenOpsWorkspace={(wsId) => navigateAdmin("production-queue", { workspaceId: wsId })}
                     onOpenWorkspaceBilling={(wsName) => navigateAdmin("billing", { search: wsName })}
                     onOpenUserAccount={(email) => {
-                      setArtistContext((prev) => ({
-                        name: prev?.name || email,
-                        workspaceId: prev?.workspaceId,
-                        email,
-                      }));
+                      setArtistContext({ name: email, email });
                       navigateAdmin("users", { search: email });
                     }}
                     onOpenSupport={(wsName) => {
-                      setArtistContext((prev) => ({
-                        name: wsName,
-                        workspaceId: prev?.workspaceId,
-                        email: prev?.email,
-                      }));
+                      setArtistContext({ name: wsName });
                       navigateAdmin("support", { search: wsName });
                     }}
                   />
                 )}
 
-                {activeSubTab === "lifecycle-command" && (
+                {safeSubTab === "users" && (
+                  <UserManagementTab
+                    currentUserRole={effectiveRole}
+                    onRefreshStats={fetchOverviewStats}
+                    initialSearch={contextSearch}
+                    onClearInitialSearch={() => setContextSearch(null)}
+                    onOpenWorkspace={(wsName, wsId) => {
+                      setArtistContext((prev) => ({ name: wsName, workspaceId: wsId, email: prev?.email }));
+                      navigateAdmin("ws-mgmt", { search: wsName, workspaceId: wsId || null });
+                    }}
+                    onOpenSupport={(email) => {
+                      setArtistContext((prev) => ({ name: prev?.name || email, workspaceId: prev?.workspaceId, email }));
+                      navigateAdmin("support", { search: email });
+                    }}
+                  />
+                )}
+
+                {safeSubTab === "lifecycle-command" && (
                   <LifecycleCommandTab
                     currentUserRole={effectiveRole}
                     onRefreshStats={fetchOverviewStats}
                   />
                 )}
 
-                {activeSubTab === "support" && (
+                {safeSubTab === "support" && (
                   <SupportViewTab
                     currentUserRole={effectiveRole}
                     initialSearch={contextSearch}
                     onClearInitialSearch={() => setContextSearch(null)}
                     onOpenWorkspace={(wsName, wsId) => {
-                      setArtistContext((prev) => ({
-                        name: wsName,
-                        workspaceId: wsId,
-                        email: prev?.email,
-                      }));
+                      setArtistContext((prev) => ({ name: wsName, workspaceId: wsId, email: prev?.email }));
                       navigateAdmin("ws-mgmt", { search: wsName, workspaceId: wsId || null });
                     }}
                   />
@@ -1732,50 +836,47 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </div>
             )}
 
-            {/* 3. CREATIVE DEPARTMENT DESTINATION (Creative Identity, Artwork Engine, Content Studio, KH Sessions, Audio QA, Studio Config) */}
+            {/* 3. RELEASES & DISTRIBUTION */}
+            {activeDomain.id === "releases" && (
+              <ReleasesDistributionView
+                mode={safeSubTab === "release-campaigns" ? "release-campaigns" : "release-registry"}
+                currentUserRole={effectiveRole}
+                initialSearch={contextSearch}
+                initialWorkspaceId={contextWorkspaceId}
+                onClearInitialFilters={() => {
+                  setContextSearch(null);
+                  setContextWorkspaceId(null);
+                }}
+                onOpenWorkspace={(wsName, wsId) => {
+                  setArtistContext({ name: wsName, workspaceId: wsId });
+                  navigateAdmin("ws-mgmt", { search: wsName, workspaceId: wsId });
+                }}
+                onOpenCampaigns={() => navigateAdmin("release-campaigns")}
+                onNotify={notify}
+              />
+            )}
+
+            {/* 4. CREATIVE DEPARTMENT */}
             {activeDomain.id === "creative-department" && (
-              <div className="space-y-5 animate-fadeIn">
-                {activeSubTab === "creative-identity" && (
+              <div className="space-y-4">
+                {safeSubTab === "creative-identity" && (
                   <CreativeIdentityHub
                     currentUserRole={effectiveRole}
                     initialWorkspaceId={contextWorkspaceId}
                     onClearInitialWorkspace={() => setContextWorkspaceId(null)}
-                    onOpenWorkspace={(wsName, wsId) =>
-                      navigateAdmin("ws-mgmt", { search: wsName, workspaceId: wsId })
-                    }
-                    onNotify={(m, t) =>
-                      setAdminNotice({ msg: m, type: t === "error" || t === "success" ? t : "info" })
-                    }
+                    onOpenWorkspace={(wsName, wsId) => navigateAdmin("ws-mgmt", { search: wsName, workspaceId: wsId })}
+                    onNotify={notify}
                     onRefreshStats={fetchOverviewStats}
                   />
                 )}
-                {(activeSubTab === "artist-artwork" || activeSubTab === "studio-tools") && (
+                {safeSubTab === "artist-artwork" && (
                   <CoverArtEnginePanel
-                    onOpenWorkQueue={() => navigateAdmin("production-jobs")}
+                    onOpenWorkQueue={() => navigateAdmin("production-queue")}
                     onOpenCreativeIdentity={() => navigateAdmin("creative-identity")}
-                    onNotify={(m, t) =>
-                      setAdminNotice({ msg: m, type: t === "error" || t === "success" ? t : "info" })
-                    }
+                    onNotify={notify}
                   />
                 )}
-                {activeSubTab === "lyrics-studio" && (
-                  <LyricsStudioWorkbench
-                    mode="admin"
-                    initialWorkspaceId={contextWorkspaceId}
-                    onOpenWorkQueue={() => navigateAdmin("production-jobs")}
-                    onNotify={(m, t) =>
-                      setAdminNotice({ msg: m, type: t === "error" || t === "success" ? t : "info" })
-                    }
-                  />
-                )}
-                {activeSubTab === "release-campaigns" && (
-                  <CampaignPackageApprovalPanel
-                    onNotify={(m, t) =>
-                      setAdminNotice({ msg: m, type: t === "error" || t === "success" ? t : "info" })
-                    }
-                  />
-                )}
-                {activeSubTab === "content-engine" && (
+                {safeSubTab === "content-engine" && (
                   <ArtistArtworkAdminPanel
                     currentUserRole={effectiveRole}
                     onRefreshStats={fetchOverviewStats}
@@ -1783,19 +884,29 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     lockedSubTab="content-engine"
                   />
                 )}
-                {activeSubTab === "kh-sessions" && (
+                {safeSubTab === "lyrics-studio" && (
+                  <LyricsStudioWorkbench
+                    mode="admin"
+                    initialWorkspaceId={contextWorkspaceId}
+                    onOpenWorkQueue={() => navigateAdmin("production-queue")}
+                    onNotify={notify}
+                  />
+                )}
+                {safeSubTab === "kh-sessions" && (
                   <AdminKhSessionsPanel currentUserRole={effectiveRole} />
                 )}
-                {activeSubTab === "audio" && (
+                {safeSubTab === "audio" && (
                   <OpsConsole
                     section="audio"
                     hideTopNav={true}
                     canProduction={canAccessProduction}
                     currentUserRole={effectiveRole}
-                    onSelectSection={(sec) => navigateAdmin(sec)}
                   />
                 )}
-                {activeSubTab === "production-config" && (
+                {safeSubTab === "document-studio" && (
+                  <DocumentTemplateManagementTab currentUserRole={effectiveRole} />
+                )}
+                {safeSubTab === "production-config" && (
                   <ProductionConfigTab
                     currentUserRole={effectiveRole}
                     onOpenBillingCatalog={() => navigateAdmin("billing")}
@@ -1804,145 +915,37 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </div>
             )}
 
-            {/* 5. RELEASES & CAMPAIGNS DESTINATION */}
+            {/* 5. PRODUCTION & DELIVERY (EXACTLY 3 PRIMARY SECTIONS) */}
             {activeDomain.id === "production" && (
-              <div className="space-y-5 animate-fadeIn">
-                {/* Sub-View: Campaigns */}
-                {activeSubTab === "campaigns" && (
-                  <ProductionCenter
-                    initialMode="campaigns"
-                    hideModeSwitcher={true}
-                    onNotify={(m, t) =>
-                      setAdminNotice({ msg: m, type: t === "error" || t === "success" ? t : "info" })
-                    }
-                  />
-                )}
-
-                {/* Sub-View: Requests */}
-                {activeSubTab === "requests" && (
-                  <OpsConsole
-                    section="requests"
-                    hideTopNav={true}
-                    canProduction={canAccessProduction}
-                    currentUserRole={effectiveRole}
-                    openProduction={(jobId) => navigateAdmin("production-jobs", { jobId })}
-                    onOpenArtworkStudio={(wsId) => navigateAdmin("creative-identity", { workspaceId: wsId })}
-                    onOpenWorkspaceBilling={(wsName) => navigateAdmin("billing", { search: wsName })}
-                    onOpenWorkspaceAdmin={(wsName, wsId) =>
-                      navigateAdmin("ws-mgmt", { search: wsName, workspaceId: wsId || null })
-                    }
-                  />
-                )}
-
-                {/* Sub-View: Work Queue */}
-                {(activeSubTab === "production-jobs" ||
-                  activeSubTab === "queue" ||
-                  activeSubTab === "attention" ||
-                  activeSubTab === "review") && (
-                  <ProductionCenter
-                    initialMode="jobs"
-                    initialQueueFilter={
-                      activeSubTab === "attention"
-                        ? "attention"
-                        : activeSubTab === "review"
-                        ? "internal_review"
-                        : undefined
-                    }
-                    hideModeSwitcher={true}
-                    initialJobId={pendingJobId}
-                    onClearJob={() => setPendingJobId(null)}
-                    onNotify={(m, t) =>
-                      setAdminNotice({ msg: m, type: t === "error" || t === "success" ? t : "info" })
-                    }
-                  />
-                )}
-
-                {/* Sub-View: Deliveries */}
-                {activeSubTab === "deliveries" && (
-                  <ProductionCenter
-                    initialMode="deliveries"
-                    hideModeSwitcher={true}
-                    onNotify={(m, t) =>
-                      setAdminNotice({ msg: m, type: t === "error" || t === "success" ? t : "info" })
-                    }
-                  />
-                )}
-
-                {/* Legacy Operations Ledgers (projects, library, studio, search, operations) */}
-                {canAccessProduction &&
-                  (OPS_SECTIONS.includes(safeSubTab as OpsSection) &&
-                    safeSubTab !== "requests" &&
-                    safeSubTab !== "audio" &&
-                    safeSubTab !== "queue" &&
-                    safeSubTab !== "review" &&
-                    safeSubTab !== "attention" &&
-                    safeSubTab !== "deliveries") && (
-                    <OpsConsole
-                      section={safeSubTab as OpsSection}
-                      canProduction={canAccessProduction}
-                      currentUserRole={effectiveRole}
-                      onSelectSection={(sec) => navigateAdmin(sec)}
-                      initialWorkspaceId={contextWorkspaceId}
-                      onClearWorkspace={() => setContextWorkspaceId(null)}
-                      openProduction={(jobId) => navigateAdmin("production-jobs", { jobId })}
-                      onOpenArtworkStudio={(wsId) => navigateAdmin("creative-identity", { workspaceId: wsId })}
-                      onOpenWorkspaceBilling={(wsName) => navigateAdmin("billing", { search: wsName })}
-                      onOpenWorkspaceAdmin={(wsName, wsId) =>
-                        navigateAdmin("ws-mgmt", { search: wsName, workspaceId: wsId || null })
-                      }
-                    />
-                  )}
-
-                {/* Collapsible Advanced: Operations Ledgers & Global Search (only inside Work Queue / Ops views) */}
-                {canAccessProduction &&
-                  (activeSubTab === "production-jobs" ||
-                    activeSubTab === "queue" ||
-                    activeSubTab === "operations") && (
-                  <section className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] overflow-hidden">
-                    <button
-                      type="button"
-                      onClick={() => setShowAdvancedOpsLedgers((prev) => !prev)}
-                      aria-expanded={showAdvancedOpsLedgers}
-                      className="w-full px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-[var(--bento-elevated)]/40 transition-colors cursor-pointer"
-                    >
-                      <div className="flex items-center gap-2.5">
-                        <Database className="w-4 h-4 text-theme-accent shrink-0" />
-                        <div>
-                          <div className="text-xs font-bold text-theme-main">
-                            Advanced: Operations Ledgers &amp; Global Search
-                          </div>
-                          <div className="text-[11px] text-theme-muted">
-                            Historical project ledgers, delivered asset library, customer directory, and ops search.
-                          </div>
-                        </div>
-                      </div>
-                      {showAdvancedOpsLedgers ? (
-                        <ChevronDown className="w-4 h-4 text-theme-muted shrink-0" />
-                      ) : (
-                        <ChevronRight className="w-4 h-4 text-theme-muted shrink-0" />
-                      )}
-                    </button>
-
-                    {showAdvancedOpsLedgers && (
-                      <div className="border-t border-[var(--bento-border)] p-4">
-                        <OpsConsole
-                          section="projects"
-                          canProduction={canAccessProduction}
-                          currentUserRole={effectiveRole}
-                          onSelectSection={(sec) => navigateAdmin(sec)}
-                          openProduction={(jobId) => navigateAdmin("production-jobs", { jobId })}
-                        />
-                      </div>
-                    )}
-                  </section>
-                )}
-              </div>
+              <ProductionDeliveryView
+                section={
+                  safeSubTab === "content-delivery" || safeSubTab === "performance-usage"
+                    ? safeSubTab
+                    : "production-queue"
+                }
+                currentUserRole={effectiveRole}
+                canProduction={canAccessProduction}
+                queueMode={queueMode}
+                deliveryMode={deliveryMode}
+                onChangeQueueMode={setQueueMode}
+                onChangeDeliveryMode={setDeliveryMode}
+                pendingJobId={pendingJobId}
+                onClearJob={() => setPendingJobId(null)}
+                onOpenJob={(jobId) => {
+                  setQueueMode("jobs");
+                  navigateAdmin("production-queue", { jobId });
+                }}
+                onOpenCreativeIdentity={(wsId) => navigateAdmin("creative-identity", { workspaceId: wsId })}
+                onOpenWorkspaceBilling={(wsName) => navigateAdmin("billing", { search: wsName })}
+                onOpenWorkspaceAdmin={(wsName, wsId) => navigateAdmin("ws-mgmt", { search: wsName, workspaceId: wsId || null })}
+                onNotify={notify}
+              />
             )}
 
-            {/* 4. KH / CULTURE DESTINATION */}
+            {/* 6. CULTURE & OPPORTUNITIES */}
             {activeDomain.id === "culture" && (
-              <div className="space-y-5 animate-fadeIn">
-                {activeSubTab === "cms" && (
+              <div className="space-y-4">
+                {safeSubTab === "cms" && (
                   <CmsAdminTab
                     currentUserRole={effectiveRole}
                     onRefreshStats={fetchOverviewStats}
@@ -1951,14 +954,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     onOpenPlatformSettings={() => navigateAdmin("settings")}
                   />
                 )}
-
-                {activeSubTab === "growth-discovery" && (
+                {safeSubTab === "growth-discovery" && (
                   <div className="space-y-5">
                     <AdminGrowthDiscoveryTab
                       currentUserRole={effectiveRole}
                       onRefreshStats={fetchOverviewStats}
                     />
-                    <div className="pt-4 border-t border-theme-main">
+                    <div className="pt-4 border-t border-[var(--bento-border)]">
                       <CultureGrowthStudio
                         currentUserRole={effectiveRole}
                         posts={[]}
@@ -1970,33 +972,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     </div>
                   </div>
                 )}
-
-                {activeSubTab === "culture-community" && (
-                  <div className="space-y-5">
-                    <div className="flex items-center justify-between gap-3 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] px-4 py-2.5 text-xs">
-                      <span className="text-[var(--bento-muted)]">
-                        KH Sessions production tools now live directly in <strong className="text-[var(--bento-text)]">Creative Department</strong>.
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => navigateAdmin("kh-sessions")}
-                        className="text-[var(--accent-pill-text)] font-bold hover:underline cursor-pointer whitespace-nowrap"
-                      >
-                        Open KH Sessions →
-                      </button>
-                    </div>
-                    <CultureGrowthStudio
-                      currentUserRole={effectiveRole}
-                      posts={[]}
-                      onPostsUpdated={() => {}}
-                      onRefreshStats={fetchOverviewStats}
-                      initialTab="submissions"
-                      hideTabStrip={false}
-                    />
-                  </div>
+                {safeSubTab === "culture-community" && (
+                  <CultureGrowthStudio
+                    currentUserRole={effectiveRole}
+                    posts={[]}
+                    onPostsUpdated={() => {}}
+                    onRefreshStats={fetchOverviewStats}
+                    initialTab="submissions"
+                    hideTabStrip={false}
+                  />
                 )}
-
-                {activeSubTab === "culture-promotions" && (
+                {safeSubTab === "culture-promotions" && (
                   <CultureGrowthStudio
                     currentUserRole={effectiveRole}
                     posts={[]}
@@ -2009,9 +995,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 {safeSubTab.startsWith("marketing-") && (
                   <KhMarketingStudio
                     section={safeSubTab.replace("marketing-", "") as KhMarketingSection}
-                    onChangeSection={(nextSection) =>
-                      navigateAdmin(`marketing-${nextSection}` as AdminSubTab)
-                    }
+                    onChangeSection={(nextSection) => navigateAdmin(`marketing-${nextSection}`)}
                     currentUserRole={effectiveRole}
                     onRefreshStats={fetchOverviewStats}
                   />
@@ -2019,67 +1003,53 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </div>
             )}
 
-            {/* 8. FINANCE & PLATFORM DESTINATION */}
-            {activeDomain.id === "finance-settings" && (
-              <div className="space-y-5 animate-fadeIn">
-                {activeSubTab === "billing" && (
-                  <BillingAdminTab
+            {/* 7. MEMBERSHIP & FINANCE */}
+            {activeDomain.id === "finance" && (
+              <BillingAdminTab
+                currentUserRole={effectiveRole}
+                onRefreshStats={fetchOverviewStats}
+                initialSearch={contextSearch}
+                onOpenWorkspace={(wsName) => navigateAdmin("ws-mgmt", { search: wsName })}
+              />
+            )}
+
+            {/* 8. PLATFORM & SECURITY */}
+            {activeDomain.id === "platform" && (
+              <div className="space-y-4">
+                {safeSubTab === "comms-integrations" && (
+                  <OutboxIntegrationsTab
                     currentUserRole={effectiveRole}
                     onRefreshStats={fetchOverviewStats}
-                    initialSearch={contextSearch}
-                    onOpenWorkspace={(wsName) => navigateAdmin("ws-mgmt", { search: wsName })}
+                    onOpenInventory={() => navigateAdmin("systems-inventory")}
                   />
                 )}
 
-                {(activeSubTab === "public-site" ||
-                  activeSubTab === "homepage" ||
-                  activeSubTab === "portfolio") && (
+                {(safeSubTab === "public-site" || safeSubTab === "homepage" || safeSubTab === "portfolio") && (
                   <div className="space-y-4">
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-theme-main pb-3">
-                      <div className="flex flex-wrap items-center gap-2">
-                        {[
-                          { id: "homepage" as const, label: "Homepage Experience", icon: BookOpen },
-                          { id: "portfolio" as const, label: "Portfolio Showcase", icon: Briefcase },
-                        ].map((t) => {
-                          const Icon = t.icon;
-                          const active = publicSiteView === t.id;
-                          return (
-                            <button
-                              key={t.id}
-                              type="button"
-                              onClick={() => {
-                                setPublicSiteView(t.id);
-                                navigateAdmin(t.id);
-                              }}
-                              className={`px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
-                                active
-                                  ? "bg-theme-accent text-white font-bold"
-                                  : "border border-theme-main text-theme-muted hover:text-theme-main hover:bg-theme-elevated"
-                              }`}
-                            >
-                              <Icon className="w-3.5 h-3.5" />
-                              <span>{t.label}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--bento-border)] pb-3">
+                      <SegmentedSubNav
+                        activeId={publicSiteView}
+                        onSelect={(id) => navigateAdmin(id)}
+                        options={[
+                          { id: "homepage", label: "Homepage", icon: BookOpen },
+                          { id: "portfolio", label: "Portfolio", icon: Briefcase },
+                        ]}
+                      />
                       <button
                         type="button"
                         onClick={() => navigateAdmin("marketing-seo")}
                         className="text-xs font-semibold text-[var(--accent-pill-text)] hover:underline cursor-pointer"
                       >
-                        SEO &amp; Discoverability (in KH Marketing) →
+                        SEO &amp; Discoverability →
                       </button>
                     </div>
-
-                    {publicSiteView === "homepage" && (
+                    {publicSiteView === "homepage" ? (
                       <HomepageExperienceTab
                         currentUserRole={effectiveRole}
                         onRefreshStats={fetchOverviewStats}
                         onOpenPublicHome={onOpenPublicHome}
                       />
-                    )}
-                    {publicSiteView === "portfolio" && (
+                    ) : (
                       <CmsAdminTab
                         currentUserRole={effectiveRole}
                         onRefreshStats={fetchOverviewStats}
@@ -2090,93 +1060,43 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   </div>
                 )}
 
-                {activeSubTab === "comms-integrations" && (
-                  <OutboxIntegrationsTab
-                    currentUserRole={effectiveRole}
-                    onRefreshStats={fetchOverviewStats}
-                    onOpenInventory={() => navigateAdmin("diagnostics")}
-                  />
-                )}
-
-                {(activeSubTab === "settings" ||
-                  activeSubTab === "feature-flags" ||
-                  activeSubTab === "activity") && (
+                {(safeSubTab === "settings" || safeSubTab === "feature-flags") && (
                   <div className="space-y-4">
-                    <div className="flex flex-wrap items-center gap-2 border-b border-theme-main pb-3">
-                      {[
-                        { id: "settings" as const, label: "Platform Guardrails", icon: Lock },
-                        { id: "feature-flags" as const, label: "Feature Flags", icon: Flag },
-                        { id: "activity" as const, label: "Audit & Activity Logs", icon: ShieldCheck },
-                      ].map((t) => {
-                        const Icon = t.icon;
-                        const active = platformSettingsView === t.id;
-                        return (
-                          <button
-                            key={t.id}
-                            type="button"
-                            onClick={() => {
-                              setPlatformSettingsView(t.id);
-                              navigateAdmin(t.id);
-                            }}
-                            className={`px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
-                              active
-                                ? "bg-theme-accent text-white font-bold"
-                                : "border border-theme-main text-theme-muted hover:text-theme-main hover:bg-theme-elevated"
-                            }`}
-                          >
-                            <Icon className="w-3.5 h-3.5" />
-                            <span>{t.label}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-
-                    {platformSettingsView === "settings" && (
+                    <SegmentedSubNav
+                      activeId={settingsView}
+                      onSelect={(id) => navigateAdmin(id)}
+                      options={[
+                        { id: "settings", label: "Platform Settings", icon: Lock },
+                        { id: "feature-flags", label: "Feature Flags", icon: Flag },
+                      ]}
+                    />
+                    {settingsView === "settings" ? (
                       <PlatformSettingsTab currentUserRole={effectiveRole} />
-                    )}
-                    {platformSettingsView === "feature-flags" && (
+                    ) : (
                       <FeatureFlagsTab currentUserRole={effectiveRole} />
-                    )}
-                    {platformSettingsView === "activity" && (
-                      <PlatformActivityTab currentUserRole={effectiveRole} />
                     )}
                   </div>
                 )}
 
-                {(activeSubTab === "diagnostics" ||
-                  activeSubTab === "system-health" ||
-                  activeSubTab === "systems-inventory") && (
-                  <div className="space-y-4">
-                    <div className="flex flex-wrap items-center gap-2 border-b border-theme-main pb-3">
-                      {[
-                        { id: "system-health" as const, label: "System Health Telemetry", icon: Cpu },
-                        { id: "systems-inventory" as const, label: "Complete Systems Inventory", icon: Boxes },
-                      ].map((t) => {
-                        const Icon = t.icon;
-                        const active = diagnosticsView === t.id;
-                        return (
-                          <button
-                            key={t.id}
-                            type="button"
-                            onClick={() => {
-                              setDiagnosticsView(t.id);
-                              navigateAdmin(t.id);
-                            }}
-                            className={`px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
-                              active
-                                ? "bg-theme-accent text-white font-bold"
-                                : "border border-theme-main text-theme-muted hover:text-theme-main hover:bg-theme-elevated"
-                            }`}
-                          >
-                            <Icon className="w-3.5 h-3.5" />
-                            <span>{t.label}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
+                {safeSubTab === "activity" && (
+                  <PlatformActivityTab currentUserRole={effectiveRole} />
+                )}
 
-                    {diagnosticsView === "system-health" && <SystemHealthTab />}
-                    {diagnosticsView === "systems-inventory" && (
+                {(safeSubTab === "diagnostics" ||
+                  safeSubTab === "system-health" ||
+                  safeSubTab === "systems-inventory") && (
+                  <div className="space-y-4">
+                    <SegmentedSubNav
+                      activeId={diagnosticsView}
+                      onSelect={(id) => navigateAdmin(id)}
+                      options={[
+                        { id: "system-health", label: "System Health", icon: Cpu },
+                        { id: "systems-inventory", label: "System Inventory", icon: Boxes },
+                      ]}
+                    />
+                    {diagnosticsView === "system-health" ? (
+                      <SystemHealthTab />
+                    ) : (
                       <SystemInventoryTab currentUserRole={effectiveRole} />
                     )}
                   </div>
@@ -2187,112 +1107,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         </main>
       </div>
 
-      {/* QUICK-JUMP COMMAND MODAL (⌘K / Ctrl+K) */}
-      {isQuickJumpOpen && (
-        <div
-          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-md flex items-start justify-center pt-20 p-4"
-          onClick={() => setIsQuickJumpOpen(false)}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label="Quick jump to Admin capabilities"
-            className="workspace-os-glass w-full max-w-lg shadow-2xl overflow-hidden"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="p-3 border-b border-[var(--bento-border)] flex items-center gap-2">
-              <Search className="w-4 h-4 text-[var(--accent-pill-text)] shrink-0" />
-              <input
-                type="text"
-                autoFocus
-                aria-label="Search Admin HQ capabilities"
-                value={navSearch}
-                onChange={(e) => {
-                  setNavSearch(e.target.value);
-                  setSelectedQuickIndex(0);
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === "ArrowDown") {
-                    e.preventDefault();
-                    setSelectedQuickIndex((prev) =>
-                      Math.min(prev + 1, Math.max(0, quickSearchMatches.length - 1))
-                    );
-                  } else if (e.key === "ArrowUp") {
-                    e.preventDefault();
-                    setSelectedQuickIndex((prev) => Math.max(prev - 1, 0));
-                  } else if (e.key === "Enter") {
-                    e.preventDefault();
-                    const target = quickSearchMatches[selectedQuickIndex];
-                    if (target) {
-                      navigateAdmin(target.id, target.opts);
-                      setIsQuickJumpOpen(false);
-                    }
-                  }
-                }}
-                placeholder="Search destinations, tools, artists, or releases..."
-                className="flex-1 bg-transparent text-xs sm:text-sm text-[var(--bento-text)] placeholder:text-[var(--bento-muted)] focus:outline-none"
-              />
-              <button
-                type="button"
-                onClick={() => setIsQuickJumpOpen(false)}
-                className="text-[11px] font-mono text-[var(--bento-muted)] hover:text-[var(--bento-text)] px-2 py-0.5 rounded border border-[var(--bento-border)] cursor-pointer"
-              >
-                ESC
-              </button>
-            </div>
-            <div
-              role="listbox"
-              aria-label="Matching Admin HQ modules"
-              className="max-h-80 overflow-y-auto divide-y divide-[var(--bento-border)]"
-            >
-              {quickSearchMatches.length === 0 ? (
-                <div className="p-6 text-center text-xs text-[var(--bento-muted)]">
-                  No Admin modules or artists matched "{navSearch}".
-                </div>
-              ) : (
-                quickSearchMatches.map((item, idx) => {
-                  const isSelected = idx === selectedQuickIndex;
-                  return (
-                    <button
-                      key={item.key}
-                      type="button"
-                      role="option"
-                      aria-selected={isSelected}
-                      onClick={() => {
-                        navigateAdmin(item.id, item.opts);
-                        setIsQuickJumpOpen(false);
-                      }}
-                      onMouseEnter={() => setSelectedQuickIndex(idx)}
-                      className={`w-full px-4 py-2.5 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer ${
-                        isSelected
-                          ? "bg-[var(--accent-light)] text-[var(--bento-text)]"
-                          : "hover:bg-[var(--bento-elevated)]/40"
-                      }`}
-                    >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <span className="text-[var(--accent-pill-text)] shrink-0">{item.icon}</span>
-                        <div className="min-w-0">
-                          <div className="text-xs font-semibold text-[var(--bento-text)] truncate">
-                            {item.label}
-                          </div>
-                          <div className="text-[11px] text-[var(--bento-muted)] truncate">
-                            {item.description}
-                          </div>
-                        </div>
-                      </div>
-                      <span className="text-[10px] font-mono uppercase text-[var(--bento-subtle)] shrink-0">
-                        {item.domainLabel}
-                      </span>
-                    </button>
-                  );
-                })
-              )}
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Global Search / Command Palette */}
+      <AdminQuickJump
+        isOpen={isQuickJumpOpen}
+        onClose={() => setIsQuickJumpOpen(false)}
+        domains={domains}
+        onNavigate={navigateAdmin}
+      />
 
-      {/* MOBILE DRAWER (6 Primary Groups) */}
+      {/* Mobile Navigation Drawer (All 8 Destinations) */}
       {isMobileDrawerOpen && (
         <div
           role="dialog"
@@ -2300,64 +1123,45 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           aria-label="Admin HQ navigation menu"
           className="fixed inset-0 z-50 flex md:hidden"
         >
-          <div
-            className="fixed inset-0 bg-black/75 transition-opacity"
-            onClick={() => setIsMobileDrawerOpen(false)}
-          />
-
-          <div className="relative w-72 max-w-[85vw] bg-[var(--bento-bg)] border-r border-[var(--bento-border)] flex flex-col h-full shadow-2xl z-10">
+          <div className="fixed inset-0 bg-black/75" onClick={() => setIsMobileDrawerOpen(false)} />
+          <div className="relative w-72 max-w-[85vw] bg-[var(--bento-bg-deep)] border-r border-[var(--bento-border)] flex flex-col h-full shadow-2xl z-10">
             <div className="p-4 border-b border-[var(--bento-border)] flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <KeedohubLogo showText={false} size="xs" animateOnHover={false} />
-                <div>
-                  <h3 className="text-xs font-bold font-['Space_Grotesk'] text-[var(--bento-text)]">
-                    ADMIN HQ
-                  </h3>
-                  <p className="text-[10px] text-[var(--bento-muted)]">6 Primary Groups</p>
-                </div>
+                <span className="text-xs font-bold text-[var(--bento-text)]">KeedoHub Admin</span>
               </div>
               <button
+                type="button"
                 onClick={() => setIsMobileDrawerOpen(false)}
-                className="p-1.5 rounded-lg text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:bg-[var(--bento-elevated)]/50 transition-colors cursor-pointer"
-                title="Close drawer"
+                aria-label="Close navigation menu"
+                className="p-1.5 rounded-lg text-[var(--bento-muted)] hover:text-[var(--bento-text)] cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
-
-            <div className="flex-1 overflow-y-auto p-3 space-y-1.5">
-              {visibleDomains.map((hub) => {
-                const isHubActive = activeDomain.id === hub.id;
+            <div className="flex-1 overflow-y-auto p-3 space-y-1">
+              {domains.map((hub) => {
+                const isActive = activeDomain.id === hub.id;
                 return (
                   <button
                     key={hub.id}
                     type="button"
                     onClick={() => {
-                      setActiveSubTab(hub.defaultTab);
+                      navigateAdmin(hub.defaultTab);
                       setIsMobileDrawerOpen(false);
                     }}
-                    className={`w-full flex items-center justify-between px-3.5 py-3 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
-                      isHubActive
-                        ? "bg-theme-accent text-white shadow-md font-bold"
-                        : "text-theme-muted hover:text-theme-main hover:bg-theme-elevated"
+                    className={`w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-xs font-medium cursor-pointer ${
+                      isActive
+                        ? "bg-[#FF1E1E] text-white font-semibold"
+                        : "text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:bg-[var(--bento-elevated)]/45"
                     }`}
                   >
-                    <div className="flex items-center gap-3">
-                      <span className={isHubActive ? "text-white" : "text-theme-muted"}>
-                        {hub.icon}
-                      </span>
+                    <div className="flex items-center gap-2.5">
+                      {hub.icon}
                       <span>{hub.label}</span>
                     </div>
                     {hub.badge && (
-                      <span
-                        className={`px-1.5 py-0.5 rounded text-[9px] font-mono tabular-nums font-bold ${
-                          isHubActive
-                            ? "bg-white/20 text-white"
-                            : "bg-theme-elevated text-theme-muted"
-                        }`}
-                      >
-                        {hub.badge}
-                      </span>
+                      <span className="font-mono text-[11px] tabular-nums opacity-85">{hub.badge}</span>
                     )}
                   </button>
                 );
@@ -2373,7 +1177,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         mode="admin"
         onUnreadCountChange={setAdminUnreadCount}
         onAdminNavigate={(targetTab, jobId, workspaceId) => {
-          navigateAdmin((targetTab as AdminSubTab) || "overview", {
+          navigateAdmin(targetTab || "overview", {
             jobId: jobId || null,
             workspaceId: workspaceId || undefined,
           });

@@ -1,26 +1,25 @@
 /**
- * KeedoHub Centralized Notification Service (Phase 8)
- * 
+ * KeedoHub Centralized Notification Service
+ *
  * Event-driven notification and workflow coordination service.
- * Connects membership, Artist, Brand, production, audio, and security workflows.
- * 
- * Guarantees:
- * - Canonical event catalog
- * - Scoped tenant isolation (no cross-workspace leaks)
- * - Strict Artist / Brand segregation (Artists never receive Brand private data, and vice versa)
- * - Deduplication and idempotency
- * - Preferences enforcement with transactional overrides for security/billing alerts
- * - Outbox persistence with delivery status tracking and bounded retries
- * - Non-blocking event emission (failures never roll back business operations)
+ * Connects membership, Artist, production, audio, documents, support, and security workflows.
  */
 
+import crypto from "node:crypto";
 import { db, NotificationRecord, NotificationOutboxRecord } from "../db";
-import { emailDeliveryService } from "./emailDeliveryService";
+import { buildAppEmailUrl, emailDeliveryService, EmailDeliveryResult } from "./emailDeliveryService";
+import {
+  buildBillingEmail,
+  buildInvitationEmail,
+  buildPasswordResetEmail,
+  buildTransactionalEmail,
+  buildVerificationEmail,
+} from "./emailTemplates";
 
 export type CanonicalNotificationEvent =
-  // Membership & Billing
   | "billing.checkout_initiated"
   | "billing.payment_confirmed"
+  | "billing.release_activation_confirmed"
   | "billing.payment_failed"
   | "billing.subscription_renewed"
   | "billing.subscription_grace_period"
@@ -28,7 +27,6 @@ export type CanonicalNotificationEvent =
   | "billing.subscription_expiring"
   | "billing.membership_changed"
   | "billing.membership_override"
-  // Managed Production
   | "production.request_submitted"
   | "production.clarification_requested"
   | "production.clarification_received"
@@ -41,7 +39,6 @@ export type CanonicalNotificationEvent =
   | "production.delivery_completed"
   | "production.delivery_failed"
   | "production.revision_limit_reached"
-  // Artist Release Workflow
   | "release.created"
   | "release.updated"
   | "release.cover_approved"
@@ -50,23 +47,21 @@ export type CanonicalNotificationEvent =
   | "release.milestone"
   | "release.audio_uploaded"
   | "release.audio_upload_failed"
-  // Brand Workflow
   | "brand.request_submitted"
   | "brand.opportunity_decision"
   | "brand.production_status"
   | "brand.review_approval"
   | "brand.deliverable_ready"
-  // Documents & Support
   | "documents.request_submitted"
   | "documents.request_updated"
   | "documents.ready"
   | "support.ticket_updated"
-  // Account & Security
   | "security.email_verification"
+  | "security.password_reset"
+  | "security.workspace_invitation"
   | "security.profile_updated"
   | "security.role_updated"
   | "security.admin_action"
-  // Lifecycle & Retention
   | "lifecycle.dormant"
   | "lifecycle.deliverable_available"
   | "lifecycle.returning";
@@ -76,7 +71,18 @@ export interface EmitNotificationEventParams {
   eventType: CanonicalNotificationEvent;
   title: string;
   message: string;
-  category?: "billing" | "production" | "release" | "brand" | "approval" | "documents" | "support" | "studio" | "radar" | "security" | "system";
+  category?:
+    | "billing"
+    | "production"
+    | "release"
+    | "brand"
+    | "approval"
+    | "documents"
+    | "support"
+    | "studio"
+    | "radar"
+    | "security"
+    | "system";
   severity?: "critical" | "high" | "medium" | "low";
   type?: "info" | "success" | "warning" | "request" | "critical";
   identityContext?: "artist" | "brand" | "all";
@@ -100,20 +106,160 @@ export interface EmitNotificationResult {
   outboxRecords?: NotificationOutboxRecord[];
 }
 
-// Single-process in-memory mutex and worker handle (single-replica architecture).
 const inFlightOutboxIds = new Set<string>();
 let outboxWorkerTimer: NodeJS.Timeout | null = null;
 let outboxWorkerRunning = false;
 let outboxWorkerStopRequested = false;
 let outboxWorkerPromise: Promise<unknown> | null = null;
 
+function resolveActionUrlForNotification(params: {
+  actionTab?: string;
+  link?: string;
+}): string | null {
+  if (params.link && typeof params.link === "string" && params.link.startsWith("/")) {
+    return buildAppEmailUrl(params.link);
+  }
+  switch (params.actionTab) {
+    case "membership":
+      return buildAppEmailUrl("/membership");
+    case "documents":
+      return buildAppEmailUrl("/documents");
+    case "requests":
+    case "review":
+    case "library":
+    case "my-work":
+      return buildAppEmailUrl("/my-work");
+    case "visual-identity":
+      return buildAppEmailUrl("/visual-identity");
+    case "releases":
+    case "music":
+      return buildAppEmailUrl("/creative-department");
+    case "profile":
+      return buildAppEmailUrl("/profile");
+    case "home":
+      return buildAppEmailUrl("/workspace");
+    default:
+      return buildAppEmailUrl("/workspace");
+  }
+}
+
+function buildRenderedEmailForOutbox(record: NotificationOutboxRecord) {
+  const meta = record.metadata || {};
+  const actionUrl =
+    typeof meta.actionUrl === "string" && meta.actionUrl.startsWith("http")
+      ? meta.actionUrl
+      : resolveActionUrlForNotification({
+          actionTab: typeof meta.actionTab === "string" ? meta.actionTab : undefined,
+          link: typeof meta.link === "string" ? meta.link : undefined,
+        });
+  const actionLabel = typeof meta.actionLabel === "string" ? meta.actionLabel : undefined;
+
+  if (record.eventType.startsWith("billing.")) {
+    return buildBillingEmail({
+      title: record.title,
+      message: record.message,
+      recipientName: record.recipientName,
+      planLabel: typeof meta.planLabel === "string" ? meta.planLabel : undefined,
+      amountLabel: typeof meta.amountLabel === "string" ? meta.amountLabel : undefined,
+      reference: typeof meta.reference === "string" ? meta.reference : undefined,
+      periodEnd: typeof meta.periodEnd === "string" ? meta.periodEnd : undefined,
+      paymentMode: typeof meta.paymentMode === "string" ? meta.paymentMode : undefined,
+      isTestTransaction: Boolean(meta.isTestTransaction),
+      actionUrl,
+      actionLabel: actionLabel || "View Membership",
+    });
+  }
+
+  if (record.eventType === "security.workspace_invitation") {
+    return buildInvitationEmail({
+      recipientName: record.recipientName,
+      inviterName: typeof meta.inviterName === "string" ? meta.inviterName : undefined,
+      workspaceName: typeof meta.workspaceName === "string" ? meta.workspaceName : "KeedoHub Workspace",
+      role: typeof meta.role === "string" ? meta.role : "member",
+      actionUrl: actionUrl || buildAppEmailUrl("/login") || "",
+    });
+  }
+
+  if (record.eventType === "FAN_RELEASE_ALERT") {
+    const unsubscribeUrl =
+      typeof meta.unsubscribeToken === "string" && meta.unsubscribeToken.trim()
+        ? buildAppEmailUrl(`/api/public/fans/unsubscribe/${encodeURIComponent(meta.unsubscribeToken.trim())}`)
+        : null;
+    const cleanMessage = record.message.replace(/\n\nUnsubscribe token:.*$/i, "").trim();
+    return buildTransactionalEmail({
+      eventType: record.eventType,
+      title: record.title,
+      message: cleanMessage,
+      actionUrl: typeof meta.releaseUrl === "string" ? meta.releaseUrl : null,
+      actionLabel: "Listen on KeedoHub",
+      footnote: unsubscribeUrl
+        ? `You received this release alert because you opted in to updates from this artist. To unsubscribe, visit: ${unsubscribeUrl}`
+        : "You received this release alert because you opted in to updates from this artist.",
+    });
+  }
+
+  const details: Array<{ label: string; value: string }> = [];
+  if (typeof meta.entityTitle === "string" && meta.entityTitle.trim()) {
+    details.push({ label: "Item", value: meta.entityTitle.trim() });
+  }
+
+  return buildTransactionalEmail({
+    eventType: record.eventType,
+    title: record.title,
+    message: record.message,
+    recipientName: record.recipientName,
+    actionUrl,
+    actionLabel: actionLabel || "Open Workspace",
+    details,
+  });
+}
+
+function applyDeliveryResultToOutboxRecord(
+  record: NotificationOutboxRecord,
+  sendResult: EmailDeliveryResult
+): void {
+  record.provider = sendResult.provider;
+  if (sendResult.messageId) {
+    record.providerMessageId = sendResult.messageId;
+  }
+  record.isTestMode = Boolean(sendResult.isTestMode);
+  if (sendResult.originalRecipient) {
+    record.originalRecipient = sendResult.originalRecipient;
+  }
+  if (sendResult.deliveredTo) {
+    record.deliveredTo = sendResult.deliveredTo;
+  }
+
+  if (sendResult.success) {
+    if (sendResult.status === "test_sent") {
+      record.status = "test_sent";
+    } else if (sendResult.status === "simulated") {
+      record.status = "simulated";
+    } else {
+      record.status = "delivered";
+    }
+    record.deliveredAt = new Date().toISOString();
+    record.lastError = undefined;
+    record.nextAttemptAt = undefined;
+  } else if (sendResult.status === "disabled") {
+    record.status = "disabled";
+    record.lastError = sendResult.error || "Email provider unconfigured";
+    record.nextAttemptAt = undefined;
+  } else {
+    const canRetry = Boolean(sendResult.isRetryable) && record.attempts < record.maxAttempts;
+    record.status = canRetry ? "failed" : "dead_letter";
+    record.lastError = sendResult.error || "Delivery failed";
+    if (canRetry) {
+      const delayMs = Math.pow(2, record.attempts) * 10_000;
+      record.nextAttemptAt = new Date(Date.now() + delayMs).toISOString();
+    } else {
+      record.nextAttemptAt = undefined;
+    }
+  }
+}
+
 export const notificationService = {
-  /**
-   * Evaluates if a given event type is enabled according to workspace preferences.
-   * Transactional billing failures and account security events are mandatory.
-   */
   isEventPermittedByPreferences(workspaceId: string, eventType: CanonicalNotificationEvent): boolean {
-    // 1. Mandatory security & critical transactional events can NEVER be disabled
     if (
       eventType.startsWith("security.") ||
       eventType === "billing.payment_failed" ||
@@ -125,52 +271,30 @@ export const notificationService = {
 
     const prefs = db.getWorkspaceNotificationPreferences(workspaceId);
 
-    if (eventType.startsWith("billing.")) {
-      return prefs.billingAlerts !== false;
-    }
+    if (eventType.startsWith("billing.")) return prefs.billingAlerts !== false;
     if (eventType === "production.clarification_requested" || eventType === "production.clarification_received") {
       return prefs.clarificationAlerts !== false;
     }
-    if (eventType === "production.review_requested") {
-      return prefs.reviewReadyAlerts !== false;
-    }
+    if (eventType === "production.review_requested") return prefs.reviewReadyAlerts !== false;
     if (eventType === "production.revision_requested" || eventType === "production.revision_limit_reached") {
       return prefs.revisionAlerts !== false;
     }
-    if (eventType === "production.delivery_completed") {
-      return prefs.deliveryAlerts !== false;
-    }
-    if (eventType === "production.blocked") {
-      return prefs.blockedAlerts !== false;
-    }
-    if (eventType.startsWith("production.")) {
-      return prefs.lifecycleUpdates !== false;
-    }
-    if (eventType.startsWith("release.")) {
-      return prefs.releaseAlerts !== false;
-    }
-    if (eventType.startsWith("brand.")) {
-      return prefs.lifecycleUpdates !== false;
-    }
+    if (eventType === "production.delivery_completed") return prefs.deliveryAlerts !== false;
+    if (eventType === "production.blocked") return prefs.blockedAlerts !== false;
+    if (eventType.startsWith("production.")) return prefs.lifecycleUpdates !== false;
+    if (eventType.startsWith("release.")) return prefs.releaseAlerts !== false;
+    if (eventType.startsWith("brand.")) return prefs.lifecycleUpdates !== false;
     if (eventType.startsWith("documents.") || eventType.startsWith("support.")) {
       return prefs.lifecycleUpdates !== false;
     }
-
     return true;
   },
 
-  /**
-   * Main entry point to emit a canonical application event.
-   * Creates an in-app notification and queues any requested/configured email delivery.
-   */
   async emit(params: EmitNotificationEventParams): Promise<EmitNotificationResult> {
     try {
       const workspace = db.getWorkspaceById(params.workspaceId);
-      if (!workspace) {
-        return { emitted: false, suppressedReason: "Workspace not found" };
-      }
+      if (!workspace) return { emitted: false, suppressedReason: "Workspace not found" };
 
-      // Enforce Artist vs Brand domain segregation
       if (params.identityContext && params.identityContext !== "all") {
         if (workspace.identityType !== params.identityContext) {
           return {
@@ -180,12 +304,11 @@ export const notificationService = {
         }
       }
 
-      // Check workspace notification preferences
       if (!this.isEventPermittedByPreferences(params.workspaceId, params.eventType)) {
         return { emitted: false, suppressedReason: "Suppressed by workspace notification preferences" };
       }
 
-      const defaultChannels: ("in_app" | "email")[] = params.channels || ["in_app"];
+      const defaultChannels: ("in_app" | "email")[] = params.channels ? [...params.channels] : ["in_app"];
       const prefs = db.getWorkspaceNotificationPreferences(params.workspaceId);
       if (prefs.emailNotifications && !defaultChannels.includes("email")) {
         defaultChannels.push("email");
@@ -195,31 +318,29 @@ export const notificationService = {
         params.idempotencyKey ||
         `${params.eventType}:${params.entityId || params.workspaceId}:${new Date().toISOString().slice(0, 10)}`;
 
-      // 1. In-App Notification (with deduplication)
       let notification: NotificationRecord | undefined;
       if (defaultChannels.includes("in_app")) {
-        notification = db.emitOperationalNotification(params.workspaceId, {
-          eventType: params.eventType as any,
-          fingerprint: idempotencyKey,
-          title: params.title,
-          message: params.message,
-          category: params.category || (params.eventType.split(".")[0] as any),
-          severity: params.severity || "medium",
-          type: params.type || "info",
-          actionTab: params.actionTab || "my-work",
-          actionLabel: params.actionLabel || "Open Workspace",
-          entityType: params.entityType,
-          entityId: params.entityId,
-          entityTitle: params.entityTitle,
-          link: params.link,
-          userId: params.userId,
-        }) || undefined;
+        notification =
+          db.emitOperationalNotification(params.workspaceId, {
+            eventType: params.eventType as any,
+            fingerprint: idempotencyKey,
+            title: params.title,
+            message: params.message,
+            category: params.category || (params.eventType.split(".")[0] as any),
+            severity: params.severity || "medium",
+            type: params.type || "info",
+            actionTab: params.actionTab || "my-work",
+            actionLabel: params.actionLabel || "Open Workspace",
+            entityType: params.entityType,
+            entityId: params.entityId,
+            entityTitle: params.entityTitle,
+            link: params.link,
+            userId: params.userId,
+          }) || undefined;
       }
 
-      // 2. Email Delivery Channel via Outbox
       const outboxRecords: NotificationOutboxRecord[] = [];
       if (defaultChannels.includes("email")) {
-        // Resolve recipient email
         let targetEmail = params.recipientEmail;
         let targetName = "Workspace Member";
         if (!targetEmail) {
@@ -250,30 +371,238 @@ export const notificationService = {
             title: params.title,
             message: params.message,
             idempotencyKey: `email:${idempotencyKey}`,
-            metadata: params.metadata,
+            metadata: {
+              ...(params.metadata || {}),
+              ...(params.actionTab ? { actionTab: params.actionTab } : {}),
+              ...(params.actionLabel ? { actionLabel: params.actionLabel } : {}),
+              ...(params.link ? { link: params.link } : {}),
+              ...(params.entityTitle ? { entityTitle: params.entityTitle } : {}),
+            },
           });
           outboxRecords.push(outboxItem);
         }
       }
 
-      return {
-        emitted: true,
-        notification,
-        outboxRecords,
-      };
+      return { emitted: true, notification, outboxRecords };
     } catch (err: any) {
       console.error("[NotificationService Emit Error]", err?.message || err);
-      // Non-blocking: never throw out to caller
-      return {
-        emitted: false,
-        suppressedReason: err?.message || "Internal notification error",
-      };
+      return { emitted: false, suppressedReason: err?.message || "Internal notification error" };
     }
   },
 
-  /**
-   * Queues an email delivery outbox record and attempts immediate dispatch.
-   */
+  async sendVerificationEmail(params: {
+    userId: string;
+    workspaceId?: string;
+    recipientEmail: string;
+    recipientName?: string;
+    rawToken: string;
+    tokenRecordId: string;
+    expiresHours?: number;
+  }): Promise<EmailDeliveryResult> {
+    const verifyUrl = buildAppEmailUrl(`/?verifyEmail=${encodeURIComponent(params.rawToken)}`);
+    const idempotencyKey = `email:security.email_verif:${params.userId}:${params.tokenRecordId}`;
+    const workspaceId = params.workspaceId || "system";
+
+    if (!verifyUrl) {
+      const result: EmailDeliveryResult = {
+        success: false,
+        provider: "none",
+        status: "failed",
+        originalRecipient: params.recipientEmail,
+        error: "APP_BASE_URL is not configured with a valid HTTPS URL; cannot build verification link.",
+        isRetryable: false,
+      };
+      this.recordRedactedSecurityOutbox({
+        workspaceId,
+        userId: params.userId,
+        recipientEmail: params.recipientEmail,
+        recipientName: params.recipientName,
+        eventType: "security.email_verification",
+        title: "Verify your KeedoHub email address",
+        redactedMessage: "Account email verification link issued (token redacted).",
+        idempotencyKey,
+        result,
+      });
+      return result;
+    }
+
+    const rendered = buildVerificationEmail({
+      recipientName: params.recipientName,
+      verifyUrl,
+      expiresHours: params.expiresHours || 24,
+    });
+
+    const result = await emailDeliveryService.sendEmail({
+      to: params.recipientEmail,
+      subject: rendered.subject,
+      text: rendered.text,
+      html: rendered.html,
+      idempotencyKey,
+      metadata: {
+        workspaceId,
+        userId: params.userId,
+        eventType: "security.email_verification",
+      },
+    });
+
+    this.recordRedactedSecurityOutbox({
+      workspaceId,
+      userId: params.userId,
+      recipientEmail: params.recipientEmail,
+      recipientName: params.recipientName,
+      eventType: "security.email_verification",
+      title: rendered.subject,
+      redactedMessage: "Account email verification link issued and dispatched (token redacted).",
+      idempotencyKey,
+      result,
+    });
+
+    return result;
+  },
+
+  async sendPasswordResetEmail(params: {
+    userId: string;
+    workspaceId?: string;
+    recipientEmail: string;
+    recipientName?: string;
+    rawToken: string;
+    tokenRecordId: string;
+    expiresMinutes?: number;
+  }): Promise<EmailDeliveryResult> {
+    const resetUrl = buildAppEmailUrl(`/?resetPassword=${encodeURIComponent(params.rawToken)}`);
+    const idempotencyKey = `email:security.pwd_reset:${params.userId}:${params.tokenRecordId}`;
+    const workspaceId = params.workspaceId || "system";
+
+    if (!resetUrl) {
+      const result: EmailDeliveryResult = {
+        success: false,
+        provider: "none",
+        status: "failed",
+        originalRecipient: params.recipientEmail,
+        error: "APP_BASE_URL is not configured with a valid HTTPS URL; cannot build password reset link.",
+        isRetryable: false,
+      };
+      this.recordRedactedSecurityOutbox({
+        workspaceId,
+        userId: params.userId,
+        recipientEmail: params.recipientEmail,
+        recipientName: params.recipientName,
+        eventType: "security.password_reset",
+        title: "Reset your KeedoHub password",
+        redactedMessage: "Password reset link issued (token redacted).",
+        idempotencyKey,
+        result,
+      });
+      return result;
+    }
+
+    const rendered = buildPasswordResetEmail({
+      recipientName: params.recipientName,
+      resetUrl,
+      expiresMinutes: params.expiresMinutes || 30,
+    });
+
+    const result = await emailDeliveryService.sendEmail({
+      to: params.recipientEmail,
+      subject: rendered.subject,
+      text: rendered.text,
+      html: rendered.html,
+      idempotencyKey,
+      metadata: {
+        workspaceId,
+        userId: params.userId,
+        eventType: "security.password_reset",
+      },
+    });
+
+    this.recordRedactedSecurityOutbox({
+      workspaceId,
+      userId: params.userId,
+      recipientEmail: params.recipientEmail,
+      recipientName: params.recipientName,
+      eventType: "security.password_reset",
+      title: rendered.subject,
+      redactedMessage: "Password reset link issued and dispatched (token redacted).",
+      idempotencyKey,
+      result,
+    });
+
+    return result;
+  },
+
+  async sendWorkspaceInvitationEmail(params: {
+    workspaceId: string;
+    workspaceName: string;
+    recipientEmail: string;
+    recipientName?: string;
+    inviterName?: string;
+    role: string;
+    memberId: string;
+  }): Promise<NotificationOutboxRecord> {
+    const actionUrl = buildAppEmailUrl("/login") || "";
+    const idempotencyKey = `email:security.workspace_invite:${params.workspaceId}:${params.memberId}`;
+    return await this.queueAndDispatchEmail({
+      workspaceId: params.workspaceId,
+      recipientEmail: params.recipientEmail,
+      recipientName: params.recipientName,
+      eventType: "security.workspace_invitation",
+      title: `Invitation to ${params.workspaceName} on KeedoHub`,
+      message: `${params.inviterName || "A workspace administrator"} invited you to join "${params.workspaceName}" as ${params.role.toUpperCase()}.`,
+      idempotencyKey,
+      metadata: {
+        workspaceName: params.workspaceName,
+        inviterName: params.inviterName,
+        role: params.role,
+        actionUrl,
+        actionLabel: "Open KeedoHub",
+      },
+    });
+  },
+
+  recordRedactedSecurityOutbox(params: {
+    workspaceId: string;
+    userId?: string;
+    recipientEmail: string;
+    recipientName?: string;
+    eventType: string;
+    title: string;
+    redactedMessage: string;
+    idempotencyKey: string;
+    result: EmailDeliveryResult;
+  }): NotificationOutboxRecord {
+    const existing = db
+      .getNotificationOutbox(params.workspaceId)
+      .find((o) => o.idempotencyKey === params.idempotencyKey);
+    if (existing) return existing;
+
+    const now = new Date().toISOString();
+    const record: NotificationOutboxRecord = {
+      id: "outbox_" + crypto.randomUUID().substring(0, 8),
+      workspaceId: params.workspaceId,
+      userId: params.userId,
+      recipientEmail: params.recipientEmail,
+      recipientName: params.recipientName,
+      channel: "email",
+      eventType: params.eventType,
+      title: params.title,
+      message: params.redactedMessage,
+      status: "pending",
+      attempts: 1,
+      maxAttempts: 1,
+      lastAttemptAt: now,
+      idempotencyKey: params.idempotencyKey,
+      metadata: { redactedSecurityEmail: true },
+      createdAt: now,
+      updatedAt: now,
+    };
+    applyDeliveryResultToOutboxRecord(record, params.result);
+    if (record.status === "failed") {
+      record.nextAttemptAt = undefined;
+    }
+    db.addNotificationOutboxRecord(record);
+    return record;
+  },
+
   async queueAndDispatchEmail(params: {
     workspaceId: string;
     notificationId?: string;
@@ -287,14 +616,10 @@ export const notificationService = {
     metadata?: Record<string, any>;
   }): Promise<NotificationOutboxRecord> {
     const now = new Date().toISOString();
-
-    // Check for existing outbox record by idempotencyKey
-    const existing = db.getNotificationOutbox(params.workspaceId).find(
-      (o) => o.idempotencyKey === params.idempotencyKey
-    );
-    if (existing) {
-      return existing;
-    }
+    const existing = db
+      .getNotificationOutbox(params.workspaceId)
+      .find((o) => o.idempotencyKey === params.idempotencyKey);
+    if (existing) return existing;
 
     const readiness = emailDeliveryService.getReadiness();
     let initialStatus: NotificationOutboxRecord["status"] = "pending";
@@ -324,28 +649,27 @@ export const notificationService = {
 
     db.addNotificationOutboxRecord(outboxRecord);
 
-    // If disabled, record is saved as disabled without attempting delivery
     if (initialStatus === "disabled") {
-      outboxRecord.lastError = "Email provider unconfigured on server (no RESEND_API_KEY or SENDGRID_API_KEY).";
+      outboxRecord.lastError =
+        readiness.issues[0] || "Email delivery is disabled or RESEND_API_KEY is not configured.";
       db.updateNotificationOutboxRecord(outboxRecord.id, outboxRecord);
       return outboxRecord;
     }
 
-    // Attempt dispatch
     return await this.dispatchOutboxRecord(outboxRecord.id);
   },
 
-  /**
-   * Executes a delivery attempt for an outbox record with concurrency deduplication.
-   */
   async dispatchOutboxRecord(outboxId: string): Promise<NotificationOutboxRecord> {
     const existing = db.getNotificationOutboxRecordById(outboxId);
     if (!existing) throw new Error("Outbox record not found");
 
     if (
       existing.status === "delivered" ||
+      existing.status === "test_sent" ||
+      existing.status === "simulated" ||
       existing.status === "disabled" ||
       existing.status === "dead_letter" ||
+      existing.metadata?.redactedSecurityEmail ||
       inFlightOutboxIds.has(outboxId)
     ) {
       return existing;
@@ -372,10 +696,12 @@ export const notificationService = {
       db.updateNotificationOutboxRecord(record.id, record);
 
       try {
+        const rendered = buildRenderedEmailForOutbox(record);
         const sendResult = await emailDeliveryService.sendEmail({
           to: record.recipientEmail || "",
-          subject: record.title,
-          text: record.message,
+          subject: rendered.subject,
+          text: rendered.text,
+          html: rendered.html,
           idempotencyKey: record.idempotencyKey,
           metadata: {
             workspaceId: record.workspaceId,
@@ -384,27 +710,7 @@ export const notificationService = {
           },
         });
 
-        if (sendResult.success) {
-          record.status = "delivered";
-          record.deliveredAt = new Date().toISOString();
-          record.lastError = undefined;
-          record.nextAttemptAt = undefined;
-        } else if (sendResult.status === "disabled") {
-          record.status = "disabled";
-          record.lastError = sendResult.error || "Email provider unconfigured";
-          record.nextAttemptAt = undefined;
-        } else {
-          const canRetry = Boolean(sendResult.isRetryable) && record.attempts < record.maxAttempts;
-          record.status = canRetry ? "failed" : "dead_letter";
-          record.lastError = sendResult.error || "Delivery failed";
-          if (canRetry) {
-            // Exponential backoff retry: 2^attempts * 10 seconds
-            const delayMs = Math.pow(2, record.attempts) * 10_000;
-            record.nextAttemptAt = new Date(Date.now() + delayMs).toISOString();
-          } else {
-            record.nextAttemptAt = undefined;
-          }
-        }
+        applyDeliveryResultToOutboxRecord(record, sendResult);
       } catch (err: any) {
         const canRetry = record.attempts < record.maxAttempts;
         record.status = canRetry ? "failed" : "dead_letter";
@@ -424,10 +730,10 @@ export const notificationService = {
     }
   },
 
-  /**
-   * Recovers any stale 'processing' outbox records left behind after an unclean process restart.
-   */
-  recoverStaleProcessingRecords(staleAfterMs: number = 120_000, nowMs: number = Date.now()): { recovered: number; deadLettered: number } {
+  recoverStaleProcessingRecords(
+    staleAfterMs: number = 120_000,
+    nowMs: number = Date.now()
+  ): { recovered: number; deadLettered: number } {
     let recovered = 0;
     let deadLettered = 0;
     for (const item of db.getAllNotificationOutboxRecords()) {
@@ -454,15 +760,16 @@ export const notificationService = {
     return { recovered, deadLettered };
   },
 
-  /**
-   * Processes pending/failed retryable outbox records whose nextAttemptAt backoff window is due.
-   */
-  async processDueRetries(workspaceId?: string, nowMs: number = Date.now()): Promise<{ processed: number; succeeded: number; deadLettered: number }> {
+  async processDueRetries(
+    workspaceId?: string,
+    nowMs: number = Date.now()
+  ): Promise<{ processed: number; succeeded: number; deadLettered: number }> {
     this.recoverStaleProcessingRecords(120_000, nowMs);
 
     const due = db.getAllNotificationOutboxRecords().filter((o) => {
       if (workspaceId && o.workspaceId !== workspaceId) return false;
       if (inFlightOutboxIds.has(o.id)) return false;
+      if (o.metadata?.redactedSecurityEmail) return false;
       if (o.status !== "pending" && o.status !== "failed") return false;
       if (o.attempts >= o.maxAttempts) return false;
       if (!o.nextAttemptAt) return true;
@@ -477,19 +784,21 @@ export const notificationService = {
       if (outboxWorkerStopRequested) break;
       processed++;
       const res = await this.dispatchOutboxRecord(item.id);
-      if (res.status === "delivered") succeeded++;
+      if (res.status === "delivered" || res.status === "test_sent" || res.status === "simulated") {
+        succeeded++;
+      }
       if (res.status === "dead_letter") deadLettered++;
     }
     return { processed, succeeded, deadLettered };
   },
 
-  /**
-   * Manually triggers immediate retry of failed retryable outbox deliveries (admin operation).
-   */
-  async retryFailedDeliveries(workspaceId?: string): Promise<{ retried: number; succeeded: number; deadLettered: number }> {
+  async retryFailedDeliveries(
+    workspaceId?: string
+  ): Promise<{ retried: number; succeeded: number; deadLettered: number }> {
     const list = db.getAllNotificationOutboxRecords().filter(
       (o) =>
         (o.status === "failed" || o.status === "pending") &&
+        !o.metadata?.redactedSecurityEmail &&
         !inFlightOutboxIds.has(o.id) &&
         (!workspaceId || o.workspaceId === workspaceId) &&
         o.attempts < o.maxAttempts
@@ -502,17 +811,15 @@ export const notificationService = {
       if (outboxWorkerStopRequested) break;
       retried++;
       const result = await this.dispatchOutboxRecord(item.id);
-      if (result.status === "delivered") succeeded++;
+      if (result.status === "delivered" || result.status === "test_sent" || result.status === "simulated") {
+        succeeded++;
+      }
       if (result.status === "dead_letter") deadLettered++;
     }
 
     return { retried, succeeded, deadLettered };
   },
 
-  /**
-   * Starts a lightweight bounded interval worker to retry due outbox items without busy looping.
-   * Single-process only.
-   */
   startOutboxWorker(intervalMs: number = 30_000): void {
     if (outboxWorkerTimer) return;
     outboxWorkerStopRequested = false;
@@ -531,9 +838,6 @@ export const notificationService = {
     outboxWorkerTimer.unref?.();
   },
 
-  /**
-   * Stops the background outbox worker cleanly and awaits any in-flight pass during shutdown.
-   */
   async stopOutboxWorker(): Promise<void> {
     outboxWorkerStopRequested = true;
     if (outboxWorkerTimer) {
@@ -545,14 +849,13 @@ export const notificationService = {
     }
   },
 
-  /**
-   * Returns operational health statistics for admin telemetry.
-   */
   getAdminHealth() {
     const readiness = emailDeliveryService.getReadiness();
     const allOutbox = db.getAllNotificationOutboxRecords();
 
     const delivered = allOutbox.filter((o) => o.status === "delivered").length;
+    const testSent = allOutbox.filter((o) => o.status === "test_sent").length;
+    const simulated = allOutbox.filter((o) => o.status === "simulated").length;
     const failed = allOutbox.filter((o) => o.status === "failed").length;
     const deadLetter = allOutbox.filter((o) => o.status === "dead_letter").length;
     const pending = allOutbox.filter((o) => o.status === "pending" || o.status === "processing").length;
@@ -561,17 +864,29 @@ export const notificationService = {
     return {
       providerReadiness: readiness.status,
       activeProvider: readiness.activeProvider,
+      mode: readiness.mode,
       fromAddress: readiness.fromAddress,
+      fromAddressConfigured: readiness.fromAddressConfigured,
+      fromAddressValid: readiness.fromAddressValid,
+      isTestMode: readiness.isTestMode,
+      isOnboardingSender: readiness.isOnboardingSender,
+      testRecipientConfigured: readiness.testRecipientConfigured,
+      appBaseUrlConfigured: readiness.appBaseUrlConfigured,
+      productionUnrestricted: readiness.productionUnrestricted,
+      issues: readiness.issues,
+      warnings: readiness.warnings,
       workerActive: Boolean(outboxWorkerTimer),
       stats: {
         totalOutbox: allOutbox.length,
         delivered,
+        testSent,
+        simulated,
         failed,
         deadLetter,
         pending,
         disabled,
       },
-      lastDeliveredAt: allOutbox.find((o) => o.deliveredAt)?.deliveredAt,
+      lastDeliveredAt: allOutbox.find((o) => o.status === "delivered" && o.deliveredAt)?.deliveredAt,
     };
   },
 };

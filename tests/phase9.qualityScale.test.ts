@@ -386,7 +386,7 @@ test("KeedoHub Phase 9 — Request Deduplication, Concurrency, Outbox & Timeouts
     const recoveredRun = await notificationService.processDueRetries(ws.id, dueMs);
     assert.equal(recoveredRun.processed, 1);
     assert.equal(recoveredRun.succeeded, 1);
-    assert.equal(db.getNotificationOutboxRecordById(outboxId)?.status, "delivered");
+    assert.equal(db.getNotificationOutboxRecordById(outboxId)?.status, "simulated");
 
     // Exhausted retries transition cleanly to dead_letter
     emailDeliveryService.setTestMock(async () => ({
@@ -423,12 +423,14 @@ test("KeedoHub Phase 9 — Request Deduplication, Concurrency, Outbox & Timeouts
 
   await t.test("Email live fetch honors AbortController timeout bounds", async () => {
     const prevResend = process.env.RESEND_API_KEY;
+    const prevFrom = process.env.EMAIL_FROM;
     const prevMode = process.env.EMAIL_DELIVERY_MODE;
     const prevTimeout = process.env.EMAIL_FETCH_TIMEOUT_MS;
     const originalFetch = globalThis.fetch;
 
     process.env.EMAIL_DELIVERY_MODE = "live";
     process.env.RESEND_API_KEY = "re_test_timeout_dummy";
+    process.env.EMAIL_FROM = "KeedoHub <notifications@keedohub.example>";
     process.env.EMAIL_FETCH_TIMEOUT_MS = "500";
     emailDeliveryService.setTestMock(null);
 
@@ -457,6 +459,8 @@ test("KeedoHub Phase 9 — Request Deduplication, Concurrency, Outbox & Timeouts
       globalThis.fetch = originalFetch;
       if (prevResend === undefined) delete process.env.RESEND_API_KEY;
       else process.env.RESEND_API_KEY = prevResend;
+      if (prevFrom === undefined) delete process.env.EMAIL_FROM;
+      else process.env.EMAIL_FROM = prevFrom;
       if (prevMode === undefined) delete process.env.EMAIL_DELIVERY_MODE;
       else process.env.EMAIL_DELIVERY_MODE = prevMode;
       if (prevTimeout === undefined) delete process.env.EMAIL_FETCH_TIMEOUT_MS;

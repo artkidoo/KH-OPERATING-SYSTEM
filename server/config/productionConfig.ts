@@ -1,5 +1,6 @@
 import { resolvePersistenceConfig } from "../db/persistence";
 import { resolvePaystackConfig } from "../billing/paymentProviders";
+import { emailDeliveryService } from "../notifications/emailDeliveryService";
 
 const WEAK_SECRET_PATTERNS = new Set([
   "secret",
@@ -215,7 +216,8 @@ export function validateProductionConfig(env: NodeJS.ProcessEnv = process.env): 
   }
 
   const geminiConfigured = Boolean((env.GEMINI_API_KEY || "").trim());
-  const emailConfigured = Boolean((env.RESEND_API_KEY || "").trim() || (env.SENDGRID_API_KEY || "").trim());
+  const emailReadiness = emailDeliveryService.getReadiness(env);
+  const emailConfigured = Boolean((env.RESEND_API_KEY || "").trim());
   const emailFrom = (env.EMAIL_FROM || "").trim();
   const privateAudioDirConfigured = Boolean((env.KEEDOHUB_PRIVATE_AUDIO_DIR || "").trim());
 
@@ -223,9 +225,14 @@ export function validateProductionConfig(env: NodeJS.ProcessEnv = process.env): 
     warnings.push("GEMINI_API_KEY is not configured; Creative Brain and AI features will run in deterministic algorithmic fallback mode.");
   }
   if (isProd && !emailConfigured) {
-    warnings.push("RESEND_API_KEY and SENDGRID_API_KEY are unset; outbound transactional emails are disabled.");
-  } else if (isProd && emailConfigured && !emailFrom) {
-    warnings.push("EMAIL_FROM is unset; configure a verified sender address for transactional email delivery.");
+    warnings.push("RESEND_API_KEY is unset; outbound transactional emails are disabled.");
+  } else if (isProd) {
+    for (const issue of emailReadiness.issues) {
+      warnings.push(issue);
+    }
+    for (const warn of emailReadiness.warnings) {
+      warnings.push(warn);
+    }
   }
   if (isProd && !paystackCfg.runtimeConfigured && !paystackCfg.hasLegacyTestKeyInProdWithoutFlag && !flwSecret) {
     warnings.push("No payment gateway secret keys (PAYSTACK_SECRET_KEY / FLW_SECRET_KEY) configured; self-serve billing checkout will return 503.");

@@ -103,8 +103,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     },
     {
       id: "nav-creative-department",
-      title: "Creative (Releases, Content Studio & Documents)",
-      description: "Releases, Artist Content Studio, Documents & EPKs, and Opportunities",
+      title: "Creative (Releases, Artist Presence Studio & Documents)",
+      description: "Releases, Artist Presence Studio, Documents & EPKs, and Opportunities",
       icon: <Disc3 className="w-4 h-4 text-red-400" />,
       action: () => {
         setActiveTab("command-center", "creative-department");
@@ -172,6 +172,16 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       icon: <Music className="w-4 h-4 text-red-400" />,
       action: () => {
         setActiveTab("command-center", "releases");
+        onClose();
+      },
+    },
+    {
+      id: "qa-open-presence-studio",
+      title: "Open Artist Presence Studio",
+      description: "Review your weekly & 30-day non-release plan, creative lab, and publishing desk",
+      icon: <Sparkles className="w-4 h-4 text-amber-400" />,
+      action: () => {
+        setActiveTab("command-center", "content-studio");
         onClose();
       },
     },

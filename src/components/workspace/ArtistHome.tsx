@@ -224,12 +224,18 @@ export function ArtistHome({
     ]
   );
 
-  const displayName =
+  const stripLegacyArtistOsSuffix = (value: string) =>
+    value.replace(/['’]s\s+(artist\s+os|workspace)$/i, "").trim();
+
+  const rawDisplayName =
     artistDNA?.stageName?.trim() ||
     artistDNA?.artistName?.trim() ||
     user?.fullName?.trim() ||
     activeWorkspace?.name?.trim() ||
     "Artist";
+  const displayName = stripLegacyArtistOsSuffix(rawDisplayName) || "Artist";
+  const workspaceEyebrowName =
+    stripLegacyArtistOsSuffix(activeWorkspace?.name?.trim() || "") || "Artist Home";
 
   const genreLabel = artistDNA?.genre?.trim() || activeWorkspace?.genreOrNiche?.trim() || "";
 
@@ -296,7 +302,7 @@ export function ArtistHome({
             <div className="flex items-center gap-2 font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-[#FF1E1E]">
               <span>Welcome Back</span>
               <span className="text-[var(--bento-subtle)]">·</span>
-              <span className="text-[var(--bento-muted)]">{activeWorkspace?.name || "Artist Home"}</span>
+              <span className="text-[var(--bento-muted)]">{workspaceEyebrowName}</span>
             </div>
             <h2 className="font-['Space_Grotesk'] text-base sm:text-lg font-bold text-[var(--bento-text)] leading-snug">
               Good to see you, {displayName}.{" "}
@@ -760,21 +766,21 @@ export function ArtistHome({
                 <Sparkles className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
               </span>
               <p className="font-mono text-[9px] sm:text-[10px] font-bold uppercase tracking-[0.14em] text-[var(--accent-pill-text)] truncate">
-                Content Engine
+                Presence Engine
               </p>
             </div>
             <h2 className="font-['Space_Grotesk'] text-sm sm:text-base font-bold text-[var(--bento-text)] leading-snug">
-              Artist Content Studio
+              Artist Presence Studio
             </h2>
             <p className="text-[11px] sm:text-xs text-[var(--bento-muted)] leading-relaxed line-clamp-3 sm:line-clamp-none">
               {catalogProducts.length === 0
-                ? "Admin-managed promo collections, visual templates, and release packs."
+                ? "Rolling 30-day presence programme, creative direction, and multi-platform publishing."
                 : (() => {
                     const unlocked = catalogProducts.filter((p) => (p as any).accessState === "available").length;
                     const upgrade = catalogProducts.filter((p) => (p as any).accessState === "upgrade_required").length;
-                    if (unlocked > 0) return `${unlocked} content pack${unlocked === 1 ? "" : "s"} unlocked in your workspace.`;
-                    if (upgrade > 0) return `${upgrade} studio pack${upgrade === 1 ? "" : "s"} available on Artist Pro.`;
-                    return "Access is enabled by KeedoHub Admin. Preview collections while access is pending.";
+                    if (unlocked > 0) return `Active presence programme · ${unlocked} studio pack${unlocked === 1 ? "" : "s"} unlocked.`;
+                    if (upgrade > 0) return `${upgrade} presence pack${upgrade === 1 ? "" : "s"} available on Artist Pro.`;
+                    return "Rolling 30-day artist presence plans, creative direction, and publishing desk.";
                   })()}
             </p>
           </div>
@@ -783,7 +789,7 @@ export function ArtistHome({
             onClick={() => handleNavigateTarget("content-studio")}
             className="w-full inline-flex items-center justify-between rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] hover:border-[var(--accent-border)] px-3 py-2 text-[11px] sm:text-xs font-bold text-[var(--bento-text)] cursor-pointer transition-colors"
           >
-            <span className="truncate">Open Studio</span>
+            <span className="truncate">Open Presence Studio</span>
             <ArrowRight className="w-3.5 h-3.5 shrink-0" />
           </button>
         </div>

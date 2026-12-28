@@ -199,7 +199,7 @@ import {
   isPublicTab,
 } from "./utils/navigation";
 import { hasAdminAccess } from "./utils/adminAccess";
-import { getStoredToken } from "./services/api";
+import { api, getStoredToken } from "./services/api";
 
 // Code-split heavy workspace/admin views with retry resilience so the initial bundle stays small.
 const AdminDashboard = lazyWithRetry(() =>
@@ -215,20 +215,29 @@ const ProductionCenter = lazyWithRetry(() =>
   import("./components/ProductionCenter").then((m) => ({ default: m.ProductionCenter }))
 );
 
-// Kick off route-chunk preloading immediately on module load so chunks download in parallel with auth/API calls
+// Kick off route-chunk preloading immediately on module load so chunks download in parallel with auth/API calls.
+// Swallow transient preload rejections safely — lazyWithRetry + RouteErrorBoundary handle active navigation.
+const safePreloadModule = (loader: () => Promise<unknown>) => {
+  try {
+    void loader().catch(() => {});
+  } catch {
+    // ignore synchronous module loader failures during speculative preload
+  }
+};
+
 if (typeof window !== "undefined") {
   const path = window.location.pathname.toLowerCase();
   const hasToken = Boolean(getStoredToken());
   if (path.startsWith("/admin") && hasToken) {
-    void import("./components/admin/AdminDashboard");
+    safePreloadModule(() => import("./components/admin/AdminDashboard"));
   } else if (
     hasToken ||
     path.startsWith("/workspace") ||
     path.startsWith("/releases") ||
     path.startsWith("/creative")
   ) {
-    void import("./components/workspace/WorkspaceShell");
-    void import("./components/workspace/ArtistHome");
+    safePreloadModule(() => import("./components/workspace/WorkspaceShell"));
+    safePreloadModule(() => import("./components/workspace/ArtistHome"));
   }
 }
 
@@ -259,7 +268,8 @@ function MainAppContent() {
   const [isBriefOpen, setIsBriefOpen] = useState(false);
   const [briefProjectType, setBriefProjectType] = useState<"artist">("artist");
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
-  const [authModalMode, setAuthModalMode] = useState<"login" | "signup">("login");
+  const [authModalMode, setAuthModalMode] = useState<"login" | "signup" | "forgot">("login");
+  const [authResetToken, setAuthResetToken] = useState<string | null>(null);
   const [authIdentity, setAuthIdentity] = useState<"artist">("artist");
   const [authSuccessDestination, setAuthSuccessDestination] = useState<"membership" | null>(null);
   const authEntryActive = useRef(false);
@@ -371,6 +381,36 @@ function MainAppContent() {
     setIsAuthModalOpen(true);
   }, []);
 
+  // Handle emailed verification & password-reset links and strip tokens immediately from URL
+  React.useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const verifyToken = params.get("verifyEmail");
+    const resetTokenParam = params.get("resetPassword");
+    if (!verifyToken && !resetTokenParam) return;
+
+    params.delete("verifyEmail");
+    params.delete("resetPassword");
+    const nextSearch = params.toString();
+    const cleanedUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ""}${window.location.hash}`;
+    window.history.replaceState(window.history.state, "", cleanedUrl);
+
+    if (verifyToken && verifyToken.trim()) {
+      api.auth
+        .confirmVerification(verifyToken.trim())
+        .then((res) => {
+          addNotification(res.message || "Email address verified successfully.", "success");
+        })
+        .catch((err: any) => {
+          addNotification(err?.message || "Invalid or expired email verification link.", "error");
+        });
+    } else if (resetTokenParam && resetTokenParam.trim()) {
+      setAuthResetToken(resetTokenParam.trim());
+      setAuthModalMode("forgot");
+      setIsAuthModalOpen(true);
+    }
+  }, []);
+
   // Sync with browser back/forward buttons
   React.useEffect(() => {
     const handlePopState = (e: PopStateEvent) => {
@@ -462,6 +502,7 @@ function MainAppContent() {
             isOpen={isAuthModalOpen}
             onClose={() => {
               setIsAuthModalOpen(false);
+              setAuthResetToken(null);
               setAuthSuccessDestination(null);
               if (authEntryActive.current) {
                 authEntryActive.current = false;
@@ -470,6 +511,7 @@ function MainAppContent() {
               }
             }}
             initialMode={authModalMode}
+            initialResetToken={authResetToken}
             initialIdentity={authIdentity}
             adminContext={isAdminRoute}
             onSuccess={(authedUser) => {

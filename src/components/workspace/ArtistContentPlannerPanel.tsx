@@ -23,6 +23,7 @@ import type {
   ContentStudioPillarMeta,
   ContentStudioPlatform,
   ContentStudioPlatformMeta,
+  PresenceWorkspaceOverview,
 } from "../../types";
 
 interface PlannerContextSummary {
@@ -88,10 +89,14 @@ export function ArtistContentPlannerPanel({
   onNotify,
   onNavigateSection,
   onActiveSlotCountChange,
+  presenceOverview,
+  onRefreshPresence,
 }: {
   onNotify: (m: string, t?: "success" | "info" | "error") => void;
   onNavigateSection?: (sec: string) => void;
   onActiveSlotCountChange?: (count: number) => void;
+  presenceOverview?: PresenceWorkspaceOverview | null;
+  onRefreshPresence?: () => void;
 }) {
   const { activeWorkspace } = useAuth();
   const workspaceId = activeWorkspace?.id;
@@ -99,6 +104,8 @@ export function ArtistContentPlannerPanel({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [generating, setGenerating] = useState(false);
+  const [preparing30d, setPreparing30d] = useState(false);
+  const [horizonMode, setHorizonMode] = useState<"weekly" | "monthly_30d">("weekly");
   const [busySlotId, setBusySlotId] = useState<string | null>(null);
 
   const [pillars, setPillars] = useState<ContentStudioPillarMeta[]>([]);
@@ -282,11 +289,32 @@ export function ArtistContentPlannerPanel({
         createRequest: true,
       });
       replacePlanInState(res.plan);
-      onNotify("Sent to Content Studio queue for production.", "success");
+      onRefreshPresence?.();
+      onNotify("Sent to Creative Lab production queue.", "success");
     } catch (err: any) {
-      onNotify(err?.message || "Could not send this idea to the Studio.", "error");
+      onNotify(err?.message || "Could not send this idea to Creative Lab.", "error");
     } finally {
       setBusySlotId(null);
+    }
+  };
+
+  const handlePrepare30DayProgramme = async () => {
+    if (!workspaceId) return;
+    setPreparing30d(true);
+    try {
+      await api.contentStudio.v2.prepareRolling30DayProgramme(workspaceId, {
+        startMonday: selectedWeekStart || undefined,
+        postsPerWeek: daysPerWeek,
+        proactivePrepared: false,
+      });
+      await loadPlanner();
+      onRefreshPresence?.();
+      setHorizonMode("monthly_30d");
+      onNotify("Prepared your 4-week rolling 30-day presence programme.", "success");
+    } catch (err: any) {
+      onNotify(err?.message || "Could not build 30-day presence programme.", "error");
+    } finally {
+      setPreparing30d(false);
     }
   };
 
@@ -431,12 +459,14 @@ export function ArtistContentPlannerPanel({
       <section className="rounded-xl border border-white/[0.08] bg-[#0B0B0E] p-5 space-y-5">
         <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
           <div className="space-y-1.5 min-w-0">
-            <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.2em] text-zinc-400">
+            <div className="flex flex-wrap items-center gap-2 text-[10px] font-bold uppercase tracking-[0.2em] text-zinc-400">
               <CalendarDays className="w-3.5 h-3.5 text-[#FF1E1E] shrink-0" />
-              <span>What Should I Post Next?</span>
+              <span>Artist Presence Programme</span>
+              <span className="text-zinc-600">·</span>
+              <span>Weekly &amp; Rolling 30-Day View</span>
             </div>
             <h2 className="text-lg font-black tracking-tight text-white">
-              Weekly Content Plan
+              My Presence Plan
             </h2>
             {context && (
               <p className="text-xs text-zinc-400 flex flex-wrap items-center gap-x-2 gap-y-1 tabular-nums">
@@ -449,7 +479,7 @@ export function ArtistContentPlannerPanel({
                 </span>
                 <span className="text-zinc-600">·</span>
                 <span>
-                  {context.catalogTitles.length} catalog title{context.catalogTitles.length === 1 ? "" : "s"}
+                  {context.catalogTitles.length} released title{context.catalogTitles.length === 1 ? "" : "s"}
                 </span>
                 {context.location && (
                   <>
@@ -461,10 +491,81 @@ export function ArtistContentPlannerPanel({
             )}
           </div>
 
-          <div className="text-[11px] text-zinc-500 max-w-xs lg:text-right leading-relaxed">
-            Grounded strictly in your real Artist DNA and approved assets. We never invent stats, events, or milestones.
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <div className="inline-flex rounded-lg border border-white/[0.1] bg-[#141418] p-0.5">
+              <button
+                type="button"
+                onClick={() => setHorizonMode("weekly")}
+                className={`px-3 py-1.5 rounded-md text-xs font-bold cursor-pointer ${
+                  horizonMode === "weekly" ? "bg-[#FF1E1E] text-white" : "text-zinc-400 hover:text-white"
+                }`}
+              >
+                Weekly View
+              </button>
+              <button
+                type="button"
+                onClick={() => setHorizonMode("monthly_30d")}
+                className={`px-3 py-1.5 rounded-md text-xs font-bold cursor-pointer ${
+                  horizonMode === "monthly_30d" ? "bg-[#FF1E1E] text-white" : "text-zinc-400 hover:text-white"
+                }`}
+              >
+                Rolling 30 Days ({presenceOverview?.rolling30DayProgramme?.weekPlans.length || plans.length} wks)
+              </button>
+            </div>
+            <button
+              type="button"
+              disabled={preparing30d}
+              onClick={() => void handlePrepare30DayProgramme()}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.14] bg-white/[0.04] hover:bg-white/[0.09] px-3 py-2 text-xs font-bold text-white cursor-pointer disabled:opacity-60 whitespace-nowrap"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-[#FF1E1E]" />
+              <span>{preparing30d ? "Preparing 30 Days…" : "Prepare 30-Day Programme"}</span>
+            </button>
           </div>
         </div>
+
+        {/* Creative Memory & Read-Only Catalog Signals Strip */}
+        {(presenceOverview?.learnedMemory?.activePreferences?.length ||
+          presenceOverview?.readOnlyCatalogContext?.approvedLyricTracks?.length ||
+          presenceOverview?.readOnlyCatalogContext?.upcomingOpportunities?.length) ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2 border-t border-white/[0.06] text-xs">
+            <div className="rounded-lg border border-white/[0.07] bg-[#111115] p-3 space-y-1">
+              <div className="text-[10px] font-mono uppercase tracking-wider text-zinc-400">
+                Creative Memory &amp; Learned Preferences
+              </div>
+              {presenceOverview?.learnedMemory?.activePreferences?.length ? (
+                <ul className="space-y-1 text-zinc-300 text-[11px]">
+                  {presenceOverview.learnedMemory.activePreferences.slice(0, 3).map((mem) => (
+                    <li key={mem.id}>
+                      <span className="font-semibold text-white">{mem.title}:</span> {mem.content}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-[11px] text-zinc-400">
+                  Collecting preference signals ({presenceOverview?.learnedMemory?.pendingSignalsCount || 0} recorded; activates after {presenceOverview?.learnedMemory?.minimumEvidenceThreshold || 2} consistent approvals or notes).
+                </p>
+              )}
+            </div>
+            <div className="rounded-lg border border-white/[0.07] bg-[#111115] p-3 space-y-1">
+              <div className="text-[10px] font-mono uppercase tracking-wider text-zinc-400">
+                Verified Catalog, Approved Lyrics &amp; Opportunities (Read-Only)
+              </div>
+              <p className="text-[11px] text-zinc-300">
+                {presenceOverview?.readOnlyCatalogContext?.approvedLyricTracks?.length
+                  ? `${presenceOverview.readOnlyCatalogContext.approvedLyricTracks.length} approved lyric excerpt(s) ready for music-led spotlights`
+                  : "No released lyric sheets attached yet"}
+                {" · "}
+                {presenceOverview?.readOnlyCatalogContext?.upcomingOpportunities?.length
+                  ? `${presenceOverview.readOnlyCatalogContext.upcomingOpportunities.length} active opportunity milestone(s)`
+                  : "0 active opportunities matched"}
+              </p>
+              <p className="text-[10px] text-zinc-500">
+                {presenceOverview?.schedulerStatus?.note}
+              </p>
+            </div>
+          </div>
+        ) : null}
 
         {/* Missing Context Callout */}
         {context && context.missingFields.length > 0 && (
@@ -604,13 +705,84 @@ export function ArtistContentPlannerPanel({
         )}
       </section>
 
+      {/* Rolling 30-Day Monthly Programme Matrix */}
+      {horizonMode === "monthly_30d" && (
+        <section className="rounded-xl border border-white/[0.08] bg-[#0B0B0E] p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-black text-white">Rolling 30-Day Monthly Programme</h3>
+              <p className="text-xs text-zinc-400 mt-0.5">
+                4 coordinated weekly chapters balancing identity cards, storytelling, music-led spotlights, portraits, motion storyboards, fan engagement, and cultural moments.
+              </p>
+            </div>
+            {presenceOverview?.rolling30DayProgramme && (
+              <div className="text-[11px] font-mono text-zinc-400 tabular-nums">
+                {presenceOverview.rolling30DayProgramme.startDate} to {presenceOverview.rolling30DayProgramme.endDate} ·{" "}
+                {presenceOverview.rolling30DayProgramme.totalSlots} total slots
+              </div>
+            )}
+          </div>
+          {presenceOverview?.rolling30DayProgramme?.categoryMix && (
+            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
+              {presenceOverview.rolling30DayProgramme.categoryMix.map((c) => (
+                <div key={c.category} className="rounded-lg border border-white/[0.07] bg-[#111115] p-2.5">
+                  <div className="text-[10px] text-zinc-400 truncate">{c.label}</div>
+                  <div className="text-base font-black text-white tabular-nums mt-0.5">{c.count}</div>
+                </div>
+              ))}
+            </div>
+          )}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {(presenceOverview?.rolling30DayProgramme?.weekPlans || plans.slice(0, 4)).map((wk, wIdx) => (
+              <div key={wk.id} className="rounded-xl border border-white/[0.08] bg-[#111115] p-4 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <div className="text-[10px] font-mono uppercase tracking-wider text-[#FF1E1E]">
+                      Week {wIdx + 1} · {formatShortDate(wk.weekStartDate)} – {formatShortDate(wk.weekEndDate)}
+                    </div>
+                    <div className="text-xs font-bold text-white mt-0.5">{wk.title}</div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActivePlanId(wk.id);
+                      setSelectedWeekStart(wk.weekStartDate);
+                      setHorizonMode("weekly");
+                    }}
+                    className="rounded-md border border-white/[0.14] px-2.5 py-1 text-[11px] font-bold text-zinc-200 hover:text-white cursor-pointer"
+                  >
+                    Open Week
+                  </button>
+                </div>
+                <div className="space-y-1.5">
+                  {(wk.slots || []).map((s) => (
+                    <div
+                      key={s.id}
+                      className="flex items-center justify-between gap-2 rounded-md border border-white/[0.06] bg-[#0B0B0E] px-2.5 py-1.5 text-[11px]"
+                    >
+                      <div className="min-w-0 truncate">
+                        <span className="font-mono text-zinc-500 mr-1.5">{DAY_NAMES[s.dayOfWeek] || "Day"}</span>
+                        <span className="text-zinc-200 font-semibold">{s.title}</span>
+                      </div>
+                      <span className={`font-bold shrink-0 ${decisionColorClass(s)}`}>
+                        {decisionLabel(s)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
       {/* Active Plan Schedule */}
       {!activePlan ? (
         <div className="rounded-xl border border-white/[0.08] bg-[#0B0B0E] p-10 text-center space-y-3">
           <CalendarDays className="w-8 h-8 text-zinc-600 mx-auto" />
           <h3 className="text-sm font-black text-white">No weekly plan created yet</h3>
           <p className="text-xs text-zinc-400 max-w-md mx-auto leading-relaxed">
-            Pick a focus goal and cadence above to build a grounded weekly content schedule tailored to your Artist DNA. Every slot can be edited, swapped, skipped, or sent straight to the Studio.
+            Pick a focus goal and cadence above or prepare your Rolling 30-Day Programme to build grounded weekly content tailored to your Artist DNA.
           </p>
         </div>
       ) : (
@@ -891,9 +1063,19 @@ export function ArtistContentPlannerPanel({
                                 {pillarMeta?.shortLabel || pillarMeta?.label || slot.pillarId}
                               </span>
                               <span className="text-zinc-600">·</span>
-                              <span>{formatText}</span>
+                              <span>
+                                {slot.motionArtifactKind === "concept_storyboard"
+                                  ? "Motion Storyboard Concept (Not Rendered Video)"
+                                  : formatText}
+                              </span>
                               <span className="text-zinc-600">·</span>
                               <span className="tabular-nums">{slot.formatHint}</span>
+                              {slot.groundedLyricTrackTitle && (
+                                <>
+                                  <span className="text-zinc-600">·</span>
+                                  <span className="text-emerald-400">Released Lyric: {slot.groundedLyricTrackTitle}</span>
+                                </>
+                              )}
                               {platformText && (
                                 <>
                                   <span className="text-zinc-600">·</span>

@@ -352,7 +352,7 @@ describe("Artist Workspace Transformation & Product Connection Fix", () => {
     assert.ok(!artistHomeSrc.includes("Recent Updates"));
     assert.ok(artistHomeSrc.includes("resolveCanonicalReleaseCover"));
     assert.ok(artistHomeSrc.includes("computeFactualReleaseReadiness"));
-    assert.ok(artistHomeSrc.includes("Artist Content Studio"));
+    assert.ok(artistHomeSrc.includes("Artist Presence Studio"));
     assert.ok(artistHomeSrc.includes("Opportunity Highlight"));
     assert.ok(artistHomeSrc.includes("Work Desk"));
 
@@ -373,7 +373,7 @@ describe("Artist Workspace Transformation & Product Connection Fix", () => {
       path.join(process.cwd(), "src/components/workspace/ArtistContentStudioView.tsx"),
       "utf8"
     );
-    assert.ok(vaultSrc.includes("Artist Content Studio"));
+    assert.ok(vaultSrc.includes("Artist Presence Studio"));
     assert.ok(vaultSrc.includes("api.contentStudio"));
 
     const releasesSrc = fs.readFileSync(

@@ -6,15 +6,19 @@ import {
   ChevronUp,
   Copy,
   Download,
+  Film,
   Image as ImageIcon,
   MessageSquarePlus,
   RefreshCw,
   Send,
+  ShieldCheck,
   Sparkles,
   XCircle,
 } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
 import { api } from "../../services/api";
+import { CoverArtBrainPanel } from "./CoverArtBrainPanel";
+import { MotionLyricsBrainPanel } from "./MotionLyricsBrainPanel";
 import type {
   ArtistContentApprovalRecord,
   ArtistContentAssetPublicDTO,
@@ -30,6 +34,7 @@ import type {
   ContentStudioPlatformMeta,
   ContentStudioVisualFamily,
   ContentStudioVisualFamilyMeta,
+  PresenceQualityGateReport,
 } from "../../types";
 
 type EnrichedContentItem = ArtistContentItemPublicDTO & {
@@ -88,12 +93,21 @@ function statusToneClass(status: string): string {
 export function ArtistContentProducerPanel({
   onNotify,
   onPendingCountChange,
+  onOpenPublishingDesk,
+  onRefreshOverview,
 }: {
   onNotify: (m: string, t?: "success" | "info" | "error") => void;
   onPendingCountChange?: (count: number) => void;
+  onOpenPublishingDesk?: (itemId?: string) => void;
+  onRefreshOverview?: () => void;
 }) {
   const { activeWorkspace } = useAuth();
   const workspaceId = activeWorkspace?.id;
+
+  const [labSection, setLabSection] = useState<"deliverables" | "motion_lyrics" | "cover_visual">("deliverables");
+  const [qualityReports, setQualityReports] = useState<Record<string, PresenceQualityGateReport>>({});
+  const [qualityExpanded, setQualityExpanded] = useState<Record<string, boolean>>({});
+  const [loadingQualityId, setLoadingQualityId] = useState<string | null>(null);
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -308,6 +322,26 @@ export function ArtistContentProducerPanel({
     }
   };
 
+  const handleInspectQualityGate = async (itemId: string) => {
+    if (!workspaceId) return;
+    if (qualityReports[itemId]) {
+      setQualityExpanded((prev) => ({ ...prev, [itemId]: !prev[itemId] }));
+      return;
+    }
+    setLoadingQualityId(itemId);
+    try {
+      const res = await api.contentStudio.v2.getItemQualityGate(workspaceId, itemId);
+      if (res.qualityGate) {
+        setQualityReports((prev) => ({ ...prev, [itemId]: res.qualityGate }));
+        setQualityExpanded((prev) => ({ ...prev, [itemId]: true }));
+      }
+    } catch (err: any) {
+      onNotify(err?.message || "Could not inspect 10-point quality gate.", "error");
+    } finally {
+      setLoadingQualityId(null);
+    }
+  };
+
   const handleReviewItem = async (
     itemId: string,
     decision: "approved" | "revision_requested" | "rejected"
@@ -328,6 +362,7 @@ export function ArtistContentProducerPanel({
       setReviewOpenMode((prev) => ({ ...prev, [itemId]: null }));
       setReviewNotes((prev) => ({ ...prev, [itemId]: "" }));
       await loadAll();
+      onRefreshOverview?.();
       onNotify(
         decision === "approved"
           ? "Content approved and marked Ready to Post."
@@ -374,6 +409,7 @@ export function ArtistContentProducerPanel({
         platform: item.targetPlatforms[0] || "instagram",
       });
       await loadAll();
+      onRefreshOverview?.();
       onNotify("Marked as posted in your studio archive.", "success");
     } catch (err: any) {
       onNotify(err?.message || "Could not mark item as posted.", "error");
@@ -429,6 +465,43 @@ export function ArtistContentProducerPanel({
 
   return (
     <div className="space-y-6">
+      {/* Creative Lab Sub-View Switcher */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#1E1E26] bg-[#0B0B0E] p-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {[
+            { id: "deliverables" as const, label: "Prepared Drafts & Briefs" },
+            { id: "motion_lyrics" as const, label: "Motion Storyboards & Lyrics Lab" },
+            { id: "cover_visual" as const, label: "Cover & Visual Intelligence" },
+          ].map((sub) => (
+            <button
+              key={sub.id}
+              type="button"
+              onClick={() => setLabSection(sub.id)}
+              className={`rounded-lg px-3 py-1.5 text-xs font-bold cursor-pointer transition-colors whitespace-nowrap ${
+                labSection === sub.id
+                  ? "bg-[#FF1E1E] text-white"
+                  : "text-zinc-400 hover:text-white hover:bg-white/[0.04]"
+              }`}
+            >
+              {sub.label}
+            </button>
+          ))}
+        </div>
+        <span className="text-[11px] font-mono text-zinc-500 px-2">
+          10-Point Quality Gate Active
+        </span>
+      </div>
+
+      {labSection === "motion_lyrics" && workspaceId && (
+        <MotionLyricsBrainPanel workspaceId={workspaceId} onNotify={onNotify} />
+      )}
+
+      {labSection === "cover_visual" && workspaceId && (
+        <CoverArtBrainPanel workspaceId={workspaceId} onNotify={onNotify} />
+      )}
+
+      {labSection === "deliverables" && (
+      <>
       {/* 1. NATURAL-LANGUAGE REQUEST COMPOSER */}
       <form
         onSubmit={handleSubmitRequest}
@@ -718,6 +791,17 @@ export function ArtistContentProducerPanel({
                         <span className="text-zinc-400">
                           {pillarMap.get(item.pillarId) || item.pillarId}
                         </span>
+                        {item.motionArtifactKind && (
+                          <>
+                            <span className="text-zinc-600">·</span>
+                            <span className="inline-flex items-center gap-1 text-amber-300 font-semibold">
+                              <Film className="w-3 h-3" />
+                              {item.motionArtifactKind === "rendered_video"
+                                ? "Rendered Video"
+                                : "Storyboard Concept (Not Rendered Video)"}
+                            </span>
+                          </>
+                        )}
                         {item.visualFamily && (
                           <>
                             <span className="text-zinc-600">·</span>
@@ -730,7 +814,61 @@ export function ArtistContentProducerPanel({
                       <h4 className="text-base font-black text-white">{item.title}</h4>
                       <p className="text-xs text-zinc-400 leading-relaxed">{item.conceptSummary}</p>
                     </div>
+                    <button
+                      type="button"
+                      disabled={loadingQualityId === item.id}
+                      onClick={() => void handleInspectQualityGate(item.id)}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.12] bg-[#0B0B0E] hover:border-zinc-500 px-3 py-1.5 text-[11px] font-bold text-zinc-200 cursor-pointer shrink-0 whitespace-nowrap"
+                    >
+                      <ShieldCheck className={`w-3.5 h-3.5 ${(qualityReports[item.id] || item.presenceQualityGate)?.passed === false ? "text-amber-400" : "text-emerald-400"}`} />
+                      <span>
+                        {loadingQualityId === item.id
+                          ? "Checking 10 Dimensions…"
+                          : (qualityReports[item.id] || item.presenceQualityGate)
+                          ? `10-Point Quality (${(qualityReports[item.id] || item.presenceQualityGate)?.overallScore}/100)`
+                          : "Inspect 10-Point Quality Gate"}
+                      </span>
+                    </button>
                   </div>
+
+                  {/* 10-Point Quality Gate Breakdown */}
+                  {qualityExpanded[item.id] && (qualityReports[item.id] || item.presenceQualityGate) && (() => {
+                    const qg = qualityReports[item.id] || item.presenceQualityGate!;
+                    return (
+                      <div className="rounded-xl border border-white/[0.08] bg-[#0B0B0E] p-3.5 space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                          <span className="font-bold text-white">{qg.summary}</span>
+                          <span className="font-mono text-[11px] text-zinc-400 tabular-nums">
+                            Score {qg.overallScore}/100 · {qg.blockersCount} blocker(s) · {qg.warningsCount} warning(s)
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px]">
+                          {qg.checks.map((chk) => (
+                            <div
+                              key={chk.dimension}
+                              className="rounded-md border border-white/[0.06] bg-[#111115] px-2.5 py-1.5 flex items-start justify-between gap-2"
+                            >
+                              <div className="min-w-0">
+                                <div className="font-semibold text-zinc-200">{chk.label}</div>
+                                <div className="text-zinc-400 text-[10px] leading-snug">{chk.detail}</div>
+                              </div>
+                              <span
+                                className={`font-mono text-[10px] font-bold uppercase shrink-0 ${
+                                  chk.status === "pass"
+                                    ? "text-emerald-400"
+                                    : chk.status === "warn"
+                                    ? "text-amber-300"
+                                    : "text-red-400"
+                                }`}
+                              >
+                                {chk.status}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })()}
 
                   {/* Asset gallery */}
                   {item.assets && item.assets.length > 0 && (
@@ -868,15 +1006,27 @@ export function ArtistContentProducerPanel({
                       )}
 
                       {(item.status === "approved" || item.status === "ready_to_publish") && (
-                        <button
-                          type="button"
-                          disabled={markingPublishedId === item.id}
-                          onClick={() => void handleMarkPublished(item)}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.14] bg-white/[0.06] px-3 py-1.5 text-xs font-bold text-white hover:bg-white/[0.1] cursor-pointer whitespace-nowrap"
-                        >
-                          <Check className="w-3.5 h-3.5 text-emerald-400" />
-                          <span>{markingPublishedId === item.id ? "Saving…" : "Mark as Posted"}</span>
-                        </button>
+                        <>
+                          {onOpenPublishingDesk && (
+                            <button
+                              type="button"
+                              onClick={() => onOpenPublishingDesk(item.id)}
+                              className="inline-flex items-center gap-1.5 rounded-lg bg-[#FF1E1E] hover:bg-[#e01919] px-3 py-1.5 text-xs font-bold text-white cursor-pointer whitespace-nowrap"
+                            >
+                              <Send className="w-3.5 h-3.5" />
+                              <span>Open in Publishing Desk</span>
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            disabled={markingPublishedId === item.id}
+                            onClick={() => void handleMarkPublished(item)}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.14] bg-white/[0.06] px-3 py-1.5 text-xs font-bold text-white hover:bg-white/[0.1] cursor-pointer whitespace-nowrap"
+                          >
+                            <Check className="w-3.5 h-3.5 text-emerald-400" />
+                            <span>{markingPublishedId === item.id ? "Saving…" : "Mark as Posted"}</span>
+                          </button>
+                        </>
                       )}
                     </div>
                   </div>
@@ -1046,6 +1196,8 @@ export function ArtistContentProducerPanel({
           </div>
         )}
       </section>
+      </>
+      )}
     </div>
   );
 }

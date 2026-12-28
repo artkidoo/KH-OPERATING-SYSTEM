@@ -111,7 +111,7 @@ export function CreativeDepartmentView({
     },
     {
       id: "content-studio",
-      label: "Artist Content Studio",
+      label: "Artist Presence Studio",
       icon: <Sparkles className="w-3.5 h-3.5 shrink-0" />,
     },
     { id: "documents", label: "Documents", icon: <FileText className="w-3.5 h-3.5 shrink-0" /> },

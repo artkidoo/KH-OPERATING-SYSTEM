@@ -19,7 +19,26 @@ import type {
   ContentStudioPlatformPackage,
   ContentStudioSocialConnectorReadiness,
   ContentStudioWorkflowInsights,
+  PresenceLifecycleStage,
 } from "../../src/types";
+
+export function projectPresenceLifecycleStage(item: ArtistContentItemRecord): PresenceLifecycleStage {
+  if (item.status === "archived") {
+    return item.artistDecision === "rejected" ? "rejected" : "archived";
+  }
+  if (item.status === "published") return "published";
+  if (item.status === "ready_to_publish") return "ready_for_publishing";
+  if (item.status === "approved") return "approved";
+  if (item.status === "revision_requested") return "revision_requested";
+  if (item.status === "awaiting_artist_review") return "awaiting_artist_approval";
+  if (item.status === "in_production") {
+    if (item.presenceQualityGate && !item.presenceQualityGate.passed) {
+      return "quality_review";
+    }
+    return "in_production";
+  }
+  return item.requestId ? "brief_prepared" : "planned";
+}
 
 interface PlatformSpec {
   platform: ContentStudioPlatform;
@@ -503,6 +522,8 @@ export function enrichContentItemForArtist(
 
   return {
     ...safeItem,
+    presenceStage: projectPresenceLifecycleStage(item),
+    ...(item.presenceQualityGate ? { qcPassed: Boolean(item.presenceQualityGate.passed) } : {}),
     sourceRequest,
     creativeBrief,
     objective,

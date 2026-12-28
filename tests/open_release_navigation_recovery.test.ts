@@ -562,7 +562,9 @@ describe("Open Release navigation & locked production campaign projection recove
     assert.equal(catalogRes.status, 200);
 
     const studioSrc = readSrc("src/components/workspace/ArtistContentStudioView.tsx");
-    assert.ok(studioSrc.includes('"cover-brain"'));
-    assert.ok(studioSrc.includes("Cover Art Brain"));
+    assert.ok(studioSrc.includes("Artist Presence Studio"));
+
+    const adminArtworkSrc = readSrc("src/components/admin/ArtistArtworkAdminPanel.tsx");
+    assert.ok(adminArtworkSrc.includes("Cover Art Brain"));
   });
 });

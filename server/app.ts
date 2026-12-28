@@ -794,6 +794,10 @@ export function createApiApp(options: CreateApiAppOptions = {}) {
           emailDelivery: {
             readiness: emailHealth.providerReadiness,
             activeProvider: emailHealth.activeProvider,
+            mode: emailHealth.mode,
+            isTestMode: emailHealth.isTestMode,
+            fromAddressConfigured: emailHealth.fromAddressConfigured,
+            appBaseUrlConfigured: emailHealth.appBaseUrlConfigured,
             workerActive: emailHealth.workerActive,
             outbox: emailHealth.stats,
           },

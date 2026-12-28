@@ -670,8 +670,9 @@ export async function apiRequest<T>(endpoint: string, options: RequestInit = {})
       let errorMsg = `HTTP Error ${response.status}`;
       let errorCode: string | undefined;
       let fieldErrors: Record<string, string> | undefined;
+      let errJson: any = undefined;
       try {
-        const errJson = await response.json();
+        errJson = await response.json();
         if (errJson?.error) errorMsg = errJson.error;
         if (errJson?.code) errorCode = errJson.code;
         if (errJson?.fieldErrors) fieldErrors = errJson.fieldErrors;
@@ -682,6 +683,12 @@ export async function apiRequest<T>(endpoint: string, options: RequestInit = {})
       err.status = response.status;
       if (errorCode) err.code = errorCode;
       if (fieldErrors) err.fieldErrors = fieldErrors;
+      if (errJson && typeof errJson === "object") {
+        err.details = errJson;
+        if (errJson.presenceQualityGate) {
+          err.presenceQualityGate = errJson.presenceQualityGate;
+        }
+      }
       throw err;
     }
 
@@ -1276,7 +1283,8 @@ export const api = {
         autoSeedStarterWorkflow?: boolean;
         coverArtwork:
           | { mode: "upload"; dataUrl: string; fileName: string }
-          | { mode: "asset"; assetId: string };
+          | { mode: "asset"; assetId: string }
+          | { mode: "request"; brief?: string };
         masterAudioTracks: Array<{
           fileName: string;
           mimeType: string;
@@ -1294,7 +1302,7 @@ export const api = {
         binaryThresholdBytes?: number;
         jsonThresholdBytes?: number;
       }
-    ): Promise<{ release: Release; asset: Asset; tracks: any[] }> => {
+    ): Promise<{ release: Release; asset?: Asset; tracks: any[]; awaitingCoverArtwork?: boolean }> => {
       const idempotencyKey = `relreq_${
         typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
           ? crypto.randomUUID().replace(/-/g, "")
@@ -1303,7 +1311,7 @@ export const api = {
       const sendCreateWithAssetsPayload = (
         bodyPayload: any,
         onXhrProgress?: (percent: number) => void
-      ): Promise<{ release: Release; asset: Asset; tracks: any[] }> => {
+      ): Promise<{ release: Release; asset?: Asset; tracks: any[]; awaitingCoverArtwork?: boolean }> => {
         return new Promise((resolve, reject) => {
           const xhr = new XMLHttpRequest();
           const url = `/api/workspaces/${encodeURIComponent(workspaceId)}/releases/create-with-assets`;
@@ -1414,7 +1422,7 @@ export const api = {
         })),
       };
 
-      let created: { release: Release; asset: Asset; tracks: any[] };
+      let created: { release: Release; asset?: Asset; tracks: any[]; awaitingCoverArtwork?: boolean };
       try {
         created = await sendCreateWithAssetsPayload(directCreatePayload, (pct) => {
           options?.onProgress?.(Math.min(12, Math.max(5, Math.round(5 + (pct / 100) * 7))));
@@ -1468,6 +1476,7 @@ export const api = {
         release: latestRelease,
         asset: created.asset,
         tracks: latestRelease.tracks || [],
+        awaitingCoverArtwork: created.awaitingCoverArtwork,
       };
     },
 
@@ -4248,6 +4257,68 @@ export const api = {
       return request<{ success: boolean; workspaces: any[]; total: number }>(
         `/api/admin/workspaces${query ? `?${query}` : ""}`
       );
+    },
+
+    getReleases: async (params?: {
+      search?: string;
+      status?: string;
+      distributionStatus?: string;
+      workspaceId?: string;
+      page?: number;
+      pageSize?: number;
+    }) => {
+      const searchParams = new URLSearchParams();
+      if (params?.search) searchParams.append("search", params.search);
+      if (params?.status && params.status !== "all") searchParams.append("status", params.status);
+      if (params?.distributionStatus && params.distributionStatus !== "all") {
+        searchParams.append("distributionStatus", params.distributionStatus);
+      }
+      if (params?.workspaceId) searchParams.append("workspaceId", params.workspaceId);
+      if (params?.page) searchParams.append("page", String(params.page));
+      if (params?.pageSize) searchParams.append("pageSize", String(params.pageSize));
+      const query = searchParams.toString();
+      return request<{
+        success: boolean;
+        releases: Array<{
+          id: string;
+          title: string;
+          artistName: string;
+          workspaceId: string;
+          workspaceName: string;
+          ownerEmail: string;
+          releaseType: string;
+          releaseDate: string;
+          genre: string;
+          status: string;
+          archived: boolean;
+          coverUrl: string;
+          hasCover: boolean;
+          hasAudio: boolean;
+          trackCount: number;
+          distributionStatus: string;
+          distributionPath: string;
+          distributionNotes: string;
+          hasMainReleaseLink: boolean;
+          smartLinkUrl: string;
+          preSaveUrl: string;
+          dspLinks: Record<string, string>;
+          campaignActivated: boolean;
+          campaignDeliverablesTotal: number;
+          campaignDeliverablesPosted: number;
+          releaseBlueprint: any;
+          updatedAt: string;
+          createdAt: string;
+        }>;
+        total: number;
+        summary: {
+          totalAll: number;
+          readyCount: number;
+          attentionCount: number;
+          liveCount: number;
+          activeCampaignsCount: number;
+        };
+        pagination?: { page: number; pageSize: number; total: number; totalPages: number } | null;
+      }>(`/api/admin/releases${query ? `?${query}` : ""}`);
     },
 
     // §13 Projects — global project ledger with customer context.
@@ -8991,13 +9062,53 @@ export const api = {
         );
       },
 
+      getPresenceOverview: async (workspaceId: string, autoPrepare = false) => {
+        return request<{
+          success: boolean;
+          overview: import("../types").PresenceWorkspaceOverview;
+        }>(
+          `/api/workspaces/${encodeURIComponent(workspaceId)}/content-studio/v2/presence/overview${autoPrepare ? "?autoPrepare=1" : ""}`
+        );
+      },
+
+      prepareRolling30DayProgramme: async (
+        workspaceId: string,
+        payload?: {
+          startMonday?: string;
+          postsPerWeek?: number;
+          proactivePrepared?: boolean;
+        }
+      ) => {
+        return request<{
+          success: boolean;
+          programme: import("../types").Rolling30DayProgrammeSummary | null;
+          weekPlans: import("../types").ArtistContentPlanPublicDTO[];
+        }>(
+          `/api/workspaces/${encodeURIComponent(workspaceId)}/content-studio/v2/plans/programme-30d`,
+          { method: "POST", body: JSON.stringify(payload || {}) }
+        );
+      },
+
+      getItemQualityGate: async (workspaceId: string, itemId: string) => {
+        return request<{
+          success: boolean;
+          qualityGate: import("../types").PresenceQualityGateReport;
+        }>(
+          `/api/workspaces/${encodeURIComponent(workspaceId)}/content-studio/v2/items/${encodeURIComponent(itemId)}/quality-gate`
+        );
+      },
+
       listItems: async (
         workspaceId: string,
         filters?: {
           q?: string;
           pillarId?: import("../types").ContentStudioPillarId | "";
+          contentType?: string;
           platform?: import("../types").ContentStudioPlatform | "";
           status?: import("../types").ContentStudioItemStatus | "";
+          productionStatus?: string;
+          approvalStatus?: "all" | "awaiting_approval" | "approved" | "revision_requested" | "rejected" | "";
+          contextScope?: "all" | "campaign_independent" | "release_context";
           dateFrom?: string;
           dateTo?: string;
           sort?: "updated_desc" | "updated_asc" | "scheduled_asc" | "title_asc";
@@ -9006,8 +9117,12 @@ export const api = {
         const params = new URLSearchParams();
         if (filters?.q) params.set("q", filters.q);
         if (filters?.pillarId) params.set("pillarId", filters.pillarId);
+        if (filters?.contentType) params.set("contentType", filters.contentType);
         if (filters?.platform) params.set("platform", filters.platform);
         if (filters?.status) params.set("status", filters.status);
+        if (filters?.productionStatus) params.set("productionStatus", filters.productionStatus);
+        if (filters?.approvalStatus) params.set("approvalStatus", filters.approvalStatus);
+        if (filters?.contextScope) params.set("contextScope", filters.contextScope);
         if (filters?.dateFrom) params.set("dateFrom", filters.dateFrom);
         if (filters?.dateTo) params.set("dateTo", filters.dateTo);
         if (filters?.sort) params.set("sort", filters.sort);
@@ -9015,6 +9130,14 @@ export const api = {
         return request<{
           success: boolean;
           items: import("../types").ContentStudioEnrichedContentItemDTO[];
+          legacySavedItems?: import("../types").ArtistContentStudioSavedItem[];
+          readOnlyReleaseContext?: Array<{
+            id: string;
+            title: string;
+            status: string;
+            releaseDate?: string;
+            readOnly: true;
+          }>;
           totalItemsCount: number;
           filteredCount: number;
           insights: import("../types").ContentStudioWorkflowInsights;
@@ -9153,7 +9276,215 @@ export const api = {
       },
     },
 
+    v2: {
+      getPresenceOverview: async (workspaceId: string, autoPrepare = false) => {
+        return request<{
+          success: boolean;
+          overview: import("../types").PresenceWorkspaceOverview;
+        }>(
+          `/api/workspaces/${encodeURIComponent(workspaceId)}/content-studio/v2/presence/overview${autoPrepare ? "?autoPrepare=1" : ""}`
+        );
+      },
+
+      prepareRolling30DayProgramme: async (
+        workspaceId: string,
+        payload?: {
+          startMonday?: string;
+          postsPerWeek?: number;
+          proactivePrepared?: boolean;
+        }
+      ) => {
+        return request<{
+          success: boolean;
+          programme: import("../types").Rolling30DayProgrammeSummary | null;
+          weekPlans: import("../types").ArtistContentPlanPublicDTO[];
+        }>(
+          `/api/workspaces/${encodeURIComponent(workspaceId)}/content-studio/v2/plans/programme-30d`,
+          { method: "POST", body: JSON.stringify(payload || {}) }
+        );
+      },
+
+      getItemQualityGate: async (workspaceId: string, itemId: string) => {
+        return request<{
+          success: boolean;
+          qualityGate: import("../types").PresenceQualityGateReport;
+        }>(
+          `/api/workspaces/${encodeURIComponent(workspaceId)}/content-studio/v2/items/${encodeURIComponent(itemId)}/quality-gate`
+        );
+      },
+
+      listItems: async (
+        workspaceId: string,
+        filters?: {
+          q?: string;
+          pillarId?: import("../types").ContentStudioPillarId | "";
+          contentType?: string;
+          platform?: import("../types").ContentStudioPlatform | "";
+          status?: import("../types").ContentStudioItemStatus | "";
+          productionStatus?: string;
+          approvalStatus?: "all" | "awaiting_approval" | "approved" | "revision_requested" | "rejected" | "";
+          contextScope?: "all" | "campaign_independent" | "release_context";
+          dateFrom?: string;
+          dateTo?: string;
+          sort?: "updated_desc" | "updated_asc" | "scheduled_asc" | "title_asc";
+        }
+      ) => {
+        const params = new URLSearchParams();
+        if (filters?.q) params.set("q", filters.q);
+        if (filters?.pillarId) params.set("pillarId", filters.pillarId);
+        if (filters?.contentType) params.set("contentType", filters.contentType);
+        if (filters?.platform) params.set("platform", filters.platform);
+        if (filters?.status) params.set("status", filters.status);
+        if (filters?.productionStatus) params.set("productionStatus", filters.productionStatus);
+        if (filters?.approvalStatus) params.set("approvalStatus", filters.approvalStatus);
+        if (filters?.contextScope) params.set("contextScope", filters.contextScope);
+        if (filters?.dateFrom) params.set("dateFrom", filters.dateFrom);
+        if (filters?.dateTo) params.set("dateTo", filters.dateTo);
+        if (filters?.sort) params.set("sort", filters.sort);
+        const qs = params.toString();
+        return request<{
+          success: boolean;
+          items: import("../types").ContentStudioEnrichedContentItemDTO[];
+          legacySavedItems?: import("../types").ArtistContentStudioSavedItem[];
+          readOnlyReleaseContext?: Array<{
+            id: string;
+            title: string;
+            status: string;
+            releaseDate?: string;
+            readOnly: true;
+          }>;
+          totalItemsCount: number;
+          filteredCount: number;
+          insights: import("../types").ContentStudioWorkflowInsights;
+          publishingReadiness: import("../types").ContentStudioSocialConnectorReadiness;
+        }>(`/api/workspaces/${encodeURIComponent(workspaceId)}/content-studio/v2/items${qs ? `?${qs}` : ""}`);
+      },
+
+      markPublished: async (
+        workspaceId: string,
+        itemId: string,
+        payload?: {
+          platform?: import("../types").ContentStudioPlatform;
+          publishedDate?: string;
+          publishedAt?: string;
+          assetId?: string;
+          aspectRatio?: import("../types").ArtistContentStudioAspectRatio;
+          postUrl?: string;
+          notes?: string;
+        }
+      ) => {
+        return request<{
+          success: boolean;
+          publication: import("../types").ArtistContentPublicationRecord;
+          item: import("../types").ContentStudioEnrichedContentItemDTO;
+          insights: import("../types").ContentStudioWorkflowInsights;
+        }>(
+          `/api/workspaces/${encodeURIComponent(workspaceId)}/content-studio/v2/items/${encodeURIComponent(itemId)}/mark-published`,
+          { method: "POST", body: JSON.stringify(payload || {}) }
+        );
+      },
+
+      fetchPrivateAssetBlob: async (workspaceId: string, assetId: string, download = false): Promise<Blob> => {
+        const token = getStoredToken();
+        const url = `/api/workspaces/${encodeURIComponent(workspaceId)}/content-studio/v2/assets/${encodeURIComponent(assetId)}/file${download ? "?download=1" : ""}`;
+        const res = await fetch(url, {
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
+          credentials: "same-origin",
+        });
+        if (!res.ok) {
+          throw new Error(`Could not load Studio deliverable (${res.status}).`);
+        }
+        return res.blob();
+      },
+    },
+
     adminV2: {
+      getPresenceOverview: async () => {
+        return request<{
+          success: boolean;
+          presenceOverview: {
+            totalArtistWorkspaces: number;
+            artistsWithActiveProgrammeCount: number;
+            artistsWithoutActiveProgrammeCount: number;
+            artistsWithoutActiveProgramme: Array<{
+              workspaceId: string;
+              artistName: string;
+              readinessTier: import("../types").PresenceOnboardingReadiness["readinessTier"];
+              hasApprovedIdentity: boolean;
+            }>;
+            activeProgrammesSummary: Array<{
+              workspaceId: string;
+              artistName: string;
+              programmeId: string;
+              weekPlansCount: number;
+              acceptedSlots: number;
+              totalSlots: number;
+              qcBlockersCount: number;
+              pendingArtistApprovals: number;
+              learnedRulesCount: number;
+            }>;
+            qcBlockersQueue: Array<{
+              workspaceId: string;
+              artistName: string;
+              itemId: string;
+              title: string;
+              blockersCount: number;
+              criticalFailures: string[];
+            }>;
+            workspaceMemorySummaries: Array<{
+              workspaceId: string;
+              artistName: string;
+              activePreferences: import("../types").PresenceMemoryPreference[];
+              pendingSignalsCount: number;
+            }>;
+            schedulerStatus: {
+              proactiveWorkspaceBootstrap: boolean;
+              backgroundCronActive: false;
+              note: string;
+            };
+          };
+        }>("/api/admin/content-studio/v2/presence/overview");
+      },
+
+      prepareWorkspaceProgramme: async (
+        workspaceId: string,
+        payload?: { startMonday?: string; postsPerWeek?: number }
+      ) => {
+        return request<{
+          success: boolean;
+          programme: import("../types").Rolling30DayProgrammeSummary | null;
+          weekPlansCount: number;
+        }>(
+          `/api/admin/content-studio/v2/workspaces/${encodeURIComponent(workspaceId)}/programme/prepare`,
+          { method: "POST", body: JSON.stringify(payload || {}) }
+        );
+      },
+
+      correctWorkspaceMemory: async (
+        workspaceId: string,
+        payload: {
+          title?: string;
+          content: string;
+          category?: "preference" | "rule" | "identity" | "strategy";
+          supersedesMemoryId?: string;
+          archiveOnly?: boolean;
+        }
+      ) => {
+        return request<{
+          success: boolean;
+          action: "created" | "superseded" | "archived";
+          learnedMemory: {
+            minimumEvidenceThreshold: number;
+            activePreferences: import("../types").PresenceMemoryPreference[];
+            pendingSignalsCount: number;
+            allItems: import("../types").PresenceMemoryPreference[];
+          };
+        }>(
+          `/api/admin/content-studio/v2/workspaces/${encodeURIComponent(workspaceId)}/memory/correct`,
+          { method: "POST", body: JSON.stringify(payload) }
+        );
+      },
+
       getOverview: async () => {
         return request<{
           success: boolean;

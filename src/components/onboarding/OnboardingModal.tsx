@@ -102,12 +102,20 @@ export const OnboardingModal: React.FC = () => {
     const targetWsId = onboardingOptions.existingWorkspaceId || activeWorkspace?.id;
     let restored = false;
 
+    const stripLegacyWorkspaceSuffix = (raw: string | undefined | null): string =>
+      String(raw || "")
+        .trim()
+        .replace(/['’]s\s+(artist\s+os|workspace)$/i, "")
+        .trim();
+
     const applyFields = (saved: Record<string, any>, stepValue?: number) => {
       if (saved.artistFocus === "rollout" || saved.artistFocus === "release") {
         setArtistFocus(saved.artistFocus);
       }
       setWorkspaceName(
-        saved.workspaceName || activeWorkspace?.name || (user?.fullName ? `${user.fullName}'s Artist OS` : "")
+        stripLegacyWorkspaceSuffix(
+          saved.workspaceName || activeWorkspace?.name || user?.fullName || ""
+        )
       );
       setGenreOrNiche(saved.genreOrNiche ?? activeWorkspace?.genreOrNiche ?? "");
       setSecondaryGenres(
@@ -166,7 +174,9 @@ export const OnboardingModal: React.FC = () => {
           const serverDraft = draftRes?.draft;
           const dnaDefaults: Record<string, any> = dna
             ? {
-                workspaceName: dna.stageName || dna.artistName || dna.artistIdentity || activeWorkspace?.name || "",
+                workspaceName: stripLegacyWorkspaceSuffix(
+                  dna.stageName || dna.artistName || dna.artistIdentity || activeWorkspace?.name || ""
+                ),
                 genreOrNiche: dna.primaryGenre || dna.genre || activeWorkspace?.genreOrNiche || "",
                 secondaryGenres: Array.isArray(dna.secondaryGenres) ? dna.secondaryGenres.slice(0, 2) : [],
                 location: dna.location || "",
@@ -833,10 +843,8 @@ export const OnboardingModal: React.FC = () => {
                 type="button"
                 id="btn-onboarding-next"
                 onClick={() => {
-                  if (step === 2 && !workspaceName.trim()) {
-                    setWorkspaceName(
-                      user?.fullName ? `${user.fullName}'s Workspace` : "My Artist Workspace"
-                    );
+                  if (step === 2 && !workspaceName.trim() && user?.fullName?.trim()) {
+                    setWorkspaceName(user.fullName.trim());
                   }
                   setStep((prev) => (prev + 1) as 1 | 2 | 3);
                 }}

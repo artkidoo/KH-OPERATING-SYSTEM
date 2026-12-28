@@ -42,7 +42,7 @@ describe("Phase 1 Task 2 — Unified Artist Profile & Creative Identity", () => 
     assert.equal(creativeSrc.includes('label: "Visual Identity"'), false);
     assert.equal(creativeSrc.includes("ArtistProfileView"), false);
     assert.ok(creativeSrc.includes('label: "Releases"'));
-    assert.ok(creativeSrc.includes('label: "Artist Content Studio"'));
+    assert.ok(creativeSrc.includes('label: "Artist Presence Studio"'));
     assert.ok(creativeSrc.includes('label: "Opportunities"'));
     assert.ok(creativeSrc.includes('if (initialSection === "visual-identity")'));
   });

@@ -146,7 +146,9 @@ describe("ARTIST CONTENT STUDIO ARCHITECTURAL REFACTOR", () => {
       path.resolve(process.cwd(), "src/components/workspace/ReleaseCampaignKitPanel.tsx"),
       "utf8"
     );
-    assert.equal(releaseKitSrc.includes("10-Post Promo Pack"), false);
+    // Release-owned 10-Post Promo Pack lives strictly inside ReleaseCampaignKitPanel under pkg.promoPack
+    assert.ok(releaseKitSrc.includes("pkg.promoPack"));
+    assert.ok(releaseKitSrc.includes('activeSuite === "promo_pack"'));
     assert.equal(releaseKitSrc.includes("10-Post Artist Promo Suite"), false);
     assert.equal(releaseKitSrc.includes("viewMode === \"promo_pack\""), false);
     assert.equal(releaseKitSrc.includes("previewPromoPost"), false);

@@ -304,11 +304,28 @@ export const OutboxIntegrationsTab: React.FC<OutboxIntegrationsTabProps> = ({
               <span>Notification &amp; Email Dispatch Outbox</span>
             </h3>
             <p className="text-xs text-theme-muted">
-              Transport mode: <span className="font-mono text-theme-main">{summary?.emailHealth?.transportMode || "logged"}</span> · Failed:{" "}
-              <span className="font-mono tabular-nums text-rose-400">{summary?.emailHealth?.failed || 0}</span> · Pending:{" "}
-              <span className="font-mono tabular-nums text-amber-400">{summary?.emailHealth?.pending || 0}</span> · Delivered:{" "}
-              <span className="font-mono tabular-nums text-emerald-400">{summary?.emailHealth?.delivered || 0}</span>
+              Provider: <span className="font-mono text-theme-main">{summary?.emailHealth?.activeProvider || "none"}</span>{" "}
+              (<span className="font-mono text-theme-main">{summary?.emailHealth?.mode || "disabled"}</span>) · Failed:{" "}
+              <span className="font-mono tabular-nums text-rose-400">
+                {(summary?.emailHealth?.stats?.failed || 0) + (summary?.emailHealth?.stats?.deadLetter || 0)}
+              </span> · Pending:{" "}
+              <span className="font-mono tabular-nums text-amber-400">{summary?.emailHealth?.stats?.pending || 0}</span> · Delivered:{" "}
+              <span className="font-mono tabular-nums text-emerald-400">{summary?.emailHealth?.stats?.delivered || 0}</span>
+              {(summary?.emailHealth?.stats?.testSent || 0) > 0 && (
+                <>
+                  {" "}· Test Sent:{" "}
+                  <span className="font-mono tabular-nums text-sky-400">{summary?.emailHealth?.stats?.testSent}</span>
+                </>
+              )}
             </p>
+            {summary?.emailHealth?.isTestMode && (
+              <p className="text-[11px] text-amber-400 mt-1">
+                Resend test mode active — outbound emails redirect to the configured test inbox until a custom domain is verified.
+              </p>
+            )}
+            {Array.isArray(summary?.emailHealth?.issues) && summary.emailHealth.issues.length > 0 && (
+              <p className="text-[11px] text-rose-400 mt-1">{summary.emailHealth.issues[0]}</p>
+            )}
           </div>
 
           <div className="flex items-center gap-2">
@@ -365,13 +382,20 @@ export const OutboxIntegrationsTab: React.FC<OutboxIntegrationsTabProps> = ({
                     </td>
                     <td className="py-2.5 pr-3 font-mono text-[11px] text-theme-muted">
                       {rec.recipientEmail || rec.channel}
+                      {rec.isTestMode && rec.deliveredTo && (
+                        <div className="text-[10px] text-sky-400">→ {rec.deliveredTo}</div>
+                      )}
                     </td>
                     <td className="py-2.5 pr-3">
                       <span
                         className={`px-2 py-0.5 rounded font-mono text-[10px] font-bold uppercase ${
                           rec.status === "delivered"
                             ? "bg-emerald-500/15 text-emerald-400"
-                            : rec.status === "failed"
+                            : rec.status === "test_sent"
+                            ? "bg-sky-500/15 text-sky-400"
+                            : rec.status === "simulated"
+                            ? "bg-zinc-500/15 text-zinc-300"
+                            : rec.status === "failed" || rec.status === "dead_letter"
                             ? "bg-rose-500/15 text-rose-400"
                             : "bg-amber-500/15 text-amber-400"
                         }`}

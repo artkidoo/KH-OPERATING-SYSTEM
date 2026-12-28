@@ -435,7 +435,8 @@ export function ReleasesView({
   const [newLyrics, setNewLyrics] = useState("");
   const [newSongStory, setNewSongStory] = useState("");
   const [newCreativeNotes, setNewCreativeNotes] = useState("");
-  const [newCoverMode, setNewCoverMode] = useState<"upload" | "dropped">("upload");
+  const [newCoverMode, setNewCoverMode] = useState<"upload" | "request">("upload");
+  const [newArtworkRequestBrief, setNewArtworkRequestBrief] = useState("");
   const [newCoverFile, setNewCoverFile] = useState<File | null>(null);
   const [newCoverPreviewUrl, setNewCoverPreviewUrl] = useState<string | null>(null);
   const [availableDroppedCovers, setAvailableDroppedCovers] = useState<
@@ -453,7 +454,6 @@ export function ReleasesView({
     }>
   >([]);
   const [loadingDroppedCovers, setLoadingDroppedCovers] = useState(false);
-  const [selectedDroppedCoverId, setSelectedDroppedCoverId] = useState<string | null>(null);
   const [showDetailDroppedCoverPicker, setShowDetailDroppedCoverPicker] = useState(false);
   const [attachingDroppedCoverId, setAttachingDroppedCoverId] = useState<string | null>(null);
   const [requestingDetailCover, setRequestingDetailCover] = useState(false);
@@ -956,15 +956,13 @@ export function ReleasesView({
     }
     if (newCoverMode === "upload") {
       if (!newCoverFile) {
-        fieldErrs.coverArtwork = "Upload a PNG, JPG, or WEBP cover artwork image.";
+        fieldErrs.coverArtwork = "Upload a PNG, JPG, or WEBP cover artwork image, or switch to Request Artwork.";
       } else {
         const lower = newCoverFile.name.toLowerCase();
         if (lower.endsWith(".svg") || newCoverFile.type === "image/svg+xml") {
           fieldErrs.coverArtwork = "SVG images are not supported for cover artwork. Upload PNG, JPG, or WEBP.";
         }
       }
-    } else if (!selectedDroppedCoverId) {
-      fieldErrs.coverArtwork = "Select an eligible Dropped Studio Cover Artwork or switch to Upload Cover.";
     }
 
     if (newAudioFiles.length === 0) {
@@ -1010,8 +1008,8 @@ export function ReleasesView({
               dataUrl: await readFileAsDataUrl(newCoverFile),
             }
           : {
-              mode: "asset" as const,
-              assetId: selectedDroppedCoverId!,
+              mode: "request" as const,
+              brief: newArtworkRequestBrief.trim() || undefined,
             };
 
       const masterAudioTracks = newAudioFiles.map((f, index) => ({
@@ -1051,11 +1049,62 @@ export function ReleasesView({
         }
       );
 
-      await Promise.all([refreshWorkspace(), loadAllReleases()]);
-      onNotify(
-        `Release "${res.release.title}" created with cover artwork and ${masterAudioTracks.length} master track${masterAudioTracks.length > 1 ? "s" : ""}.`,
-        "success"
-      );
+      if (newCoverMode === "request" && res.release?.id) {
+        const resolvedArtist = newArtist.trim() || dnaArtistName || "Artist";
+        const briefLines = [
+          `Cover Artwork request for "${res.release.title}" (${newReleaseType}) by ${resolvedArtist}`,
+          resolvedPrimaryGenre ? `Genre: ${resolvedPrimaryGenre}` : null,
+          newSongStory.trim() ? `Song Story: ${newSongStory.trim()}` : null,
+          newCreativeNotes.trim() ? `Creative Notes: ${newCreativeNotes.trim()}` : null,
+          newArtworkRequestBrief.trim() ? `Artwork Direction: ${newArtworkRequestBrief.trim()}` : null,
+        ].filter(Boolean);
+
+        let requestSubmitted = false;
+        try {
+          await submitStudioRequest({
+            title: `Cover Artwork: ${res.release.title}`,
+            serviceId: "cover_artwork",
+            serviceName: "Cover Artwork",
+            requestType: "cover_artwork",
+            releaseId: res.release.id,
+            releaseAssetKey: "cover_artwork",
+            assignedStudio: "artwork",
+            deadline: targetDate,
+            briefDetails:
+              briefLines.join("\n") ||
+              `Requesting 3000x3000px Master Cover Artwork for "${res.release.title}".`,
+            priority: "high",
+            metadata: {
+              releaseId: res.release.id,
+              releaseTitle: res.release.title,
+              releaseAssetKey: "cover_artwork",
+              artworkPurpose: "cover_artwork",
+            },
+          } as any);
+          requestSubmitted = true;
+        } catch {
+          requestSubmitted = false;
+        }
+
+        await Promise.all([refreshWorkspace(), loadAllReleases()]);
+        if (requestSubmitted) {
+          onNotify(
+            `Draft release "${res.release.title}" created with ${masterAudioTracks.length} master track${masterAudioTracks.length > 1 ? "s" : ""} and a Cover Artwork request queued for the studio team.`,
+            "success"
+          );
+        } else {
+          onNotify(
+            `Draft release "${res.release.title}" was saved with your master audio, but the artwork request could not be sent. Open the release to retry requesting cover artwork.`,
+            "error"
+          );
+        }
+      } else {
+        await Promise.all([refreshWorkspace(), loadAllReleases()]);
+        onNotify(
+          `Release "${res.release.title}" created with cover artwork and ${masterAudioTracks.length} master track${masterAudioTracks.length > 1 ? "s" : ""}.`,
+          "success"
+        );
+      }
 
       setIsNewReleaseModalOpen(false);
       setNewTitle("");
@@ -1067,8 +1116,8 @@ export function ReleasesView({
       setNewSongStory("");
       setNewCreativeNotes("");
       setNewCoverMode("upload");
+      setNewArtworkRequestBrief("");
       setNewCoverFile(null);
-      setSelectedDroppedCoverId(null);
       setNewAudioFiles([]);
       setNewReleaseValidationError(null);
       setNewReleaseFieldErrors({});
@@ -2918,10 +2967,7 @@ export function ReleasesView({
                     {(
                       [
                         { id: "upload", label: "Upload Cover" },
-                        {
-                          id: "dropped",
-                          label: `Dropped Art${availableDroppedCovers.length ? ` (${availableDroppedCovers.length})` : ""}`,
-                        },
+                        { id: "request", label: "Request Artwork" },
                       ] as const
                     ).map((mode) => (
                       <button
@@ -2989,71 +3035,38 @@ export function ReleasesView({
                   </div>
                 )}
 
-                {newCoverMode === "dropped" && (
-                  <div className="space-y-2">
+                {newCoverMode === "request" && (
+                  <div className="space-y-2.5">
                     <p className="text-[11px] text-[var(--bento-muted)]">
-                      Select available music cover art generated inside Artwork Studio.
+                      Ask KeedoHub&apos;s studio team to design your 3000×3000px Master Cover Artwork. Your release will save as a draft with your master audio attached until your artwork is delivered.
                     </p>
-                    {loadingDroppedCovers ? (
-                      <p className="text-[11px] text-[var(--bento-subtle)] py-2">
-                        Loading dropped music cover art...
-                      </p>
-                    ) : availableDroppedCovers.length === 0 ? (
-                      <div className="rounded-xl border border-dashed border-[var(--bento-border)] bg-[var(--bento-card)] p-4 text-center space-y-2">
-                        <ImageIcon className="w-6 h-6 mx-auto text-[var(--bento-subtle)] opacity-80" />
-                        <p className="text-[11px] text-[var(--bento-muted)]">
-                          No unused studio cover art is available yet. Switch to Upload Cover to attach your PNG, JPG, or WEBP file.
-                        </p>
-                        <button
-                          type="button"
-                          onClick={() => setNewCoverMode("upload")}
-                          className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-3 py-1.5 text-[11px] font-semibold text-[var(--bento-text)] cursor-pointer"
-                        >
-                          Upload Cover File
-                        </button>
-                      </div>
-                    ) : (
-                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 max-h-52 overflow-y-auto pr-0.5">
-                        {availableDroppedCovers.map((cov) => {
-                          const selected = selectedDroppedCoverId === cov.id;
-                          return (
-                            <button
-                              key={cov.id}
-                              type="button"
-                              onClick={() => {
-                                setSelectedDroppedCoverId(selected ? null : cov.id);
-                                setNewReleaseFieldErrors((p) => ({ ...p, coverArtwork: undefined }));
-                                setNewReleaseValidationError(null);
-                              }}
-                              className={`text-left rounded-xl border p-1.5 space-y-1.5 transition-all cursor-pointer ${
-                                selected
-                                  ? "border-[var(--accent-color)] bg-[var(--accent-light)] ring-1 ring-[var(--accent-color)]"
-                                  : "border-[var(--bento-border)] bg-[var(--bento-card)] hover:border-[var(--accent-border)]"
-                              }`}
-                            >
-                              <div className="relative aspect-square rounded-lg overflow-hidden bg-[#1D1D24]">
-                                <img
-                                  src={cov.url}
-                                  alt={cov.name}
-                                  className="w-full h-full object-cover"
-                                />
-                                {selected && (
-                                  <span className="absolute top-1.5 right-1.5 w-5 h-5 rounded-full bg-theme-accent text-white flex items-center justify-center shadow">
-                                    <Check className="w-3 h-3" />
-                                  </span>
-                                )}
-                              </div>
-                              <p className="text-[11px] font-bold text-[var(--bento-text)] truncate">
-                                {cov.name}
-                              </p>
-                              <p className="text-[10px] font-mono text-[var(--bento-subtle)]">
-                                {cov.dimensions}
-                              </p>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    )}
+                    <div className="space-y-1">
+                      <label
+                        htmlFor="new-release-artwork-brief"
+                        className="text-[10px] font-bold text-[var(--bento-subtle)] uppercase tracking-wider"
+                      >
+                        Visual Direction / Notes (Optional)
+                      </label>
+                      <textarea
+                        id="new-release-artwork-brief"
+                        rows={3}
+                        maxLength={1000}
+                        value={newArtworkRequestBrief}
+                        onChange={(e) => setNewArtworkRequestBrief(e.target.value)}
+                        placeholder="Describe mood, colors, references, photography style, or text you want on the cover..."
+                        className="w-full rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] px-3 py-2 text-xs text-[var(--bento-text)] placeholder:text-[var(--bento-subtle)] focus:outline-none focus:border-[var(--accent-color)] resize-y"
+                      />
+                    </div>
+                    <div className="flex items-center justify-between gap-2 text-[10px] text-[var(--bento-subtle)]">
+                      <span>Already have finished cover art?</span>
+                      <button
+                        type="button"
+                        onClick={() => setNewCoverMode("upload")}
+                        className="font-bold text-[var(--bento-text)] hover:underline cursor-pointer"
+                      >
+                        Switch to Upload Cover
+                      </button>
+                    </div>
                   </div>
                 )}
 
@@ -3175,7 +3188,7 @@ export function ReleasesView({
                         !newCoverFile.name.toLowerCase().endsWith(".svg") &&
                         newCoverFile.type !== "image/svg+xml"
                     )
-                  : Boolean(selectedDroppedCoverId);
+                  : true;
               const hasAudioReady = newAudioFiles.length > 0;
               const canSubmitRelease = hasCoverReady && hasAudioReady && !isSubmitting;
 
@@ -3188,7 +3201,13 @@ export function ReleasesView({
                       }`}
                     >
                       <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                      <span>{hasCoverReady ? "Cover Artwork Ready" : "Cover Artwork Required"}</span>
+                      <span>
+                        {newCoverMode === "request"
+                          ? "Artwork Request Queued on Create"
+                          : hasCoverReady
+                          ? "Cover Artwork Ready"
+                          : "Cover Artwork Required"}
+                      </span>
                     </span>
                     <span
                       className={`inline-flex items-center gap-1.5 ${
@@ -3214,16 +3233,20 @@ export function ReleasesView({
                       disabled={!canSubmitRelease}
                       title={
                         !hasCoverReady && !hasAudioReady
-                          ? "Upload both Cover Artwork and Master Audio to create a release"
+                          ? "Upload Cover Artwork (or select Request Artwork) and Master Audio to create a release"
                           : !hasCoverReady
-                          ? "Upload Cover Artwork to create a release"
+                          ? "Upload Cover Artwork or switch to Request Artwork"
                           : !hasAudioReady
                           ? "Upload Master Audio to create a release"
                           : undefined
                       }
                       className="bg-theme-accent rounded-xl px-5 py-2 text-xs font-bold text-white cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
                     >
-                      {isSubmitting ? "Creating & Uploading..." : "Create & Launch Release"}
+                      {isSubmitting
+                        ? "Creating & Uploading..."
+                        : newCoverMode === "request"
+                        ? "Create Release & Request Artwork"
+                        : "Create & Launch Release"}
                     </button>
                   </div>
                 </>

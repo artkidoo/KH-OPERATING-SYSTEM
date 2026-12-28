@@ -21,7 +21,8 @@ interface AuthModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSuccess?: (user?: User) => void;
-  initialMode?: "login" | "signup";
+  initialMode?: "login" | "signup" | "forgot";
+  initialResetToken?: string | null;
   initialIdentity?: "artist";
   adminContext?: boolean;
 }
@@ -33,6 +34,7 @@ export function AuthModal({
   onClose,
   onSuccess,
   initialMode = "login",
+  initialResetToken = null,
   initialIdentity = "artist",
   adminContext = false,
 }: AuthModalProps) {
@@ -70,12 +72,15 @@ export function AuthModal({
 
   useEffect(() => {
     if (!isOpen) return;
-    setMode(initialMode);
+    const hasResetLinkToken = Boolean(initialResetToken && initialResetToken.trim());
+    setMode(hasResetLinkToken ? "forgot" : initialMode);
     setError(null);
-    setSuccessNotice(null);
+    setSuccessNotice(
+      hasResetLinkToken ? "Enter a new password to complete your reset." : null
+    );
     setShowHelpNote(false);
-    setResetRequested(false);
-    setResetToken("");
+    setResetRequested(hasResetLinkToken);
+    setResetToken(hasResetLinkToken ? initialResetToken!.trim() : "");
     setResetNewPassword("");
     setResetPreviewCode(null);
 
@@ -91,7 +96,7 @@ export function AuthModal({
     return () => {
       cancelled = true;
     };
-  }, [initialIdentity, initialMode, isOpen]);
+  }, [initialIdentity, initialMode, initialResetToken, isOpen]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -141,7 +146,7 @@ export function AuthModal({
     setError(null);
     setSuccessNotice(null);
 
-    if (!isEmailValid) {
+    if (!(mode === "forgot" && resetRequested) && !isEmailValid) {
       setError("Please enter a valid email address.");
       return;
     }
@@ -489,24 +494,26 @@ export function AuthModal({
               </div>
             )}
 
-            <div>
-              <label
-                htmlFor="auth-email"
-                className="block font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--bento-muted)] mb-1.5"
-              >
-                Email Address
-              </label>
-              <input
-                id="auth-email"
-                type="email"
-                required
-                disabled={mode === "forgot" && resetRequested}
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="you@domain.com"
-                className="w-full px-3.5 py-2.5 bg-[var(--bento-input)] border border-[var(--bento-border)] rounded-xl text-[var(--bento-text)] text-sm focus:outline-none focus:border-[var(--accent-color)] transition-colors disabled:opacity-70"
-              />
-            </div>
+            {!(mode === "forgot" && resetRequested && Boolean(initialResetToken?.trim())) && (
+              <div>
+                <label
+                  htmlFor="auth-email"
+                  className="block font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--bento-muted)] mb-1.5"
+                >
+                  Email Address
+                </label>
+                <input
+                  id="auth-email"
+                  type="email"
+                  required={!(mode === "forgot" && resetRequested)}
+                  disabled={mode === "forgot" && resetRequested}
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="you@domain.com"
+                  className="w-full px-3.5 py-2.5 bg-[var(--bento-input)] border border-[var(--bento-border)] rounded-xl text-[var(--bento-text)] text-sm focus:outline-none focus:border-[var(--accent-color)] transition-colors disabled:opacity-70"
+                />
+              </div>
+            )}
 
             {mode !== "forgot" ? (
               <div>

@@ -509,6 +509,8 @@ export function serializeContentItemForArtist(
     creativeBrainPlan: _plan,
     creativeBrainPlanId: _planId,
     lastQcReport,
+    workDeskRequestId: _workDeskReqId,
+    sourceMemorySignalIds: _memIds,
     ...publicFields
   } = record;
   return {

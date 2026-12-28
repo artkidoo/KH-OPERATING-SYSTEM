@@ -116,17 +116,30 @@ describe("KEEDOHUB — ADMIN HQ TRANSFORMATION REGRESSION SUITE", () => {
     await resetTestDatabase();
   });
 
-  it("enforces unified 5-destination Admin HQ structure, removes duplicate Artist Releases blocks, and retires unused Brand Room UI", () => {
+  it("enforces canonical 8-destination Admin HQ structure, 3-section Production & Delivery, removes duplicate Artist Releases blocks, and retires unused Brand Room UI", () => {
     const adminDashSrc = fs.readFileSync(
       path.resolve(process.cwd(), "src/components/admin/AdminDashboard.tsx"),
       "utf8"
     );
-    assert.ok(adminDashSrc.includes('id: "overview"'));
-    assert.ok(adminDashSrc.includes('id: "artists"'));
-    assert.ok(adminDashSrc.includes('id: "production"'));
-    assert.ok(adminDashSrc.includes('id: "culture"'));
-    assert.ok(adminDashSrc.includes('id: "finance-settings"'));
+    const navSrc = fs.readFileSync(
+      path.resolve(process.cwd(), "src/components/admin/adminNavigation.ts"),
+      "utf8"
+    );
+    assert.ok(navSrc.includes('id: "overview"'));
+    assert.ok(navSrc.includes('id: "artists"'));
+    assert.ok(navSrc.includes('id: "releases"'));
+    assert.ok(navSrc.includes('id: "creative-department"'));
+    assert.ok(navSrc.includes('id: "production"'));
+    assert.ok(navSrc.includes('id: "culture"'));
+    assert.ok(navSrc.includes('id: "finance"'));
+    assert.ok(navSrc.includes('id: "platform"'));
+    assert.ok(navSrc.includes('id: "production-queue"'));
+    assert.ok(navSrc.includes('id: "content-delivery"'));
+    assert.ok(navSrc.includes('id: "performance-usage"'));
     assert.ok(adminDashSrc.includes("navigateAdmin"));
+    assert.ok(adminDashSrc.includes("ReleasesDistributionView"));
+    assert.ok(adminDashSrc.includes("ProductionDeliveryView"));
+    assert.ok(adminDashSrc.includes("DocumentTemplateManagementTab"));
 
     const opsSrc = fs.readFileSync(
       path.resolve(process.cwd(), "src/components/admin/OpsConsole.tsx"),

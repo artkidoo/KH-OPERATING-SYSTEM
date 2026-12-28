@@ -8666,6 +8666,12 @@ export interface ArtistContentPlanSlot {
   artistEditedAt?: string;
   regenerationCount?: number;
   linkedRequestId?: string;
+  // Artist Presence Studio 3.0 extensions (additive)
+  presenceCategory?: PresenceContentCategory;
+  motionArtifactKind?: 'concept_storyboard' | 'rendered_video';
+  weekNumberInProgramme?: number;
+  memoryInfluenceNote?: string;
+  groundedLyricTrackTitle?: string;
 }
 
 export interface ArtistContentPlanRecord {
@@ -8687,6 +8693,11 @@ export interface ArtistContentPlanRecord {
   generationSource?: 'admin_curated' | 'ai_assisted' | 'deterministic_starter';
   focusGoal?: ContentStudioGoal;
   variantSeed?: number;
+  // Artist Presence Studio 3.0 rolling 30-day programme metadata
+  horizon?: 'weekly' | 'monthly_30d';
+  programmeId?: string;
+  programmeWeekIndex?: number;
+  proactivePrepared?: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -8908,6 +8919,13 @@ export interface ArtistContentItemRecord {
   lastQcReport?: CreativeQualityControlReport;
   creativeIdentityStatus?: CreativeBrainIdentityState;
   creativeIdentityVersionNumber?: number;
+  // Artist Presence Studio 3.0 additive lifecycle & quality fields
+  presenceCategory?: PresenceContentCategory;
+  motionArtifactKind?: 'concept_storyboard' | 'rendered_video';
+  presenceQualityGate?: PresenceQualityGateReport;
+  workDeskRequestId?: string;
+  sourceMemorySignalIds?: string[];
+  artistPhotoAssetIdsUsed?: string[];
   createdAt: string;
   updatedAt: string;
 }
@@ -9030,8 +9048,11 @@ export type ArtistContentItemPublicDTO = Omit<
   | 'creativeBrainPlan'
   | 'creativeBrainPlanId'
   | 'lastQcReport'
+  | 'workDeskRequestId'
+  | 'sourceMemorySignalIds'
 > & {
   qcPassed?: boolean;
+  presenceStage?: PresenceLifecycleStage;
 };
 
 export type ArtistContentAssetPublicDTO = Omit<
@@ -9187,6 +9208,164 @@ export interface ContentStudioSocialConnectorReadiness {
     };
   }>;
 }
+
+// ============================================================================
+// ARTIST PRESENCE STUDIO — PROACTIVE PLANNING, 10-POINT QC & MEMORY ENGINE
+// ============================================================================
+
+export type PresenceContentCategory =
+  | 'quote_identity_card'
+  | 'storytelling'
+  | 'music_led'
+  | 'editorial_portrait'
+  | 'motion_short_form'
+  | 'fan_community'
+  | 'seasonal_cultural';
+
+export type PresenceLifecycleStage =
+  | 'planned'
+  | 'brief_prepared'
+  | 'in_production'
+  | 'quality_review'
+  | 'awaiting_artist_approval'
+  | 'revision_requested'
+  | 'approved'
+  | 'ready_for_publishing'
+  | 'published'
+  | 'rejected'
+  | 'archived';
+
+export type PresenceQualityCheckDimension =
+  | 'identity_consistency'
+  | 'visual_quality'
+  | 'typography_layout'
+  | 'message_authenticity'
+  | 'factual_accuracy'
+  | 'platform_suitability'
+  | 'originality'
+  | 'repetition_avoidance'
+  | 'likeness_permissions'
+  | 'export_technical_quality';
+
+export interface PresenceQualityCheck10 {
+  dimension: PresenceQualityCheckDimension;
+  label: string;
+  status: 'pass' | 'warn' | 'fail';
+  critical: boolean;
+  detail: string;
+}
+
+export interface PresenceQualityGateReport {
+  passed: boolean;
+  overallScore: number; // 0 - 100
+  blockersCount: number;
+  warningsCount: number;
+  criticalFailures: string[];
+  checkedAt: string;
+  checks: PresenceQualityCheck10[];
+  summary: string;
+}
+
+export interface PresenceOnboardingReadiness {
+  hasStageName: boolean;
+  hasGenre: boolean;
+  hasBioOrStory: boolean;
+  hasApprovedCreativeIdentity: boolean;
+  approvedPhotosCount: number;
+  releasedTracksCount: number;
+  approvedLyricsCount: number;
+  verifiedOpportunitiesCount: number;
+  isEligibleForProactivePlan: boolean;
+  readinessTier: 'ready' | 'partial_dna' | 'needs_identity_setup';
+  missingGuidance: Array<{
+    key: string;
+    label: string;
+    actionHint: string;
+  }>;
+}
+
+export interface PresenceMemoryPreference {
+  id: string;
+  title: string;
+  content: string;
+  category: CreativeMemoryCategory;
+  source: CreativeMemorySource;
+  evidenceCount: number;
+  requiredEvidenceThreshold: number;
+  activated: boolean;
+  confidence: number;
+  tags: string[];
+  signalKind?: 'approval' | 'revision_requested' | 'rejected' | 'admin_override';
+  supersededByMemoryId?: string;
+  updatedAt: string;
+}
+
+export interface Rolling30DayProgrammeSummary {
+  programmeId: string;
+  horizonDays: 30;
+  startDate: string;
+  endDate: string;
+  proactivePrepared: boolean;
+  weekPlans: ArtistContentPlanPublicDTO[];
+  totalSlots: number;
+  acceptedSlots: number;
+  inProductionOrReadySlots: number;
+  categoryMix: Array<{
+    category: PresenceContentCategory;
+    label: string;
+    count: number;
+  }>;
+}
+
+export interface PresenceImmediateAttentionSummary {
+  preparedForReviewCount: number;
+  inProductionCount: number;
+  awaitingApprovalCount: number;
+  upcomingPlannedCount: number;
+  readyToPublishCount: number;
+  openRequestsCount: number;
+}
+
+export interface PresenceWorkspaceOverview {
+  artistName: string;
+  primaryGenre: string;
+  location: string;
+  onboardingReadiness: PresenceOnboardingReadiness;
+  immediateAttention: PresenceImmediateAttentionSummary;
+  activeWeeklyPlan: ArtistContentPlanPublicDTO | null;
+  rolling30DayProgramme: Rolling30DayProgrammeSummary | null;
+  creativeLabItems: ContentStudioEnrichedContentItemDTO[];
+  publishingDeskItems: ContentStudioEnrichedContentItemDTO[];
+  recentRequests: ArtistContentRequestPublicDTO[];
+  legacySavedItems: ArtistContentStudioSavedItem[];
+  learnedMemory: {
+    minimumEvidenceThreshold: number;
+    activePreferences: PresenceMemoryPreference[];
+    pendingSignalsCount: number;
+  };
+  readOnlyCatalogContext: {
+    releasedTitles: string[];
+    approvedLyricTracks: Array<{
+      trackId: string;
+      trackTitle: string;
+      releaseTitle: string;
+      excerpt: string;
+    }>;
+    upcomingOpportunities: Array<{
+      id: string;
+      title: string;
+      deadline?: string;
+      kind?: string;
+    }>;
+    note: string;
+  };
+  schedulerStatus: {
+    proactiveWorkspaceBootstrap: boolean;
+    backgroundCronActive: false;
+    note: string;
+  };
+}
+
 
 
 
