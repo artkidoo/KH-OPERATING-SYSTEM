@@ -103,8 +103,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     },
     {
       id: "nav-creative-department",
-      title: "Creative Department",
-      description: "Releases, Promotion & Deliverables & Opportunities",
+      title: "Creative (Releases, Content Studio & Documents)",
+      description: "Releases, Artist Content Studio, Documents & EPKs, and Opportunities",
       icon: <Disc3 className="w-4 h-4 text-red-400" />,
       action: () => {
         setActiveTab("command-center", "creative-department");
@@ -122,8 +122,18 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       },
     },
     {
+      id: "nav-artist-dna",
+      title: "Artist DNA & Creative Identity",
+      description: "Artist profile, sound direction, visual identity credential & approvals",
+      icon: <Palette className="w-4 h-4 text-purple-400" />,
+      action: () => {
+        setActiveTab("command-center", "artist-dna");
+        onClose();
+      },
+    },
+    {
       id: "nav-documents",
-      title: "Documents",
+      title: "Documents & EPKs (in Creative)",
       description: "EPK press sheets, release one-sheets, split sheets & booking packets",
       icon: <FileText className="w-4 h-4 text-emerald-400" />,
       action: () => {
@@ -133,21 +143,11 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     },
     {
       id: "nav-membership",
-      title: "Membership & Plan",
+      title: "Member & Plan",
       description: "Subscription tier, revision allowances & managed upgrade options",
       icon: <Crown className="w-4 h-4 text-amber-400" />,
       action: () => {
         setActiveTab("command-center", "membership");
-        onClose();
-      },
-    },
-    {
-      id: "nav-identity-profile",
-      title: "Artist DNA & Account Settings",
-      description: "Artist profile, sound direction, visual references & release preferences",
-      icon: <Palette className="w-4 h-4 text-purple-400" />,
-      action: () => {
-        setActiveTab("command-center", "profile");
         onClose();
       },
     },

@@ -247,7 +247,7 @@ export function WorkspaceInspect({
               onClick={() => onOpenArtworkStudio(ws.id)}
               className="rounded-lg bg-theme-accent px-3 py-1 font-bold text-white cursor-pointer"
             >
-              Open Artwork Studio →
+              Open Creative Identity →
             </button>
           )}
           {onOpenWorkspaceBilling && ws && (

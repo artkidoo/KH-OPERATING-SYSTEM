@@ -678,7 +678,11 @@ function parseMvgTokens(line: string): string[] {
   return tokens;
 }
 
-export function mvgLinesToSvgElements(mvgInput: string[]): string[] {
+export function mvgLinesToSvgElements(
+  mvgInput: string[],
+  canvasW?: number,
+  canvasH?: number
+): string[] {
   const out: string[] = [];
   const stack: MvgState[] = [];
   let st: MvgState = {
@@ -816,9 +820,40 @@ export function mvgLinesToSvgElements(mvgInput: string[]): string[] {
           const p = numPair(toks[i++]);
           const txt = toks[i++];
           if (p && txt !== undefined) {
-            const weight = st.font.includes("Archivo") ? "400" : "700";
+            const isArchivo = st.font.includes("Archivo");
+            const isMono = st.font.includes("Mono");
+            const weight = isArchivo ? "400" : "700";
+            // Gently boost small metadata/body text sizes so campaign posters read clearly on mobile
+            let effectiveSize = st.fontSize;
+            if (canvasW && canvasW >= 900) {
+              if (effectiveSize < 15) effectiveSize = Math.round(effectiveSize * 1.18);
+              else if (effectiveSize < 22) effectiveSize = Math.round(effectiveSize * 1.16);
+              else if (effectiveSize < 30) effectiveSize = Math.round(effectiveSize * 1.10);
+            }
+            // Clamp non-rotated horizontal text so it never clips past the right canvas edge
+            let textLengthAttr = "";
+            if (canvasW && st.transform.length === 0 && p[0] >= 0 && p[0] < canvasW - 28 && txt.trim().length > 0) {
+              const safeMargin = Math.max(24, Math.round(canvasW * 0.038));
+              const maxRoom = Math.max(40, canvasW - p[0] - safeMargin);
+              const avgCharRatio = isArchivo ? 0.78 : isMono ? 0.62 : 0.68;
+              const estWidth = txt.length * effectiveSize * avgCharRatio;
+              if (estWidth > maxRoom) {
+                const shrunk = Math.max(12, Math.floor(maxRoom / (txt.length * avgCharRatio)));
+                effectiveSize = Math.min(effectiveSize, shrunk);
+                if (txt.length * effectiveSize * avgCharRatio > maxRoom) {
+                  textLengthAttr = ` textLength="${maxRoom}" lengthAdjust="spacingAndGlyphs"`;
+                }
+              }
+            } else if (canvasH && st.transform.some((t) => t.includes("rotate(-90")) && txt.trim().length > 0) {
+              // Guard vertical rotated spine labels against canvas height overflow
+              const maxVertRoom = Math.max(120, canvasH - 120);
+              const avgCharRatio = isArchivo ? 0.78 : isMono ? 0.62 : 0.68;
+              if (txt.length * effectiveSize * avgCharRatio > maxVertRoom) {
+                effectiveSize = Math.max(18, Math.floor(maxVertRoom / (txt.length * avgCharRatio)));
+              }
+            }
             emit(
-              `<text x="${p[0]}" y="${p[1]}" font-family="${escapeXml(st.font)}" font-size="${st.fontSize}" font-weight="${weight}" fill="${safeColor(st.fill, "#FFFFFF")}">${escapeXml(txt)}</text>`
+              `<text x="${p[0]}" y="${p[1]}" font-family="${escapeXml(st.font)}" font-size="${effectiveSize}" font-weight="${weight}" fill="${safeColor(st.fill, "#FFFFFF")}"${textLengthAttr}>${escapeXml(txt)}</text>`
             );
           }
         } else {
@@ -831,7 +866,7 @@ export function mvgLinesToSvgElements(mvgInput: string[]): string[] {
 }
 
 export function renderMvgOverlayToPng(w: number, h: number, mvgLines: string[]): Buffer {
-  const els = mvgLinesToSvgElements(mvgLines);
+  const els = mvgLinesToSvgElements(mvgLines, w, h);
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${els.join("")}</svg>`;
   return renderSvgToPngBuffer(svg, w);
 }

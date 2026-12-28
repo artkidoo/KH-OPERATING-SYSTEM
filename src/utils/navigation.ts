@@ -1,7 +1,7 @@
 // ============================================================
 // WORKSPACE NAVIGATION — Artist-Only Platform (ADR-020)
-// 5 canonical destinations: Home, Creative Dept, My Work, Documents, Membership
-// Artist DNA remains accessible via sidebar/toolbar identity trigger.
+// 5 canonical destinations: Home, Creative, My Work, Artist DNA, Member
+// Documents lives inside Creative alongside Releases, Artist Content Studio & Opportunities.
 // ============================================================
 
 import { ActiveTab } from "../types";
@@ -34,14 +34,14 @@ export function isPublicTab(tab: string | ActiveTab): boolean {
 }
 
 // Consolidated 5-destination workspace architecture:
-// Home / Creative Dept / My Work / Documents / Membership
-// (Identity & Account settings remain accessible from the sidebar account footer & workspace toolbar.)
+// Home / Creative / My Work / Artist DNA / Member
+// (Account preferences remain accessible from the account menu & sidebar footer.)
 export const ARTIST_WORKSPACE_NAV: { key: string; label: string; tab: ActiveTab }[] = [
   { key: "home", label: "Home", tab: "command-center" },
-  { key: "creative-department", label: "Creative Dept", tab: "command-center" },
+  { key: "creative-department", label: "Creative", tab: "command-center" },
   { key: "my-work", label: "My Work", tab: "command-center" },
-  { key: "documents", label: "Documents", tab: "command-center" },
-  { key: "membership", label: "Membership", tab: "command-center" },
+  { key: "artist-dna", label: "Artist DNA", tab: "command-center" },
+  { key: "membership", label: "Member", tab: "command-center" },
 ];
 
 export const ARTIST_ONLY_KEYS = [
@@ -243,7 +243,10 @@ export function getTabFromPath(path: string): ActiveTab {
         normalized.startsWith("/documents") ||
         normalized.startsWith("/requests") ||
         normalized.startsWith("/membership") ||
-        normalized.startsWith("/profile")
+        normalized.startsWith("/artist-dna") ||
+        normalized.startsWith("/profile") ||
+        normalized.startsWith("/visual-identity") ||
+        normalized.startsWith("/account-preferences")
       )
         return "command-center";
       return "overview";
@@ -318,7 +321,9 @@ export function getPathFromTab(tab: ActiveTab | string, section?: string): strin
       if (section === "create") return "/create";
       if (section === "requests") return "/requests";
       if (section === "membership") return "/membership";
+      if (section === "artist-dna") return "/artist-dna";
       if (section === "profile") return "/profile";
+      if (section === "account-preferences") return "/account-preferences";
       return "/workspace";
     }
     case "workspace-hub":
@@ -441,8 +446,12 @@ export function getSectionFromPath(path: string): string {
       return "requests";
     case "/membership":
       return "membership";
+    case "/artist-dna":
+      return "artist-dna";
     case "/profile":
       return "profile";
+    case "/account-preferences":
+      return "account-preferences";
     case "/workspace":
     case "/workspace-hub":
     case "/command-center":

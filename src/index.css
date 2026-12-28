@@ -194,6 +194,36 @@
   }
 }
 
+@keyframes kh-beacon-blink {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.28;
+    transform: scale(0.84);
+  }
+}
+
+@keyframes kh-beacon-ring {
+  0% {
+    opacity: 0.85;
+    transform: scale(1);
+  }
+  75%, 100% {
+    opacity: 0;
+    transform: scale(2.4);
+  }
+}
+
+.kh-beacon-core {
+  animation: kh-beacon-blink 1.25s ease-in-out infinite;
+}
+
+.kh-beacon-halo {
+  animation: kh-beacon-ring 1.5s cubic-bezier(0, 0, 0.2, 1) infinite;
+}
+
 /* Structural Surface Utilities — Solid, Restrained Radii */
 .bento-card {
   background-color: var(--bento-card);

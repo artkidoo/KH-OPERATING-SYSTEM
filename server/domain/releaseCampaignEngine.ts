@@ -60,6 +60,7 @@ import {
   CampaignDeliveryNature,
   CampaignPlatformVariantSpec,
   CampaignStage,
+  CampaignTemplateSuiteId,
   PROMO_PACK_DETAILS_FIELD_LABELS,
   PROMO_PACK_LIBRARY_VERSION,
   PROMO_PACK_TEMPLATES,
@@ -68,7 +69,10 @@ import {
   PromoPackPostTemplate,
   ensureStandardPlatformVariants,
   getCampaignTemplateByKey,
+  getCampaignTemplateSuiteMeta,
+  getCampaignTemplatesForSuite,
   getPromoPackTemplateByKey,
+  normalizeCampaignTemplateSuiteId,
 } from "./campaignTemplates.js";
 import {
   buildStoredZipArchive,
@@ -305,6 +309,8 @@ export interface ReleaseCampaignPackageRecord {
   releaseTitle: string;
   artistName: string;
   releaseDate: string;
+  templateSuiteId?: CampaignTemplateSuiteId;
+  templateSuiteName?: string;
   templateLibraryVersion: string;
   status: ReleaseCampaignPackageStatus;
   executionRunId: string;
@@ -1915,88 +1921,88 @@ function buildDeterministicCaptionAndHashtags(input: {
   let body = "";
   switch (template.key) {
     case "cover_art_direction":
-      body = `Every era starts with a visual world. Step inside "${cleanTitle}" by ${artistName} — ${
-        storySnippet || `a new ${genre} ${releaseType.toLowerCase()} arriving ${release.releaseDate}.`
-      }`;
+      body = `Every era starts with one frame you can't unsee. Step inside "${cleanTitle}" by ${artistName} — ${
+        storySnippet || `a bold new ${genre} ${releaseType.toLowerCase()} landing ${release.releaseDate}.`
+      } Save this look before the rollout accelerates.`;
       break;
     case "press_onesheet_bio":
-      body = `${artistName} sets the tone for "${cleanTitle}" (${genre} ${releaseType}), releasing ${release.releaseDate}.${
+      body = `Meet the next chapter: ${artistName} unveils "${cleanTitle}" (${genre} ${releaseType}), out ${release.releaseDate}.${
         storySnippet ? ` ${storySnippet}` : ""
       }${release.producer ? ` Produced by ${cleanGraphicText(release.producer, 50)}.` : ""}`;
       break;
     case "presave_smartlink_hero":
-      body = `"${cleanTitle}" lands ${release.releaseDate}. Save it early so it hits your library the second midnight drops — send this to someone who needs a new obsession.`;
+      body = `Don't wait for Friday to find out. "${cleanTitle}" drops ${release.releaseDate} — lock in your pre-save now so it lands in your library the second midnight hits.`;
       break;
     case "sound_dna_story_carousel":
-      body = `Behind the sonic palette of "${cleanTitle}": ${
-        sonicSnippet || storySnippet || `${genre} layers built for late-night headphones and loud speakers.`
-      } Swipe through all 3 frames.`;
+      body = `Inside the sound world of "${cleanTitle}": ${
+        sonicSnippet || storySnippet || `${genre} textures built for midnight headphones and loud trunks.`
+      } Swipe all 3 frames & tell me which mood fits you best.`;
       break;
     case "release_date_announcement":
-      body = `Lock the date: ${release.releaseDate}. "${cleanTitle}" (${releaseType}) is officially on the calendar — drop a reaction if you're ready.`;
+      body = `Mark your calendar — ${release.releaseDate}. "${cleanTitle}" (${releaseType}) is officially locked in. Drop a comment if you're ready for first listen.`;
       break;
     case "dsp_curator_pitch_pack":
-      body = `Built for late-night & editorial rotations — "${cleanTitle}" (${artistName}, ${genre}, ${release.releaseDate}): ${
-        sonicSnippet || "forward-leaning vocal cadence and textured low-end pocket."
+      body = `Curator lane unlocked — "${cleanTitle}" by ${artistName} (${genre}, ${release.releaseDate}): ${
+        sonicSnippet || "razor-sharp vocal presence over heavy, replay-built low end."
       }`;
       break;
     case "teaser_reel_storyboard_1":
-      body = `First soundbite from the hook of "${cleanTitle}". Wait until the chorus opens up — full ${releaseType.toLowerCase()} arrives ${release.releaseDate}.`;
+      body = `Close your eyes and catch the hook on "${cleanTitle}". Wait until the beat opens up — full ${releaseType.toLowerCase()} lands ${release.releaseDate}.`;
       break;
     case "countdown_7day_story":
-      body = `Countdown mode: "${cleanTitle}" touches down ${release.releaseDate}. Turn on notifications so you catch first listen at midnight.`;
+      body = `Final countdown: "${cleanTitle}" arrives ${release.releaseDate}. Turn post notifications on so you're the first in the room at midnight.`;
       break;
     case "pre_save_24h_reminder":
-      body = `24 hours until "${cleanTitle}" unlocks everywhere. Pre-save now and tag a friend to queue it first tonight.`;
+      body = `Less than 24 hours until "${cleanTitle}" takes over your speakers. Pre-save right now and send this to who you're playing it with tonight.`;
       break;
     case "out_now_hero_poster":
-      body = `"${cleanTitle}" is OUT NOW everywhere.${
+      body = `"${cleanTitle}" is OFFICIALLY OUT NOW.${
         storySnippet ? ` ${storySnippet}` : ""
-      } Press play, turn it all the way up, and share your first impression.`;
+      } Press play loud, add it to your rotation, and tell me your first reaction.`;
       break;
     case "streaming_canvas_banners":
-      body = `New "${cleanTitle}" artist profile visuals and widescreen era banners are live. Tap through and run the record from top to bottom.`;
+      body = `Welcome to the "${cleanTitle}" era — new profile visuals and looping canvases are live everywhere. Run it from start to finish.`;
       break;
     case "youtube_visualizer_thumb":
-      body = `Official Visualizer for "${cleanTitle}" by ${artistName} (${genre}) is live.${
-        release.producer ? ` Produced by ${cleanGraphicText(release.producer, 45)}.` : ""
-      } Watch with headphones.`;
+      body = `Headphones strongly recommended. The Official Visualizer for "${cleanTitle}" by ${artistName} (${genre}) is live now.${
+        release.producer ? ` Prod. ${cleanGraphicText(release.producer, 45)}.` : ""
+      }`;
       break;
     case "spotify_canvas_vertical_loop":
-      body = `Vertical visual loop for "${cleanTitle}" — play it on repeat and drop a screenshot of your favorite moment on your story.`;
+      body = `Press play and watch "${cleanTitle}" come alive. Screenshot your favorite frame on your story and tag me — reposting all day.`;
       break;
     case "apple_music_motion_artwork":
-      body = `"${cleanTitle}" artwork in motion — watch the sleeve breathe alongside the ${genre} soundscape of ${artistName}.`;
+      body = `The sleeve moves with the sound. Experience "${cleanTitle}" in motion and sink into ${artistName}'s new ${genre} world.`;
       break;
     case "visualizer_short_loop":
-      body = `Synced chorus loop & audio wave for "${cleanTitle}". Which part of the drop hits hardest for you?`;
+      body = `That chorus hits different at full volume. Run the "${cleanTitle}" loop back and drop the timestamp that got you hooked.`;
       break;
     case "fan_thank_you_card":
-      body = `Real love to every listener spinning "${cleanTitle}" since drop day. Drop your favorite line below — I'm reading every single reply.`;
+      body = `Nothing compares to watching you live with "${cleanTitle}" since day one. Drop your favorite line below — reading every single message.`;
       break;
     case "lyric_spotlight_quote":
       body = `${lyricSnippet ? `"${lyricSnippet}" — ` : ""}Straight from "${cleanTitle}". ${
-        storySnippet || "Every word came out of a real moment."
+        storySnippet || "Written in one honest moment and meant to stay with you."
       } Save this card if you felt it.`;
       break;
     case "performance_session_storyboard":
-      body = `Live performance cut of "${cleanTitle}" — stripped down to pure vocal presence, pocket, and raw delivery.`;
+      body = `No filters, no shortcuts — just raw vocal presence and pocket on the live cut of "${cleanTitle}".`;
       break;
     case "storytelling_track_breakdown":
-      body = `How "${cleanTitle}" came together in the room: ${
-        storySnippet || sonicSnippet || `from voice memo spark to finished ${genre} master.`
-      } More unreleased layers soon.`;
+      body = `How "${cleanTitle}" went from late-night spark to finished master: ${
+        storySnippet || sonicSnippet || `pure instinct, grit, and ${genre} obsession.`
+      } Which layer stands out most to you?`;
       break;
     case "listener_milestone_reaction":
-      body = `Seeing "${cleanTitle}" soundtrack your night drives, gym runs, and studio sessions keeps the whole campaign moving. Keep tagging me!`;
+      body = `Watching "${cleanTitle}" soundtrack your night drives, gym runs, and studio sessions keeps us locked in. Keep sharing & tagging me.`;
       break;
     case "month_one_recap_bridge":
-      body = `One chapter closed, next sound loading. Thank you for living with "${cleanTitle}" — follow along before the next announcement hits.`;
+      body = `One chapter unforgettable, next sound already loading. Thank you for living inside "${cleanTitle}" — stay close before the next reveal.`;
       break;
     default:
-      body = `"${cleanTitle}" by ${artistName}${
+      body = `Turn it up — "${cleanTitle}" by ${artistName}${
         !isAfterReleaseDayDeliverable(template) && release.releaseDate ? ` (${release.releaseDate})` : ""
-      }. ${storySnippet || `Experience the new ${genre} sound.`}`;
+      }. ${storySnippet || `A fresh ${genre} record built for repeat listening.`}`;
   }
 
   const footer = `${template.copyStructure.ctaLabel}: ${smartLinkUrl}${extraNote}`.replace(/\s+/g, " ").trim();
@@ -2669,6 +2675,7 @@ async function maybeEnrichCopyWithGemini(params: {
   release: ReleaseRecord;
   sonicDirection: string;
   visualMood: string;
+  templates?: CampaignDeliverableTemplate[];
 }): Promise<{
   aiUsed: boolean;
   fallbackUsed: boolean;
@@ -2685,7 +2692,8 @@ async function maybeEnrichCopyWithGemini(params: {
   }
 
   try {
-    const templateKeys = CAMPAIGN_TEMPLATES.map((t) => `${t.key}: ${t.purpose}`).join("\n");
+    const activeTemplates = params.templates && params.templates.length > 0 ? params.templates : CAMPAIGN_TEMPLATES;
+    const templateKeys = activeTemplates.map((t) => `${t.key}: ${t.purpose}`).join("\n");
     const response = await generateGeminiContent({
       contents: [
         {
@@ -2741,6 +2749,7 @@ export async function assembleReleaseCampaignPackage(params: {
   overrideFamily?: DesignMasterFamilyId;
   overrideTemplateId?: string;
   campaignObjective?: CampaignObjective;
+  templateSuiteId?: CampaignTemplateSuiteId;
 }): Promise<{
   campaignPackage: ReleaseCampaignPackageRecord;
   run: BrainExecutionRunRecord;
@@ -2759,13 +2768,25 @@ export async function assembleReleaseCampaignPackage(params: {
   }
 
   const existingPkg = release.campaignPackage as ReleaseCampaignPackageRecord | undefined;
+  const activeSuiteId: CampaignTemplateSuiteId = params.templateSuiteId
+    ? normalizeCampaignTemplateSuiteId(params.templateSuiteId)
+    : normalizeCampaignTemplateSuiteId(existingPkg?.templateSuiteId);
+  const activeSuiteMeta = getCampaignTemplateSuiteMeta(activeSuiteId);
+  const activeTemplates = getCampaignTemplatesForSuite(activeSuiteId);
+  const isSuiteSwitch = Boolean(
+    existingPkg &&
+      normalizeCampaignTemplateSuiteId(existingPkg.templateSuiteId) !== activeSuiteId
+  );
   const isVersionUpgrade = Boolean(
-    existingPkg && existingPkg.templateLibraryVersion !== CAMPAIGN_TEMPLATE_LIBRARY_VERSION
+    existingPkg &&
+      !isSuiteSwitch &&
+      existingPkg.templateLibraryVersion !== activeSuiteMeta.version
   );
   if (
     existingPkg &&
     !params.forceRegenerate &&
     !params.simulateAiFailure &&
+    !isSuiteSwitch &&
     !isVersionUpgrade &&
     existingPkg.status !== "failed"
   ) {
@@ -2914,6 +2935,7 @@ export async function assembleReleaseCampaignPackage(params: {
               release,
               sonicDirection: artistDNA?.soundDescription || genre,
               visualMood: artistDNA?.visualDirection || recommendedCompositionName,
+              templates: activeTemplates,
             }),
             new Promise<{
               aiUsed: boolean;
@@ -2939,7 +2961,7 @@ export async function assembleReleaseCampaignPackage(params: {
         {
           stage: "planning",
           status: "completed",
-          summary: `Planned ${CAMPAIGN_TEMPLATES.length} deliverables across Foundation, Pre-release, Release Day, and Post-release.`,
+          summary: `Planned ${activeTemplates.length} deliverables (${activeSuiteMeta.name}) across Foundation, Pre-release, Release Day, and Post-release.`,
           at: new Date().toISOString(),
         },
       ],
@@ -2989,7 +3011,7 @@ export async function assembleReleaseCampaignPackage(params: {
       genre,
       hasReleaseArtwork: Boolean(verifiedCoverPath),
       hasArtistPhoto: Boolean(verifiedArtistPhotoPath),
-      deliverableKeys: CAMPAIGN_TEMPLATES.map((t) => ({ key: t.key, stage: t.stage })),
+      deliverableKeys: activeTemplates.map((t) => ({ key: t.key, stage: t.stage })),
       overrideFamily: params.overrideFamily,
       overrideTemplateId: params.overrideTemplateId,
       seed: params.remixSeed || 0,
@@ -3000,7 +3022,7 @@ export async function assembleReleaseCampaignPackage(params: {
 
     // Run campaign deliverables and promo pack sequentially (4 workers each) to prevent
     // ImageMagick + FFmpeg CPU oversubscription across 15+ simultaneous subprocesses.
-    const renderedGroups = await mapWithConcurrency(CAMPAIGN_TEMPLATES, 4, async (tpl): Promise<CampaignDeliverableRecord[]> => {
+    const renderedGroups = await mapWithConcurrency(activeTemplates, 4, async (tpl): Promise<CampaignDeliverableRecord[]> => {
         const assignedMaster = assignmentByKey.get(tpl.key);
         const scheduledDate = addDaysToIsoDate(release.releaseDate, tpl.dayOffset) || release.releaseDate;
         const offsetLabel = resolveOffsetLabel(tpl.dayOffset);
@@ -3449,7 +3471,9 @@ export async function assembleReleaseCampaignPackage(params: {
       (existingPkg?.deliverables || []).map((d) => [d.key, d])
     );
     const shouldPreserveState = Boolean(
-      existingPkg && (isVersionUpgrade || params.autoApprove || existingPkg.status === "delivered")
+      existingPkg &&
+        !isSuiteSwitch &&
+        (isVersionUpgrade || params.autoApprove || existingPkg.status === "delivered")
     );
     if (shouldPreserveState) {
       for (const deliv of deliverables) {
@@ -3484,7 +3508,9 @@ export async function assembleReleaseCampaignPackage(params: {
       releaseTitle: release.title,
       artistName,
       releaseDate: release.releaseDate,
-      templateLibraryVersion: CAMPAIGN_TEMPLATE_LIBRARY_VERSION,
+      templateSuiteId: activeSuiteId,
+      templateSuiteName: activeSuiteMeta.name,
+      templateLibraryVersion: activeSuiteMeta.version,
       status: shouldPreserveState && existingPkg?.status === "delivered" ? "delivered" : "pending_founder_review",
       approvedAt: shouldPreserveState ? existingPkg?.approvedAt : undefined,
       approvedByName: shouldPreserveState ? existingPkg?.approvedByName : undefined,
@@ -3511,7 +3537,7 @@ export async function assembleReleaseCampaignPackage(params: {
       missingDnaFields: dnaReadiness.missingDnaFields,
       honestReadinessNotes: dnaReadiness.honestReadinessNotes,
       contextBrief: {
-        summary: `${release.title} (${release.releaseType}) by ${artistName} · ${genre} · ${maxOffset - minOffset}-day rollout (${deliverables.length} deliverables) + ${promoPack.posts.length}-post 1080×1080 Artist Promo Pack.`,
+        summary: `${release.title} (${release.releaseType}) by ${artistName} · ${genre} · ${activeSuiteMeta.shortName} (${deliverables.length} deliverables, ${maxOffset - minOffset}-day span) + ${promoPack.posts.length}-post 1080×1080 Artist Promo Pack.`,
         sonicDirection: artistDNA?.soundDescription || `${genre} contemporary sound profile`,
         visualPalette: [
           dnaReadiness.primaryColor,
@@ -3595,14 +3621,14 @@ export async function assembleReleaseCampaignPackage(params: {
       completedAt: new Date().toISOString(),
       outputArtifact: {
         brief: pkg.contextBrief.summary,
-        contextDigest: `DNA ${pkg.dnaCompletenessScore}% | ${pkg.deliverables.length} deliverables | Template v${CAMPAIGN_TEMPLATE_LIBRARY_VERSION}`,
+        contextDigest: `DNA ${pkg.dnaCompletenessScore}% | ${pkg.deliverables.length} deliverables | ${activeSuiteMeta.name} v${activeSuiteMeta.version}`,
         compositionFamilyId: deliverables[0]?.compositionFamilyId || "minimal_architectural",
         compositionFamilyName: recommendedCompositionName,
         aspectRatio: deliverables[0]?.primaryDimensions?.aspectRatio || "1:1",
         executionMode: aiCopy.aiUsed ? "ai_image_or_copy" : "deterministic_render",
         checklist: [
           `Campaign Package ID: ${pkg.id}`,
-          `Template Library v${CAMPAIGN_TEMPLATE_LIBRARY_VERSION}`,
+          `Template Suite: ${activeSuiteMeta.name} v${activeSuiteMeta.version}`,
           `Deliverables assembled: ${pkg.deliverables.length}`,
           `QC Passed: ${pkg.qcSummary.qcPassedCount}/${pkg.deliverables.length}`,
         ],
@@ -4519,6 +4545,8 @@ export function sanitizeCampaignPackageForArtist(
     releaseTitle: pkg.releaseTitle,
     artistName: pkg.artistName,
     releaseDate: pkg.releaseDate,
+    templateSuiteId: normalizeCampaignTemplateSuiteId(pkg.templateSuiteId),
+    templateSuiteName: pkg.templateSuiteName || getCampaignTemplateSuiteMeta(pkg.templateSuiteId).name,
     templateLibraryVersion: pkg.templateLibraryVersion,
     status: pkg.status,
     delivered: isDelivered,

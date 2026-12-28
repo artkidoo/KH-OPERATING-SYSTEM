@@ -8,14 +8,19 @@ import {
   Clock,
   Copy,
   Download,
+  ExternalLink,
   Eye,
   Film,
+  Flame,
   Layers,
   Loader2,
   Lock,
   Music,
   Palette,
   Play,
+  Radio,
+  Repeat,
+  Rocket,
   RotateCcw,
   Share2,
   ShieldCheck,
@@ -53,9 +58,13 @@ import {
 import { ReleaseActivationDiscoveryCard } from "./ReleaseActivationDiscoveryCard";
 import { recordLiveMotionClipBlob } from "../../utils/liveMotionVideoExporter";
 import {
+  buildSocialShareTargets,
+  type DirectSharePlatformId,
   formatPlatformCaptionPack,
   isAfterReleaseDayDeliverable,
   isMotionDeliverableAsset,
+  launchDirectSocialComposer,
+  organizeHashtagClusters,
   performNativeAssetShare,
   resolveCanonicalReleaseLinks,
   resolveSafeTimezone,
@@ -65,6 +74,7 @@ import {
   ILLUSTRATED_IDENTITY_DIRECTIONS,
   resolveActiveArtistVisualIdentity,
 } from "./artworkCatalog";
+import { evaluateReleaseCampaignPrerequisites } from "../../utils/releaseCampaignPrerequisites";
 
 function PdfFileIcon({ className = "w-4 h-4" }: { className?: string }) {
   return (
@@ -238,15 +248,31 @@ function PrepWatermarkOverlay({
 export function ReleaseCampaignKitPanel({
   workspaceId,
   release,
+  resolvedCoverUrl,
+  trackCount,
+  onRequestFixAssets,
+  onRequestEditStoryAndLinks,
   onNotify,
   onUpdated,
 }: {
   workspaceId: string;
   release: Release;
+  resolvedCoverUrl?: string | null;
+  trackCount?: number;
+  onRequestFixAssets?: () => void;
+  onRequestEditStoryAndLinks?: () => void;
   onNotify: (m: string, t?: "success" | "info" | "error") => void;
   onUpdated?: () => Promise<void> | void;
 }) {
   const { artistDNA } = useWorkspace();
+  const prereqCheck = useMemo(
+    () =>
+      evaluateReleaseCampaignPrerequisites(release, {
+        resolvedCoverUrl,
+        trackCount,
+      }),
+    [release, resolvedCoverUrl, trackCount]
+  );
   const [pkg, setPkg] = useState<ReleaseCampaignPackage | null>(
     release.campaignPackage || null
   );
@@ -270,6 +296,7 @@ export function ReleaseCampaignKitPanel({
   const [stageFilter, setStageFilter] = useState<
     "pre_release" | "launch" | "streaming_motion" | "post_release"
   >("pre_release");
+  const [activeSuite, setActiveSuite] = useState<"rollout" | "promo_pack">("rollout");
   const [showPostedHistory, setShowPostedHistory] = useState(false);
   const [selectedVariantByKey, setSelectedVariantByKey] = useState<Record<string, string>>({});
   const [captionPlatformByKey, setCaptionPlatformByKey] = useState<Record<string, string>>({});
@@ -282,6 +309,7 @@ export function ReleaseCampaignKitPanel({
   const [downloadingKey, setDownloadingKey] = useState<string | null>(null);
   const [exportedKeys, setExportedKeys] = useState<Record<string, boolean>>({});
   const [previewItem, setPreviewItem] = useState<CampaignDeliverableItem | null>(null);
+  const [promoModalPost, setPromoModalPost] = useState<any | null>(null);
   const [actionError, setActionError] = useState<{
     message: string;
     retry?: () => void;
@@ -294,7 +322,18 @@ export function ReleaseCampaignKitPanel({
   const [loadingVariant, setLoadingVariant] = useState(false);
   const [prepPreviewErrorKey, setPrepPreviewErrorKey] = useState<string | null>(null);
   const [textOverridesByKey, setTextOverridesByKey] = useState<
-    Record<string, { headline?: string; releaseDate?: string; cta?: string }>
+    Record<
+      string,
+      {
+        headline?: string;
+        releaseDate?: string;
+        cta?: string;
+        headlinePosition?: "top" | "center" | "bottom";
+        headlineAlign?: "left" | "center" | "right";
+        headlineScale?: "sm" | "md" | "lg";
+        showCustomPlacement?: boolean;
+      }
+    >
   >({});
   const [exportingZip, setExportingZip] = useState(false);
   const [showUnlockOverlay, setShowUnlockOverlay] = useState(false);
@@ -938,6 +977,7 @@ export function ReleaseCampaignKitPanel({
 
       if (
         isStaleVersion &&
+        prereqCheck.ready &&
         !autoUpgradeAttempted.current &&
         release.status !== "cancelled" &&
         !release.archived
@@ -968,6 +1008,7 @@ export function ReleaseCampaignKitPanel({
 
       if (
         !existingPackage &&
+        prereqCheck.ready &&
         !isCoverPending &&
         !autoSetupAttempted.current &&
         release.status !== "cancelled" &&
@@ -979,12 +1020,13 @@ export function ReleaseCampaignKitPanel({
         try {
           const generated = await api.releases.requestCampaignKit(workspaceId, release.id);
           setPkg(generated.campaignPackage);
-          callbacksRef.current.onNotify(
-            generated.campaignPackage?.delivered
-              ? "Your release campaign kit is ready in this release."
-              : "Your release campaign kit is being prepared and queued for Founder review.",
-            "success"
-          );
+          // Only show a toast if still awaiting review; unlocked kits display the single Campaign Kit Unlocked modal.
+          if (!generated.campaignPackage?.delivered) {
+            callbacksRef.current.onNotify(
+              "Your release campaign kit is being prepared and queued for Founder review.",
+              "info"
+            );
+          }
           await callbacksRef.current.onUpdated?.();
         } catch (error: any) {
           setSetupError(error?.message || "Campaign setup could not be completed.");
@@ -998,7 +1040,7 @@ export function ReleaseCampaignKitPanel({
     } finally {
       setLoading(false);
     }
-  }, [workspaceId, release.id, release.status, release.archived, isCoverPending]);
+  }, [workspaceId, release.id, release.status, release.archived, isCoverPending, prereqCheck.ready]);
 
   useEffect(() => {
     void loadCampaignKit();
@@ -1013,16 +1055,13 @@ export function ReleaseCampaignKitPanel({
       const res = await api.releases.requestCampaignKit(workspaceId, release.id, opts);
       setPkg(res.campaignPackage);
       setVariantBlobUrls({});
-      onNotify(
-        opts?.remixSeed
-          ? "Remixed your campaign visuals with a fresh aesthetic variation."
-          : opts?.forceRegenerate
-          ? "Refreshed all card designs with the latest studio renderer."
-          : res.campaignPackage?.delivered
-          ? "Your release campaign kit is ready in this release."
-          : "Your campaign kit is queued for Founder review and delivery.",
-        "success"
-      );
+      if (opts?.remixSeed) {
+        onNotify("Remixed your campaign visuals with a fresh aesthetic variation.", "success");
+      } else if (opts?.forceRegenerate) {
+        onNotify("Refreshed all card designs with the latest studio renderer.", "success");
+      } else if (!res.campaignPackage?.delivered) {
+        onNotify("Your campaign kit is queued for Founder review and delivery.", "info");
+      }
       await onUpdated?.();
     } catch (err: any) {
       const msg = err?.message || "Unable to prepare this release campaign kit.";
@@ -1282,8 +1321,104 @@ export function ReleaseCampaignKitPanel({
     const busyId = `${item.key}_${format}_${safeVariantId || "master"}`;
     setDownloadingKey(busyId);
     try {
+      const ovRaw = textOverridesByKey[item.key] || {};
       const overrides =
         format === "png" || format === "pdf" ? activeOverridesForItem(item.key) : undefined;
+      // When custom headline placement overlay is enabled on a PNG export, composite it client-side so download matches live preview pixel-for-pixel
+      if (format === "png" && ovRaw.showCustomPlacement && (ovRaw.headline?.trim() || item.headline)) {
+        const previewCache = buildPreviewCacheKey(item, safeVariantId);
+        const srcUrl = variantBlobUrlsRef.current[previewCache] || item.visualPreviewUrl;
+        if (srcUrl) {
+          const img = new Image();
+          img.crossOrigin = "anonymous";
+          await new Promise<void>((res, rej) => {
+            img.onload = () => res();
+            img.onerror = () => rej(new Error("Could not load artwork for headline compositing."));
+            img.src = srcUrl;
+          });
+          const canvas = document.createElement("canvas");
+          canvas.width = img.naturalWidth || 1080;
+          canvas.height = img.naturalHeight || 1080;
+          const ctx = canvas.getContext("2d");
+          if (ctx) {
+            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+            const textStr = (ovRaw.headline?.trim() || item.headline || release.title || "").toUpperCase();
+            const pos = ovRaw.headlinePosition || "bottom";
+            const align = ovRaw.headlineAlign || "center";
+            const scaleMul = ovRaw.headlineScale === "sm" ? 0.052 : ovRaw.headlineScale === "lg" ? 0.088 : 0.068;
+            const fontSize = Math.max(28, Math.round(canvas.width * scaleMul));
+            const padX = Math.round(canvas.width * 0.07);
+            const padY = Math.round(canvas.height * 0.08);
+            const bandH = Math.round(fontSize * 2.3 + (ovRaw.cta?.trim() ? fontSize * 0.7 : 0));
+            const bandTop =
+              pos === "top"
+                ? 0
+                : pos === "center"
+                ? Math.round((canvas.height - bandH) / 2)
+                : canvas.height - bandH - Math.round(padY * 0.25);
+
+            const scrim = ctx.createLinearGradient(0, bandTop - 40, 0, bandTop + bandH + 40);
+            scrim.addColorStop(0, "rgba(8,8,10,0.0)");
+            scrim.addColorStop(0.25, "rgba(8,8,10,0.72)");
+            scrim.addColorStop(0.75, "rgba(8,8,10,0.78)");
+            scrim.addColorStop(1, "rgba(8,8,10,0.0)");
+            ctx.fillStyle = scrim;
+            ctx.fillRect(0, Math.max(0, bandTop - 40), canvas.width, bandH + 80);
+
+            ctx.font = `900 ${fontSize}px 'Space Grotesk', system-ui, sans-serif`;
+            ctx.textAlign = align;
+            ctx.textBaseline = "middle";
+            const textX =
+              align === "left" ? padX : align === "right" ? canvas.width - padX : canvas.width / 2;
+            const maxW = canvas.width - padX * 2;
+            const words = textStr.split(/\s+/);
+            const lines: string[] = [];
+            let cur = "";
+            for (const w of words) {
+              const next = cur ? `${cur} ${w}` : w;
+              if (ctx.measureText(next).width > maxW && cur) {
+                lines.push(cur);
+                cur = w;
+              } else {
+                cur = next;
+              }
+            }
+            if (cur) lines.push(cur);
+            const shownLines = lines.slice(0, 3);
+            const lineH = fontSize * 1.12;
+            const startY =
+              bandTop +
+              bandH / 2 -
+              ((shownLines.length - 1) * lineH) / 2 -
+              (ovRaw.cta?.trim() ? fontSize * 0.28 : 0);
+            ctx.fillStyle = "#FFFFFF";
+            ctx.shadowColor = "rgba(0,0,0,0.7)";
+            ctx.shadowBlur = 14;
+            shownLines.forEach((ln, idx) => {
+              ctx.fillText(ln, textX, startY + idx * lineH, maxW);
+            });
+            ctx.shadowBlur = 0;
+            if (ovRaw.cta?.trim()) {
+              const ctaFont = Math.max(16, Math.round(canvas.width * 0.028));
+              ctx.font = `700 ${ctaFont}px 'JetBrains Mono', monospace`;
+              ctx.fillStyle = dnaAccentHex || "#FF4D00";
+              ctx.fillText(
+                ovRaw.cta.trim().toUpperCase(),
+                textX,
+                startY + shownLines.length * lineH + ctaFont * 0.25,
+                maxW
+              );
+            }
+            const a = document.createElement("a");
+            a.download = `${(release.title || "release").toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${item.key}.png`;
+            a.href = canvas.toDataURL("image/png");
+            a.click();
+            setExportedKeys((prev) => ({ ...prev, [item.key]: true }));
+            onNotify(`Exported ${item.title} with custom headline placement (PNG).`, "success");
+            return;
+          }
+        }
+      }
       await api.releases.downloadCampaignExport(
         workspaceId,
         release.id,
@@ -1511,10 +1646,12 @@ export function ReleaseCampaignKitPanel({
 
   // Allow dismissing overlays with Escape key (no auto-dismiss countdown)
   useEffect(() => {
-    if (!showUnlockOverlay && !postedCelebration) return;
+    if (!showUnlockOverlay && !postedCelebration && !promoModalPost) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
-        if (postedCelebration) {
+        if (promoModalPost) {
+          setPromoModalPost(null);
+        } else if (postedCelebration) {
           setPostedCelebration(null);
         } else {
           dismissUnlockOverlay();
@@ -1525,7 +1662,7 @@ export function ReleaseCampaignKitPanel({
     return () => {
       window.removeEventListener("keydown", onKeyDown);
     };
-  }, [showUnlockOverlay, postedCelebration, dismissUnlockOverlay]);
+  }, [showUnlockOverlay, postedCelebration, promoModalPost, dismissUnlockOverlay]);
 
   const isPackageLockedProjection = Boolean((pkg as any)?.locked === true);
 
@@ -1601,6 +1738,115 @@ export function ReleaseCampaignKitPanel({
               </button>
             )}
           </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (!prereqCheck.ready && release.status !== "cancelled" && !release.archived) {
+    const items = [
+      {
+        key: "cover",
+        label: "Cover Artwork",
+        hint: prereqCheck.coverDone ? "Official cover artwork attached" : "Upload cover image or pick a dropped proof",
+        done: prereqCheck.coverDone,
+        onFix: onRequestFixAssets,
+        fixLabel: "Add Cover",
+      },
+      {
+        key: "audio",
+        label: "Master Audio",
+        hint: prereqCheck.audioDone ? "Master audio file uploaded" : "Upload WAV, MP3, FLAC, or M4A master track",
+        done: prereqCheck.audioDone,
+        onFix: onRequestFixAssets,
+        fixLabel: "Upload Audio",
+      },
+      {
+        key: "story",
+        label: "Release Story",
+        hint: prereqCheck.storyDone ? "Song narrative saved for captions & press" : "Add at least a short story about the song",
+        done: prereqCheck.storyDone,
+        onFix: onRequestEditStoryAndLinks,
+        fixLabel: "Add Story",
+      },
+      {
+        key: "links",
+        label: "Pre-Save / Streaming Link",
+        hint: prereqCheck.linksDone ? "Release destination link saved" : "Add your pre-save or main streaming URL",
+        done: prereqCheck.linksDone,
+        onFix: onRequestEditStoryAndLinks,
+        fixLabel: "Add Links",
+      },
+    ];
+
+    return (
+      <div className="bento-card p-5 space-y-4 border-amber-500/35" aria-live="polite">
+        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <div className="relative grid size-10 shrink-0 place-items-center rounded-xl border border-amber-500/40 bg-amber-500/10 text-amber-400">
+              <Lock className="size-4" />
+              <span className="absolute -top-1 -right-1">
+                <AttentionBeacon tone="amber" size="sm" />
+              </span>
+            </div>
+            <div className="space-y-1">
+              <p className="font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-amber-400 flex items-center gap-1.5">
+                <AttentionBeacon tone="amber" size="xs" />
+                <span>Action Required Before Kit Delivery</span>
+              </p>
+              <h3 className="text-base font-bold text-[var(--bento-text)]">
+                Complete all required info to unlock {release.title}&apos;s Campaign Kit
+              </h3>
+              <p className="text-xs leading-relaxed text-[var(--bento-muted)] max-w-2xl">
+                Campaign kits and promo posters only build and deliver once every release detail below is complete—so your graphics, smart links, and captions never ship incomplete.
+              </p>
+            </div>
+          </div>
+          {onRequestEditStoryAndLinks && !prereqCheck.step2Ready && (
+            <button
+              type="button"
+              onClick={onRequestEditStoryAndLinks}
+              className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-theme-accent px-4 py-2 text-xs font-bold text-white cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <span>Complete 02 · Story &amp; Links</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+          {items.map((item) => (
+            <div
+              key={item.key}
+              className={`rounded-xl border p-3 flex flex-col justify-between gap-2.5 ${
+                item.done
+                  ? "border-emerald-500/35 bg-emerald-500/[0.06]"
+                  : "border-amber-500/35 bg-amber-500/[0.06]"
+              }`}
+            >
+              <div className="space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-[var(--bento-text)]">{item.label}</span>
+                  {item.done ? (
+                    <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                  ) : (
+                    <AttentionBeacon tone="amber" size="sm" />
+                  )}
+                </div>
+                <p className="text-[11px] text-[var(--bento-muted)] leading-snug">{item.hint}</p>
+              </div>
+              {!item.done && item.onFix && (
+                <button
+                  type="button"
+                  onClick={item.onFix}
+                  className="self-start inline-flex items-center gap-1 rounded-lg border border-amber-500/40 bg-[var(--bento-card)] hover:border-[var(--accent-color)] px-2.5 py-1 text-[11px] font-bold text-amber-300 cursor-pointer"
+                >
+                  <span>{item.fixLabel}</span>
+                  <ArrowRight className="w-3 h-3" />
+                </button>
+              )}
+            </div>
+          ))}
         </div>
       </div>
     );
@@ -1822,6 +2068,10 @@ export function ReleaseCampaignKitPanel({
   const lockedList = pkg.lockedDeliverables || [];
   const pct = totalCount > 0 ? Math.round((postedCount / totalCount) * 100) : 0;
   const seqSummary = pkg.sequentialProgress;
+  const promoPackData = pkg.promoPack as any;
+  const promoPosts: any[] = Array.isArray(promoPackData?.posts) ? promoPackData.posts : [];
+  const promoTotalCount =
+    promoPackData?.qcSummary?.totalPosts || promoPackData?.postCount || promoPosts.length || 10;
   const hasUnlockedInStage =
     activeDeliverables.some((d) => d.sequenceState !== "locked") ||
     postedDeliverables.some((d) => matchesStage(d, stageFilter));
@@ -1831,13 +2081,30 @@ export function ReleaseCampaignKitPanel({
       {/* Header & Execution Progress */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 sm:gap-4 border-b border-[var(--bento-border)] pb-4">
         <div className="space-y-1">
-          <div className="inline-flex items-center gap-2 font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-emerald-400 whitespace-nowrap">
-            <AttentionBeacon tone={pkg.delivered ? "emerald" : "amber"} size="xs" />
-            <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-            <span>
-              {pkg.delivered
-                ? "Approved / Final · Ready"
-                : `${totalCount}/${fullPackageTotal} Rollout Assets Ready`}
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="inline-flex items-center gap-2 font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-emerald-400 whitespace-nowrap">
+              <AttentionBeacon tone={pkg.delivered ? "emerald" : "amber"} size="xs" />
+              <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+              <span>
+                {pkg.delivered
+                  ? "Approved / Final · Ready"
+                  : `${totalCount}/${fullPackageTotal} Rollout Assets Ready`}
+              </span>
+            </div>
+            <span
+              className={`font-mono text-[10px] font-bold uppercase tracking-[0.12em] whitespace-nowrap rounded-md border px-2 py-0.5 ${
+                pkg.templateSuiteId === "streaming_velocity"
+                  ? "border-cyan-500/40 bg-cyan-950/40 text-cyan-300"
+                  : pkg.templateSuiteId === "underground_zine"
+                  ? "border-amber-500/40 bg-amber-950/40 text-amber-300"
+                  : "border-[var(--bento-border)] bg-[var(--bento-bg)] text-[var(--bento-muted)]"
+              }`}
+            >
+              {pkg.templateSuiteId === "streaming_velocity"
+                ? `Streaming Velocity · v${pkg.templateLibraryVersion}`
+                : pkg.templateSuiteId === "underground_zine"
+                ? `Underground Zine · v${pkg.templateLibraryVersion}`
+                : `Editorial Launch · v${pkg.templateLibraryVersion}`}
             </span>
           </div>
           <h3 className="text-lg font-bold text-[var(--bento-text)]">
@@ -1912,13 +2179,263 @@ export function ReleaseCampaignKitPanel({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="inline-flex items-center rounded-xl bg-theme-accent px-3 py-1.5 text-xs font-bold text-white">
-            <Layers className="w-3.5 h-3.5 inline mr-1" />
-            Release Campaign Kit ({totalCount})
-          </span>
+        <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="Campaign suites">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeSuite === "rollout"}
+            onClick={() => setActiveSuite("rollout")}
+            className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold cursor-pointer whitespace-nowrap tabular-nums transition-colors ${
+              activeSuite === "rollout"
+                ? "bg-theme-accent text-white"
+                : "border border-[var(--bento-border)] bg-[var(--bento-bg)] text-[var(--bento-text)] hover:border-[var(--accent-color)]"
+            }`}
+          >
+            <Layers className="w-3.5 h-3.5 shrink-0" />
+            <span>
+              {pkg.templateSuiteId === "streaming_velocity"
+                ? `Streaming Velocity Kit (${totalCount})`
+                : pkg.templateSuiteId === "underground_zine"
+                ? `Underground Zine Kit (${totalCount})`
+                : `30-Day Rollout Kit (${totalCount})`}
+            </span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeSuite === "promo_pack"}
+            onClick={() => setActiveSuite("promo_pack")}
+            className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold cursor-pointer whitespace-nowrap tabular-nums transition-colors ${
+              activeSuite === "promo_pack"
+                ? "bg-theme-accent text-white"
+                : "border border-[var(--bento-border)] bg-[var(--bento-bg)] text-[var(--bento-text)] hover:border-[var(--accent-color)]"
+            }`}
+          >
+            <Sparkles className="w-3.5 h-3.5 shrink-0" />
+            <span>10-Post Promo Pack ({promoPosts.length > 0 ? promoPosts.length : promoTotalCount})</span>
+          </button>
         </div>
       </div>
+
+      {/* 10-POST EVERGREEN ARTIST PROMO PACK VIEW */}
+      {activeSuite === "promo_pack" && (
+        <div className="space-y-4">
+          <div className="rounded-2xl border border-[var(--bento-border)] bg-[#0B0B0F] p-4 sm:p-5 space-y-3">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              <div className="space-y-1">
+                <p className="font-mono text-[10px] font-bold uppercase tracking-[0.18em] text-[#FF1E1E]">
+                  Evergreen Square Poster Suite · 1080×1080
+                </p>
+                <h4 className="text-base font-bold text-white">
+                  10-Post Artist Promo Pack — Anytime Real-World Promotion
+                </h4>
+                <p className="text-xs text-zinc-300 max-w-3xl leading-relaxed">
+                  While the <strong className="text-white">30-Day Rollout Kit</strong> guides your sequential song launch day by day (Pre-Release → Release Day → Post-Release), the <strong className="text-white">10-Post Promo Pack</strong> gives you 10 evergreen square posters for real-world moments — upcoming gigs, club nights, listening parties, booking contacts, weekend tours, DJ shoutouts, and milestone recaps. Post them whenever you have a show, booking push, or need fresh feed momentum.
+                </p>
+              </div>
+              {promoPackData?.contactSheetUrl && (
+                <a
+                  href={promoPackData.contactSheetUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-white/20 bg-white/[0.06] hover:bg-white/[0.12] px-3.5 py-2 text-xs font-bold text-white whitespace-nowrap shrink-0"
+                >
+                  <Download className="w-3.5 h-3.5 text-[#FF1E1E]" />
+                  <span>Open Contact Sheet</span>
+                </a>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-2 border-t border-white/[0.07] text-[11px] text-zinc-300">
+              <div className="rounded-xl border border-white/[0.07] bg-black/40 p-3">
+                <p className="font-mono text-[10px] uppercase text-amber-300 font-bold mb-1">1. Before &amp; During Drop</p>
+                <p>Share the Social Handle, Download Link, and Listening Party posters to pull fans off Instagram &amp; WhatsApp onto your music.</p>
+              </div>
+              <div className="rounded-xl border border-white/[0.07] bg-black/40 p-3">
+                <p className="font-mono text-[10px] uppercase text-emerald-300 font-bold mb-1">2. Gigs, Club &amp; Bookings</p>
+                <p>Use the Gig Flyer, Club Night, Weekend Tour, and Booking Info cards to book real shows and keep promoters updated.</p>
+              </div>
+              <div className="rounded-xl border border-white/[0.07] bg-black/40 p-3">
+                <p className="font-mono text-[10px] uppercase text-sky-300 font-bold mb-1">3. Post-Drop Momentum</p>
+                <p>Drop the Recap Highlight &amp; milestone posters after shows or radio plays to extend the track&apos;s life beyond 30 days.</p>
+              </div>
+            </div>
+
+            {Array.isArray(promoPackData?.missingFields) && promoPackData.missingFields.length > 0 && (
+              <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-100">
+                <span className="font-bold">Optional details awaiting your info:</span>{" "}
+                {promoPackData.missingFields.slice(0, 6).map((f: any) => f.label).join(", ")}
+                {promoPackData.missingFields.length > 6 ? ` +${promoPackData.missingFields.length - 6} more` : ""}. Update your booking/show details in Studio or ask KeedoHub to swap them in before posting event flyers.
+              </div>
+            )}
+          </div>
+
+          {promoPosts.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-[var(--bento-border)] bg-[var(--bento-bg)] p-8 text-center space-y-2">
+              <Sparkles className="w-6 h-6 text-amber-400 mx-auto" />
+              <p className="text-sm font-bold text-[var(--bento-text)]">
+                10-Post Promo Pack Awaiting Admin Approval
+              </p>
+              <p className="text-xs text-[var(--bento-muted)] max-w-md mx-auto">
+                Your 10 evergreen square promo posters are assembled alongside this release and unlock here automatically once approved in Creative Department → Campaign Kits.
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              {promoPosts.map((post: any, idx: number) => {
+                const postTags = organizeHashtagClusters(
+                  Array.isArray(post.hashtags) ? post.hashtags : []
+                );
+                const fullCaption = `${post.caption || ""}${
+                  postTags.all.length > 0 &&
+                  !(post.caption || "").includes(postTags.all[0])
+                    ? `\n\n${postTags.all.join(" ")}`
+                    : ""
+                }`.trim();
+                const postFilename = `${release.title
+                  .toLowerCase()
+                  .replace(/[^a-z0-9]+/g, "-")}-promo-${idx + 1}.png`;
+
+                return (
+                  <article
+                    key={post.key || idx}
+                    className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-bg)] overflow-hidden flex flex-col"
+                  >
+                    {/* Top Metadata Bar — Zero corner overlap on poster artwork */}
+                    <div className="flex items-center justify-between gap-2 px-3.5 py-2 border-b border-[var(--bento-border)] bg-[var(--bento-card)]">
+                      <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--bento-muted)] tabular-nums">
+                        #{String(idx + 1).padStart(2, "0")} · 1080×1080
+                      </span>
+                      {post.hasPlaceholders ? (
+                        <span className="inline-flex items-center gap-1 rounded-md border border-amber-500/35 bg-amber-500/10 px-2 py-0.5 font-mono text-[9.5px] font-bold text-amber-300 uppercase">
+                          <AttentionBeacon tone="amber" size="xs" />
+                          <span>Needs Info</span>
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 font-mono text-[9.5px] font-bold text-emerald-300 uppercase">
+                          Ready
+                        </span>
+                      )}
+                    </div>
+
+                    {/* Full Uncropped 1:1 Poster Frame */}
+                    <button
+                      type="button"
+                      onClick={() => setPromoModalPost({ ...post, _idx: idx })}
+                      className="group relative aspect-square w-full bg-[#09090D] border-b border-[var(--bento-border)] overflow-hidden cursor-pointer focus:outline-none"
+                      title="Inspect full 1080×1080 poster and post options"
+                    >
+                      <CampaignAssetImage
+                        src={post.visualPreviewUrl}
+                        alt={post.title || `Promo Poster ${idx + 1}`}
+                        className="w-full h-full object-contain transition-transform duration-300 group-hover:scale-[1.015]"
+                        fallbackLabel={post.title || `Promo ${idx + 1}`}
+                      />
+                    </button>
+
+                    <div className="p-3.5 space-y-3 flex-1 flex flex-col">
+                      <div className="space-y-1">
+                        <p className="font-mono text-[10px] uppercase tracking-wider text-[var(--accent-pill-text)] font-bold">
+                          {post.category || post.slotLabel || "Promo Poster"}
+                        </p>
+                        <h5 className="text-sm font-bold text-[var(--bento-text)] leading-snug">
+                          {post.title}
+                        </h5>
+                        {(post.purpose || post.caption) && (
+                          <p className="text-xs text-[var(--bento-muted)] leading-relaxed">
+                            {post.purpose || post.caption}
+                          </p>
+                        )}
+                      </div>
+
+                      {postTags.all.length > 0 && (
+                        <p className="font-mono text-[10.5px] text-sky-400/90 leading-relaxed break-words">
+                          {postTags.all.slice(0, 6).join(" ")}
+                        </p>
+                      )}
+
+                      <div className="mt-auto flex flex-wrap items-center gap-1.5 pt-2.5 border-t border-[var(--bento-border)]">
+                        <button
+                          type="button"
+                          onClick={() => setPromoModalPost({ ...post, _idx: idx })}
+                          className="inline-flex items-center justify-center gap-1 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-elevated)] hover:border-[var(--accent-color)] px-2.5 py-1.5 text-[11px] font-bold text-[var(--bento-text)] cursor-pointer"
+                        >
+                          <Eye className="w-3 h-3" />
+                          <span>Open</span>
+                        </button>
+                        {fullCaption && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void handleCopy(
+                                fullCaption,
+                                `${post.title} caption`,
+                                `promo-${post.key || idx}`
+                              )
+                            }
+                            className="flex-1 inline-flex items-center justify-center gap-1 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-elevated)] hover:border-[var(--accent-color)] px-2.5 py-1.5 text-[11px] font-bold text-[var(--bento-text)] cursor-pointer whitespace-nowrap"
+                          >
+                            {copiedId === `promo-${post.key || idx}` ? (
+                              <>
+                                <Check className="w-3 h-3 text-emerald-400" />
+                                <span>Copied</span>
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="w-3 h-3" />
+                                <span>Copy</span>
+                              </>
+                            )}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const file = post.visualPreviewUrl
+                              ? await fetchAssetFile(post.visualPreviewUrl, postFilename, "image/png")
+                              : null;
+                            const outcome = await performNativeAssetShare({
+                              title: `${release.title} — ${post.title}`,
+                              text: fullCaption || `${release.title} · ${post.title}`,
+                              file,
+                            });
+                            if (outcome.cancelled) return;
+                            if (outcome.method === "native_file") {
+                              onNotify("Opened share sheet with poster & caption.", "success");
+                            } else {
+                              if (fullCaption) {
+                                await handleCopy(fullCaption, "Poster caption", `promo-share-${post.key || idx}`);
+                              }
+                              setPromoModalPost({ ...post, _idx: idx });
+                            }
+                          }}
+                          className="inline-flex items-center justify-center gap-1 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-elevated)] hover:border-[var(--accent-color)] px-2.5 py-1.5 text-[11px] font-bold text-[var(--bento-text)] cursor-pointer"
+                          title="Share or post directly"
+                        >
+                          <Share2 className="w-3 h-3" />
+                          <span>Post</span>
+                        </button>
+                        {post.visualPreviewUrl && (
+                          <a
+                            href={post.visualPreviewUrl}
+                            download={postFilename}
+                            className="inline-flex items-center justify-center gap-1 rounded-lg bg-theme-accent hover:opacity-90 px-2.5 py-1.5 text-[11px] font-bold text-white whitespace-nowrap"
+                          >
+                            <Download className="w-3 h-3" />
+                            <span>PNG</span>
+                          </a>
+                        )}
+                      </div>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      <div className={activeSuite === "rollout" ? "space-y-4 sm:space-y-5" : "hidden"}>
 
       {/* Compact Horizontal 16:9 Release Campaign Card (Release-specific only; separate from Content Studio) */}
       <div className="relative overflow-hidden rounded-2xl border border-white/[0.12] bg-[#080808] p-4 sm:p-5 transition-transform duration-200 hover:-translate-y-0.5">
@@ -1955,9 +2472,6 @@ export function ReleaseCampaignKitPanel({
               <h4 className="font-['Space_Grotesk'] text-base sm:text-lg font-bold text-white truncate">
                 30-Day Campaign &amp; Schedule
               </h4>
-              <p className="text-xs text-zinc-400 leading-relaxed">
-                Timed assets strictly for <strong className="text-zinc-200">{release.title}</strong>. Permanent artist content lives separately in Artist Content Studio.
-              </p>
             </div>
 
             <div className="space-y-2">
@@ -2061,17 +2575,6 @@ export function ReleaseCampaignKitPanel({
               style={{ width: `${Math.round((seqSummary.postedCount / seqSummary.total) * 100)}%` }}
             />
           </div>
-          <p className="text-[11px] text-[var(--bento-muted)]">
-            {seqSummary.dailyCapReached && seqSummary.nextPostEligibleDate ? (
-              <>
-                Daily pace limit reached (<strong className="text-[var(--bento-text)]">{seqSummary.dailyLimit ?? 1} post per day</strong>). You can preview and prep tomorrow&apos;s step now — <strong className="text-amber-300">Mark Posted</strong> unlocks on <strong className="text-[var(--bento-text)]">{formatDropDate(seqSummary.nextPostEligibleDate)}</strong>.
-              </>
-            ) : (
-              <>
-                Daily campaign pace: <strong className="text-[var(--bento-text)]">{seqSummary.dailyLimit ?? 1} post per day</strong>. Publish on your platform and select <strong className="text-[var(--bento-text)]">Mark Posted</strong> to complete today&apos;s step and queue tomorrow&apos;s.
-              </>
-            )}
-          </p>
         </div>
       )}
 
@@ -2108,22 +2611,71 @@ export function ReleaseCampaignKitPanel({
         </div>
       )}
 
-      {/* High-Contrast Stage Tabs & Campaign Actions Toolbar */}
-      <div className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-elevated)]/80 p-2.5 flex flex-col xl:flex-row xl:items-center justify-between gap-2.5 shadow-sm">
+      {/* Editorial 4-Phase Rollout Rail */}
+      <div className="space-y-3">
         <div
-          className="flex flex-wrap items-center gap-1.5"
+          className="grid grid-cols-2 xl:grid-cols-4 gap-2.5 sm:gap-3"
           role="tablist"
           aria-label="Campaign rollout stages"
         >
           {(
             [
-              { id: "pre_release", label: "Pre-Release", count: stageCounts.pre_release },
-              { id: "launch", label: "Release Day", count: stageCounts.launch },
-              { id: "streaming_motion", label: "Streaming & Motion", count: stageCounts.streaming_motion },
-              { id: "post_release", label: "Post-Release", count: stageCounts.post_release },
+              {
+                id: "pre_release",
+                index: "01",
+                label: "Pre-Release",
+                tagline: "Build anticipation",
+                count: stageCounts.pre_release,
+                icon: Flame,
+                activeClass:
+                  "border-amber-400/70 bg-gradient-to-br from-amber-500/20 via-orange-500/10 to-transparent ring-1 ring-amber-400/40",
+                countClass: "bg-amber-500 text-neutral-950",
+                accentText: "text-amber-300",
+                barClass: "bg-amber-400",
+              },
+              {
+                id: "launch",
+                index: "02",
+                label: "Release Day",
+                tagline: "Drop day takeover",
+                count: stageCounts.launch,
+                icon: Rocket,
+                activeClass:
+                  "border-emerald-400/70 bg-gradient-to-br from-emerald-500/20 via-teal-500/10 to-transparent ring-1 ring-emerald-400/40",
+                countClass: "bg-emerald-400 text-neutral-950",
+                accentText: "text-emerald-300",
+                barClass: "bg-emerald-400",
+              },
+              {
+                id: "streaming_motion",
+                index: "03",
+                label: "Streaming & Motion",
+                tagline: "Loops & DSP visuals",
+                count: stageCounts.streaming_motion,
+                icon: Radio,
+                activeClass:
+                  "border-violet-400/70 bg-gradient-to-br from-violet-500/20 via-fuchsia-500/10 to-transparent ring-1 ring-violet-400/40",
+                countClass: "bg-violet-400 text-neutral-950",
+                accentText: "text-violet-300",
+                barClass: "bg-violet-400",
+              },
+              {
+                id: "post_release",
+                index: "04",
+                label: "Post-Release",
+                tagline: "Keep momentum live",
+                count: stageCounts.post_release,
+                icon: Repeat,
+                activeClass:
+                  "border-sky-400/70 bg-gradient-to-br from-sky-500/20 via-cyan-500/10 to-transparent ring-1 ring-sky-400/40",
+                countClass: "bg-sky-400 text-neutral-950",
+                accentText: "text-sky-300",
+                barClass: "bg-sky-400",
+              },
             ] as const
           ).map((cat) => {
             const isSelected = stageFilter === cat.id && !showPostedHistory;
+            const StageIcon = cat.icon;
             return (
               <button
                 key={cat.id}
@@ -2134,82 +2686,136 @@ export function ReleaseCampaignKitPanel({
                   setShowPostedHistory(false);
                   setStageFilter(cat.id);
                 }}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 min-h-[36px] text-[11.5px] font-bold cursor-pointer whitespace-nowrap tabular-nums transition-colors ${
+                className={`group relative overflow-hidden rounded-2xl border p-3.5 sm:p-4 text-left cursor-pointer transition-all duration-200 flex flex-col justify-between gap-3 min-h-[104px] ${
                   isSelected
-                    ? "bg-theme-accent text-white shadow-sm"
-                    : "border border-[var(--bento-border)] bg-[var(--bento-bg)] text-[var(--bento-text)] hover:border-[var(--accent-color)]"
+                    ? `${cat.activeClass} shadow-lg`
+                    : "border-[var(--bento-border)] bg-[var(--bento-elevated)]/70 hover:border-white/25 hover:bg-[var(--bento-elevated)]"
                 }`}
               >
-                <span>{cat.label}</span>
-                <span
-                  className={`rounded-md px-1.5 py-0.5 text-[10px] font-mono leading-none ${
-                    isSelected
-                      ? "bg-black/25 text-white"
-                      : "bg-[var(--bento-elevated)] text-[var(--bento-muted)]"
-                  }`}
-                >
-                  {cat.count}
-                </span>
+                <div className="flex items-start justify-between gap-2 w-full">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <StageIcon
+                      className={`w-4 h-4 shrink-0 ${
+                        isSelected ? cat.accentText : "text-[var(--bento-subtle)] group-hover:text-[var(--bento-text)]"
+                      }`}
+                    />
+                    <span
+                      className={`font-mono text-[11px] font-bold tracking-[0.12em] tabular-nums ${
+                        isSelected ? cat.accentText : "text-[var(--bento-subtle)]"
+                      }`}
+                    >
+                      {cat.index}
+                    </span>
+                  </div>
+                  <span
+                    className={`inline-flex items-center justify-center rounded-lg px-2.5 py-1 min-w-[34px] text-sm font-extrabold font-mono leading-none tabular-nums ${
+                      isSelected
+                        ? cat.countClass
+                        : "bg-[var(--bento-bg)] text-[var(--bento-text)] border border-[var(--bento-border)]"
+                    }`}
+                  >
+                    {cat.count}
+                  </span>
+                </div>
+
+                <div className="space-y-0.5 min-w-0">
+                  <p className="font-['Space_Grotesk'] text-sm sm:text-base font-extrabold text-[var(--bento-text)] leading-tight whitespace-nowrap truncate">
+                    {cat.label}
+                  </p>
+                  <p
+                    className={`text-xs leading-snug truncate ${
+                      isSelected ? "text-[var(--bento-text)]/80" : "text-[var(--bento-muted)]"
+                    }`}
+                  >
+                    {cat.tagline}
+                  </p>
+                </div>
+
+                {isSelected && (
+                  <span
+                    aria-hidden="true"
+                    className={`absolute inset-x-0 bottom-0 h-[3px] ${cat.barClass}`}
+                  />
+                )}
               </button>
             );
           })}
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5 xl:justify-end">
-          <button
-            type="button"
-            disabled={postedDeliverables.length === 0}
-            onClick={() => setShowPostedHistory((v) => !v)}
-            title={
-              postedDeliverables.length > 0
-                ? "View or undo previously posted deliverables"
-                : "Items appear here once you mark them as posted"
-            }
-            className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 min-h-[36px] text-[11.5px] font-bold cursor-pointer whitespace-nowrap tabular-nums transition-colors disabled:opacity-45 disabled:cursor-not-allowed ${
-              showPostedHistory
-                ? "border-emerald-500/60 bg-emerald-500/15 text-emerald-300"
-                : "border-[var(--bento-border)] bg-[var(--bento-bg)] text-[var(--bento-text)] hover:border-emerald-500/50"
-            }`}
-          >
-            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-            <span>
-              {showPostedHistory
-                ? "Hide Posted"
-                : `Posted History (${postedDeliverables.length})`}
-            </span>
-          </button>
-          <button
-            type="button"
-            disabled={upgradingVisuals || requesting}
-            onClick={() => void handleRequestKit({ forceRegenerate: true })}
-            title="Re-render all campaign cards with the latest art direction and cover artwork"
-            className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] px-3 py-2 min-h-[36px] text-[11.5px] font-bold text-[var(--bento-text)] hover:border-[var(--accent-color)] cursor-pointer disabled:opacity-50 whitespace-nowrap transition-colors"
-          >
-            {upgradingVisuals ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--accent-color)] shrink-0" />
-            ) : (
-              <RotateCcw className="w-3.5 h-3.5 shrink-0" />
-            )}
-            <span>{upgradingVisuals ? "Updating Cards…" : "Refresh Designs"}</span>
-          </button>
-          <button
-            type="button"
-            disabled={exportingZip || !hasUnlockedInStage}
-            onClick={() => void handleDownloadZip()}
-            title={
-              hasUnlockedInStage
-                ? "Download unlocked deliverables in this stage as a ZIP pack"
-                : "Complete the previous step to unlock deliverables in this stage"
-            }
-            className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] px-3 py-2 min-h-[36px] text-[11.5px] font-bold text-[var(--bento-text)] hover:border-[var(--accent-color)] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap transition-colors"
-          >
-            {exportingZip ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--accent-color)] shrink-0" />
-            ) : (
-              <Archive className="w-3.5 h-3.5 text-[var(--accent-color)] shrink-0" />
-            )}
-            <span>{exportingZip ? "Building ZIP…" : "Export Unlocked ZIP"}</span>
-          </button>
+        {/* Clean Action Strip */}
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)]/60 px-3 py-2">
+          <p className="text-xs sm:text-[13px] text-[var(--bento-muted)]">
+            Showing{" "}
+            <strong className="text-[var(--bento-text)] tabular-nums">
+              {activeDeliverables.length}
+            </strong>{" "}
+            ready kit{activeDeliverables.length === 1 ? "" : "s"} in{" "}
+            <strong className="text-[var(--bento-text)]">
+              {stageFilter === "launch"
+                ? "Release Day"
+                : stageFilter === "post_release"
+                ? "Post-Release"
+                : stageFilter === "streaming_motion"
+                ? "Streaming & Motion"
+                : "Pre-Release"}
+            </strong>
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={postedDeliverables.length === 0}
+              onClick={() => setShowPostedHistory((v) => !v)}
+              title={
+                postedDeliverables.length > 0
+                  ? "View or undo previously posted deliverables"
+                  : "Items appear here once you mark them as posted"
+              }
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 min-h-[38px] text-xs font-bold cursor-pointer whitespace-nowrap tabular-nums transition-colors disabled:opacity-45 disabled:cursor-not-allowed ${
+                showPostedHistory
+                  ? "border-emerald-500/60 bg-emerald-500/15 text-emerald-300"
+                  : "border-[var(--bento-border)] bg-[var(--bento-bg)] text-[var(--bento-text)] hover:border-emerald-500/50"
+              }`}
+            >
+              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+              <span>
+                {showPostedHistory
+                  ? "Hide Posted"
+                  : `Posted (${postedDeliverables.length})`}
+              </span>
+            </button>
+            <button
+              type="button"
+              disabled={upgradingVisuals || requesting}
+              onClick={() => void handleRequestKit({ forceRegenerate: true })}
+              title="Re-render all campaign cards with the latest art direction and cover artwork"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] px-3 py-2 min-h-[38px] text-xs font-bold text-[var(--bento-text)] hover:border-[var(--accent-color)] cursor-pointer disabled:opacity-50 whitespace-nowrap transition-colors"
+            >
+              {upgradingVisuals ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--accent-color)] shrink-0" />
+              ) : (
+                <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+              )}
+              <span>{upgradingVisuals ? "Updating Cards…" : "Refresh Designs"}</span>
+            </button>
+            <button
+              type="button"
+              disabled={exportingZip || !hasUnlockedInStage}
+              onClick={() => void handleDownloadZip()}
+              title={
+                hasUnlockedInStage
+                  ? "Download unlocked deliverables in this stage as a ZIP pack"
+                  : "Complete the previous step to unlock deliverables in this stage"
+              }
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] px-3 py-2 min-h-[38px] text-xs font-bold text-[var(--bento-text)] hover:border-[var(--accent-color)] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap transition-colors"
+            >
+              {exportingZip ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--accent-color)] shrink-0" />
+              ) : (
+                <Archive className="w-3.5 h-3.5 text-[var(--accent-color)] shrink-0" />
+              )}
+              <span>{exportingZip ? "Building ZIP…" : "Export ZIP"}</span>
+            </button>
+          </div>
         </div>
       </div>
 
@@ -2357,7 +2963,7 @@ export function ReleaseCampaignKitPanel({
               </div>
             </div>
           ) : (
-            <div className="grid grid-cols-2 lg:grid-cols-3 gap-2 sm:gap-4 items-stretch">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5 items-stretch">
               {activeDeliverables.map((d, idx) => {
                 const itemVariants = Array.isArray(d.platformVariants) ? d.platformVariants : [];
                 const primaryVar = itemVariants[0];
@@ -2366,11 +2972,9 @@ export function ReleaseCampaignKitPanel({
                 const hideAfterReleaseDate = isAfterReleaseDayDeliverable(d);
                 const formatLabel =
                   d.videoStatus === "rendered_mp4"
-                    ? `MP4 Motion Loop${d.videoDurationSeconds ? ` · ${d.videoDurationSeconds}s` : ""}${
-                        d.audioSection ? ` · ${d.audioSection.replace(/_/g, " ").toUpperCase()}` : ""
-                      }`
+                    ? `MP4 Loop${d.videoDurationSeconds ? ` · ${d.videoDurationSeconds}s` : ""}`
                     : isMotionAsset
-                    ? `Motion Loop · ${d.storyboard?.durationSeconds || d.videoDurationSeconds || 8}s · ${primaryVar?.aspectRatio || "9:16"}`
+                    ? `Motion Loop · ${primaryVar?.aspectRatio || "9:16"}`
                     : `${primaryVar?.width || d.primaryDimensions?.width || 1080}×${primaryVar?.height || d.primaryDimensions?.height || 1080} · ${primaryVar?.aspectRatio || "1:1"}`;
                 const isSeqLocked = d.sequenceState === "locked";
                 const isSeqUnlocked = d.sequenceState === "unlocked";
@@ -2402,21 +3006,39 @@ export function ReleaseCampaignKitPanel({
                     ? "text-emerald-400"
                     : "text-[var(--accent-pill-text)]";
                 const isJustUnlocked = isSeqUnlocked && lastUnlockedKey === d.key;
+                const quickCaptionPack = formatPlatformCaptionPack({
+                  deliverableTitle: d.title,
+                  stage: d.stage,
+                  baseCaption: d.caption,
+                  baseHashtags: d.hashtags,
+                  baseCta: d.cta,
+                  releaseTitle: release.title,
+                  artistName: release.artistName,
+                  genre: release.primaryGenre || release.genre,
+                  releaseDate: hideAfterReleaseDate ? "" : release.releaseDate,
+                  songStory: release.songStory,
+                  artistLocation: artistDNA?.location,
+                  canonicalLinks: resolveCanonicalReleaseLinks(release, d.stage),
+                });
+                const cardCopySnippet = (d.caption || quickCaptionPack.platformCaptions.instagram || "")
+                  .split(/\n+/)
+                  .map((s) => s.trim())
+                  .filter(Boolean)[0] || "";
 
                 return (
                   <article
                     key={d.key}
-                    className={`group h-full rounded-2xl border p-2 sm:p-3.5 flex flex-col justify-between gap-2 sm:gap-2.5 min-w-0 transition-all duration-300 ${
+                    className={`group h-full rounded-2xl border p-3.5 sm:p-4 flex flex-col justify-between gap-3.5 min-w-0 transition-all duration-200 ${
                       isSeqLocked
-                        ? "border-[var(--bento-border)] bg-[var(--bento-bg)]/60 opacity-75"
+                        ? "border-[var(--bento-border)] bg-[var(--bento-bg)]/60 opacity-80"
                         : isJustUnlocked
                         ? "border-emerald-500/80 bg-[var(--bento-bg)] ring-2 ring-emerald-500/35 shadow-[0_0_24px_-8px_rgba(16,185,129,0.55)]"
                         : isSeqUnlocked
-                        ? "border-[var(--accent-border)] bg-[var(--bento-bg)] ring-1 ring-[var(--accent-color)]/20"
-                        : "border-[var(--bento-border)] bg-[var(--bento-bg)] hover:border-[var(--accent-border)]"
+                        ? "border-[var(--accent-border)] bg-[var(--bento-bg)] ring-1 ring-[var(--accent-color)]/25"
+                        : "border-[var(--bento-border)] bg-[var(--bento-bg)] hover:border-white/30"
                     }`}
                   >
-                    <div className="space-y-2 min-w-0">
+                    <div className="space-y-3 min-w-0">
                       <button
                         type="button"
                         onClick={() => {
@@ -2425,7 +3047,7 @@ export function ReleaseCampaignKitPanel({
                           setPreviewItem(d);
                         }}
                         disabled={isSeqLocked}
-                        className={`relative w-full aspect-square rounded-xl border border-[var(--bento-border)] bg-[#141418] overflow-hidden block ${
+                        className={`relative w-full aspect-square rounded-xl border border-[var(--bento-border)] bg-[#0E0E12] overflow-hidden block ${
                           isSeqLocked ? "cursor-not-allowed" : "cursor-pointer"
                         }`}
                         title={
@@ -2467,24 +3089,22 @@ export function ReleaseCampaignKitPanel({
                             src={d.visualPreviewUrl}
                             alt={d.title}
                             fallbackLabel="Preview refreshing"
-                            className={`w-full h-full object-contain transition-transform duration-700 ${
+                            className={`w-full h-full object-contain transition-transform duration-500 ${
                               isSeqLocked
                                 ? "grayscale opacity-45"
-                                : isMotionAsset
-                                ? "group-hover:scale-105"
-                                : ""
+                                : "group-hover:scale-[1.03]"
                             }`}
                           />
                         )}
                         {isSeqLocked && (
                           <div
                             aria-hidden="true"
-                            className="absolute inset-0 bg-black/55 flex flex-col items-center justify-center gap-1 p-2 text-center z-20"
+                            className="absolute inset-0 bg-black/55 flex flex-col items-center justify-center gap-2 p-3 text-center z-20"
                           >
-                            <span className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-white/20 bg-black/75 text-zinc-200">
-                              <Lock className="w-4 h-4" />
+                            <span className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-white/25 bg-black/80 text-zinc-100">
+                              <Lock className="w-5 h-5" />
                             </span>
-                            <span className="font-mono text-[9px] font-bold uppercase tracking-wider text-zinc-200">
+                            <span className="font-mono text-xs font-bold uppercase tracking-wider text-zinc-100">
                               Step {stepNum} Locked
                             </span>
                           </div>
@@ -2493,54 +3113,55 @@ export function ReleaseCampaignKitPanel({
                           <>
                             <span
                               aria-hidden="true"
-                              className="absolute top-2 left-2 z-20 inline-flex items-center gap-1 rounded-md border border-purple-400/40 bg-black/80 px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase tracking-wider text-purple-200"
+                              className="absolute top-2.5 left-2.5 z-20 inline-flex items-center gap-1 rounded-lg border border-violet-400/50 bg-black/80 px-2 py-1 font-mono text-[11px] font-bold uppercase tracking-wider text-violet-200"
                             >
                               {d.videoStatus === "rendered_mp4" ? "MP4" : "Motion"}
                             </span>
                             <span
                               aria-hidden="true"
-                              className="absolute bottom-2 right-2 z-20 inline-flex h-7 w-7 items-center justify-center rounded-full bg-black/75 border border-white/25 text-white"
+                              className="absolute bottom-2.5 right-2.5 z-20 inline-flex h-8 w-8 items-center justify-center rounded-full bg-black/80 border border-white/30 text-white"
                             >
                               {d.videoStatus === "rendered_mp4" ? (
-                                <Play className="w-3 h-3 fill-current" />
+                                <Play className="w-3.5 h-3.5 fill-current" />
                               ) : (
-                                <Film className="w-3.5 h-3.5" />
+                                <Film className="w-4 h-4" />
                               )}
                             </span>
                           </>
                         )}
                       </button>
 
-                      <div className="space-y-1 min-w-0">
-                        <div className="flex items-center justify-between gap-1 font-mono text-[9px] sm:text-[10px] uppercase tracking-[0.04em]">
-                          <span className="text-[var(--accent-pill-text)] font-bold tabular-nums truncate">
-                            {hideAfterReleaseDate ? (
-                              <span>Step {stepNum} · {d.offsetLabel}</span>
-                            ) : (
-                              <>
-                                <span className="sm:hidden">Step {stepNum} · {d.offsetLabel || "Scheduled"}{d.scheduledDate ? ` · ${String(d.scheduledDate).slice(5)}` : ""}</span>
-                                <span className="hidden sm:inline">Step {stepNum} · {d.offsetLabel || "Scheduled"}{d.scheduledDate ? ` · ${d.scheduledDate}` : ""}</span>
-                              </>
-                            )}
+                      <div className="space-y-2 min-w-0">
+                        <div className="flex items-center justify-between gap-2 text-xs font-mono tabular-nums">
+                          <span className="text-[var(--accent-pill-text)] font-bold">
+                            Step {String(stepNum).padStart(2, "0")}
+                            {d.offsetLabel ? ` · ${d.offsetLabel}` : ""}
                           </span>
-                          <span className={`font-bold whitespace-nowrap shrink-0 inline-flex items-center gap-0.5 ${statusTextClass}`}>
-                            {isSeqLocked && <Lock className="w-2.5 h-2.5" />}
+                          <span className={`font-bold whitespace-nowrap shrink-0 inline-flex items-center gap-1 ${statusTextClass}`}>
+                            {isSeqLocked && <Lock className="w-3 h-3" />}
                             {statusText}
                           </span>
                         </div>
 
-                        <h4 className="font-['Space_Grotesk'] text-xs sm:text-sm font-bold text-[var(--bento-text)] leading-snug line-clamp-2 min-h-[2.4em]">
+                        <h4 className="font-['Space_Grotesk'] text-base sm:text-[17px] font-extrabold text-[var(--bento-text)] leading-snug">
                           {d.title}
                         </h4>
 
+                        <p className="text-xs text-[var(--bento-muted)]">
+                          {platformLabel} · {formatLabel}
+                          {!hideAfterReleaseDate && d.scheduledDate ? ` · ${d.scheduledDate}` : ""}
+                        </p>
+
                         {isSeqLocked ? (
-                          <p className="text-[10px] sm:text-[11px] text-[var(--bento-muted)] line-clamp-1">
+                          <p className="text-xs sm:text-[13px] text-[var(--bento-subtle)] leading-relaxed">
                             Unlocks after: {d.prerequisiteDeliverableTitle || "previous step"}
                           </p>
                         ) : (
-                          <p className="text-[10px] sm:text-[11px] font-mono text-[var(--bento-muted)] truncate">
-                            {platformLabel} · {formatLabel}
-                          </p>
+                          cardCopySnippet && (
+                            <p className="text-[13px] text-[var(--bento-muted)] leading-relaxed line-clamp-2">
+                              {cardCopySnippet}
+                            </p>
+                          )
                         )}
                       </div>
                     </div>
@@ -2549,20 +3170,42 @@ export function ReleaseCampaignKitPanel({
                       <button
                         type="button"
                         disabled
-                        className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)]/50 px-3 py-1.5 min-h-[36px] sm:min-h-[40px] text-[11px] sm:text-xs font-bold text-[var(--bento-subtle)] cursor-not-allowed whitespace-nowrap"
+                        className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)]/50 px-3 py-2.5 min-h-[42px] text-xs font-bold text-[var(--bento-subtle)] cursor-not-allowed whitespace-nowrap"
                       >
                         <Lock className="w-3.5 h-3.5 shrink-0" />
                         <span>Locked</span>
                       </button>
                     ) : (
-                      <div className="flex flex-col sm:flex-row gap-1.5">
+                      <div className="flex flex-wrap items-center gap-2">
                         <button
                           type="button"
                           onClick={() => setPreviewItem(d)}
-                          className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] hover:border-[var(--accent-border)] px-2.5 py-1.5 min-h-[36px] sm:min-h-[40px] text-[11px] sm:text-xs font-bold text-[var(--bento-text)] cursor-pointer whitespace-nowrap transition-colors"
+                          className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] hover:border-[var(--accent-border)] px-3 py-2.5 min-h-[42px] text-xs sm:text-[13px] font-bold text-[var(--bento-text)] cursor-pointer whitespace-nowrap transition-colors"
                         >
-                          <Eye className="w-3.5 h-3.5 shrink-0" />
-                          <span>Preview</span>
+                          <Eye className="w-4 h-4 shrink-0" />
+                          <span>Open &amp; Post</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void handleCopy(
+                              quickCaptionPack.platformCaptions.instagram,
+                              `${d.title} full post`,
+                              `card_copy_${d.key}`
+                            )
+                          }
+                          title="Copy caption & hashtags"
+                          aria-label={`Copy caption and hashtags for ${d.title}`}
+                          className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] hover:border-[var(--accent-border)] px-3 py-2.5 min-h-[42px] text-xs font-bold text-[var(--bento-text)] cursor-pointer whitespace-nowrap transition-colors"
+                        >
+                          {copiedId === `card_copy_${d.key}` ? (
+                            <Check className="w-4 h-4 text-emerald-400 shrink-0" />
+                          ) : (
+                            <Copy className="w-4 h-4 shrink-0" />
+                          )}
+                          <span className="hidden sm:inline">
+                            {copiedId === `card_copy_${d.key}` ? "Copied" : "Copy"}
+                          </span>
                         </button>
                         {isSeqUnlocked && (
                           isDailyPaceLocked ? (
@@ -2570,10 +3213,10 @@ export function ReleaseCampaignKitPanel({
                               type="button"
                               disabled
                               title={`Daily pace reached (1 post per day). Posting unlocks on ${unlockDateLabel}.`}
-                              className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl border border-amber-500/35 bg-amber-500/10 px-2.5 py-1.5 min-h-[36px] sm:min-h-[40px] text-[10.5px] sm:text-[11px] font-bold text-amber-300 cursor-not-allowed whitespace-nowrap"
+                              className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl border border-amber-500/35 bg-amber-500/10 px-3 py-2 min-h-[40px] text-xs font-bold text-amber-300 cursor-not-allowed whitespace-nowrap"
                             >
                               <Clock className="w-3.5 h-3.5 shrink-0" />
-                              <span className="truncate">Next: {unlockDateLabel.replace(/,\s*\d{4}$/, "")}</span>
+                              <span>Posting unlocks {unlockDateLabel.replace(/,\s*\d{4}$/, "")}</span>
                             </button>
                           ) : (
                             <button
@@ -2581,12 +3224,12 @@ export function ReleaseCampaignKitPanel({
                               disabled={updatingKey === d.key}
                               onClick={() => void handleStatusChange(d.key, "posted")}
                               title="Confirm you published today's step on your platform"
-                              className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 px-2.5 py-1.5 min-h-[36px] sm:min-h-[40px] text-[11px] sm:text-xs font-bold text-white cursor-pointer disabled:opacity-50 whitespace-nowrap transition-colors"
+                              className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 px-3 py-2 min-h-[40px] text-xs sm:text-[13px] font-bold text-white cursor-pointer disabled:opacity-50 whitespace-nowrap transition-colors"
                             >
                               {updatingKey === d.key ? (
-                                <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                                <Loader2 className="w-4 h-4 animate-spin shrink-0" />
                               ) : (
-                                <Check className="w-3.5 h-3.5 shrink-0" />
+                                <Check className="w-4 h-4 shrink-0" />
                               )}
                               <span>Mark Posted</span>
                             </button>
@@ -2635,6 +3278,7 @@ export function ReleaseCampaignKitPanel({
           )}
 
         </div>
+      </div>
 
       {/* Full Asset Detail & Preview Modal */}
       {previewItem && (
@@ -2923,14 +3567,59 @@ export function ReleaseCampaignKitPanel({
                         </div>
                       )}
                       {!awaitingPrepWatermark && (
-                        <CampaignAssetImage
-                          src={cachedBlobUrl || previewItem.visualPreviewUrl}
-                          alt={previewItem.title}
-                          fallbackLabel="Preview unavailable"
-                          className={`max-h-80 object-contain rounded transition-all duration-200 ${
-                            isPrepPreview ? "select-none pointer-events-none" : ""
-                          }`}
-                        />
+                        <div className="relative inline-flex items-center justify-center max-h-80 max-w-full overflow-hidden rounded">
+                          <CampaignAssetImage
+                            src={cachedBlobUrl || previewItem.visualPreviewUrl}
+                            alt={previewItem.title}
+                            fallbackLabel="Preview unavailable"
+                            className={`max-h-80 object-contain rounded transition-all duration-200 ${
+                              isPrepPreview ? "select-none pointer-events-none" : ""
+                            }`}
+                          />
+                          {(() => {
+                            const placementOv = textOverridesByKey[previewItem.key];
+                            if (!placementOv?.showCustomPlacement) return null;
+                            const pos = placementOv.headlinePosition || "bottom";
+                            const align = placementOv.headlineAlign || "center";
+                            const sizeCls =
+                              placementOv.headlineScale === "sm"
+                                ? "text-sm"
+                                : placementOv.headlineScale === "lg"
+                                ? "text-xl"
+                                : "text-base";
+                            const posCls =
+                              pos === "top"
+                                ? "top-0 bg-gradient-to-b from-black/80 via-black/55 to-transparent pt-3 pb-6"
+                                : pos === "center"
+                                ? "inset-y-0 flex flex-col justify-center bg-black/45 px-4"
+                                : "bottom-0 bg-gradient-to-t from-black/85 via-black/60 to-transparent pb-3 pt-6";
+                            const alignCls =
+                              align === "left"
+                                ? "text-left"
+                                : align === "right"
+                                ? "text-right"
+                                : "text-center";
+                            return (
+                              <div
+                                className={`pointer-events-none absolute inset-x-0 px-3 ${posCls} ${alignCls}`}
+                              >
+                                <p
+                                  className={`font-['Space_Grotesk'] font-extrabold uppercase tracking-tight text-white drop-shadow ${sizeCls} leading-tight`}
+                                >
+                                  {(placementOv.headline?.trim() || previewItem.headline || release.title).toUpperCase()}
+                                </p>
+                                {placementOv.cta?.trim() && (
+                                  <p
+                                    className="mt-1 font-mono text-[10px] font-bold uppercase tracking-widest"
+                                    style={{ color: dnaAccentHex || "#FF4D00" }}
+                                  >
+                                    {placementOv.cta.trim().toUpperCase()}
+                                  </p>
+                                )}
+                              </div>
+                            );
+                          })()}
+                        </div>
                       )}
                       {isPrepPreview && !cachedBlobUrl && prepPreviewErrorKey === cacheKey && (
                         <PrepWatermarkOverlay unlockDate={previewItem.nextPostEligibleDate} />
@@ -3167,6 +3856,109 @@ export function ReleaseCampaignKitPanel({
                       />
                     </label>
                   </div>
+
+                  {/* Headline Placement Overlay Controls */}
+                  {!isMotionDeliverableItem(previewItem) && (
+                    <div className="pt-2 border-t border-[var(--bento-border)] flex flex-wrap items-center justify-between gap-2">
+                      <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[var(--bento-text)] cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(currentTextOverrides.showCustomPlacement)}
+                          onChange={(e) =>
+                            setTextOverridesByKey((prev) => ({
+                              ...prev,
+                              [previewItem.key]: {
+                                ...prev[previewItem.key],
+                                showCustomPlacement: e.target.checked,
+                                headlinePosition: prev[previewItem.key]?.headlinePosition || "bottom",
+                                headlineAlign: prev[previewItem.key]?.headlineAlign || "center",
+                                headlineScale: prev[previewItem.key]?.headlineScale || "md",
+                              },
+                            }))
+                          }
+                          className="accent-[var(--accent-color)]"
+                        />
+                        <span>Custom Headline Overlay</span>
+                      </label>
+
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {(["top", "center", "bottom"] as const).map((pos) => (
+                          <button
+                            key={pos}
+                            type="button"
+                            onClick={() =>
+                              setTextOverridesByKey((prev) => ({
+                                ...prev,
+                                [previewItem.key]: {
+                                  ...prev[previewItem.key],
+                                  showCustomPlacement: true,
+                                  headlinePosition: pos,
+                                },
+                              }))
+                            }
+                            className={`rounded-md border px-2 py-1 text-[10px] font-bold uppercase cursor-pointer ${
+                              (currentTextOverrides.headlinePosition || "bottom") === pos &&
+                              currentTextOverrides.showCustomPlacement
+                                ? "border-[var(--accent-color)] bg-[var(--accent-light)] text-[var(--bento-text)]"
+                                : "border-[var(--bento-border)] bg-[var(--bento-elevated)] text-[var(--bento-muted)]"
+                            }`}
+                          >
+                            {pos}
+                          </button>
+                        ))}
+                        <span className="text-[var(--bento-border)]">|</span>
+                        {(["left", "center", "right"] as const).map((al) => (
+                          <button
+                            key={al}
+                            type="button"
+                            onClick={() =>
+                              setTextOverridesByKey((prev) => ({
+                                ...prev,
+                                [previewItem.key]: {
+                                  ...prev[previewItem.key],
+                                  showCustomPlacement: true,
+                                  headlineAlign: al,
+                                },
+                              }))
+                            }
+                            className={`rounded-md border px-2 py-1 text-[10px] font-bold uppercase cursor-pointer ${
+                              (currentTextOverrides.headlineAlign || "center") === al &&
+                              currentTextOverrides.showCustomPlacement
+                                ? "border-[var(--accent-color)] bg-[var(--accent-light)] text-[var(--bento-text)]"
+                                : "border-[var(--bento-border)] bg-[var(--bento-elevated)] text-[var(--bento-muted)]"
+                            }`}
+                          >
+                            {al[0]}
+                          </button>
+                        ))}
+                        <span className="text-[var(--bento-border)]">|</span>
+                        {(["sm", "md", "lg"] as const).map((sc) => (
+                          <button
+                            key={sc}
+                            type="button"
+                            onClick={() =>
+                              setTextOverridesByKey((prev) => ({
+                                ...prev,
+                                [previewItem.key]: {
+                                  ...prev[previewItem.key],
+                                  showCustomPlacement: true,
+                                  headlineScale: sc,
+                                },
+                              }))
+                            }
+                            className={`rounded-md border px-2 py-1 text-[10px] font-bold uppercase cursor-pointer ${
+                              (currentTextOverrides.headlineScale || "md") === sc &&
+                              currentTextOverrides.showCustomPlacement
+                                ? "border-[var(--accent-color)] bg-[var(--accent-light)] text-[var(--bento-text)]"
+                                : "border-[var(--bento-border)] bg-[var(--bento-elevated)] text-[var(--bento-muted)]"
+                            }`}
+                          >
+                            {sc}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
               );
             })()}
@@ -3514,333 +4306,441 @@ export function ReleaseCampaignKitPanel({
               </div>
             )}
 
-            {/* Caption, Platform & Hashtags inside Preview */}
+            {/* Social Post Composer: Big Readable Captions, Organized Hashtag Clusters & Direct-to-App Share */}
             {(() => {
-              const activePlat = captionPlatformByKey[previewItem.key] || "instagram";
+              const activePlat = (captionPlatformByKey[previewItem.key] || "instagram") as
+                | "instagram"
+                | "tiktok"
+                | "x"
+                | "threads"
+                | "youtube";
               const hideAfterReleaseDate = isAfterReleaseDayDeliverable(previewItem);
-              const computedPack =
-                previewItem.platformCaptions ||
-                formatPlatformCaptionPack({
-                  deliverableTitle: previewItem.title,
-                  stage: previewItem.stage,
-                  baseCaption: previewItem.caption,
-                  baseHashtags: previewItem.hashtags,
-                  baseCta: previewItem.cta,
-                  releaseTitle: release.title,
-                  artistName: release.artistName,
-                  genre: release.primaryGenre || release.genre,
-                  releaseDate: hideAfterReleaseDate ? "" : release.releaseDate,
-                  songStory: release.songStory,
-                  artistLocation: artistDNA?.location,
-                  canonicalLinks: resolveCanonicalReleaseLinks(release, previewItem.stage),
-                }).platformCaptions;
-              const activeText = computedPack[activePlat] || previewItem.caption;
+              const richPack = formatPlatformCaptionPack({
+                deliverableTitle: previewItem.title,
+                stage: previewItem.stage,
+                baseCaption: previewItem.caption,
+                baseHashtags: previewItem.hashtags,
+                baseCta: previewItem.cta,
+                releaseTitle: release.title,
+                artistName: release.artistName,
+                genre: release.primaryGenre || release.genre,
+                releaseDate: hideAfterReleaseDate ? "" : release.releaseDate,
+                songStory: release.songStory,
+                artistLocation: artistDNA?.location,
+                canonicalLinks: resolveCanonicalReleaseLinks(release, previewItem.stage),
+              });
+              const hashtagInfo = organizeHashtagClusters({
+                artistName: release.artistName,
+                releaseTitle: release.title,
+                genre: release.primaryGenre || release.genre,
+                artistLocation: artistDNA?.location,
+                stage: previewItem.stage,
+                baseHashtags: previewItem.hashtags,
+              });
+              const allTagsList = hashtagInfo.all;
+              const activeText =
+                richPack.platformCaptions[activePlat] ||
+                previewItem.platformCaptions?.[activePlat] ||
+                previewItem.caption;
+
+              const activeVar = resolveActiveVariant(
+                previewItem,
+                selectedVariantByKey[previewItem.key]
+              );
+              const activeVarId = activeVar?.id;
+              const canonicalLinks = resolveCanonicalReleaseLinks(release, previewItem.stage);
+              const fallbackOrigin =
+                typeof window !== "undefined" ? window.location.origin : "https://keedohub.com";
+              const shareUrl = /^https?:\/\//i.test(previewItem.smartLinkUrl || "")
+                ? previewItem.smartLinkUrl
+                : /^https?:\/\//i.test(canonicalLinks.activeLinkForStage || "")
+                ? canonicalLinks.activeLinkForStage
+                : canonicalLinks.publicHubPath
+                ? `${fallbackOrigin}${canonicalLinks.publicHubPath}`
+                : fallbackOrigin;
+              const fullShareText = `${activeText}${
+                allTagsList.length && !activeText.includes(allTagsList[0])
+                  ? `\n\n${allTagsList.join(" ")}`
+                  : ""
+              }${shareUrl && !activeText.includes(shareUrl) ? `\n${shareUrl}` : ""}`.trim();
+              const xBaseText = (richPack.platformCaptions.x || activeText || previewItem.headline || previewItem.title)
+                .replace(/\n{3,}/g, "\n\n")
+                .trim()
+                .slice(0, 235);
+              const shareTargets = buildSocialShareTargets({
+                fullText: fullShareText,
+                xText: xBaseText,
+                shareUrl,
+              });
+
+              const isMotionAsset = isMotionDeliverableItem(previewItem);
+              const hasMp4 = previewItem.videoStatus === "rendered_mp4";
+              const mediaFmt: "mp4" | "png" = hasMp4 ? "mp4" : "png";
+              const mediaLabel = hasMp4
+                ? "MP4 Motion Loop"
+                : isMotionAsset
+                ? "MP4 Motion Loop"
+                : activeVar
+                ? `${activeVar.aspectRatio} PNG`
+                : "PNG";
+
+              const isSeqLockedItem = previewItem.sequenceState === "locked";
+              const isPrepLockedItem =
+                previewItem.sequenceState === "unlocked" && Boolean(previewItem.dailyPaceLocked);
+              const isShareLocked = isSeqLockedItem || isPrepLockedItem;
+              const shareUnlockLabel = previewItem.nextPostEligibleDate
+                ? formatDropDate(previewItem.nextPostEligibleDate)
+                : "tomorrow";
+              const shareLockedTitle = isSeqLockedItem
+                ? `Locked — complete "${previewItem.prerequisiteDeliverableTitle || "the previous step"}" first`
+                : `Ready to prep — sharing unlocks on ${shareUnlockLabel}`;
+
+              const handlePlatformDirectLaunch = (platId: DirectSharePlatformId) => {
+                const target = shareTargets[platId];
+                if (target.requiresMediaDownload && !(isMotionAsset && !hasMp4)) {
+                  void handleCopy(
+                    fullShareText,
+                    `Post copied & ${mediaLabel} saved — opening ${target.label}`,
+                    `share_${platId}_${previewItem.key}`
+                  );
+                  void handleDownloadExport(previewItem, mediaFmt, hasMp4 ? undefined : activeVarId);
+                } else {
+                  void handleCopy(
+                    fullShareText,
+                    isMotionAsset && !hasMp4 && target.requiresMediaDownload
+                      ? `Post copied — render MP4 below for ${target.label} video`
+                      : `Post copied — opening ${target.label} composer`,
+                    `share_${platId}_${previewItem.key}`
+                  );
+                }
+                launchDirectSocialComposer(target);
+              };
+
+              const shareButtonConfigs: Array<{
+                id: DirectSharePlatformId;
+                bgClass: string;
+                icon: React.ReactNode;
+              }> = [
+                {
+                  id: "instagram",
+                  bgClass: "bg-gradient-to-tr from-[#F58529] via-[#DD2A7B] to-[#8134AF] text-white",
+                  icon: (
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="w-4 h-4 shrink-0" aria-hidden="true">
+                      <rect x="3" y="3" width="18" height="18" rx="5" />
+                      <circle cx="12" cy="12" r="4" />
+                      <circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none" />
+                    </svg>
+                  ),
+                },
+                {
+                  id: "tiktok",
+                  bgClass: "bg-neutral-900 border border-white/20 text-white",
+                  icon: (
+                    <svg viewBox="0 0 24 24" fill="currentColor" className="w-4 h-4 shrink-0" aria-hidden="true">
+                      <path d="M16.6 5.82s.51.5 0 0A4.28 4.28 0 0 1 15.54 3h-3.09v12.4a2.59 2.59 0 0 1-2.59 2.5c-1.42 0-2.6-1.16-2.6-2.6 0-1.72 1.66-3.01 3.37-2.48V9.66c-3.45-.46-6.47 2.22-6.47 5.64 0 3.33 2.76 5.7 5.69 5.7 3.14 0 5.69-2.55 5.69-5.7V9.01a7.35 7.35 0 0 0 4.3 1.38V7.3s-1.88.09-3.24-1.48Z" />
+                    </svg>
+                  ),
+                },
+                {
+                  id: "x",
+                  bgClass: "bg-black border border-white/20 text-white",
+                  icon: (
+                    <svg viewBox="0 0 24 24" fill="currentColor" className="w-4 h-4 shrink-0" aria-hidden="true">
+                      <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231 5.45-6.231Zm-1.161 17.52h1.833L7.084 4.126H5.117L17.083 19.77Z" />
+                    </svg>
+                  ),
+                },
+                {
+                  id: "threads",
+                  bgClass: "bg-zinc-900 border border-white/20 text-white",
+                  icon: (
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="w-4 h-4 shrink-0" aria-hidden="true">
+                      <path d="M19 12c0-4.4-3-7-7-7s-7 2.8-7 7 2.8 7 7 7c2.4 0 4.3-.8 5.5-2" />
+                      <path d="M14.5 12a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0Z" />
+                      <path d="M14.5 12v1.5c0 1.4 1.1 2.2 2.2 2.2 1.3 0 2.3-1.2 2.3-3.7" />
+                    </svg>
+                  ),
+                },
+                {
+                  id: "whatsapp",
+                  bgClass: "bg-[#16A34A] text-white",
+                  icon: (
+                    <svg viewBox="0 0 24 24" fill="currentColor" className="w-4 h-4 shrink-0" aria-hidden="true">
+                      <path d="M12.04 2a9.93 9.93 0 0 0-8.48 15.14L2 22l5-1.31a9.94 9.94 0 0 0 5.04 1.36h.01c5.48 0 9.95-4.47 9.95-9.95A9.95 9.95 0 0 0 12.04 2Zm5.79 14.12c-.24.68-1.41 1.3-1.95 1.38-.5.08-1.13.11-1.82-.11-.42-.13-.96-.31-1.65-.61-2.9-1.25-4.79-4.18-4.94-4.38-.14-.2-1.18-1.57-1.18-2.99 0-1.42.74-2.12 1-2.41.26-.29.58-.36.77-.36h.55c.18 0 .42-.07.65.5.24.58.82 2 .89 2.15.07.14.12.31.02.51-.1.2-.15.32-.29.49-.14.17-.3.38-.43.51-.14.14-.29.3-.12.59.17.29.74 1.22 1.6 1.98 1.1.98 2.02 1.29 2.31 1.43.29.14.46.12.63-.07.17-.2.72-.84.91-1.13.19-.29.39-.24.65-.14.27.1 1.68.79 1.97.94.29.14.48.21.55.34.07.12.07.72-.17 1.4Z" />
+                    </svg>
+                  ),
+                },
+                {
+                  id: "facebook",
+                  bgClass: "bg-[#1877F2] text-white",
+                  icon: (
+                    <svg viewBox="0 0 24 24" fill="currentColor" className="w-4 h-4 shrink-0" aria-hidden="true">
+                      <path d="M13.5 22v-8h2.7l.4-3.1h-3.1V8.9c0-.9.3-1.5 1.6-1.5h1.7V4.6c-.3 0-1.3-.1-2.5-.1-2.5 0-4.1 1.5-4.1 4.2v2.2H7.5V14h2.7v8h3.3Z" />
+                    </svg>
+                  ),
+                },
+                {
+                  id: "youtube",
+                  bgClass: "bg-[#DC2626] text-white",
+                  icon: (
+                    <svg viewBox="0 0 24 24" fill="currentColor" className="w-4 h-4 shrink-0" aria-hidden="true">
+                      <path d="M21.6 7.2a2.7 2.7 0 0 0-1.9-1.9C18 4.8 12 4.8 12 4.8s-6 0-7.7.5a2.7 2.7 0 0 0-1.9 1.9A28.4 28.4 0 0 0 2 12a28.4 28.4 0 0 0 .4 4.8 2.7 2.7 0 0 0 1.9 1.9c1.7.5 7.7.5 7.7.5s6 0 7.7-.5a2.7 2.7 0 0 0 1.9-1.9A28.4 28.4 0 0 0 22 12a28.4 28.4 0 0 0-.4-4.8ZM10 15.2V8.8L15.4 12 10 15.2Z" />
+                    </svg>
+                  ),
+                },
+                {
+                  id: "telegram",
+                  bgClass: "bg-[#229ED9] text-white",
+                  icon: (
+                    <svg viewBox="0 0 24 24" fill="currentColor" className="w-4 h-4 shrink-0" aria-hidden="true">
+                      <path d="M21.4 4.6 3.5 11.5c-.8.3-.8 1.4 0 1.7l4.6 1.4 1.8 5.4c.2.7 1.1.9 1.6.3l2.5-2.6 4.7 3.5c.7.5 1.6.1 1.8-.7l2.5-14.4c.2-.9-.7-1.8-1.6-1.5Zm-3.6 3.8-7.4 6.6-.3 3.2-1.2-3.9 8.9-5.9Z" />
+                    </svg>
+                  ),
+                },
+              ];
+
               return (
-                <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-3.5 space-y-2 text-xs">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-mono text-[10px] uppercase tracking-wider text-[var(--bento-subtle)]">
-                      {(Array.isArray(previewItem.platformVariants) && previewItem.platformVariants[0]?.platform) || "Social"} Caption &amp; Hashtags
-                    </span>
-                    <div className="flex items-center gap-1">
-                      {(["instagram", "tiktok", "x", "youtube"] as const).map((plat) => (
+                <div className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-4 sm:p-5 space-y-4">
+                  {/* Platform Caption Tabs */}
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                    <div>
+                      <h4 className="font-['Space_Grotesk'] text-sm sm:text-base font-extrabold text-[var(--bento-text)]">
+                        Ready-to-Post Caption
+                      </h4>
+                      {previewItem.suggestedTimeLocal && (
+                        <p className="text-xs text-[var(--accent-pill-text)] font-medium mt-0.5 tabular-nums">
+                          Best window: {!hideAfterReleaseDate ? `${previewItem.scheduledDate} · ` : ""}
+                          {previewItem.suggestedTimeLocal} ({(previewItem.timezone || scheduleTimezone).split("/").pop()?.replace(/_/g, " ")})
+                        </p>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1 rounded-xl bg-[var(--bento-bg)] p-1 border border-[var(--bento-border)]">
+                      {(
+                        [
+                          { id: "instagram", label: "Instagram" },
+                          { id: "tiktok", label: "TikTok" },
+                          { id: "x", label: "X" },
+                          { id: "threads", label: "Threads" },
+                          { id: "youtube", label: "YouTube" },
+                        ] as const
+                      ).map((plat) => (
                         <button
-                          key={plat}
+                          key={plat.id}
                           type="button"
                           onClick={() =>
-                            setCaptionPlatformByKey((prev) => ({ ...prev, [previewItem.key]: plat }))
+                            setCaptionPlatformByKey((prev) => ({ ...prev, [previewItem.key]: plat.id }))
                           }
-                          className={`rounded px-1.5 py-0.5 text-[9px] font-bold uppercase cursor-pointer ${
-                            activePlat === plat
-                              ? "bg-theme-accent text-white"
-                              : "border border-[var(--bento-border)] bg-[var(--bento-bg)] text-[var(--bento-subtle)]"
+                          className={`rounded-lg px-2.5 py-1.5 min-h-[34px] text-xs font-bold cursor-pointer whitespace-nowrap transition-colors ${
+                            activePlat === plat.id
+                              ? "bg-theme-accent text-white shadow-sm"
+                              : "text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
                           }`}
                         >
-                          {plat === "youtube" ? "YT" : plat === "instagram" ? "IG" : plat === "tiktok" ? "TT" : "X"}
+                          {plat.label}
                         </button>
                       ))}
                     </div>
                   </div>
-                  {previewItem.suggestedTimeLocal && (
-                    <p className="font-mono text-[10px] text-[var(--accent-pill-text)]">
-                      Suggested window: {!hideAfterReleaseDate ? `${previewItem.scheduledDate} · ` : ""}
-                      {previewItem.suggestedTimeLocal} ({(previewItem.timezone || scheduleTimezone).split("/").pop()?.replace(/_/g, " ")})
+
+                  {/* Large Readable Caption Body */}
+                  <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-4 space-y-2.5">
+                    {previewItem.headline && (
+                      <p className="font-['Space_Grotesk'] text-base sm:text-lg font-extrabold text-[var(--bento-text)] leading-snug">
+                        {previewItem.headline}
+                      </p>
+                    )}
+                    <p className="text-sm sm:text-[15px] text-[var(--bento-text)]/90 leading-[1.7] whitespace-pre-line">
+                      {activeText}
                     </p>
+                  </div>
+
+                  {/* Organized Hashtag Clusters */}
+                  {hashtagInfo.groups.length > 0 && (
+                    <div className="space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-mono text-[11px] font-bold uppercase tracking-[0.12em] text-[var(--bento-subtle)]">
+                          Organized Hashtags ({allTagsList.length})
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void handleCopy(allTagsList.join(" "), "All hashtags", `prev_tags_all_${previewItem.key}`)
+                          }
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] px-2.5 py-1 text-xs font-bold text-[var(--bento-text)] hover:border-[var(--accent-border)] cursor-pointer"
+                        >
+                          {copiedId === `prev_tags_all_${previewItem.key}` ? (
+                            <Check className="w-3.5 h-3.5 text-emerald-400" />
+                          ) : (
+                            <Copy className="w-3.5 h-3.5" />
+                          )}
+                          <span>Copy All Hashtags</span>
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+                        {hashtagInfo.groups.map((group) => (
+                          <div
+                            key={group.label}
+                            className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)]/80 p-3 space-y-2"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[11px] font-bold text-[var(--bento-subtle)]">
+                                {group.label}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void handleCopy(
+                                    group.tags.join(" "),
+                                    `${group.label} hashtags`,
+                                    `prev_grp_${group.label}_${previewItem.key}`
+                                  )
+                                }
+                                className="text-[11px] font-bold text-[var(--accent-pill-text)] hover:underline cursor-pointer"
+                              >
+                                {copiedId === `prev_grp_${group.label}_${previewItem.key}` ? "Copied" : "Copy"}
+                              </button>
+                            </div>
+                            <div className="flex flex-wrap gap-1.5">
+                              {group.tags.map((tag) => (
+                                <button
+                                  key={tag}
+                                  type="button"
+                                  title={`Copy ${tag}`}
+                                  onClick={() => void handleCopy(tag, tag, `tag_${tag}_${previewItem.key}`)}
+                                  className="rounded-md bg-[var(--bento-elevated)] border border-[var(--bento-border)] hover:border-[var(--accent-border)] px-2 py-1 font-mono text-xs font-semibold text-[var(--bento-text)] cursor-pointer transition-colors"
+                                >
+                                  {copiedId === `tag_${tag}_${previewItem.key}` ? "✓ " : ""}
+                                  {tag}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
                   )}
-                  <p className="font-bold text-[var(--bento-text)]">{previewItem.headline}</p>
-                  <p className="text-[var(--bento-muted)] leading-relaxed whitespace-pre-line">{activeText}</p>
-                  {previewItem.hashtags?.length > 0 && (
-                    <p className="font-mono text-[10px] text-[var(--bento-subtle)]">
-                      {previewItem.hashtags.join(" ")}
-                    </p>
-                  )}
+
+                  {/* Quick Copy Action Strip */}
                   <div className="flex flex-wrap items-center gap-2 pt-1">
                     <button
                       type="button"
-                      onClick={() => void handleCopy(activeText, `${activePlat.toUpperCase()} caption`, `prev_cap_${previewItem.key}`)}
-                      className="inline-flex items-center gap-1 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] px-2.5 py-1 text-[10px] font-bold text-[var(--bento-text)] cursor-pointer"
+                      onClick={() =>
+                        void handleCopy(fullShareText, `Full ${activePlat.toUpperCase()} post`, `prev_full_${previewItem.key}`)
+                      }
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-theme-accent px-4 py-2.5 min-h-[42px] text-xs sm:text-[13px] font-bold text-white cursor-pointer hover:opacity-90 transition-opacity"
                     >
-                      {copiedId === `prev_cap_${previewItem.key}` ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
-                      <span>Copy Caption</span>
+                      {copiedId === `prev_full_${previewItem.key}` ? (
+                        <Check className="w-4 h-4" />
+                      ) : (
+                        <Copy className="w-4 h-4" />
+                      )}
+                      <span>
+                        {copiedId === `prev_full_${previewItem.key}`
+                          ? "Full Post Copied"
+                          : "Copy Full Post (Caption + Tags)"}
+                      </span>
                     </button>
-                    {previewItem.hashtags?.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void handleCopy(activeText, `${activePlat.toUpperCase()} caption`, `prev_cap_${previewItem.key}`)
+                      }
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] px-3.5 py-2.5 min-h-[42px] text-xs font-bold text-[var(--bento-text)] hover:border-[var(--accent-border)] cursor-pointer"
+                    >
+                      {copiedId === `prev_cap_${previewItem.key}` ? (
+                        <Check className="w-3.5 h-3.5 text-emerald-400" />
+                      ) : (
+                        <Copy className="w-3.5 h-3.5" />
+                      )}
+                      <span>Caption Only</span>
+                    </button>
+                  </div>
+
+                  {/* Direct-to-App Social Posting Grid */}
+                  <div className="pt-4 border-t border-[var(--bento-border)] space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h4 className="font-['Space_Grotesk'] text-sm sm:text-base font-extrabold text-[var(--bento-text)]">
+                          Post Directly to Your Apps
+                        </h4>
+                        <p className="text-xs sm:text-[13px] text-[var(--bento-muted)] mt-0.5">
+                          {isPrepLockedItem
+                            ? `Preview & prep now — posting unlocks on ${shareUnlockLabel}.`
+                            : isSeqLockedItem
+                            ? `Complete "${previewItem.prerequisiteDeliverableTitle || "the previous step"}" to unlock posting.`
+                            : `Opens the app directly if installed (or web composer). For Instagram, TikTok & YouTube, your caption copies and ${mediaLabel} saves automatically so you just paste & post.`}
+                        </p>
+                      </div>
+                      {isShareLocked && (
+                        <span className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 font-mono text-[11px] font-bold uppercase tracking-wider text-amber-300 shrink-0">
+                          <Lock className="w-3.5 h-3.5 shrink-0" />
+                          <span>
+                            {isPrepLockedItem
+                              ? `Unlocks ${shareUnlockLabel.replace(/,\s*\d{4}$/, "")}`
+                              : "Locked"}
+                          </span>
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                      {shareButtonConfigs.map((cfg) => {
+                        const target = shareTargets[cfg.id];
+                        if (isShareLocked) {
+                          return (
+                            <button
+                              key={cfg.id}
+                              type="button"
+                              disabled
+                              title={shareLockedTitle}
+                              className="h-12 px-3 rounded-xl inline-flex items-center justify-between gap-2 text-xs sm:text-[13px] font-bold border border-[var(--bento-border)] bg-[var(--bento-bg)] text-[var(--bento-subtle)] opacity-45 cursor-not-allowed"
+                            >
+                              <span className="inline-flex items-center gap-2 min-w-0">
+                                {cfg.icon}
+                                <span className="truncate">{target.label}</span>
+                              </span>
+                              <Lock className="w-3.5 h-3.5 shrink-0 text-amber-400" />
+                            </button>
+                          );
+                        }
+                        return (
+                          <a
+                            key={cfg.id}
+                            href={target.webComposerUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            title={target.actionHint}
+                            onClick={() => handlePlatformDirectLaunch(cfg.id)}
+                            className={`h-12 px-3 rounded-xl inline-flex items-center justify-between gap-2 text-xs sm:text-[13px] font-bold transition-all ${cfg.bgClass} hover:opacity-90 active:scale-[0.98] cursor-pointer shadow-sm`}
+                          >
+                            <span className="inline-flex items-center gap-2 min-w-0">
+                              {cfg.icon}
+                              <span className="truncate">{target.label}</span>
+                            </span>
+                            <ExternalLink className="w-3.5 h-3.5 shrink-0 opacity-80" />
+                          </a>
+                        );
+                      })}
+                    </div>
+
+                    {!isShareLocked && (
                       <button
                         type="button"
-                        onClick={() => void handleCopy(previewItem.hashtags.join(" "), "Hashtags", `prev_tag_${previewItem.key}`)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] px-2.5 py-1 text-[10px] font-bold text-[var(--bento-text)] cursor-pointer"
+                        disabled={sharingKey === previewItem.key}
+                        onClick={() =>
+                          void handleShare(previewItem, activeText, hasMp4 ? undefined : activeVarId)
+                        }
+                        className="w-full h-11 rounded-xl border border-[var(--accent-border)] bg-[var(--bento-bg)] hover:bg-[var(--accent-light)] text-[var(--bento-text)] inline-flex items-center justify-center gap-2 text-xs sm:text-[13px] font-bold cursor-pointer disabled:opacity-50 transition-colors"
                       >
-                        {copiedId === `prev_tag_${previewItem.key}` ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
-                        <span>Copy Hashtags</span>
+                        <Share2 className="w-4 h-4 text-[var(--accent-color)]" />
+                        <span>
+                          {sharingKey === previewItem.key
+                            ? "Opening Share Sheet…"
+                            : `Open Device Share Sheet (${mediaLabel} + Full Caption)`}
+                        </span>
                       </button>
                     )}
                   </div>
-
-                  {/* Direct Social Platform Sharing Panel (icon-first platform buttons) */}
-                  {(() => {
-                    const activeVar = resolveActiveVariant(
-                      previewItem,
-                      selectedVariantByKey[previewItem.key]
-                    );
-                    const activeVarId = activeVar?.id;
-                    const canonicalLinks = resolveCanonicalReleaseLinks(release, previewItem.stage);
-                    const fallbackOrigin =
-                      typeof window !== "undefined" ? window.location.origin : "https://keedohub.com";
-                    const shareUrl = /^https?:\/\//i.test(previewItem.smartLinkUrl || "")
-                      ? previewItem.smartLinkUrl
-                      : /^https?:\/\//i.test(canonicalLinks.activeLinkForStage || "")
-                      ? canonicalLinks.activeLinkForStage
-                      : canonicalLinks.publicHubPath
-                      ? `${fallbackOrigin}${canonicalLinks.publicHubPath}`
-                      : fallbackOrigin;
-                    const fullShareText = `${activeText}${
-                      previewItem.hashtags?.length && !activeText.includes(previewItem.hashtags[0])
-                        ? `\n\n${previewItem.hashtags.join(" ")}`
-                        : ""
-                    }${shareUrl && !activeText.includes(shareUrl) ? `\n${shareUrl}` : ""}`.trim();
-                    const xBaseText = (computedPack.x || activeText || previewItem.headline || previewItem.title)
-                      .replace(/\s+/g, " ")
-                      .trim()
-                      .slice(0, 235);
-                    const fbHref = `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(
-                      shareUrl
-                    )}&quote=${encodeURIComponent(fullShareText)}`;
-                    const xHref = `https://twitter.com/intent/tweet?text=${encodeURIComponent(
-                      xBaseText
-                    )}&url=${encodeURIComponent(shareUrl)}`;
-                    const waHref = `https://api.whatsapp.com/send?text=${encodeURIComponent(
-                      fullShareText
-                    )}`;
-                    const igHref = "https://www.instagram.com/";
-                    const tiktokHref = "https://www.tiktok.com/upload";
-                    const isMotionAsset = isMotionDeliverableItem(previewItem);
-                    const hasMp4 = previewItem.videoStatus === "rendered_mp4";
-                    const mediaFmt: "mp4" | "png" = hasMp4 ? "mp4" : "png";
-                    const mediaLabel = hasMp4
-                      ? "MP4 Motion Loop"
-                      : isMotionAsset
-                      ? "MP4 Motion Loop"
-                      : activeVar
-                      ? `${activeVar.aspectRatio} PNG`
-                      : "PNG";
-
-                    const isSeqLockedItem = previewItem.sequenceState === "locked";
-                    const isPrepLockedItem =
-                      previewItem.sequenceState === "unlocked" && Boolean(previewItem.dailyPaceLocked);
-                    const isShareLocked = isSeqLockedItem || isPrepLockedItem;
-                    const shareUnlockLabel = previewItem.nextPostEligibleDate
-                      ? formatDropDate(previewItem.nextPostEligibleDate)
-                      : "tomorrow";
-                    const shareLockedTitle = isSeqLockedItem
-                      ? `Locked — complete "${previewItem.prerequisiteDeliverableTitle || "the previous step"}" first`
-                      : `Ready to prep — sharing unlocks on ${shareUnlockLabel}`;
-
-                    return (
-                      <div className="mt-3 pt-3 border-t border-[var(--bento-border)] space-y-2.5">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div>
-                            <h4 className="font-['Space_Grotesk'] text-xs sm:text-sm font-extrabold tracking-tight text-[var(--bento-text)]">
-                              Share to Social Platforms
-                            </h4>
-                            <p className="text-[11px] text-[var(--bento-muted)] mt-0.5">
-                              {isPrepLockedItem
-                                ? `Sharing is locked while in Ready to Prep mode. Preview & prepare now — sharing unlocks on ${shareUnlockLabel}.`
-                                : isSeqLockedItem
-                                ? `Complete "${previewItem.prerequisiteDeliverableTitle || "the previous step"}" to unlock sharing.`
-                                : isMotionAsset && !hasMp4
-                                ? "Tap an icon to copy your caption and open the composer. Render Motion MP4 below before downloading your video loop for Instagram or TikTok."
-                                : `Tap an icon to copy your caption, download the ${mediaLabel} for Instagram or TikTok, and open the composer.`}
-                            </p>
-                          </div>
-                          {isShareLocked && (
-                            <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/10 px-2.5 py-1 font-mono text-[9.5px] font-bold uppercase tracking-wider text-amber-300 shrink-0">
-                              <Lock className="w-3 h-3 shrink-0" />
-                              <span>
-                                {isPrepLockedItem
-                                  ? `Unlocks ${shareUnlockLabel.replace(/,\s*\d{4}$/, "")}`
-                                  : "Locked"}
-                              </span>
-                            </span>
-                          )}
-                        </div>
-
-                        {isShareLocked ? (
-                          <div className="grid grid-cols-6 gap-1.5 sm:gap-2">
-                            {[
-                              { id: "fb", label: "Facebook", icon: <svg viewBox="0 0 24 24" fill="currentColor" className="w-4 h-4" aria-hidden="true"><path d="M13.5 22v-8h2.7l.4-3.1h-3.1V8.9c0-.9.3-1.5 1.6-1.5h1.7V4.6c-.3 0-1.3-.1-2.5-.1-2.5 0-4.1 1.5-4.1 4.2v2.2H7.5V14h2.7v8h3.3Z" /></svg> },
-                              { id: "x", label: "X", icon: <svg viewBox="0 0 24 24" fill="currentColor" className="w-4 h-4" aria-hidden="true"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231 5.45-6.231Zm-1.161 17.52h1.833L7.084 4.126H5.117L17.083 19.77Z" /></svg> },
-                              { id: "ig", label: "Instagram", icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="w-4 h-4" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5" /><circle cx="12" cy="12" r="4" /><circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none" /></svg> },
-                              { id: "tt", label: "TikTok", icon: <svg viewBox="0 0 24 24" fill="currentColor" className="w-4 h-4" aria-hidden="true"><path d="M16.6 5.82s.51.5 0 0A4.28 4.28 0 0 1 15.54 3h-3.09v12.4a2.59 2.59 0 0 1-2.59 2.5c-1.42 0-2.6-1.16-2.6-2.6 0-1.72 1.66-3.01 3.37-2.48V9.66c-3.45-.46-6.47 2.22-6.47 5.64 0 3.33 2.76 5.7 5.69 5.7 3.14 0 5.69-2.55 5.69-5.7V9.01a7.35 7.35 0 0 0 4.3 1.38V7.3s-1.88.09-3.24-1.48Z" /></svg> },
-                              { id: "wa", label: "WhatsApp", icon: <svg viewBox="0 0 24 24" fill="currentColor" className="w-4 h-4" aria-hidden="true"><path d="M12.04 2a9.93 9.93 0 0 0-8.48 15.14L2 22l5-1.31a9.94 9.94 0 0 0 5.04 1.36h.01c5.48 0 9.95-4.47 9.95-9.95A9.95 9.95 0 0 0 12.04 2Zm5.79 14.12c-.24.68-1.41 1.3-1.95 1.38-.5.08-1.13.11-1.82-.11-.42-.13-.96-.31-1.65-.61-2.9-1.25-4.79-4.18-4.94-4.38-.14-.2-1.18-1.57-1.18-2.99 0-1.42.74-2.12 1-2.41.26-.29.58-.36.77-.36h.55c.18 0 .42-.07.65.5.24.58.82 2 .89 2.15.07.14.12.31.02.51-.1.2-.15.32-.29.49-.14.17-.3.38-.43.51-.14.14-.29.3-.12.59.17.29.74 1.22 1.6 1.98 1.1.98 2.02 1.29 2.31 1.43.29.14.46.12.63-.07.17-.2.72-.84.91-1.13.19-.29.39-.24.65-.14.27.1 1.68.79 1.97.94.29.14.48.21.55.34.07.12.07.72-.17 1.4Z" /></svg> },
-                              { id: "more", label: "More share options", icon: <Share2 className="w-4 h-4" /> },
-                            ].map((plat) => (
-                              <button
-                                key={plat.id}
-                                type="button"
-                                disabled
-                                aria-disabled="true"
-                                aria-label={`${plat.label} (Locked)`}
-                                title={shareLockedTitle}
-                                className="relative h-10 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] text-[var(--bento-subtle)] opacity-45 cursor-not-allowed inline-flex items-center justify-center"
-                              >
-                                {plat.icon}
-                                <Lock className="w-2.5 h-2.5 absolute bottom-1 right-1 text-amber-400" />
-                              </button>
-                            ))}
-                          </div>
-                        ) : (
-                        <div className="grid grid-cols-6 gap-1.5 sm:gap-2">
-                          <a
-                            href={fbHref}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            aria-label="Share on Facebook"
-                            title="Share on Facebook"
-                            onClick={() =>
-                              void handleCopy(fullShareText, "Facebook caption & link", `share_fb_${previewItem.key}`)
-                            }
-                            className="h-10 rounded-xl bg-[#1877F2] text-white inline-flex items-center justify-center hover:opacity-90 transition-opacity"
-                          >
-                            <svg viewBox="0 0 24 24" fill="currentColor" className="w-4 h-4" aria-hidden="true">
-                              <path d="M13.5 22v-8h2.7l.4-3.1h-3.1V8.9c0-.9.3-1.5 1.6-1.5h1.7V4.6c-.3 0-1.3-.1-2.5-.1-2.5 0-4.1 1.5-4.1 4.2v2.2H7.5V14h2.7v8h3.3Z" />
-                            </svg>
-                          </a>
-
-                          <a
-                            href={xHref}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            aria-label="Share on X"
-                            title="Share on X"
-                            onClick={() =>
-                              void handleCopy(fullShareText, "X caption & link", `share_x_${previewItem.key}`)
-                            }
-                            className="h-10 rounded-xl bg-neutral-900 dark:bg-neutral-100 text-white dark:text-neutral-950 inline-flex items-center justify-center hover:opacity-90 transition-opacity"
-                          >
-                            <svg viewBox="0 0 24 24" fill="currentColor" className="w-4 h-4" aria-hidden="true">
-                              <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231 5.45-6.231Zm-1.161 17.52h1.833L7.084 4.126H5.117L17.083 19.77Z" />
-                            </svg>
-                          </a>
-
-                          <a
-                            href={igHref}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            aria-label="Share on Instagram"
-                            title={
-                              isMotionAsset && !hasMp4
-                                ? "Copy caption & open Instagram (Render Motion MP4 below for video)"
-                                : "Copy caption, download asset & open Instagram"
-                            }
-                            onClick={() => {
-                              if (isMotionAsset && !hasMp4) {
-                                void handleCopy(
-                                  fullShareText,
-                                  "Caption copied — render Motion MP4 below for Instagram video",
-                                  `share_ig_${previewItem.key}`
-                                );
-                                return;
-                              }
-                              void handleCopy(
-                                fullShareText,
-                                `Caption copied & ${mediaLabel} downloaded for Instagram`,
-                                `share_ig_${previewItem.key}`
-                              );
-                              void handleDownloadExport(previewItem, mediaFmt, hasMp4 ? undefined : activeVarId);
-                            }}
-                            className="h-10 rounded-xl bg-gradient-to-tr from-[#F58529] via-[#DD2A7B] to-[#8134AF] text-white inline-flex items-center justify-center hover:opacity-90 transition-opacity"
-                          >
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="w-4 h-4" aria-hidden="true">
-                              <rect x="3" y="3" width="18" height="18" rx="5" />
-                              <circle cx="12" cy="12" r="4" />
-                              <circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none" />
-                            </svg>
-                          </a>
-
-                          <a
-                            href={tiktokHref}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            aria-label="Share on TikTok"
-                            title={
-                              isMotionAsset && !hasMp4
-                                ? "Copy caption & open TikTok (Render Motion MP4 below for video)"
-                                : "Copy caption, download asset & open TikTok"
-                            }
-                            onClick={() => {
-                              if (isMotionAsset && !hasMp4) {
-                                void handleCopy(
-                                  fullShareText,
-                                  "Caption copied — render Motion MP4 below for TikTok video",
-                                  `share_tt_${previewItem.key}`
-                                );
-                                return;
-                              }
-                              void handleCopy(
-                                fullShareText,
-                                `Caption copied & ${mediaLabel} downloaded for TikTok`,
-                                `share_tt_${previewItem.key}`
-                              );
-                              void handleDownloadExport(previewItem, mediaFmt, hasMp4 ? undefined : activeVarId);
-                            }}
-                            className="h-10 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] text-[var(--bento-text)] inline-flex items-center justify-center hover:border-[var(--accent-border)] transition-colors"
-                          >
-                            <svg viewBox="0 0 24 24" fill="currentColor" className="w-4 h-4" aria-hidden="true">
-                              <path d="M16.6 5.82s.51.5 0 0A4.28 4.28 0 0 1 15.54 3h-3.09v12.4a2.59 2.59 0 0 1-2.59 2.5c-1.42 0-2.6-1.16-2.6-2.6 0-1.72 1.66-3.01 3.37-2.48V9.66c-3.45-.46-6.47 2.22-6.47 5.64 0 3.33 2.76 5.7 5.69 5.7 3.14 0 5.69-2.55 5.69-5.7V9.01a7.35 7.35 0 0 0 4.3 1.38V7.3s-1.88.09-3.24-1.48Z" />
-                            </svg>
-                          </a>
-
-                          <a
-                            href={waHref}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            aria-label="Share on WhatsApp"
-                            title="Share on WhatsApp"
-                            onClick={() =>
-                              void handleCopy(fullShareText, "WhatsApp share text", `share_wa_${previewItem.key}`)
-                            }
-                            className="h-10 rounded-xl bg-[#16A34A] text-white inline-flex items-center justify-center hover:opacity-90 transition-opacity"
-                          >
-                            <svg viewBox="0 0 24 24" fill="currentColor" className="w-4 h-4" aria-hidden="true">
-                              <path d="M12.04 2a9.93 9.93 0 0 0-8.48 15.14L2 22l5-1.31a9.94 9.94 0 0 0 5.04 1.36h.01c5.48 0 9.95-4.47 9.95-9.95A9.95 9.95 0 0 0 12.04 2Zm5.79 14.12c-.24.68-1.41 1.3-1.95 1.38-.5.08-1.13.11-1.82-.11-.42-.13-.96-.31-1.65-.61-2.9-1.25-4.79-4.18-4.94-4.38-.14-.2-1.18-1.57-1.18-2.99 0-1.42.74-2.12 1-2.41.26-.29.58-.36.77-.36h.55c.18 0 .42-.07.65.5.24.58.82 2 .89 2.15.07.14.12.31.02.51-.1.2-.15.32-.29.49-.14.17-.3.38-.43.51-.14.14-.29.3-.12.59.17.29.74 1.22 1.6 1.98 1.1.98 2.02 1.29 2.31 1.43.29.14.46.12.63-.07.17-.2.72-.84.91-1.13.19-.29.39-.24.65-.14.27.1 1.68.79 1.97.94.29.14.48.21.55.34.07.12.07.72-.17 1.4Z" />
-                            </svg>
-                          </a>
-
-                          <button
-                            type="button"
-                            disabled={sharingKey === previewItem.key}
-                            aria-label="More share options"
-                            title="Open device Share Sheet"
-                            onClick={() =>
-                              void handleShare(previewItem, activeText, hasMp4 ? undefined : activeVarId)
-                            }
-                            className="h-10 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] text-[var(--bento-text)] inline-flex items-center justify-center hover:border-[var(--accent-border)] transition-colors cursor-pointer disabled:opacity-50"
-                          >
-                            <Share2 className="w-4 h-4" />
-                          </button>
-                        </div>
-                        )}
-                      </div>
-                    );
-                  })()}
                 </div>
               );
             })()}
@@ -3854,6 +4754,7 @@ export function ReleaseCampaignKitPanel({
                 ? formatDropDate(previewItem.nextPostEligibleDate).replace(/,\s*\d{4}$/, "")
                 : "Tomorrow";
               return (
+            <>
             <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-2 pt-2 border-t border-[var(--bento-border)]">
               <div className="flex flex-wrap items-center gap-2">
                 {isMotionDeliverableItem(previewItem) ? (
@@ -3936,6 +4837,57 @@ export function ReleaseCampaignKitPanel({
                 Close
               </button>
             </div>
+
+            {/* Mobile-First Sticky One-Thumb Posting Bar */}
+            <div className="sm:hidden sticky bottom-0 -mx-4 px-4 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-[var(--bento-card)]/95 backdrop-blur-md border-t border-[var(--bento-border)] grid grid-cols-3 gap-2 z-20">
+              <button
+                type="button"
+                onClick={() =>
+                  void handleCopy(
+                    [previewItem.caption, previewItem.hashtags.join(" ")].filter(Boolean).join("\n\n"),
+                    "Caption & hashtags",
+                    `mob_${previewItem.key}`
+                  )
+                }
+                className="min-h-[44px] rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] text-[11px] font-bold text-[var(--bento-text)] inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <Copy className="w-3.5 h-3.5" />
+                <span>Copy</span>
+              </button>
+              <button
+                type="button"
+                disabled={Boolean(downloadingKey) || isExportLockedFooter}
+                onClick={() => {
+                  if (isMotionDeliverableItem(previewItem) && previewItem.videoStatus === "rendered_mp4") {
+                    void handleDownloadExport(previewItem, "mp4");
+                  } else if (isMotionDeliverableItem(previewItem)) {
+                    void handleRenderMotionMp4(previewItem);
+                  } else {
+                    const av = resolveActiveVariant(previewItem, selectedVariantByKey[previewItem.key]);
+                    void handleDownloadExport(previewItem, "png", av?.id);
+                  }
+                }}
+                className="min-h-[44px] rounded-xl bg-theme-accent text-[11px] font-bold text-white inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>{isMotionDeliverableItem(previewItem) && previewItem.videoStatus !== "rendered_mp4" ? "Render" : "Save"}</span>
+              </button>
+              <button
+                type="button"
+                disabled={updatingKey === previewItem.key || isSeqLockedFooter || isPrepLockedFooter}
+                onClick={() =>
+                  void handleStatusChange(
+                    previewItem.key,
+                    previewItem.artistStatus === "posted" ? "in_progress" : "posted"
+                  )
+                }
+                className="min-h-[44px] rounded-xl border border-emerald-500/40 bg-emerald-500/15 text-[11px] font-bold text-emerald-300 inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                <Check className="w-3.5 h-3.5" />
+                <span>{previewItem.artistStatus === "posted" ? "Posted" : "Mark"}</span>
+              </button>
+            </div>
+            </>
               );
             })()}
           </div>
@@ -4155,6 +5107,146 @@ export function ReleaseCampaignKitPanel({
           </div>
         </div>
       )}
+
+      {/* Full 1080×1080 Promo Poster Lightbox & Direct Post Modal */}
+      {promoModalPost && (() => {
+        const promoTags = organizeHashtagClusters(
+          Array.isArray(promoModalPost.hashtags) ? promoModalPost.hashtags : []
+        );
+        const modalCanonicalLinks = resolveCanonicalReleaseLinks(release, "launch");
+        const modalLink = /^https?:\/\//i.test(modalCanonicalLinks.activeLinkForStage || "")
+          ? modalCanonicalLinks.activeLinkForStage
+          : typeof window !== "undefined" && modalCanonicalLinks.publicHubPath
+          ? `${window.location.origin}${modalCanonicalLinks.publicHubPath}`
+          : "";
+        const modalCaption = `${promoModalPost.caption || promoModalPost.purpose || ""}${
+          promoTags.all.length > 0 ? `\n\n${promoTags.all.join(" ")}` : ""
+        }${modalLink ? `\n${modalLink}` : ""}`.trim();
+        const modalTargets = buildSocialShareTargets({
+          fullText: modalCaption,
+          xText: modalCaption.slice(0, 240),
+          shareUrl: modalLink,
+        });
+        const modalFile = `${release.title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-promo-${
+          (promoModalPost._idx ?? 0) + 1
+        }.png`;
+
+        return (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={`${promoModalPost.title} Preview`}
+            onClick={() => setPromoModalPost(null)}
+            className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-4xl max-h-[92vh] overflow-y-auto rounded-2xl border border-white/15 bg-[#0C0C10] text-white shadow-2xl grid grid-cols-1 lg:grid-cols-12"
+            >
+              <div className="lg:col-span-6 bg-[#070709] border-b lg:border-b-0 lg:border-r border-white/10 p-4 flex items-center justify-center">
+                <div className="aspect-square w-full max-w-[440px] rounded-xl overflow-hidden border border-white/10 bg-black">
+                  <CampaignAssetImage
+                    src={promoModalPost.visualPreviewUrl}
+                    alt={promoModalPost.title || "Promo Poster"}
+                    className="w-full h-full object-contain"
+                    fallbackLabel={promoModalPost.title}
+                  />
+                </div>
+              </div>
+
+              <div className="lg:col-span-6 p-4 sm:p-5 flex flex-col gap-4">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="space-y-1">
+                    <p className="font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-[#FF4040]">
+                      #{String((promoModalPost._idx ?? 0) + 1).padStart(2, "0")} · 1080×1080 Promo Poster
+                    </p>
+                    <h4 className="text-lg font-bold text-white leading-snug">
+                      {promoModalPost.title}
+                    </h4>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setPromoModalPost(null)}
+                    aria-label="Close promo poster modal"
+                    className="p-1.5 rounded-lg border border-white/10 text-zinc-400 hover:text-white cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                {promoModalPost.hasPlaceholders && Array.isArray(promoModalPost.missingPlaceholders) && (
+                  <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+                    Optional info missing: {promoModalPost.missingPlaceholders.join(", ")}. You can still share or update event details before posting.
+                  </div>
+                )}
+
+                <div className="rounded-xl border border-white/10 bg-black/50 p-3.5 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono text-[10px] uppercase tracking-wider text-zinc-400 font-bold">
+                      Ready-to-Post Caption &amp; Hashtags
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void handleCopy(modalCaption, "Caption & hashtags", `promo-modal-${promoModalPost.key}`)
+                      }
+                      className="inline-flex items-center gap-1 rounded-md border border-white/15 bg-white/[0.06] px-2.5 py-1 text-[11px] font-bold text-white hover:bg-white/10 cursor-pointer"
+                    >
+                      <Copy className="w-3 h-3" />
+                      <span>{copiedId === `promo-modal-${promoModalPost.key}` ? "Copied!" : "Copy All"}</span>
+                    </button>
+                  </div>
+                  <p className="text-sm text-zinc-100 leading-relaxed whitespace-pre-wrap">
+                    {modalCaption || "Add your personal announcement note before sharing."}
+                  </p>
+                </div>
+
+                <div className="space-y-2">
+                  <p className="font-mono text-[10px] font-bold uppercase tracking-wider text-zinc-400">
+                    Post Directly to Social Apps
+                  </p>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                    {Object.values(modalTargets).map((target) => (
+                      <button
+                        key={target.id}
+                        type="button"
+                        onClick={() => {
+                          void handleCopy(modalCaption, "Caption copied — opening app", `modal_share_${target.id}`);
+                          void launchDirectSocialComposer(target);
+                        }}
+                        className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.05] hover:border-[#FF1E1E]/60 hover:bg-white/[0.1] px-2.5 py-2 text-xs font-bold text-white cursor-pointer"
+                      >
+                        <ExternalLink className="w-3 h-3 text-[#FF4040]" />
+                        <span>{target.label}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="mt-auto flex flex-wrap items-center gap-2.5 pt-2 border-t border-white/10">
+                  {promoModalPost.visualPreviewUrl && (
+                    <a
+                      href={promoModalPost.visualPreviewUrl}
+                      download={modalFile}
+                      className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-[#FF1E1E] hover:opacity-95 px-4 py-2.5 text-xs font-bold text-white"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>Download 1080×1080 PNG</span>
+                    </a>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setPromoModalPost(null)}
+                    className="rounded-xl border border-white/15 bg-white/[0.05] px-4 py-2.5 text-xs font-bold text-zinc-200 cursor-pointer"
+                  >
+                    Close
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }

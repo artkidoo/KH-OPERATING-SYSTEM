@@ -1036,6 +1036,23 @@ export interface ReleasePromoPack {
   updatedAt: string;
 }
 
+export type CampaignTemplateSuiteId =
+  | 'classic_rollout'
+  | 'streaming_velocity'
+  | 'underground_zine';
+
+export interface CampaignTemplateSuiteMeta {
+  id: CampaignTemplateSuiteId;
+  name: string;
+  shortName: string;
+  version: string;
+  tagline: string;
+  visualStyle: string;
+  cadenceWindow: string;
+  accentLabel: string;
+  templateCount: number;
+}
+
 export interface ReleaseCampaignPackage {
   id: string;
   releaseId: string;
@@ -1043,6 +1060,8 @@ export interface ReleaseCampaignPackage {
   releaseTitle: string;
   artistName: string;
   releaseDate: string;
+  templateSuiteId?: CampaignTemplateSuiteId;
+  templateSuiteName?: string;
   templateLibraryVersion: string;
   status:
     | 'assembling'
@@ -1420,6 +1439,7 @@ export interface ArtistVisualIdentitySpec {
   avoidRules: string[];
   photographyTreatment?: string;
   graphicElements?: string[];
+  motionIdentity?: string;
   preferredVisualFamilies?: string[];
   visualDirectionId?: string;
   genreCulturalInfluences?: string[];

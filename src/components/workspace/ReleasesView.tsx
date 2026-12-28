@@ -47,6 +47,7 @@ import {
   normalizeDistributionStatus,
 } from "../../utils/releaseOperations";
 import { AttentionBeacon } from "./AttentionBeacon";
+import { evaluateReleaseCampaignPrerequisites } from "../../utils/releaseCampaignPrerequisites";
 import {
   AudioUploadStage,
   validateAudioFileForUpload,
@@ -369,6 +370,7 @@ export function ReleasesView({
   const [distStatusInput, setDistStatusInput] = useState("not_submitted");
   const [mainLinkInput, setMainLinkInput] = useState("");
   const [preSaveLinkInput, setPreSaveLinkInput] = useState("");
+  const [distStoryInput, setDistStoryInput] = useState("");
   const [distFormError, setDistFormError] = useState<string | null>(null);
 
   // Cover upload & Proof review states
@@ -1239,6 +1241,9 @@ export function ReleasesView({
     setDistStatusInput(normalizeDistributionStatus(selectedRelease.distributionStatus));
     setMainLinkInput(selectedRelease.smartLinkUrl || selectedRelease.streamingLink || "");
     setPreSaveLinkInput(selectedRelease.preSaveUrl || selectedRelease.preSaveLink || "");
+    setDistStoryInput(
+      selectedRelease.songStory || selectedRelease.narrative || (selectedRelease as any).description || ""
+    );
     setDistFormError(null);
     setShowDistributionForm((v) => !v);
     setShowEditForm(false);
@@ -1251,6 +1256,7 @@ export function ReleasesView({
     if (!selectedRelease) return;
     const cleanMain = mainLinkInput.trim();
     const cleanPre = preSaveLinkInput.trim();
+    const cleanStory = distStoryInput.trim();
     if (distStatusInput === "live" && !/^https?:\/\//i.test(cleanMain)) {
       setDistFormError("Add a valid https:// Main Release Link before marking this release Live.");
       return;
@@ -1264,13 +1270,15 @@ export function ReleasesView({
         streamingLink: cleanMain,
         preSaveUrl: cleanPre,
         preSaveLink: cleanPre,
+        songStory: cleanStory,
+        narrative: cleanStory,
       } as any);
       setShowDistributionForm(false);
       await loadAllReleases();
       await loadReleaseWorkspaceData();
-      onNotify("Streaming links and release status updated.", "success");
+      onNotify("Release story and streaming links saved.", "success");
     } catch (err: any) {
-      const msg = err?.message || "Unable to save streaming links";
+      const msg = err?.message || "Unable to save story and links";
       setDistFormError(msg);
       onNotify(msg, "error");
     } finally {
@@ -1982,6 +1990,153 @@ export function ReleasesView({
                 </div>
               </div>
 
+              {/* 4-Step Guided Launch Room Stepper */}
+              {(() => {
+                const prereqs = evaluateReleaseCampaignPrerequisites(selectedRelease, {
+                  resolvedCoverUrl: activeCoverUrl || (hasReleaseCover(selectedRelease) ? "attached" : null),
+                  trackCount:
+                    releaseTracks.length > 0
+                      ? releaseTracks.length
+                      : hasReleaseCoreAudio(selectedRelease)
+                      ? 1
+                      : 0,
+                });
+                const kitPkg = selectedRelease.campaignPackage;
+                const kitDelivered = prereqs.ready && Boolean(kitPkg?.delivered);
+                const totalDeliverables =
+                  prereqs.ready && Array.isArray(kitPkg?.deliverables)
+                    ? kitPkg!.deliverables.length
+                    : 0;
+                const postedCount =
+                  prereqs.ready && Array.isArray(kitPkg?.deliverables)
+                    ? kitPkg!.deliverables.filter((d) => d.artistStatus === "posted").length
+                    : 0;
+                const postingDone =
+                  prereqs.ready && totalDeliverables > 0 && postedCount >= totalDeliverables;
+
+                const step2Meta = prereqs.step2Ready
+                  ? "Complete"
+                  : !prereqs.storyDone && !prereqs.linksDone
+                  ? "Add Story & Links"
+                  : !prereqs.storyDone
+                  ? "Add Story"
+                  : "Add Links";
+
+                const steps = [
+                  {
+                    num: "01",
+                    label: "Cover & Audio",
+                    meta: prereqs.step1Ready
+                      ? "Ready"
+                      : !prereqs.coverDone && !prereqs.audioDone
+                      ? "Needs Both"
+                      : !prereqs.coverDone
+                      ? "Needs Cover"
+                      : "Needs Audio",
+                    done: prereqs.step1Ready,
+                    onClick: () => {
+                      if (releaseTracks.length > 0 && !audioIntelOpen) {
+                        void handleToggleAudioIntelligence();
+                      }
+                      document
+                        .getElementById("release-cover-proof-anchor")
+                        ?.scrollIntoView({ behavior: "smooth", block: "start" });
+                    },
+                  },
+                  {
+                    num: "02",
+                    label: "Story & Links",
+                    meta: step2Meta,
+                    done: prereqs.step2Ready,
+                    onClick: () => {
+                      if (!showDistributionForm) openDistributionDrawer();
+                    },
+                  },
+                  {
+                    num: "03",
+                    label: "Campaign Kit",
+                    meta: !prereqs.ready
+                      ? "Complete 01 & 02"
+                      : kitDelivered
+                      ? `${totalDeliverables} Ready`
+                      : kitPkg
+                      ? "In Review"
+                      : "Ready to Build",
+                    done: kitDelivered,
+                    onClick: () => {
+                      document
+                        .getElementById("release-launch-kit-anchor")
+                        ?.scrollIntoView({ behavior: "smooth", block: "start" });
+                    },
+                  },
+                  {
+                    num: "04",
+                    label: "Post & Track",
+                    meta: !prereqs.ready
+                      ? "Waiting on Info"
+                      : totalDeliverables > 0
+                      ? `${postedCount}/${totalDeliverables} Posted`
+                      : "Start Posting",
+                    done: postingDone,
+                    onClick: () => {
+                      document
+                        .getElementById("release-launch-kit-anchor")
+                        ?.scrollIntoView({ behavior: "smooth", block: "start" });
+                    },
+                  },
+                ];
+
+                const firstIncompleteIdx = steps.findIndex((s) => !s.done);
+                return (
+                  <nav
+                    aria-label="Guided release launch steps"
+                    className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1"
+                  >
+                    {steps.map((step, idx) => {
+                      const isCurrent = idx === firstIncompleteIdx;
+                      return (
+                        <button
+                          key={step.num}
+                          type="button"
+                          onClick={step.onClick}
+                          className={`min-h-[54px] rounded-xl border px-3 py-2 text-left transition-colors cursor-pointer flex items-center justify-between gap-2 ${
+                            step.done
+                              ? "border-emerald-500/35 bg-emerald-500/[0.06] text-[var(--bento-text)]"
+                              : isCurrent
+                              ? "border-amber-500/50 bg-amber-500/[0.08] text-[var(--bento-text)]"
+                              : "border-[var(--bento-border)] bg-[var(--bento-bg)]/50 text-[var(--bento-muted)] hover:border-[var(--bento-text)]/30"
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <p className="font-mono text-[9.5px] font-bold uppercase tracking-[0.14em] text-[var(--bento-subtle)] tabular-nums">
+                              {step.num} · {step.label}
+                            </p>
+                            <p
+                              className={`mt-0.5 text-xs font-bold truncate tabular-nums ${
+                                step.done
+                                  ? "text-emerald-400"
+                                  : isCurrent
+                                  ? "text-amber-300"
+                                  : "text-[var(--bento-muted)]"
+                              }`}
+                            >
+                              {step.meta}
+                            </p>
+                          </div>
+                          {step.done ? (
+                            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                          ) : isCurrent ? (
+                            <AttentionBeacon tone="amber" size="sm" />
+                          ) : (
+                            <ArrowRight className="w-3.5 h-3.5 shrink-0 text-[var(--bento-subtle)]" />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </nav>
+                );
+              })()}
+
               {audioIntelOpen && (
                 <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3.5 space-y-2.5 text-xs">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2317,13 +2472,26 @@ export function ReleasesView({
                 <div className="flex items-center justify-between gap-2">
                   <div>
                     <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--accent-pill-text)] font-bold">
-                      Release Links &amp; Self-Reported Status
+                      02 · Release Story &amp; Streaming Links
                     </p>
                     <p className="text-[11px] text-[var(--bento-muted)]">
-                      Save your streaming or pre-save links so campaign assets point fans directly to your music. Automated distributor submission is not connected yet.
+                      Complete your song narrative and pre-save/streaming link so campaign graphics, captions, and links build accurately.
                     </p>
                   </div>
                 </div>
+
+                <label className="block space-y-1">
+                  <span className="block text-[10px] font-bold uppercase tracking-wider text-[var(--bento-subtle)]">
+                    Release Story / Narrative *
+                  </span>
+                  <textarea
+                    rows={2}
+                    value={distStoryInput}
+                    onChange={(e) => setDistStoryInput(e.target.value)}
+                    placeholder="What inspired this song, its mood, and what fans should feel when they press play..."
+                    className="w-full rounded-lg bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)]"
+                  />
+                </label>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                   <label className="space-y-1">
@@ -2345,7 +2513,7 @@ export function ReleasesView({
 
                   <label className="space-y-1">
                     <span className="block text-[10px] font-bold uppercase tracking-wider text-[var(--bento-subtle)]">
-                      Main Release Link
+                      Main Release Link *
                     </span>
                     <input
                       type="url"
@@ -2358,7 +2526,7 @@ export function ReleasesView({
 
                   <label className="space-y-1">
                     <span className="block text-[10px] font-bold uppercase tracking-wider text-[var(--bento-subtle)]">
-                      Pre-Save Link (Optional)
+                      Pre-Save Link (Or Smart Link)
                     </span>
                     <input
                       type="url"
@@ -2385,7 +2553,7 @@ export function ReleasesView({
                     disabled={isUpdatingLifecycle}
                     className="bg-theme-accent rounded-lg px-4 py-1.5 text-xs font-bold text-white cursor-pointer disabled:opacity-50"
                   >
-                    {isUpdatingLifecycle ? "Saving..." : "Save Release Links"}
+                    {isUpdatingLifecycle ? "Saving..." : "Save Story & Links"}
                   </button>
                 </div>
               </form>
@@ -2469,12 +2637,29 @@ export function ReleasesView({
           {/* ================================================================= */}
           {/* FOCUSED RELEASE CREATIVE & ROLLOUT VIEW                           */}
           {/* ================================================================= */}
-          <div className="space-y-5">
+          <div id="release-launch-kit-anchor" className="space-y-5 scroll-mt-20">
             {activeWorkspace?.id && (
               <ReleaseCampaignKitPanel
                 key={selectedRelease.id}
                 workspaceId={activeWorkspace.id}
                 release={selectedRelease}
+                resolvedCoverUrl={activeCoverUrl || (hasReleaseCover(selectedRelease) ? "attached" : null)}
+                trackCount={
+                  releaseTracks.length > 0
+                    ? releaseTracks.length
+                    : hasReleaseCoreAudio(selectedRelease)
+                    ? 1
+                    : 0
+                }
+                onRequestFixAssets={() => {
+                  document
+                    .getElementById("release-cover-proof-anchor")
+                    ?.scrollIntoView({ behavior: "smooth", block: "start" });
+                }}
+                onRequestEditStoryAndLinks={() => {
+                  if (!showDistributionForm) openDistributionDrawer();
+                  window.scrollTo({ top: 0, behavior: "smooth" });
+                }}
                 onNotify={onNotify}
                 onUpdated={async () => {
                   await refreshWorkspace();
@@ -2484,6 +2669,7 @@ export function ReleasesView({
             )}
 
             {/* Cover Proof Review or Revision Proof History (shown strictly when proofs exist) */}
+            <div id="release-cover-proof-anchor" className="scroll-mt-20" />
             {coverJob &&
               (coverMilestoneStatus === "awaiting_review" ||
                 coverMilestoneStatus === "revision_requested" ||

@@ -137,7 +137,7 @@ export const ArtistArtworkAdminPanel: React.FC<{
   currentUserRole,
   onRefreshStats,
   initialWorkspaceId,
-  initialSubTab = "studio",
+  initialSubTab = "content-engine",
   hideContentEngineTab = false,
   lockedSubTab,
 }) => {
@@ -841,13 +841,13 @@ export const ArtistArtworkAdminPanel: React.FC<{
         <div className="space-y-1">
           <div className="flex items-center gap-2 text-[11px] font-mono uppercase tracking-wider text-theme-accent font-bold">
             <Palette className="w-3.5 h-3.5" />
-            <span>INTERNAL ADMIN PRODUCTION STUDIO</span>
+            <span>ARTIST CONTENT STUDIO</span>
           </div>
           <h2 className="font-['Space_Grotesk'] text-lg font-bold text-theme-main">
-            Artwork Studio, Master Creative Catalog &amp; Content Engine
+            Artist Content Studio &amp; Managed Delivery
           </h2>
           <p className="text-xs text-theme-muted max-w-2xl">
-            Produce artist cover artwork, manage the master Creative Catalog, and orchestrate promotional content tooling exclusively from Admin HQ.
+            Manage ongoing artist content production, delivery approvals, and creative identity alignment from Admin HQ. Illustrated visual styles now live exclusively inside Creative Identity.
           </p>
         </div>
 
@@ -902,43 +902,9 @@ export const ArtistArtworkAdminPanel: React.FC<{
 
       {/* Workspace Selector + Sub-navigation */}
       <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
-        {!lockedSubTab ? (
-          <div className="flex flex-wrap items-center gap-2">
-            {(
-              [
-                { id: "studio", label: "Artwork Engine" },
-                { id: "catalog", label: `Catalog (${catalogTemplates.length})` },
-                ...(!hideContentEngineTab
-                  ? ([{ id: "content-engine", label: "Content Engine" }] as const)
-                  : []),
-                {
-                  id: "directions",
-                  label: `Cover & Identity Samples (${(overview.coverDirections?.length || 0) + overview.directions.length})`,
-                },
-                { id: "config", label: "Provider & Safety" },
-                { id: "moderation", label: `Moderation (${overview.moderationQueue.length})` },
-                { id: "logs", label: `Logs (${overview.recentUsageLogs.length})` },
-              ] as Array<{ id: ArtworkAdminSubTab; label: string }>
-            ).map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => setSubTab(t.id)}
-                className={`rounded-lg border px-3 py-1.5 text-xs font-semibold cursor-pointer ${
-                  subTab === t.id
-                    ? "bg-theme-accent text-white border-transparent"
-                    : "border-theme-main bg-theme-card text-theme-muted hover:text-theme-main"
-                }`}
-              >
-                {t.label}
-              </button>
-            ))}
-          </div>
-        ) : (
-          <div className="text-xs font-semibold text-theme-muted">
-            Artist Content Studio — Managed Production, Delivery &amp; Performance
-          </div>
-        )}
+        <div className="text-xs font-semibold text-theme-muted">
+          Artist Content Studio — Managed Production, Delivery &amp; Performance (Artwork Engine removed; 23 visual styles live in Creative Identity)
+        </div>
 
         <div className="flex items-center gap-2 shrink-0">
           {workspaces.length > 0 && (

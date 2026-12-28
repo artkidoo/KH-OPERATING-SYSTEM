@@ -6,6 +6,14 @@ import { promisify } from "util";
 import type { ArtistStyleSignature } from "./artistStyleEngine.js";
 import { renderCampaignPlanWithSharp } from "../audio/serverlessImageRenderer.js";
 import {
+  buildStreamingVelocityPosterPlan,
+  isStreamingVelocityKey,
+} from "./streamingVelocityArtboards.js";
+import {
+  buildUndergroundZinePosterPlan,
+  isUndergroundZineKey,
+} from "./undergroundZineArtboards.js";
+import {
   buildAtmosphericBgArgs,
   buildChromeChainMvg,
   buildChromeRivetMvg,
@@ -189,6 +197,12 @@ function resolveCanonicalArtKey(key: string, versionNumber: number): string {
 // ============================================================================
 
 export function buildCampaignPosterPlan(ctx: StageArtboardContext): CampaignPosterPlan {
+  if (isStreamingVelocityKey(ctx.deliverableKey)) {
+    return buildStreamingVelocityPosterPlan(ctx);
+  }
+  if (isUndergroundZineKey(ctx.deliverableKey)) {
+    return buildUndergroundZinePosterPlan(ctx);
+  }
   const w = Math.max(240, Math.min(2000, Math.round(ctx.w)));
   const h = Math.max(240, Math.min(2400, Math.round(ctx.h)));
   const isLandscape = w > h * 1.15; // 16:9 (1280x720)

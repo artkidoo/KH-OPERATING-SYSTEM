@@ -236,7 +236,7 @@ describe("KeedoHub Product Refinement — Admin Creative Production & Simplified
     assert.ok(onboardingSrc.includes("GenreSelector"));
 
     const navSrc = read("src/utils/navigation.ts");
-    for (const dest of ["home", "creative-department", "my-work", "documents", "membership"]) {
+    for (const dest of ["home", "creative-department", "my-work", "artist-dna", "membership"]) {
       assert.ok(navSrc.includes(dest), `Canonical destination missing: ${dest}`);
     }
   });

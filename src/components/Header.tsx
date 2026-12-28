@@ -28,6 +28,7 @@ import {
   Bell,
   HardDrive,
   ShieldAlert,
+  SlidersHorizontal,
   Radio,
 } from "lucide-react";
 import { isPublicTab, isWorkspaceTab } from "../utils/navigation";
@@ -35,7 +36,7 @@ import { hasAdminAccess } from "../utils/adminAccess";
 
 interface HeaderProps {
   activeTab: ActiveTab;
-  setActiveTab: (tab: ActiveTab) => void;
+  setActiveTab: (tab: ActiveTab, section?: any) => void;
   openCommandPalette: () => void;
 }
 
@@ -554,6 +555,19 @@ export const Header: React.FC<HeaderProps> = ({
                           >
                             <UserIcon className="w-3.5 h-3.5 text-[var(--accent-pill-text)]" />
                             <span>Profile & Identity</span>
+                          </button>
+
+                          <button
+                            id="user-menu-account-preferences-btn"
+                            type="button"
+                            onClick={() => {
+                              setActiveTab("command-center", "account-preferences");
+                              setIsUserMenuOpen(false);
+                            }}
+                            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-xl text-xs text-[var(--bento-text)] hover:bg-[var(--bento-elevated)] transition-colors cursor-pointer"
+                          >
+                            <SlidersHorizontal className="w-3.5 h-3.5 shrink-0 text-[var(--accent-pill-text)]" />
+                            <span className="truncate">Account Settings</span>
                           </button>
 
                           {!isWorkspaceTab(activeTab) ? (

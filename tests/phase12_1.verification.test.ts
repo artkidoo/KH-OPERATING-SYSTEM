@@ -271,6 +271,24 @@ describe("KeedoHub Phase 12.1 Verification Suite", () => {
     assert.ok(!serializedDemo.includes("unsplash.com"), "Demo workspace must not contain Unsplash URLs");
     assert.ok(!serializedDemo.includes("Dare Balogun"), "Demo workspace must not contain banned placeholder name");
 
+    // Verify Demo Artist Identity Credential is seeded as Approved (v1)
+    const demoWsId = demoRes.json.workspace?.id;
+    const demoToken = demoRes.json.token;
+    assert.ok(demoWsId && demoToken, "Demo workspace id and token required");
+    const demoDnaRes = await apiFetch(`/api/workspaces/${demoWsId}/artist-dna`, {
+      token: demoToken,
+    });
+    assert.equal(demoDnaRes.status, 200);
+    const demoDna = demoDnaRes.json.artistDNA || demoDnaRes.json;
+    assert.equal(demoDna.creativeIdentityStatus, "approved");
+    assert.equal(demoDna.proposedVisualIdentity, null);
+    assert.equal(demoDna.likenessConsentApproved, true);
+    assert.equal(demoDna.visualIdentity?.status, "approved");
+    assert.equal(demoDna.visualIdentity?.versionNumber, 1);
+    assert.ok(demoDna.visualIdentity?.directionName, "Approved demo visual direction must have a name");
+    assert.equal(demoDna.visualIdentity?.typographyDirection?.headingFont, "Space Grotesk");
+    assert.ok(demoDna.visualIdentity?.motionIdentity, "Approved demo visual identity must include motion identity");
+
     // Reset demo sandbox and confirm @keedohub.local dev accounts & owner survive
     const resetRes = await apiFetch("/api/admin/demo/reset", {
       method: "POST",

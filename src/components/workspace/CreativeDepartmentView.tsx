@@ -3,10 +3,13 @@ import { ActiveTab } from "../../types";
 import { WorkspaceModuleSkeleton } from "../skeletons/ModuleSkeletons";
 import { lazyWithRetry } from "../../utils/lazyWithRetry";
 import { useWorkspace } from "../../context/WorkspaceContext";
+import { AttentionBeacon } from "./AttentionBeacon";
+import { evaluateReleaseCampaignPrerequisites } from "../../utils/releaseCampaignPrerequisites";
 import {
   Disc3,
   Award,
   Sparkles,
+  FileText,
 } from "lucide-react";
 
 const ReleasesView = lazyWithRetry(() =>
@@ -15,15 +18,21 @@ const ReleasesView = lazyWithRetry(() =>
 const ArtistContentStudioView = lazyWithRetry(() =>
   import("./ArtistContentStudioView").then((m) => ({ default: m.ArtistContentStudioView }))
 );
+const DocumentsHub = lazyWithRetry(() =>
+  import("./DocumentsHub").then((m) => ({ default: m.DocumentsHub }))
+);
 const ArtistOpportunitiesPanel = lazyWithRetry(() =>
   import("./ArtistOpportunitiesPanel").then((m) => ({ default: m.ArtistOpportunitiesPanel }))
 );
 
 const CreativeSubViewFallback = <WorkspaceModuleSkeleton cards={4} />;
 
-type ArtistSubTab = "releases" | "content-studio" | "opportunities";
+type ArtistSubTab = "releases" | "content-studio" | "documents" | "opportunities";
 
 function mapSectionToSubTab(initialSection: string): ArtistSubTab {
+  if (initialSection === "documents") {
+    return "documents";
+  }
   if (
     initialSection === "content-studio" ||
     initialSection === "promotion-deliverables" ||
@@ -56,8 +65,18 @@ export function CreativeDepartmentView({
   onNavigateSection: (sec: string) => void;
   onNavigateTab: (t: ActiveTab, sec?: any) => void;
 }) {
-  const { activeReleaseId, setWorkspaceNavIntent } = useWorkspace();
+  const { activeReleaseId, setWorkspaceNavIntent, releases } = useWorkspace();
   const [artistTab, setArtistTab] = useState<ArtistSubTab>(() => mapSectionToSubTab(initialSection));
+
+  const releasesAttention = React.useMemo(
+    () =>
+      (releases || []).some((rel) => {
+        if (rel.archived || rel.status === "cancelled") return false;
+        if (rel.coverStatus === "awaiting_review") return true;
+        return !evaluateReleaseCampaignPrerequisites(rel).ready;
+      }),
+    [releases]
+  );
 
   useEffect(() => {
     if (initialSection === "visual-identity") {
@@ -84,18 +103,24 @@ export function CreativeDepartmentView({
     icon: React.ReactNode;
     attention?: boolean;
   }[] = [
-    { id: "releases", label: "Releases", icon: <Disc3 className="w-3.5 h-3.5 shrink-0" /> },
+    {
+      id: "releases",
+      label: "Releases",
+      icon: <Disc3 className="w-3.5 h-3.5 shrink-0" />,
+      attention: releasesAttention,
+    },
     {
       id: "content-studio",
       label: "Artist Content Studio",
       icon: <Sparkles className="w-3.5 h-3.5 shrink-0" />,
     },
+    { id: "documents", label: "Documents", icon: <FileText className="w-3.5 h-3.5 shrink-0" /> },
     { id: "opportunities", label: "Opportunities", icon: <Award className="w-3.5 h-3.5 shrink-0" /> },
   ];
 
   return (
     <div className="space-y-5">
-      {/* Focused 3-Section Artist Creative Department Navigation */}
+      {/* Focused 4-Section Artist Creative Department Navigation */}
       <div className="workspace-os-glass rounded-lg p-2 flex flex-wrap items-center justify-between gap-2">
         <div
           className="flex items-center gap-1.5 overflow-x-auto pb-0.5 scrollbar-thin"
@@ -121,9 +146,10 @@ export function CreativeDepartmentView({
               {t.icon}
               <span>{t.label}</span>
               {t.attention && (
-                <span
-                  className="inline-block w-2 h-2 rounded-full bg-amber-400 shrink-0"
-                  title="Proposal awaiting your approval"
+                <AttentionBeacon
+                  tone={artistTab === t.id ? "emerald" : "amber"}
+                  size="xs"
+                  title="Release setup or proof awaiting your attention"
                 />
               )}
             </button>
@@ -142,6 +168,13 @@ export function CreativeDepartmentView({
 
         {artistTab === "content-studio" && (
           <ArtistContentStudioView
+            onNotify={onNotify}
+            onNavigateSection={onNavigateSection}
+          />
+        )}
+
+        {artistTab === "documents" && (
+          <DocumentsHub
             onNotify={onNotify}
             onNavigateSection={onNavigateSection}
           />

@@ -13,6 +13,7 @@ import {
   Layers,
   MessageSquare,
   Package,
+  Radio,
   RefreshCw,
   Send,
   ShieldCheck,
@@ -33,9 +34,47 @@ import {
   AdminProductionCampaignEntry,
   CampaignDeliverableItem,
   CampaignStageKey,
+  CampaignTemplateSuiteId,
+  CampaignTemplateSuiteMeta,
   PromoPackDetails,
   PromoPackPostItem,
 } from "../../types";
+
+const FALLBACK_TEMPLATE_SUITES: CampaignTemplateSuiteMeta[] = [
+  {
+    id: "classic_rollout",
+    name: "Editorial Launch Suite",
+    shortName: "Editorial Launch",
+    version: "3.1.0",
+    tagline: "Archival vinyl pressings, torn polywrap horizons, press broadsheets, and classic 30-day release storytelling.",
+    visualStyle: "Vinyl · Torn Paper · Broadsheet",
+    cadenceWindow: "T-14 to T+21 Days",
+    accentLabel: "Classic Editorial",
+    templateCount: 21,
+  },
+  {
+    id: "streaming_velocity",
+    name: "Streaming Velocity Suite",
+    shortName: "Streaming Velocity",
+    version: "4.0.0",
+    tagline: "Hi-fi now-playing cards, sonar countdowns, open-verse challenges, DJ cue cards, karaoke lyrics, and repeat loops built for DSP growth.",
+    visualStyle: "Hi-Fi Player · Soundwave · Neon Club",
+    cadenceWindow: "T-10 to T+20 Days",
+    accentLabel: "Streaming & Viral",
+    templateCount: 18,
+  },
+  {
+    id: "underground_zine",
+    name: "Underground Zine Suite",
+    shortName: "Underground Zine",
+    version: "5.0.0",
+    tagline: "Raw wheatpaste street posters, photocopy lyric sheets, double-ruled ink frames, and taped zine spreads with brutalist punch.",
+    visualStyle: "Newsprint · Wheatpaste · Photocopy",
+    cadenceWindow: "T-14 to T+21 Days",
+    accentLabel: "Street Poster & Zine",
+    templateCount: 14,
+  },
+];
 
 const PROMO_DETAIL_GROUPS: Array<{
   id: string;
@@ -143,6 +182,7 @@ export function CampaignPackageApprovalPanel({
   const [selectedReleaseId, setSelectedReleaseId] = useState<string | null>(initialReleaseId || null);
   const [stageFilter, setStageFilter] = useState<"all" | CampaignStageKey>("all");
   const [activeView, setActiveView] = useState<"rollout" | "promo_pack">("rollout");
+  const [selectedSuiteId, setSelectedSuiteId] = useState<CampaignTemplateSuiteId>("classic_rollout");
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [assemblingId, setAssemblingId] = useState<string | null>(null);
   const [delivering, setDelivering] = useState(false);
@@ -206,6 +246,25 @@ export function CampaignPackageApprovalPanel({
 
   const pkg = selectedEntry?.campaignPackage || null;
 
+  const templateSuites: CampaignTemplateSuiteMeta[] = useMemo(() => {
+    const fromApi = summary?.templateSuites;
+    return Array.isArray(fromApi) && fromApi.length >= 2 ? fromApi : FALLBACK_TEMPLATE_SUITES;
+  }, [summary]);
+
+  useEffect(() => {
+    if (
+      pkg?.templateSuiteId === "streaming_velocity" ||
+      pkg?.templateSuiteId === "underground_zine" ||
+      pkg?.templateSuiteId === "classic_rollout"
+    ) {
+      setSelectedSuiteId(pkg.templateSuiteId);
+    }
+  }, [selectedEntry?.releaseId, pkg?.templateSuiteId]);
+
+  const activeSuiteMeta =
+    templateSuites.find((s) => s.id === (pkg?.templateSuiteId || selectedSuiteId)) ||
+    templateSuites[0];
+
   const [downloadingKey, setDownloadingKey] = useState<string | null>(null);
   const [previewVariantId, setPreviewVariantId] = useState<string | undefined>(undefined);
 
@@ -264,19 +323,28 @@ export function CampaignPackageApprovalPanel({
     );
   }, [pkg, stageFilter]);
 
-  const handleAssemble = async (releaseId: string, forceRegenerate = false, remixSeed?: number) => {
+  const handleAssemble = async (
+    releaseId: string,
+    forceRegenerate = false,
+    remixSeed?: number,
+    suiteOverride?: CampaignTemplateSuiteId
+  ) => {
+    const targetSuite = suiteOverride || selectedSuiteId;
+    const targetSuiteMeta = templateSuites.find((s) => s.id === targetSuite) || templateSuites[0];
     setAssemblingId(releaseId);
     try {
       const res = await api.production.campaigns.assemble(releaseId, {
         forceRegenerate,
+        templateSuiteId: targetSuite,
         ...(typeof remixSeed === "number" ? { remixSeed } : {}),
       });
+      setSelectedSuiteId(targetSuite);
       onNotify(
         res.reused
-          ? "Loaded existing 30-day campaign package."
+          ? `Loaded existing ${targetSuiteMeta.shortName} package.`
           : typeof remixSeed === "number"
-          ? `Remixed campaign visual vibe & re-assembled ${res.campaignPackage.deliverables.length} deliverables.`
-          : `Assembled ${res.campaignPackage.deliverables.length}-deliverable 30-day campaign package for Founder review.`,
+          ? `Remixed visual vibe & re-assembled ${res.campaignPackage.deliverables.length} deliverables (${targetSuiteMeta.shortName}).`
+          : `Assembled ${res.campaignPackage.deliverables.length} deliverables with ${targetSuiteMeta.name} v${targetSuiteMeta.version}.`,
         "success"
       );
       await loadCampaigns();
@@ -519,9 +587,20 @@ export function CampaignPackageApprovalPanel({
               <span className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-emerald-300">
                 Delivered: {summary.delivered}
               </span>
-              <span className="rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-zinc-400">
-                Templates v{summary.templateLibraryVersion} ({summary.templatesCount})
-              </span>
+              {templateSuites.map((suite) => (
+                <span
+                  key={suite.id}
+                  className={`rounded-lg border px-2.5 py-1 ${
+                    suite.id === "streaming_velocity"
+                      ? "border-cyan-500/35 bg-cyan-950/35 text-cyan-200"
+                      : suite.id === "underground_zine"
+                      ? "border-amber-500/35 bg-amber-950/35 text-amber-200"
+                      : "border-zinc-700 bg-zinc-900 text-zinc-300"
+                  }`}
+                >
+                  {suite.shortName} v{suite.version} ({suite.templateCount})
+                </span>
+              ))}
             </>
           )}
           <button
@@ -575,15 +654,32 @@ export function CampaignPackageApprovalPanel({
                     </span>
                   </div>
                   {qc ? (
-                    <div className="flex items-center justify-between text-[10px] font-mono tabular-nums text-zinc-400">
-                      <span>
-                        {qc.approvedCount}/{qc.totalDeliverables} rollout
-                        {entry.campaignPackage?.promoPack
-                          ? ` · ${entry.campaignPackage.promoPack.qcSummary.approvedCount}/10 promo`
-                          : ""}
-                        {qc.adjustmentRequestedCount > 0 ? ` · ${qc.adjustmentRequestedCount} adj` : ""}
-                      </span>
-                      <span>DNA {entry.campaignPackage?.dnaCompletenessScore}%</span>
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between text-[10px] font-mono tabular-nums text-zinc-400">
+                        <span>
+                          {qc.approvedCount}/{qc.totalDeliverables} rollout
+                          {entry.campaignPackage?.promoPack
+                            ? ` · ${entry.campaignPackage.promoPack.qcSummary.approvedCount}/10 promo`
+                            : ""}
+                          {qc.adjustmentRequestedCount > 0 ? ` · ${qc.adjustmentRequestedCount} adj` : ""}
+                        </span>
+                        <span>DNA {entry.campaignPackage?.dnaCompletenessScore}%</span>
+                      </div>
+                      <p
+                        className={`text-[10px] font-medium ${
+                          entry.campaignPackage?.templateSuiteId === "streaming_velocity"
+                            ? "text-cyan-300"
+                            : entry.campaignPackage?.templateSuiteId === "underground_zine"
+                            ? "text-amber-300"
+                            : "text-zinc-500"
+                        }`}
+                      >
+                        {entry.campaignPackage?.templateSuiteId === "streaming_velocity"
+                          ? "Streaming Velocity v4.0.0"
+                          : entry.campaignPackage?.templateSuiteId === "underground_zine"
+                          ? "Underground Zine v5.0.0"
+                          : "Editorial Launch v3.1.0"}
+                      </p>
                     </div>
                   ) : (
                     <p className="text-[10px] text-zinc-500">
@@ -603,29 +699,80 @@ export function CampaignPackageApprovalPanel({
               Select a release from the left column to assemble or inspect its 30-day campaign package.
             </div>
           ) : !pkg ? (
-            <div className="rounded-2xl border border-zinc-800 bg-zinc-950 p-8 text-center space-y-4">
-              <Layers className="w-8 h-8 text-red-400 mx-auto" />
-              <div className="space-y-1">
+            <div className="rounded-2xl border border-zinc-800 bg-zinc-950 p-7 space-y-6">
+              <div className="text-center space-y-2">
+                <Layers className="w-8 h-8 text-red-400 mx-auto" />
                 <h3 className="text-base font-bold text-white">
-                  No Campaign Package Assembled for &ldquo;{selectedEntry.releaseTitle}&rdquo;
+                  Choose a Campaign Template for &ldquo;{selectedEntry.releaseTitle}&rdquo;
                 </h3>
-                <p className="text-xs text-zinc-400 max-w-lg mx-auto">
-                  Production Brain will synthesize Artist DNA, release metadata, and Creative Memory into a complete 30-day rollout (carousels, video storyboards, short-form MP4s, graphics, and press briefs) for your approval.
+                <p className="text-xs text-zinc-400 max-w-xl mx-auto">
+                  Pick between three completely different visual &amp; rollout systems. Artist DNA, cover art, and release metadata automatically anchor whichever suite you build.
                 </p>
               </div>
-              <button
-                type="button"
-                disabled={assemblingId === selectedEntry.releaseId || selectedEntry.releaseStatus === "cancelled"}
-                onClick={() => void handleAssemble(selectedEntry.releaseId, false)}
-                className="inline-flex items-center gap-2 rounded-xl bg-red-600 hover:bg-red-500 px-5 py-2.5 text-xs font-bold text-white cursor-pointer disabled:opacity-50"
-              >
-                <Cpu className="w-4 h-4" />
-                <span>
-                  {assemblingId === selectedEntry.releaseId
-                    ? "Assembling Campaign Package..."
-                    : "Assemble 30-Day Campaign Package"}
-                </span>
-              </button>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5 text-left">
+                {templateSuites.map((suite) => {
+                  const isPicked = selectedSuiteId === suite.id;
+                  const isStreaming = suite.id === "streaming_velocity";
+                  const isZine = suite.id === "underground_zine";
+                  return (
+                    <button
+                      key={suite.id}
+                      type="button"
+                      onClick={() => setSelectedSuiteId(suite.id)}
+                      className={`rounded-xl border p-4 transition-colors cursor-pointer space-y-2.5 ${
+                        isPicked
+                          ? isStreaming
+                            ? "border-cyan-400 bg-cyan-950/25"
+                            : isZine
+                            ? "border-amber-400 bg-amber-950/25"
+                            : "border-red-500 bg-zinc-900"
+                          : "border-zinc-800 bg-zinc-900/50 hover:border-zinc-600"
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          {isStreaming ? (
+                            <Radio className="w-4 h-4 text-cyan-300 shrink-0" />
+                          ) : isZine ? (
+                            <Sparkles className="w-4 h-4 text-amber-300 shrink-0" />
+                          ) : (
+                            <Layers className="w-4 h-4 text-red-400 shrink-0" />
+                          )}
+                          <span className="text-sm font-bold text-white truncate">{suite.name}</span>
+                        </div>
+                        <span className="shrink-0 font-mono text-[10px] tabular-nums text-zinc-300">
+                          v{suite.version} · {suite.templateCount}
+                        </span>
+                      </div>
+                      <p className="text-xs text-zinc-400 leading-relaxed">{suite.tagline}</p>
+                      <div className="flex flex-wrap items-center gap-2 pt-1 text-[10px] font-mono text-zinc-400">
+                        <span className={isStreaming ? "text-cyan-300" : isZine ? "text-amber-300" : "text-red-300"}>
+                          {suite.visualStyle}
+                        </span>
+                        <span>·</span>
+                        <span>{suite.cadenceWindow}</span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="text-center">
+                <button
+                  type="button"
+                  disabled={assemblingId === selectedEntry.releaseId || selectedEntry.releaseStatus === "cancelled"}
+                  onClick={() => void handleAssemble(selectedEntry.releaseId, false, undefined, selectedSuiteId)}
+                  className="inline-flex items-center gap-2 rounded-xl bg-red-600 hover:bg-red-500 px-5 py-2.5 text-xs font-bold text-white cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                >
+                  <Cpu className="w-4 h-4" />
+                  <span>
+                    {assemblingId === selectedEntry.releaseId
+                      ? "Assembling Campaign Package..."
+                      : `Assemble ${templateSuites.find((s) => s.id === selectedSuiteId)?.shortName || "Campaign"} Package`}
+                  </span>
+                </button>
+              </div>
             </div>
           ) : (
             <div className="rounded-2xl border border-zinc-800 bg-zinc-950 p-5 space-y-4">
@@ -669,8 +816,15 @@ export function CampaignPackageApprovalPanel({
                   <button
                     type="button"
                     disabled={assemblingId === selectedEntry.releaseId}
-                    onClick={() => void handleAssemble(selectedEntry.releaseId, true)}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-900 px-3 py-2 text-xs font-bold text-zinc-200 hover:bg-zinc-800 cursor-pointer disabled:opacity-50"
+                    onClick={() =>
+                      void handleAssemble(
+                        selectedEntry.releaseId,
+                        true,
+                        undefined,
+                        (pkg.templateSuiteId as CampaignTemplateSuiteId) || "classic_rollout"
+                      )
+                    }
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-900 px-3 py-2 text-xs font-bold text-zinc-200 hover:bg-zinc-800 cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
                   >
                     <RefreshCw className={`w-3.5 h-3.5 ${assemblingId === selectedEntry.releaseId ? "animate-spin" : ""}`} />
                     <span>Rebuild All</span>
@@ -704,6 +858,72 @@ export function CampaignPackageApprovalPanel({
                         : "Deliver Package to Artist"}
                     </span>
                   </button>
+                </div>
+              </div>
+
+              {/* Template Suite Switcher Bar */}
+              <div className="rounded-xl border border-zinc-800 bg-zinc-900/40 p-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                <div className="space-y-0.5 min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-mono text-[10px] uppercase tracking-wider text-zinc-400">
+                      Active Template Suite:
+                    </span>
+                    <span
+                      className={`text-xs font-bold ${
+                        activeSuiteMeta.id === "streaming_velocity"
+                          ? "text-cyan-300"
+                          : activeSuiteMeta.id === "underground_zine"
+                          ? "text-amber-300"
+                          : "text-white"
+                      }`}
+                    >
+                      {activeSuiteMeta.name} v{pkg.templateLibraryVersion}
+                    </span>
+                    <span className="text-[11px] text-zinc-500">
+                      · {activeSuiteMeta.visualStyle}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-zinc-400 truncate">
+                    {activeSuiteMeta.tagline}
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  {templateSuites.map((suite) => {
+                    const isCurrent = (pkg.templateSuiteId || "classic_rollout") === suite.id;
+                    const isStreaming = suite.id === "streaming_velocity";
+                    const isZine = suite.id === "underground_zine";
+                    return (
+                      <button
+                        key={suite.id}
+                        type="button"
+                        disabled={assemblingId === selectedEntry.releaseId || isCurrent}
+                        onClick={() => void handleAssemble(selectedEntry.releaseId, true, undefined, suite.id)}
+                        className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-[11px] font-bold transition-colors whitespace-nowrap shrink-0 ${
+                          isCurrent
+                            ? isStreaming
+                              ? "border-cyan-400/70 bg-cyan-500/20 text-cyan-200 cursor-default"
+                              : isZine
+                              ? "border-amber-400/70 bg-amber-500/20 text-amber-200 cursor-default"
+                              : "border-red-500/70 bg-red-500/15 text-red-200 cursor-default"
+                            : "border-zinc-700 bg-zinc-900 text-zinc-300 hover:border-zinc-500 hover:text-white cursor-pointer disabled:opacity-50"
+                        }`}
+                      >
+                        {isStreaming ? (
+                          <Radio className="w-3 h-3" />
+                        ) : isZine ? (
+                          <Sparkles className="w-3 h-3" />
+                        ) : (
+                          <Layers className="w-3 h-3" />
+                        )}
+                        <span>
+                          {isCurrent
+                            ? `Active: ${suite.shortName} (${suite.templateCount})`
+                            : `Switch to ${suite.shortName} (${suite.templateCount})`}
+                        </span>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 

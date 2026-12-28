@@ -299,9 +299,6 @@ export function ArtistProfileView({
   const [correctionNote, setCorrectionNote] = useState("");
   const [submittingCorrection, setSubmittingCorrection] = useState(false);
 
-  const [identityReport, setIdentityReport] = useState<any>(null);
-  const [loadingIdentityReport, setLoadingIdentityReport] = useState(false);
-
   // Artist Personal Brand System & Seed Palette / Typography (3D Branding + Artist ID Card)
   const [preferredColours, setPreferredColours] = useState<VisualIdentityPalette>({
     primary: "#171717",
@@ -869,40 +866,6 @@ export function ArtistProfileView({
 
   const showDnaSections = activeSection === "profile";
   const showIdentitySection = activeSection === "identity" || activeSection === "approval";
-
-  useEffect(() => {
-    if (!activeWorkspace?.id || !showIdentitySection) return;
-    let cancelled = false;
-    setLoadingIdentityReport(true);
-    api.phase3Intelligence
-      .getIdentityAnalysis(activeWorkspace.id)
-      .then((res) => {
-        if (!cancelled) setIdentityReport(res.report || null);
-      })
-      .catch(() => {
-        if (!cancelled) setIdentityReport(null);
-      })
-      .finally(() => {
-        if (!cancelled) setLoadingIdentityReport(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [activeWorkspace?.id, showIdentitySection]);
-
-  const handleRefreshIdentityAnalysis = async () => {
-    if (!activeWorkspace?.id) return;
-    setLoadingIdentityReport(true);
-    try {
-      const res = await api.phase3Intelligence.runIdentityAnalysis(activeWorkspace.id, { useAi: true });
-      setIdentityReport(res.report || null);
-      onNotify("Creative Identity analysis refreshed from your latest Artist DNA.", "success");
-    } catch (err: any) {
-      onNotify(err?.message || "Could not refresh identity analysis.", "error");
-    } finally {
-      setLoadingIdentityReport(false);
-    }
-  };
 
   const identitySections: {
     id: IdentitySection;
@@ -1634,97 +1597,6 @@ export function ArtistProfileView({
       {/* SECTION 2 & SECTION 3: CREATIVE IDENTITY & APPROVAL (UNIFIED STUDIO) */}
       {showIdentitySection && (
         <>
-          <section className="bento-card p-5 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <p className="font-mono text-[10px] font-bold uppercase tracking-[0.18em] text-[var(--accent-pill-text)]">
-                  Creative Identity Intelligence
-                </p>
-                <h2 className="text-sm font-bold text-[var(--bento-text)]">
-                  Identity Alignment, Design Fit &amp; Consistency Checks
-                </h2>
-              </div>
-              <button
-                type="button"
-                disabled={loadingIdentityReport}
-                onClick={() => void handleRefreshIdentityAnalysis()}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-3 py-1.5 text-[11px] font-semibold text-[var(--bento-text)] hover:border-[var(--accent-border)] cursor-pointer disabled:opacity-50"
-              >
-                <Sparkles className="w-3.5 h-3.5 text-[var(--accent-pill-text)]" />
-                <span>{loadingIdentityReport ? "Analyzing..." : "Refresh Analysis"}</span>
-              </button>
-            </div>
-
-            {identityReport ? (
-              <div className="space-y-3 text-xs">
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3">
-                    <div className="font-mono text-[9px] uppercase text-[var(--bento-subtle)]">
-                      DNA Readiness
-                    </div>
-                    <div className="mt-1 text-base font-bold text-[var(--bento-text)] tabular-nums">
-                      {identityReport.dnaCompleteness?.score ?? 0}%
-                    </div>
-                    <div className="text-[11px] text-[var(--bento-muted)] truncate">
-                      {identityReport.visualCharacteristics?.mood || "Balanced Editorial"}
-                    </div>
-                  </div>
-                  <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3">
-                    <div className="font-mono text-[9px] uppercase text-[var(--bento-subtle)]">
-                      Top Design Family Match
-                    </div>
-                    <div className="mt-1 text-sm font-bold text-[var(--bento-text)] truncate">
-                      {identityReport.recommendedFamilies?.[0]?.familyName || "Editorial Identity"}
-                    </div>
-                    <div className="text-[11px] text-[var(--bento-muted)] truncate">
-                      {identityReport.recommendedFamilies?.[0]?.reasons?.[0] || "Matched to your genre & mood"}
-                    </div>
-                  </div>
-                  <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3">
-                    <div className="font-mono text-[9px] uppercase text-[var(--bento-subtle)]">
-                      Approval Ownership
-                    </div>
-                    <div className="mt-1 text-sm font-bold text-[var(--bento-text)] truncate">
-                      {identityReport.approvalGate?.lifecycleLabel || "Artist Controlled"}
-                    </div>
-                    <div className="text-[11px] text-[var(--bento-muted)] truncate">
-                      Nothing activates without your approval
-                    </div>
-                  </div>
-                </div>
-
-                {Array.isArray(identityReport.driftFindings) &&
-                  identityReport.driftFindings.length > 0 && (
-                    <div className="space-y-1.5">
-                      {identityReport.driftFindings.slice(0, 3).map((d: any) => (
-                        <div
-                          key={d.id}
-                          className="rounded-lg border border-amber-500/25 bg-amber-500/[0.06] px-3 py-2 text-[11px]"
-                        >
-                          <strong className="text-amber-300">{d.title}:</strong>{" "}
-                          <span className="text-[var(--bento-muted)]">{d.recommendation}</span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-
-                {Array.isArray(identityReport.refinementSuggestions) &&
-                  identityReport.refinementSuggestions.length > 0 && (
-                    <div className="text-[11px] text-[var(--bento-muted)]">
-                      <span className="font-semibold text-[var(--bento-text)]">Studio Suggestions:</span>{" "}
-                      {identityReport.refinementSuggestions.slice(0, 2).join(" · ")}
-                    </div>
-                  )}
-              </div>
-            ) : (
-              <p className="text-xs text-[var(--bento-muted)]">
-                {loadingIdentityReport
-                  ? "Evaluating your Artist DNA, palette, and Design Master alignment..."
-                  : "Run analysis to see how your Artist DNA aligns with Creative Department Design Masters."}
-              </p>
-            )}
-          </section>
-
           <ArtistVisualIdentityStudio
             displayMode={activeSection === "approval" ? "approval" : "identity"}
             onSelectSection={handleSelectSection}

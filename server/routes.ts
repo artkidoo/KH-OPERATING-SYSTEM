@@ -258,9 +258,12 @@ import {
 } from "./audio/videoRenderer.js";
 import {
   CAMPAIGN_TEMPLATE_LIBRARY_VERSION,
+  CAMPAIGN_TEMPLATE_SUITES,
   CAMPAIGN_TEMPLATES,
   PROMO_PACK_LIBRARY_VERSION,
   PROMO_PACK_TEMPLATES,
+  getCampaignTemplateSuiteMeta,
+  normalizeCampaignTemplateSuiteId,
 } from "./domain/campaignTemplates.js";
 import {
   BRAND_INDUSTRIES,
@@ -1198,14 +1201,122 @@ apiRouter.post("/auth/demo", authRateLimit, async (req: Request, res: Response) 
     db.updateDefaultWorkspaceId(persistedDemoUser.id, demoWorkspace.id);
     persistedDemoUser.defaultWorkspaceId = demoWorkspace.id;
 
+    const nowDemoIso = new Date().toISOString();
+    const demoCoverPng = makeInlineArtworkPngDataUri([11, 12, 18], [28, 16, 36], [225, 29, 72]);
+    const demoPromoPng = makeInlineArtworkPngDataUri([16, 24, 39], [28, 25, 42], [245, 158, 11]);
+    const demoPortraitPng = makeInlineArtworkPngDataUri([18, 14, 12], [58, 34, 16], [217, 119, 6]);
+
     db.updateArtistDNA(demoWorkspace.id, {
       artistIdentity: "Ziko Lomoyen",
-      genre: "Afro-Fusion / Contemporary African Pop",
+      artistName: "Ziko Lomoyen",
+      stageName: "Ziko Lomoyen",
+      bio: "Ziko Lomoyen is a Lagos-born Afro-Fusion and Contemporary African Pop artist weaving warm highlife guitar grooves, resonant vocal storytelling, and intentional nocturnal visual worlds.",
+      story: "Ziko Lomoyen is a Lagos-born Afro-Fusion and Contemporary African Pop artist weaving warm highlife guitar grooves, resonant vocal storytelling, and intentional nocturnal visual worlds.",
+      genre: "Afro-Fusion",
+      primaryGenre: "Afro-Fusion",
+      secondaryGenres: ["Contemporary African Pop", "Alté"],
+      subgenre: "Warm rhythmic percussion, resonant vocal delivery, and syncopated highlife guitar grooves.",
       soundDescription: "Warm rhythmic percussion, resonant vocal delivery, and syncopated highlife guitar grooves.",
+      location: "Lagos, Nigeria",
+      goals: "Scale ENU WIRE globally across editorial playlists, visual rollouts, and press.",
       audienceDemographics: "Contemporary African music listeners, global Afro-fusion curators, diaspora tastemakers.",
-      visualDirection: "Warm amber and deep obsidian tones, narrative cinematic compositions, brutalist typography.",
+      visualDirection: "Warm amber highlights cutting through deep obsidian grain, tactile editorial portraiture, and disciplined brutalist display typography.",
+      pressPhotoUrl: demoPortraitPng,
+      portraitUrl: demoPortraitPng,
       contentPillars: ["Studio Sessions", "Lyric Storytelling", "Visual Worldbuilding"],
       platforms: ["Spotify", "Apple Music", "Instagram", "TikTok"],
+      likenessConsentApproved: true,
+      likenessConsentUpdatedAt: nowDemoIso,
+      creativeIdentityRevisionHistory: [
+        buildRevisionHistoryEvent({
+          versionId: "vi_demo_ziko_v1",
+          versionNumber: 1,
+          event: "published",
+          actorName: "KeedoHub Creative Dept",
+          actorRole: "admin",
+          note: "Published v1 'Obsidian Amber Nocturne' for artist review.",
+          at: nowDemoIso,
+        }),
+      ],
+    });
+
+    CreativeBrainService.approveArtistVisualIdentityDirection({
+      workspaceId: demoWorkspace.id,
+      actorName: "Ziko Lomoyen",
+      feedback: "Approved visual direction for the ENU WIRE era.",
+      spec: {
+        id: "vi_demo_ziko_v1",
+        versionNumber: 1,
+        visualDirectionId: "experimental-afrofuturist",
+        directionName: "Obsidian Amber Nocturne",
+        directionSummary:
+          "Warm amber highlights cutting through deep obsidian grain, tactile editorial portraiture, and disciplined brutalist typography tailored for modern Afro-Fusion storytelling.",
+        visualMood: "Nocturnal · Warm Amber · Editorial Contrast",
+        themeMode: "dark",
+        colorPalette: {
+          primary: "#D97706",
+          secondary: "#1C1917",
+          accent: "#E11D48",
+          canvas: "#0B0D12",
+          ink: "#F5EFE6",
+        },
+        typographyDirection: {
+          headingFont: "Space Grotesk",
+          bodyFont: "Plus Jakarta Sans",
+          mood: "brutalist_narrow",
+          treatmentNotes:
+            "Tight uppercase display titles paired with generous tabular metadata and warm ivory body legibility.",
+        },
+        imageryRules: [
+          "Anchor key frames in warm amber rim light against deep obsidian shadow.",
+          "Foreground authentic studio instruments, vinyl tactility, and Lagos twilight architecture.",
+          "Keep artist portraiture editorial and strictly distinct from single cover illustrations.",
+        ],
+        compositionRules: [
+          "Use asymmetric rule-of-thirds framing with disciplined negative space for bold headlines.",
+          "Reserve crisp hairline rules and monospaced coordinates for track and era metadata.",
+        ],
+        avoidRules: [
+          "Avoid sterile neon-purple gradients or stock concert silhouettes.",
+          "Never crowd headlines over focal portrait eyes or warm highlights.",
+        ],
+        photographyTreatment:
+          "Low-key studio and dusk street portraiture with warm amber rim lighting, subtle 35mm grain, and shallow depth of field.",
+        graphicElements: [
+          "Hairline framing rules",
+          "Monospace coordinate stamps",
+          "Warm analog film grain",
+          "Amber keyline accents",
+        ],
+        motionIdentity:
+          "Measured percussive drift with slow editorial push-ins, smooth cross-dissolves, and crisp kinetic title holds synced to Afro-fusion tempo.",
+        preferredVisualFamilies: ["editorial_portrait", "kinetic_typography", "dark_cinema"],
+        genreCulturalInfluences: ["Lagos Alté Editorial", "Modern Highlife Vinyl", "Contemporary Afro-Fusion"],
+        consistencyRules: [
+          "Maintain #0B0D12 obsidian ground and #D97706 amber focal contrast across pre-release and drop kits.",
+        ],
+        groundedSignalsUsed: [
+          "Artist Name: Ziko Lomoyen",
+          "Genre: Afro-Fusion · Contemporary African Pop",
+          "Location: Lagos, Nigeria",
+          "Likeness Consent: Approved",
+        ],
+        createdBy: "KeedoHub Creative Dept",
+        reviewedBy: "KeedoHub Studio Director",
+        reviewedAt: nowDemoIso,
+        publishedBy: "KeedoHub Creative Dept",
+        publishedAt: nowDemoIso,
+      },
+    });
+
+    db.updateArtistDNA(demoWorkspace.id, {
+      creativeIdentityStatus: "approved",
+      proposedVisualIdentity: null,
+      artistIdentityFeedback: "",
+      artistIdentityRespondedAt: nowDemoIso,
+      brandBriefPendingReview: false,
+      likenessConsentApproved: true,
+      likenessConsentUpdatedAt: nowDemoIso,
     });
 
     db.upsertWorkspaceSubscription(demoWorkspace.id, {
@@ -1218,8 +1329,6 @@ apiRouter.post("/auth/demo", authRateLimit, async (req: Request, res: Response) 
     db.updateWorkspaceMembershipTier(demoWorkspace.id, demoTier);
     
     // Seed demo data (self-contained inline artwork — zero external hotlinks)
-    const demoCoverPng = makeInlineArtworkPngDataUri([11, 12, 18], [28, 16, 36], [225, 29, 72]);
-    const demoPromoPng = makeInlineArtworkPngDataUri([16, 24, 39], [28, 25, 42], [245, 158, 11]);
     const project = db.createProject(demoWorkspace.id, {
       title: "ENU WIRE 2026 Rollout",
       description: "New Afro-fusion single with full creative package",
@@ -1233,7 +1342,6 @@ apiRouter.post("/auth/demo", authRateLimit, async (req: Request, res: Response) 
       tasks: [],
     });
       
-      const nowDemoIso = new Date().toISOString();
       const demoRelease = db.createRelease(demoWorkspace.id, {
         title: "ENU WIRE",
         artistName: "Ziko Lomoyen",
@@ -1243,6 +1351,10 @@ apiRouter.post("/auth/demo", authRateLimit, async (req: Request, res: Response) 
         status: "ready",
         coverUrl: demoCoverPng,
         narrative: "A vibrant contemporary Afro-fusion exploration of rhythm, heritage, and connection.",
+        songStory: "A vibrant contemporary Afro-fusion exploration of rhythm, heritage, and connection.",
+        preSaveUrl: "https://keedohub.com/pre-save/ziko-lomoyen-enu-wire",
+        smartLinkUrl: "https://keedohub.com/ziko-lomoyen/enu-wire",
+        dspLinks: { spotify: "https://open.spotify.com/album/enu-wire-demo" },
         phases: [],
         checklist: [],
         campaignActivation: {
@@ -3773,6 +3885,102 @@ function handleUpdateRelease(req: AuthenticatedRequest, res: Response) {
   }
 }
 
+apiRouter.put(
+  "/workspaces/:workspaceId/releases/:releaseId/lyrics",
+  requireAuth,
+  requireWorkspaceAccess,
+  requireWorkspaceIdentity("artist"),
+  async (req: AuthenticatedRequest, res: Response) => {
+    const { workspaceId, releaseId } = req.params;
+    if (!canEditWorkspaceContent(req.user!, workspaceId) && !isFullSystemAdmin(req.user!.systemRole)) {
+      return res.status(403).json({ error: "Forbidden: Insufficient permissions to update release lyrics" });
+    }
+    const existing = db.getReleases(workspaceId, { includeArchived: true }).find((r) => r.id === releaseId);
+    if (!existing) {
+      return res.status(404).json({ error: "Release not found" });
+    }
+
+    const rawFullText = typeof req.body?.fullText === "string" ? req.body.fullText : "";
+    if (rawFullText.length > 25000) {
+      return res.status(400).json({ error: "Lyrics exceed maximum length of 25,000 characters" });
+    }
+    const fullText = rawFullText.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+    const language = sanitizePlainText(String(req.body?.language || "English")).slice(0, 64) || "English";
+    const writersRaw = Array.isArray(req.body?.writers) ? req.body.writers : [];
+    const writers = writersRaw
+      .map((w: unknown) => sanitizePlainText(String(w || "")).slice(0, 100))
+      .filter(Boolean)
+      .slice(0, 20);
+    const bpmNum = Number(req.body?.bpm);
+    const bpm = Number.isFinite(bpmNum) && bpmNum >= 40 && bpmNum <= 240 ? Math.round(bpmNum) : undefined;
+    const explicit = typeof req.body?.explicit === "boolean" ? req.body.explicit : undefined;
+
+    const rawLines = Array.isArray(req.body?.lines) ? req.body.lines : [];
+    const lines = rawLines
+      .filter((l: any) => l && typeof l === "object" && typeof l.text === "string" && l.text.trim().length > 0)
+      .slice(0, 400)
+      .map((l: any) => {
+        const ms = Number.isFinite(Number(l.timeMs)) && Number(l.timeMs) >= 0 ? Math.round(Number(l.timeMs)) : 0;
+        const mins = Math.floor(ms / 60000);
+        const secs = Math.floor((ms % 60000) / 1000);
+        const cs = Math.floor((ms % 1000) / 10);
+        const formatted = `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}.${String(cs).padStart(2, "0")}`;
+        return {
+          timeMs: ms,
+          timeFormatted:
+            typeof l.timeFormatted === "string" && /^\d{2}:\d{2}\.\d{2}$/.test(l.timeFormatted.trim())
+              ? l.timeFormatted.trim()
+              : formatted,
+          text: String(l.text).slice(0, 400),
+          ...(typeof l.section === "string" && l.section.trim()
+            ? { section: sanitizePlainText(l.section).slice(0, 40) }
+            : {}),
+        };
+      });
+
+    const synced = lines.length >= 2 && lines.filter((l: any) => l.timeMs > 0).length >= 2;
+    const lrcText =
+      typeof req.body?.lrcText === "string" && req.body.lrcText.length <= 30000
+        ? req.body.lrcText
+        : lines.map((l: any) => `[${l.timeFormatted}]${l.text}`).join("\n");
+
+    const now = new Date().toISOString();
+    const updatedLyrics = {
+      ...(existing.lyrics && typeof existing.lyrics === "object" ? existing.lyrics : {}),
+      fullText,
+      plainText: fullText,
+      lrcText,
+      synced,
+      language,
+      writers,
+      ...(bpm !== undefined ? { bpm } : {}),
+      ...(explicit !== undefined ? { explicit } : {}),
+      lines,
+      updatedAt: now,
+      updatedBy: req.user!.email || req.user!.id,
+    };
+
+    try {
+      const updated = db.updateRelease(workspaceId, releaseId, {
+        lyrics: updatedLyrics,
+        ...(explicit !== undefined ? { explicitContent: explicit ? "explicit" : "clean" } : {}),
+        ...(writers.length > 0 && !existing.songwriter ? { songwriter: writers.join(", ") } : {}),
+        updatedAt: now,
+      } as any);
+      await db.flushPersistence();
+      return res.json({
+        success: true,
+        release: {
+          ...updated,
+          campaignPackage: projectReleaseCampaignPackage(updated, req.user?.id),
+        },
+      });
+    } catch (err: any) {
+      return res.status(500).json({ error: err?.message || "Failed to save release lyrics" });
+    }
+  }
+);
+
 apiRouter.delete("/workspaces/:workspaceId/releases/:releaseId", requireAuth, requireWorkspaceAccess, requireWorkspaceIdentity("artist"), async (req: AuthenticatedRequest, res: Response) => {
   if (!canDeleteWorkspaceContent(req.user!, req.params.workspaceId)) {
     return res.status(403).json({ error: "Forbidden: Insufficient permissions to delete releases" });
@@ -5853,6 +6061,71 @@ function projectReleaseCampaignPackage(release: any, userId?: string) {
   });
 }
 
+function evaluateReleaseCampaignPrerequisitesServer(release: any) {
+  const coverDone = Boolean(
+    (typeof release?.coverUrl === "string" && release.coverUrl.trim().length > 0) ||
+      release?.coverAssetId ||
+      release?.coverStatus === "approved" ||
+      release?.coverStatus === "delivered"
+  );
+  const audioDone = Boolean(
+    (Array.isArray(release?.tracks) && release.tracks.length > 0) ||
+      release?.masterAudioAssetId ||
+      release?.audioAssetId ||
+      (typeof release?.audioUrl === "string" && release.audioUrl.trim().length > 0)
+  );
+  const storyText = String(
+    release?.songStory || release?.narrative || release?.description || ""
+  ).trim();
+  const storyDone = storyText.length >= 10;
+  const linksDone = Boolean(
+    (typeof release?.preSaveUrl === "string" && release.preSaveUrl.trim().length > 0) ||
+      (typeof release?.preSaveLink === "string" && release.preSaveLink.trim().length > 0) ||
+      (typeof release?.smartLinkUrl === "string" && release.smartLinkUrl.trim().length > 0) ||
+      (typeof release?.streamingLink === "string" && release.streamingLink.trim().length > 0) ||
+      Object.values(release?.dspLinks || {}).some(
+        (v) => typeof v === "string" && v.trim().length > 0
+      ) ||
+      Object.values(release?.smartLinks || {}).some(
+        (v) => typeof v === "string" && v.trim().length > 0
+      )
+  );
+
+  const missingFields: string[] = [];
+  const missingLabels: string[] = [];
+  if (!coverDone) {
+    missingFields.push("cover_artwork");
+    missingLabels.push("Cover Artwork");
+  }
+  if (!audioDone) {
+    missingFields.push("master_audio");
+    missingLabels.push("Master Audio");
+  }
+  if (!storyDone) {
+    missingFields.push("story_narrative");
+    missingLabels.push("Release Story");
+  }
+  if (!linksDone) {
+    missingFields.push("release_links");
+    missingLabels.push("Pre-Save / Streaming Link");
+  }
+  const ready = missingFields.length === 0;
+  return {
+    ready,
+    coverDone,
+    audioDone,
+    storyDone,
+    linksDone,
+    step1Ready: coverDone && audioDone,
+    step2Ready: storyDone && linksDone,
+    missingFields,
+    missingLabels,
+    summaryText: ready
+      ? "All required release info complete."
+      : `Complete ${missingLabels.join(", ")} before campaign delivery unlocks.`,
+  };
+}
+
 apiRouter.get(
   "/workspaces/:workspaceId/releases/:releaseId/campaign-kit",
   requireAuth,
@@ -5862,6 +6135,7 @@ apiRouter.get(
     const { workspaceId, releaseId } = req.params;
     const release = db.getReleases(workspaceId, { includeArchived: true }).find((r) => r.id === releaseId);
     if (!release) return res.status(404).json({ error: "Release not found" });
+    const prerequisites = evaluateReleaseCampaignPrerequisitesServer(release);
     const sanitized = sanitizeCampaignPackageForArtist(release.campaignPackage);
     const access = evaluateReleaseCampaignAccess({ workspaceId, release });
     const isDemo = Boolean(
@@ -5893,12 +6167,15 @@ apiRouter.get(
       releaseId,
       userId: req.user?.id,
     });
+    const expectedSuiteMeta = sanitized
+      ? getCampaignTemplateSuiteMeta(sanitized.templateSuiteId)
+      : getCampaignTemplateSuiteMeta("classic_rollout");
     const needsVisualUpgrade = Boolean(
-      access.unlocked && sanitized && sanitized.templateLibraryVersion !== CAMPAIGN_TEMPLATE_LIBRARY_VERSION
+      access.unlocked && sanitized && sanitized.templateLibraryVersion !== expectedSuiteMeta.version
     );
     return res.json({
       success: true,
-      templateLibraryVersion: CAMPAIGN_TEMPLATE_LIBRARY_VERSION,
+      templateLibraryVersion: expectedSuiteMeta.version,
       needsVisualUpgrade,
       isActivated: access.unlocked,
       activationAccess: access,
@@ -5906,6 +6183,7 @@ apiRouter.get(
       activationCatalog,
       inferredPackageKey,
       isDemo,
+      prerequisites,
       distributionNote: "DSP distribution is separate and not included in release activation.",
       campaignPackage: projected,
     });
@@ -5925,6 +6203,15 @@ apiRouter.post(
     const release = db.getReleases(workspaceId).find((r) => r.id === releaseId);
     if (!release) return res.status(404).json({ error: "Release not found" });
 
+    const prerequisites = evaluateReleaseCampaignPrerequisitesServer(release);
+    if (req.body?.requireComplete === true && !prerequisites.ready) {
+      return res.status(409).json({
+        code: "RELEASE_PREREQUISITES_INCOMPLETE",
+        error: prerequisites.summaryText,
+        prerequisites,
+      });
+    }
+
     try {
       const forceRegenerate = Boolean(req.body?.forceRegenerate);
       const remixSeed =
@@ -5932,10 +6219,12 @@ apiRouter.post(
           ? Math.trunc(req.body.remixSeed)
           : undefined;
       const ps = db.getPlatformSettings();
-      const autoApprove =
+      const baseAutoApprove =
         typeof ps?.productionConfig?.autoApproveSelfServeCampaigns === "boolean"
           ? ps.productionConfig.autoApproveSelfServeCampaigns
           : process.env.NODE_ENV !== "test";
+      // Never auto-deliver a campaign kit if mandatory release prerequisites (Cover, Audio, Story, Links) are incomplete
+      const autoApprove = prerequisites.ready ? baseAutoApprove : false;
 
       const result = await assembleReleaseCampaignPackage({
         releaseId,
@@ -5953,6 +6242,7 @@ apiRouter.post(
       return res.json({
         success: true,
         reused: result.reused,
+        prerequisites,
         campaignPackage: projectReleaseCampaignPackage(
           { ...updatedRel, campaignPackage: result.campaignPackage },
           req.user?.id
@@ -11874,6 +12164,7 @@ apiRouter.get(
       ).length,
       templateLibraryVersion: CAMPAIGN_TEMPLATE_LIBRARY_VERSION,
       templatesCount: CAMPAIGN_TEMPLATES.length,
+      templateSuites: CAMPAIGN_TEMPLATE_SUITES,
     };
 
     return res.json({ success: true, campaigns, summary });
@@ -11886,7 +12177,10 @@ apiRouter.post(
   requireAdmin(["super_admin", "admin"]),
   async (req: AuthenticatedRequest, res: Response) => {
     const { releaseId } = req.params;
-    const { forceRegenerate, simulateAiFailure, runAiCopyEnrichment, remixSeed } = req.body || {};
+    const { forceRegenerate, simulateAiFailure, runAiCopyEnrichment, remixSeed, templateSuiteId } = req.body || {};
+    const resolvedSuiteId = templateSuiteId
+      ? normalizeCampaignTemplateSuiteId(templateSuiteId)
+      : undefined;
     try {
       const result = await assembleReleaseCampaignPackage({
         releaseId,
@@ -11897,6 +12191,7 @@ apiRouter.post(
           typeof remixSeed === "number" && Number.isFinite(remixSeed)
             ? Math.trunc(remixSeed)
             : undefined,
+        templateSuiteId: resolvedSuiteId,
         autoApprove: false,
         actor: {
           id: req.user!.id,
@@ -11913,6 +12208,7 @@ apiRouter.post(
         {
           releaseId,
           reused: result.reused,
+          templateSuiteId: result.campaignPackage.templateSuiteId || "classic_rollout",
           deliverablesCount: result.campaignPackage.deliverables.length,
         }
       );

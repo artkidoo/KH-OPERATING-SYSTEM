@@ -210,10 +210,17 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({
             </button>
             <button
               type="button"
+              onClick={() => onNavigateTab("creative-identity")}
+              className="px-3 py-2 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] hover:border-[var(--accent-border)] text-xs font-semibold text-[var(--bento-text)] cursor-pointer whitespace-nowrap"
+            >
+              Creative Identity
+            </button>
+            <button
+              type="button"
               onClick={() => onNavigateTab("artist-artwork")}
               className="px-3 py-2 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] hover:border-[var(--accent-border)] text-xs font-semibold text-[var(--bento-text)] cursor-pointer whitespace-nowrap"
             >
-              Artwork Studio
+              Artwork Engine
             </button>
             <button
               type="button"

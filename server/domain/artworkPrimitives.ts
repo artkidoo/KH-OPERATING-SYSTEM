@@ -181,8 +181,11 @@ export function fitCondensedFontSize(
   baseSize: number,
   minSize = 24
 ): number {
-  const len = Math.max(1, mvgText(text).length);
-  const estSize = Math.floor(maxWidthPx / (len * 0.64));
+  const clean = mvgText(text);
+  const len = Math.max(1, clean.length);
+  // Archivo Black / DejaVu Sans uppercase averages ~0.76-0.82 of fontSize per glyph.
+  // Keep a small safety buffer so headlines never clip on the right edge.
+  const estSize = Math.floor((maxWidthPx * 0.94) / (len * 0.78));
   return Math.max(minSize, Math.min(baseSize, estSize));
 }
 

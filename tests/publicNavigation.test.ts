@@ -57,10 +57,11 @@ describe("KeedoHub public navigation", () => {
   });
 
   it("enforces the 5-destination consolidated workspace navigation and preserves legacy route aliases", () => {
-    const expectedKeys = ["home", "creative-department", "my-work", "documents", "membership"];
+    const expectedKeys = ["home", "creative-department", "my-work", "artist-dna", "membership"];
     const artistNav = workspaceNavFor();
 
     assert.deepEqual(artistNav.map((n) => n.key), expectedKeys);
+    assert.deepEqual(artistNav.map((n) => n.label), ["Home", "Creative", "My Work", "Artist DNA", "Member"]);
     assert.equal(getTabFromPath("/for-businesses"), "for-artists");
     assert.equal(getTabFromPath("/businesses"), "for-artists");
     assert.equal(getTabFromPath("/brand/kora-botanicals"), "for-artists");
@@ -68,6 +69,10 @@ describe("KeedoHub public navigation", () => {
 
     assert.equal(getTabFromPath("/creative-department"), "command-center");
     assert.equal(getSectionFromPath("/creative-department"), "creative-department");
+    assert.equal(getTabFromPath("/artist-dna"), "command-center");
+    assert.equal(getSectionFromPath("/artist-dna"), "artist-dna");
+    assert.equal(getTabFromPath("/documents"), "command-center");
+    assert.equal(getSectionFromPath("/documents"), "documents");
     assert.equal(getTabFromPath("/my-work"), "command-center");
     assert.equal(getSectionFromPath("/my-work"), "my-work");
     assert.equal(getSectionFromPath("/create"), "creative-department");

@@ -8,15 +8,13 @@ import type { MyWorkSubTab } from "./MyWorkView";
 import { WorkspaceSectionSkeleton } from "../skeletons/ModuleSkeletons";
 import { lazyWithRetry } from "../../utils/lazyWithRetry";
 import { AttentionBeacon } from "./AttentionBeacon";
+import { evaluateReleaseCampaignPrerequisites } from "../../utils/releaseCampaignPrerequisites";
 
 const CreativeDepartmentView = lazyWithRetry(() =>
   import("./CreativeDepartmentView").then((m) => ({ default: m.CreativeDepartmentView }))
 );
 const MyWorkView = lazyWithRetry(() =>
   import("./MyWorkView").then((m) => ({ default: m.MyWorkView }))
-);
-const DocumentsHub = lazyWithRetry(() =>
-  import("./DocumentsHub").then((m) => ({ default: m.DocumentsHub }))
 );
 
 const MembershipView = lazyWithRetry(() =>
@@ -33,11 +31,11 @@ const SectionSuspenseFallback = <WorkspaceSectionSkeleton />;
 import {
   Home,
   Briefcase,
-  FileText,
   Crown,
   ChevronRight,
   Sparkles,
   Fingerprint,
+  SlidersHorizontal,
 } from "lucide-react";
 
 export type ShellSection =
@@ -65,7 +63,9 @@ export type ShellSection =
   | "library"
   | "requests"
   | "membership"
+  | "artist-dna"
   | "profile"
+  | "account-preferences"
   | "brand-kits"
   | "presentations"
   | "documents"
@@ -75,7 +75,7 @@ const ICONS: Record<string, React.ReactNode> = {
   home: <Home className="w-4 h-4" />,
   "creative-department": <Sparkles className="w-4 h-4" />,
   "my-work": <Briefcase className="w-4 h-4" />,
-  documents: <FileText className="w-4 h-4" />,
+  "artist-dna": <Fingerprint className="w-4 h-4" />,
   membership: <Crown className="w-4 h-4" />,
 };
 
@@ -84,6 +84,7 @@ const CREATIVE_SECTIONS = new Set<ShellSection>([
   "releases",
   "content-studio",
   "promotion-deliverables",
+  "documents",
   "music",
   "artwork",
   "asset-kits",
@@ -99,6 +100,12 @@ const CREATIVE_SECTIONS = new Set<ShellSection>([
   "brand-kits",
   "presentations",
   "create",
+]);
+
+const IDENTITY_SECTIONS = new Set<ShellSection>([
+  "artist-dna",
+  "profile",
+  "visual-identity",
 ]);
 
 const MY_WORK_SECTIONS = new Set<ShellSection>([
@@ -121,11 +128,15 @@ export function WorkspaceShell({
   onSectionChange?: (s: ShellSection) => void;
 }) {
   const { activeWorkspace, workspaces, switchWorkspace, user } = useAuth();
-  const { projects, creativeRequests, artistDNA, releases, activeReleaseId } = useWorkspace();
+  const { projects, creativeRequests, artistDNA, releases, activeReleaseId, setWorkspaceNavIntent, setActiveReleaseId } = useWorkspace();
   const [section, setSection] = React.useState<ShellSection>(initialSection);
   const [openProject, setOpenProject] = React.useState<string | null>(null);
   const hasPendingIdentityApproval =
     artistDNA?.creativeIdentityStatus === "pending_artist_approval";
+  const hasMissingDnaEssentials = Boolean(
+    artistDNA && (!artistDNA.bio?.trim() || !artistDNA.genre?.trim())
+  );
+  const dnaAttention = hasPendingIdentityApproval || hasMissingDnaEssentials;
 
   React.useEffect(() => {
     if (initialSection && initialSection !== section) setSection(initialSection);
@@ -163,7 +174,7 @@ export function WorkspaceShell({
     if (s === "home") return "home";
     if (CREATIVE_SECTIONS.has(s)) return "creative-department";
     if (MY_WORK_SECTIONS.has(s)) return "my-work";
-    if (s === "documents") return "documents";
+    if (IDENTITY_SECTIONS.has(s)) return "artist-dna";
     if (s === "membership") return "membership";
     return s;
   };
@@ -207,7 +218,9 @@ export function WorkspaceShell({
 
     if (CREATIVE_SECTIONS.has(section)) {
       const subLabel =
-        section === "promotion-deliverables"
+        section === "documents"
+          ? "Documents"
+          : section === "promotion-deliverables"
           ? "Promotion & Deliverables"
           : section === "content-studio" ||
             section === "asset-kits" ||
@@ -227,7 +240,7 @@ export function WorkspaceShell({
           : null;
       crumbs.push({
         id: "crumb-creative-dept",
-        label: "Creative Dept",
+        label: "Creative",
         onClick: () => navTo("creative-department"),
         active: false,
       });
@@ -288,30 +301,21 @@ export function WorkspaceShell({
       return crumbs;
     }
 
-    if (section === "documents") {
-      crumbs.push({
-        id: "crumb-documents",
-        label: "Documents",
-        active: true,
-      });
-      return crumbs;
-    }
-
     if (section === "membership") {
       crumbs.push({
         id: "crumb-membership",
-        label: "Membership",
+        label: "Member",
         active: true,
       });
       return crumbs;
     }
 
-    if (section === "profile" || section === "visual-identity") {
+    if (section === "profile" || section === "visual-identity" || section === "artist-dna") {
       crumbs.push({
         id: "crumb-profile",
         label: "Artist Profile & Identity",
-        onClick: section === "visual-identity" ? () => navTo("profile") : undefined,
-        active: section === "profile",
+        onClick: section === "visual-identity" ? () => navTo("artist-dna") : undefined,
+        active: section === "profile" || section === "artist-dna",
       });
       if (section === "visual-identity") {
         crumbs.push({
@@ -323,15 +327,37 @@ export function WorkspaceShell({
       return crumbs;
     }
 
+    if (section === "account-preferences") {
+      crumbs.push({
+        id: "crumb-account-preferences",
+        label: "Account Settings",
+        active: true,
+      });
+      return crumbs;
+    }
+
     return crumbs;
   };
-
-  const identityTarget: ShellSection = "profile";
-  const isIdentitySection = section === "profile" || section === "visual-identity";
 
   const openRequestsCount = creativeRequests.filter(
     (r: any) => !["DELIVERED", "COMPLETED", "CANCELLED"].includes(String(r.lifecycleStatus || r.status || "").toUpperCase())
   ).length;
+
+  const creativeAttentionCount = React.useMemo(
+    () =>
+      (releases || []).filter((r) => {
+        if (r.archived || r.status === "cancelled") return false;
+        if (r.coverStatus === "awaiting_review") return true;
+        if (!evaluateReleaseCampaignPrerequisites(r).ready) return true;
+        if (r.campaignPackage?.delivered && Array.isArray(r.campaignPackage?.deliverables)) {
+          return r.campaignPackage.deliverables.some(
+            (d) => d.artistStatus !== "posted" && d.sequenceState !== "locked"
+          );
+        }
+        return false;
+      }).length,
+    [releases]
+  );
 
   if (!activeWorkspace) {
     const isAdminAccount =
@@ -427,10 +453,25 @@ export function WorkspaceShell({
                     >
                       {ICONS[n.key] || null}
                       <span className="truncate flex-1 text-left">{n.label}</span>
+                      {n.key === "creative-department" && creativeAttentionCount > 0 && (
+                        <AttentionBeacon
+                          tone={isSelected ? "emerald" : "amber"}
+                          size="xs"
+                          title="Releases or campaign items need your attention"
+                        />
+                      )}
                       {n.key === "my-work" && openRequestsCount > 0 && (
                         <AttentionBeacon
                           tone={isSelected ? "emerald" : "red"}
                           size="xs"
+                          title="Open studio requests or reviews"
+                        />
+                      )}
+                      {n.key === "artist-dna" && dnaAttention && (
+                        <AttentionBeacon
+                          tone={hasPendingIdentityApproval ? "red" : "amber"}
+                          size="xs"
+                          title="Artist DNA profile or approval pending"
                         />
                       )}
                     </button>
@@ -440,29 +481,26 @@ export function WorkspaceShell({
             </div>
           </div>
 
-          {/* Account & Creative DNA Footer Trigger */}
+          {/* Account & Workspace Preferences Footer Trigger */}
           <div className="pt-3 border-t border-[var(--bento-border)]">
             <button
               type="button"
-              onClick={() => navTo(identityTarget)}
+              onClick={() => navTo("account-preferences")}
               className={`w-full flex items-center gap-2.5 rounded-lg px-3 py-2 text-left transition-colors cursor-pointer ${
-                isIdentitySection
+                section === "account-preferences"
                   ? "bg-[var(--accent-light)] border border-[var(--accent-border)] text-[var(--accent-pill-text)]"
                   : "border border-[var(--bento-border)] bg-[var(--bento-elevated)] text-[var(--bento-text)] hover:border-[var(--accent-border)] hover:bg-[var(--bento-card-hover)]"
               }`}
             >
-              <Fingerprint className="w-4 h-4 shrink-0 text-[var(--accent-pill-text)]" />
+              <SlidersHorizontal className="w-4 h-4 shrink-0 text-[var(--accent-pill-text)]" />
               <div className="min-w-0 flex-1">
                 <p className="text-xs font-bold truncate">
-                  Artist DNA
+                  Account &amp; Settings
                 </p>
                 <p className="text-[10px] text-[var(--bento-subtle)] truncate">
-                  {user?.fullName || activeWorkspace?.name || "Account & Settings"}
+                  {user?.fullName || activeWorkspace?.name || "Preferences"}
                 </p>
               </div>
-              {hasPendingIdentityApproval && (
-                <AttentionBeacon tone="amber" size="xs" />
-              )}
             </button>
           </div>
         </aside>
@@ -534,29 +572,8 @@ export function WorkspaceShell({
               </nav>
             </div>
 
-            {/* Identity DNA Shortcut + Active Workspace Switcher */}
+            {/* Active Workspace Switcher */}
             <div className="flex items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => navTo(identityTarget)}
-                aria-label="Open Artist DNA and Settings"
-                className={`relative lg:hidden inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px] font-bold border transition-colors cursor-pointer ${
-                  isIdentitySection
-                    ? "bg-theme-accent text-white border-transparent"
-                    : "bg-[var(--bento-elevated)] border-[var(--bento-border)] text-[var(--bento-text)] hover:border-[var(--accent-border)] hover:bg-[var(--bento-card-hover)]"
-                }`}
-              >
-                <Fingerprint className={`w-3.5 h-3.5 ${isIdentitySection ? "text-white" : "text-[var(--accent-pill-text)]"}`} />
-                <span className="sm:hidden">DNA</span>
-                <span className="hidden sm:inline">Artist DNA</span>
-                {hasPendingIdentityApproval && (
-                  <span
-                    className="w-2 h-2 rounded-full bg-amber-400 shrink-0"
-                    title="Creative Identity proposal awaiting review"
-                  />
-                )}
-              </button>
-
               {workspaces.length > 1 ? (
                 <select
                   value={activeWorkspace?.id || ""}
@@ -581,9 +598,7 @@ export function WorkspaceShell({
             </div>
           </div>
 
-          {/* Route Content (5 Canonical Destinations + Artist DNA via sidebar footer & mobile toolbar) */}
-
-          {/* Route Content */}
+          {/* Route Content (5 Canonical Destinations: Home, Creative, My Work, Artist DNA, Member) */}
           {section === "home" && (
             <WorkspaceHome
               onNav={(t) => navTo(t as ShellSection)}
@@ -612,33 +627,25 @@ export function WorkspaceShell({
               />
             )}
 
-            {(section === "documents") && (
-              <DocumentsHub
+            {section === "membership" && <MembershipView onNotify={onNotify} />}
+
+            {(section === "profile" || section === "visual-identity" || section === "artist-dna") && (
+              <ArtistProfileView
                 onNotify={onNotify}
-                onNavigateSection={(sec) => navTo(sec as ShellSection)}
+                viewMode="both"
+                defaultSection={
+                  section === "visual-identity"
+                    ? hasPendingIdentityApproval
+                      ? "approval"
+                      : "identity"
+                    : "profile"
+                }
+                onNavigateSection={(s) => navTo(s as ShellSection)}
               />
             )}
 
-            {section === "membership" && <MembershipView onNotify={onNotify} />}
-
-            {(section === "profile" || section === "visual-identity") && (
-              <div className="space-y-6">
-                <ArtistProfileView
-                  onNotify={onNotify}
-                  viewMode="both"
-                  defaultSection={
-                    section === "visual-identity"
-                      ? hasPendingIdentityApproval
-                        ? "approval"
-                        : "identity"
-                      : "profile"
-                  }
-                  onNavigateSection={(s) => navTo(s as ShellSection)}
-                />
-                {section === "profile" && (
-                  <ProfileView onNavigateSection={(s) => navTo(s as ShellSection)} />
-                )}
-              </div>
+            {section === "account-preferences" && (
+              <ProfileView onNavigateSection={(s) => navTo(s as ShellSection)} />
             )}
           </Suspense>
         </main>
@@ -650,12 +657,6 @@ export function WorkspaceShell({
         >
           {nav.slice(0, 5).map((n) => {
             const isSelected = currentGroup === n.key;
-            const shortLabel =
-              n.key === "creative-department"
-                ? "Creative"
-                : n.key === "membership"
-                ? "Member"
-                : n.label;
             return (
               <button
                 key={n.key}
@@ -670,13 +671,23 @@ export function WorkspaceShell({
               >
                 <span className="relative inline-flex">
                   {ICONS[n.key] || null}
+                  {n.key === "creative-department" && creativeAttentionCount > 0 && (
+                    <span className="absolute -top-0.5 -right-1">
+                      <AttentionBeacon tone="amber" size="xs" />
+                    </span>
+                  )}
                   {n.key === "my-work" && openRequestsCount > 0 && (
                     <span className="absolute -top-0.5 -right-1">
                       <AttentionBeacon tone="red" size="xs" />
                     </span>
                   )}
+                  {n.key === "artist-dna" && dnaAttention && (
+                    <span className="absolute -top-0.5 -right-1">
+                      <AttentionBeacon tone={hasPendingIdentityApproval ? "red" : "amber"} size="xs" />
+                    </span>
+                  )}
                 </span>
-                <span className="text-[10px] leading-none">{shortLabel}</span>
+                <span className="text-[10px] leading-none">{n.label}</span>
               </button>
             );
           })}

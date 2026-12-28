@@ -2082,7 +2082,7 @@ export const AdminArtistDnaPanel: React.FC<AdminArtistDnaPanelProps> = ({
             Synced Targets When Approved:
           </span>
           <span className="font-mono text-[var(--bento-text)]">
-            Artist ID Card · Visual Identity · Artwork Studio · Campaign Kits · Content Studio · Press EPK
+            Artist ID Card · Creative Identity · Campaign Kits · Content Studio · Press EPK
           </span>
         </div>
       </div>

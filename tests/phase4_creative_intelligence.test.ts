@@ -325,7 +325,7 @@ describe("Phase 4 — Creative Intelligence Infrastructure & Music Cover Art Bra
     const catRes = await apiJson(baseUrl, "/api/ai/intelligence/catalog", { token: artist.token });
     assert.equal(catRes.status, 200);
     assert.equal(catRes.json.products.length, 10);
-    const allowed = new Set(["home", "creative-department", "my-work", "documents", "membership"]);
+    const allowed = new Set(["home", "creative-department", "my-work", "artist-dna", "membership"]);
     for (const p of catRes.json.products) {
       assert.ok(allowed.has(p.destination), `Unexpected destination: ${p.destination}`);
     }

@@ -72,6 +72,7 @@ import { DocumentTemplateManagementTab } from "./DocumentTemplateManagementTab";
 import { ProductionConfigTab } from "./ProductionConfigTab";
 import { BillingAdminTab } from "./BillingAdminTab";
 import { ArtistArtworkAdminPanel } from "./ArtistArtworkAdminPanel";
+import { CoverArtEnginePanel } from "./CoverArtEnginePanel";
 import { CmsAdminTab } from "./CmsAdminTab";
 import { HomepageExperienceTab } from "./HomepageExperienceTab";
 import { OutboxIntegrationsTab } from "./OutboxIntegrationsTab";
@@ -81,7 +82,8 @@ import { AdminGrowthDiscoveryTab } from "./AdminGrowthDiscoveryTab";
 import { CultureGrowthStudio } from "./CultureGrowthStudio";
 import { AdminKhSessionsPanel } from "./AdminKhSessionsPanel";
 import { CreativeIdentityHub } from "./CreativeIdentityHub";
-import { TemplateIntelligencePanel } from "./TemplateIntelligencePanel";
+import { LyricsStudioWorkbench } from "../studio/LyricsStudioWorkbench";
+import { CampaignPackageApprovalPanel } from "./CampaignPackageApprovalPanel";
 import { KhMarketingStudio, type KhMarketingSection } from "./marketing/KhMarketingStudio";
 import { ProductionCenter } from "../ProductionCenter";
 import { hasAdminAccess, hasFullAdminAccess, getEffectiveAdminRole } from "../../utils/adminAccess";
@@ -124,7 +126,8 @@ export type AdminSubTab =
   | "marketing-seo"
   | "diagnostics"
   | "creative-identity"
-  | "templates-masters"
+  | "lyrics-studio"
+  | "release-campaigns"
   | "content-engine"
   | "kh-sessions";
 
@@ -183,7 +186,8 @@ const SUB_TAB_PATH: Record<AdminSubTab, string> = {
   "marketing-seo": "marketing-seo",
   diagnostics: "diagnostics",
   "creative-identity": "creative-identity",
-  "templates-masters": "design-masters",
+  "lyrics-studio": "lyrics-studio",
+  "release-campaigns": "release-campaigns",
   "content-engine": "content-studio",
   "kh-sessions": "kh-sessions",
 };
@@ -586,7 +590,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         id: "creative-department",
         label: "Creative Department",
         icon: <Palette className="w-4 h-4" />,
-        summary: "Creative Identity, Artwork Engine, Content Studio, Templates, KH Sessions, Audio QA, and Studio Config",
+        summary: "Creative Identity (23 Styles & Scale Engine), Artwork Engine (36 Cover Styles), Lyrics Studio, Campaign Kits (30-Day + 10-Post Promo), Content Studio, KH Sessions, Audio QA, and Studio Config",
         defaultTab: "creative-identity",
         items: [
           {
@@ -594,14 +598,28 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             label: "Creative Identity",
             shortLabel: "Identity",
             icon: <Palette className="w-3.5 h-3.5" />,
-            description: "Develop visual directions, manage private notes, and publish proposals to artists",
+            description: "Unified 23 illustrated styles, Identity Scale Engine, private notes, and mandatory artist approval",
           },
           {
             id: "artist-artwork",
             label: "Artwork Engine",
             shortLabel: "Artwork",
             icon: <Wand2 className="w-3.5 h-3.5" />,
-            description: "Direct Cover Art Brain, visual directions, catalog, moderation, and render logs",
+            description: "36 curated cover art styles: 10 photo-composite + 26 hand-drawn ink, charcoal & comic cartoon drawings",
+          },
+          {
+            id: "lyrics-studio",
+            label: "Lyrics Studio",
+            shortLabel: "Lyrics",
+            icon: <FileText className="w-3.5 h-3.5" />,
+            description: "Songwriting topline, syllable/rhyme cadence, live .LRC audio sync, kinetic visuals, Artist DNA sync, and release save",
+          },
+          {
+            id: "release-campaigns",
+            label: "Campaign Kits",
+            shortLabel: "Campaigns",
+            icon: <Megaphone className="w-3.5 h-3.5" />,
+            description: "Manage every artist release's 30-day rollout kit and 10-post Promo Pack, QC approval, and delivery",
           },
           {
             id: "content-engine",
@@ -610,13 +628,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             icon: <Sparkles className="w-3.5 h-3.5" />,
             productionOnly: true,
             description: "Managed ongoing artist content queue, deliveries, and performance review",
-          },
-          {
-            id: "templates-masters",
-            label: "Design Masters",
-            shortLabel: "Masters",
-            icon: <Palette className="w-3.5 h-3.5" />,
-            description: "50 shared release campaign & content studio design masters, selection intelligence, and QC",
           },
           {
             id: "kh-sessions",
@@ -645,51 +656,26 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       },
       {
         id: "production",
-        label: "Releases & Campaigns",
+        label: "Work Queue",
         icon: <Factory className="w-4 h-4" />,
-        summary: "Release campaigns, creative requests, active production queue, and deliveries",
-        defaultTab: canAccessProduction ? "campaigns" : "deliveries",
-        badge: stats?.pendingApprovals ? `${stats.pendingApprovals}` : undefined,
+        summary: "All creative production, intake, QC review, and deliveries unified inside Work Queue",
+        defaultTab: canAccessProduction ? "production-jobs" : "deliveries",
+        badge:
+          stats?.activeProjects || stats?.pendingApprovals
+            ? `${(stats?.activeProjects || 0) + (stats?.pendingApprovals || 0)}`
+            : undefined,
         items: [
-          {
-            id: "campaigns",
-            label: "Campaigns",
-            shortLabel: "Campaigns",
-            icon: <Sparkles className="w-3.5 h-3.5" />,
-            badge: stats?.pendingApprovals ? `${stats.pendingApprovals}` : undefined,
-            productionOnly: true,
-            description: "30-day release campaign packages awaiting approval, QC review, and signoff",
-          },
-          {
-            id: "requests",
-            label: "Requests",
-            shortLabel: "Requests",
-            icon: <FolderOpen className="w-3.5 h-3.5" />,
-            badge: stats?.operationalQueues?.unassignedRequests
-              ? `${stats.operationalQueues.unassignedRequests}`
-              : undefined,
-            productionOnly: true,
-            description: "Artist creative briefs and studio requests awaiting intake triage",
-          },
           {
             id: "production-jobs",
             label: "Work Queue",
-            shortLabel: "Queue",
+            shortLabel: "Work Queue",
             icon: <Wrench className="w-3.5 h-3.5" />,
-            badge: stats?.activeProjects ? `${stats.activeProjects}` : undefined,
+            badge:
+              stats?.activeProjects || stats?.pendingApprovals
+                ? `${(stats?.activeProjects || 0) + (stats?.pendingApprovals || 0)}`
+                : undefined,
             productionOnly: true,
-            description: "Active creative production jobs, art direction console, QC checklist, and proofs",
-          },
-          {
-            id: "deliveries",
-            label: "Deliveries",
-            shortLabel: "Deliveries",
-            icon: <CheckCircle2 className="w-3.5 h-3.5" />,
-            badge: stats?.operationalQueues?.clientReviewJobs
-              ? `${stats.operationalQueues.clientReviewJobs}`
-              : undefined,
-            productionOnly: true,
-            description: "Items ready for delivery, final exports to artists, and delivery vault",
+            description: "Unified queue for all production jobs, intake requests, internal QC, client review, and deliveries",
           },
         ],
       },
@@ -818,9 +804,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     if (
       [
         "creative-identity",
-        "templates-masters",
         "studio-tools",
         "artist-artwork",
+        "lyrics-studio",
+        "release-campaigns",
         "content-engine",
         "kh-sessions",
         "audio",
@@ -884,7 +871,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     if (safeSubTab.startsWith("marketing-")) {
       return activeDomain.items.find((i) => i.id === "marketing-overview") || activeDomain.items[0];
     }
-    if (["queue", "review", "attention"].includes(safeSubTab)) {
+    if (["queue", "review", "attention", "campaigns", "requests", "deliveries"].includes(safeSubTab)) {
       return activeDomain.items.find((i) => i.id === "production-jobs") || activeDomain.items[0];
     }
     if (["homepage", "portfolio"].includes(safeSubTab)) {
@@ -1698,7 +1685,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     onClearInitialSearch={() => setContextSearch(null)}
                     initialWorkspaceId={contextWorkspaceId}
                     onClearInitialWorkspace={() => setContextWorkspaceId(null)}
-                    onOpenArtworkStudio={(wsId) => navigateAdmin("artist-artwork", { workspaceId: wsId })}
+                    onOpenArtworkStudio={(wsId) => navigateAdmin("creative-identity", { workspaceId: wsId })}
                     onOpenOpsWorkspace={(wsId) => navigateAdmin("operations", { workspaceId: wsId })}
                     onOpenWorkspaceBilling={(wsName) => navigateAdmin("billing", { search: wsName })}
                     onOpenUserAccount={(email) => {
@@ -1745,7 +1732,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </div>
             )}
 
-            {/* 3. CREATIVE DEPARTMENT DESTINATION (Identity, Artwork Engine, Content Studio, Templates, KH Sessions, Audio QA, Studio Config) */}
+            {/* 3. CREATIVE DEPARTMENT DESTINATION (Creative Identity, Artwork Engine, Content Studio, KH Sessions, Audio QA, Studio Config) */}
             {activeDomain.id === "creative-department" && (
               <div className="space-y-5 animate-fadeIn">
                 {activeSubTab === "creative-identity" && (
@@ -1756,9 +1743,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     onOpenWorkspace={(wsName, wsId) =>
                       navigateAdmin("ws-mgmt", { search: wsName, workspaceId: wsId })
                     }
-                    onOpenArtworkStudio={(wsId) =>
-                      navigateAdmin("artist-artwork", { workspaceId: wsId })
-                    }
                     onNotify={(m, t) =>
                       setAdminNotice({ msg: m, type: t === "error" || t === "success" ? t : "info" })
                     }
@@ -1766,12 +1750,29 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   />
                 )}
                 {(activeSubTab === "artist-artwork" || activeSubTab === "studio-tools") && (
-                  <ArtistArtworkAdminPanel
-                    currentUserRole={effectiveRole}
-                    onRefreshStats={fetchOverviewStats}
+                  <CoverArtEnginePanel
+                    onOpenWorkQueue={() => navigateAdmin("production-jobs")}
+                    onOpenCreativeIdentity={() => navigateAdmin("creative-identity")}
+                    onNotify={(m, t) =>
+                      setAdminNotice({ msg: m, type: t === "error" || t === "success" ? t : "info" })
+                    }
+                  />
+                )}
+                {activeSubTab === "lyrics-studio" && (
+                  <LyricsStudioWorkbench
+                    mode="admin"
                     initialWorkspaceId={contextWorkspaceId}
-                    initialSubTab="studio"
-                    hideContentEngineTab={true}
+                    onOpenWorkQueue={() => navigateAdmin("production-jobs")}
+                    onNotify={(m, t) =>
+                      setAdminNotice({ msg: m, type: t === "error" || t === "success" ? t : "info" })
+                    }
+                  />
+                )}
+                {activeSubTab === "release-campaigns" && (
+                  <CampaignPackageApprovalPanel
+                    onNotify={(m, t) =>
+                      setAdminNotice({ msg: m, type: t === "error" || t === "success" ? t : "info" })
+                    }
                   />
                 )}
                 {activeSubTab === "content-engine" && (
@@ -1780,15 +1781,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     onRefreshStats={fetchOverviewStats}
                     initialWorkspaceId={contextWorkspaceId}
                     lockedSubTab="content-engine"
-                  />
-                )}
-                {activeSubTab === "templates-masters" && (
-                  <TemplateIntelligencePanel
-                    currentUserRole={effectiveRole}
-                    initialWorkspaceId={contextWorkspaceId}
-                    onNotify={(m, t) =>
-                      setAdminNotice({ msg: m, type: t === "error" || t === "success" ? t : "info" })
-                    }
                   />
                 )}
                 {activeSubTab === "kh-sessions" && (
@@ -1834,7 +1826,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     canProduction={canAccessProduction}
                     currentUserRole={effectiveRole}
                     openProduction={(jobId) => navigateAdmin("production-jobs", { jobId })}
-                    onOpenArtworkStudio={(wsId) => navigateAdmin("artist-artwork", { workspaceId: wsId })}
+                    onOpenArtworkStudio={(wsId) => navigateAdmin("creative-identity", { workspaceId: wsId })}
                     onOpenWorkspaceBilling={(wsName) => navigateAdmin("billing", { search: wsName })}
                     onOpenWorkspaceAdmin={(wsName, wsId) =>
                       navigateAdmin("ws-mgmt", { search: wsName, workspaceId: wsId || null })
@@ -1893,7 +1885,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       initialWorkspaceId={contextWorkspaceId}
                       onClearWorkspace={() => setContextWorkspaceId(null)}
                       openProduction={(jobId) => navigateAdmin("production-jobs", { jobId })}
-                      onOpenArtworkStudio={(wsId) => navigateAdmin("artist-artwork", { workspaceId: wsId })}
+                      onOpenArtworkStudio={(wsId) => navigateAdmin("creative-identity", { workspaceId: wsId })}
                       onOpenWorkspaceBilling={(wsName) => navigateAdmin("billing", { search: wsName })}
                       onOpenWorkspaceAdmin={(wsName, wsId) =>
                         navigateAdmin("ws-mgmt", { search: wsName, workspaceId: wsId || null })

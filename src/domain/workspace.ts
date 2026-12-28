@@ -61,5 +61,5 @@ export function defaultProjectSections(_identity: string = 'artist'): string[] {
 
 /** Canonical Artist workspace destinations. */
 export function workspaceNav(): string[] {
-  return ['home', 'creative-department', 'my-work', 'documents', 'membership'];
+  return ['home', 'creative-department', 'my-work', 'artist-dna', 'membership'];
 }

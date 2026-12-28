@@ -741,6 +741,77 @@ export function buildRolloutSchedule<
   });
 }
 
+export interface HashtagCluster {
+  label: string;
+  tags: string[];
+}
+
+export function organizeHashtagClusters(input: {
+  artistName: string;
+  releaseTitle: string;
+  genre?: string;
+  artistLocation?: string;
+  stage?: string;
+  baseHashtags?: string[];
+}): { all: string[]; groups: HashtagCluster[] } {
+  const cleanTag = (raw: string) => {
+    const stripped = String(raw || "").replace(/[^a-zA-Z0-9]/g, "");
+    return stripped.length > 1 ? `#${stripped}` : "";
+  };
+  const artistTag = cleanTag(input.artistName);
+  const titleTag = cleanTag(String(input.releaseTitle || "").slice(0, 24));
+  const genreTag = cleanTag(input.genre || "");
+  const locTag = input.artistLocation ? cleanTag(String(input.artistLocation).split(",")[0]) : "";
+  const isPre = input.stage === "foundation" || input.stage === "pre_release";
+  const isMotion = input.stage === "streaming_motion";
+
+  const identityTags = Array.from(
+    new Set([artistTag, titleTag, "#NewEra"].filter((t) => t.length > 2))
+  ).slice(0, 3);
+
+  const rawBase = (input.baseHashtags || [])
+    .map((h) => (String(h).startsWith("#") ? String(h).trim() : `#${String(h).trim()}`))
+    .filter((h) => h.length > 2);
+
+  const soundTags = Array.from(
+    new Set(
+      [
+        genreTag,
+        locTag,
+        ...rawBase.filter(
+          (t) =>
+            !identityTags.some((it) => it.toLowerCase() === t.toLowerCase()) &&
+            !/^#(newmusic|outnow|presave|presavenow|independentmusic)$/i.test(t)
+        ),
+      ].filter((t) => t.length > 2)
+    )
+  ).slice(0, 4);
+
+  const reachTags = Array.from(
+    new Set(
+      (isPre
+        ? ["#PreSaveNow", "#ComingSoon", "#NewMusicAlert", "#IndependentArtist"]
+        : isMotion
+        ? ["#NowPlaying", "#OnRepeat", "#MusicVisualizer", "#NewMusic"]
+        : ["#OutNow", "#NowStreaming", "#NewMusicFriday", "#SupportIndie"]
+      ).filter(
+        (t) =>
+          !identityTags.some((it) => it.toLowerCase() === t.toLowerCase()) &&
+          !soundTags.some((st) => st.toLowerCase() === t.toLowerCase())
+      )
+    )
+  ).slice(0, 4);
+
+  const groups: HashtagCluster[] = [
+    { label: "Artist & Release", tags: identityTags },
+    { label: "Sound & Scene", tags: soundTags },
+    { label: "Drop & Discovery", tags: reachTags },
+  ].filter((g) => g.tags.length > 0);
+
+  const all = Array.from(new Set(groups.flatMap((g) => g.tags))).slice(0, 10);
+  return { all, groups };
+}
+
 export function formatPlatformCaptionPack(input: {
   deliverableTitle: string;
   stage?: string;
@@ -757,6 +828,7 @@ export function formatPlatformCaptionPack(input: {
 }): {
   cta: string;
   hashtags: string[];
+  hashtagGroups: HashtagCluster[];
   platformCaptions: Record<string, string>;
 } {
   const cleanTitle = String(input.releaseTitle || "New Release").trim();
@@ -764,64 +836,257 @@ export function formatPlatformCaptionPack(input: {
   const cleanGenre = String(input.genre || "").trim();
   const link = input.canonicalLinks.activeLinkForStage;
   const isPre = input.stage === "foundation" || input.stage === "pre_release";
+  const isPost = input.stage === "post_release";
+  const isMotion = input.stage === "streaming_motion";
   const cta =
     String(input.baseCta || "").trim() ||
     (isPre
       ? input.canonicalLinks.hasPreSaveLink
         ? "Pre-save now"
-        : "Follow for release date"
+        : "Turn on drop alerts"
       : input.canonicalLinks.hasMainReleaseLink
-      ? "Listen now"
-      : "Follow for release updates");
+      ? "Stream it now"
+      : "Listen & share");
 
-  const genreTag = cleanGenre ? `#${cleanGenre.replace(/[^a-zA-Z0-9]/g, "")}` : "";
-  const artistTag = `#${cleanArtist.replace(/[^a-zA-Z0-9]/g, "")}`;
-  const locationTag = input.artistLocation
-    ? `#${String(input.artistLocation).split(",")[0].replace(/[^a-zA-Z0-9]/g, "")}`
-    : "";
+  const { all: hashtags, groups: hashtagGroups } = organizeHashtagClusters({
+    artistName: cleanArtist,
+    releaseTitle: cleanTitle,
+    genre: cleanGenre,
+    artistLocation: input.artistLocation,
+    stage: input.stage,
+    baseHashtags: input.baseHashtags,
+  });
 
-  const hashtags = Array.from(
-    new Set(
-      [
-        ...(input.baseHashtags || []).map((h) => (h.startsWith("#") ? h : `#${h}`)),
-        artistTag.length > 1 ? artistTag : "",
-        genreTag.length > 1 ? genreTag : "",
-        locationTag.length > 2 ? locationTag : "",
-        isPre ? "#PreSaveNow" : "#OutNow",
-        "#NewMusic",
-      ].filter((h) => h.length > 1)
-    )
-  ).slice(0, 7);
+  const storyExcerpt = input.songStory ? String(input.songStory).trim().slice(0, 170) : "";
+  const rawBase = String(input.baseCaption || "").trim();
+  // Preserve multi-line structure if present, else craft a captivating hook + body + CTA
+  const hasRichBreaks = rawBase.includes("\n");
+  const dateClause = input.releaseDate ? ` · ${input.releaseDate}` : "";
 
-  const storyExcerpt = input.songStory ? String(input.songStory).trim().slice(0, 120) : "";
-  const coreBase =
-    String(input.baseCaption || "").trim() ||
-    `"${cleanTitle}" by ${cleanArtist}${input.releaseDate ? ` (${input.releaseDate})` : ""}.${
-      storyExcerpt ? ` ${storyExcerpt}` : ""
-    }`;
+  const hookLine = isPre
+    ? `Stop scrolling — "${cleanTitle}" is almost here${dateClause}.`
+    : isPost
+    ? `Still living inside "${cleanTitle}" — and you guys made this moment real.`
+    : isMotion
+    ? `Turn the volume up and lock into "${cleanTitle}".`
+    : `"${cleanTitle}" by ${cleanArtist} is officially OUT NOW.`;
 
-  const linkSuffix = link ? ` ${cta}: ${link}` : "";
-  const igBase = coreBase.includes(link || "__none__") ? coreBase : `${coreBase}${linkSuffix}`;
-  const igText = `${igBase.trim()}\n\n${hashtags.join(" ")}`.trim();
-  const shortHook = isPre
-    ? `"${cleanTitle}" drops ${input.releaseDate || "soon"} — ${cleanArtist}.`
-    : `"${cleanTitle}" by ${cleanArtist} is OUT NOW.${cleanGenre ? ` (${cleanGenre})` : ""}`;
-  const xText = `${shortHook}${linkSuffix} ${hashtags.slice(0, 3).join(" ")}`.trim().slice(0, 275);
-  const tiktokText = `${shortHook} Save this sound & tag someone who needs it tonight. ${hashtags.slice(0, 5).join(" ")}`.trim();
-  const youtubeText = `${cleanArtist} — ${cleanTitle} (${input.deliverableTitle})${
-    storyExcerpt ? `\n\n${storyExcerpt}` : ""
-  }${link ? `\n\n${cta}: ${link}` : ""}\n\n${hashtags.slice(0, 6).join(" ")}`.trim();
+  const bodyBlock = hasRichBreaks
+    ? rawBase
+    : rawBase
+    ? rawBase
+    : storyExcerpt
+    ? `${storyExcerpt}`
+    : isPre
+    ? `Built late at night for the ones who feel every drum hit and lyric. Lock in your pre-save so "${cleanTitle}" lands in your library at midnight.`
+    : `Every chord, vocal take, and mix decision on "${cleanTitle}" was made to hit hard on headphones and loud speakers alike.`;
+
+  const engagePrompt = isPre
+    ? `Save this early & drop a comment if you're locking in for first listen.`
+    : isPost
+    ? `Drop your favorite line or timestamp below — reading every reply.`
+    : `Save it to your rotation & send it to the first person who comes to mind.`;
+
+  const linkLine = link ? `${cta} → ${link}` : `${cta} — link in bio`;
+
+  const igText = [
+    hookLine,
+    "",
+    bodyBlock.includes(link || "__none__") ? bodyBlock : `${bodyBlock}`,
+    "",
+    engagePrompt,
+    linkLine,
+    "",
+    hashtags.join(" "),
+  ]
+    .filter((l, i, arr) => !(l === "" && arr[i - 1] === ""))
+    .join("\n")
+    .trim();
+
+  const tiktokHook = isPre
+    ? `POV: You heard "${cleanTitle}" before everyone else.`
+    : `POV: "${cleanTitle}" by ${cleanArtist} just took over your night drive.`;
+  const tiktokText = [
+    tiktokHook,
+    "",
+    isPre
+      ? `Drops ${input.releaseDate || "soon"} — save this sound early so you don't miss the hook.`
+      : `Wait for the chorus. Save this sound & tag who needs it on repeat.`,
+    "",
+    hashtags.slice(0, 6).join(" "),
+  ].join("\n").trim();
+
+  const xHook = isPre
+    ? `"${cleanTitle}" drops ${input.releaseDate || "soon"}.\n\nOne listen and you'll know why we kept this one locked up.`
+    : `"${cleanTitle}" is OUT NOW everywhere.\n\nNo filler — press play loud and tell me your favorite moment.`;
+  const xText = `${xHook}\n\n${link ? `${cta}: ${link}\n` : ""}${hashtags.slice(0, 3).join(" ")}`
+    .trim()
+    .slice(0, 275);
+
+  const threadsText = [
+    isPre
+      ? `Real talk — "${cleanTitle}"${dateClause} might be the sharpest record I've put out yet.`
+      : `First full spin check: "${cleanTitle}" is live everywhere right now.`,
+    "",
+    storyExcerpt || (isPre ? `Pre-save it early and be here at midnight when the switch flips.` : `Headphones on, no distractions. Let me know which line hits you first.`),
+    "",
+    linkLine,
+  ].join("\n").trim();
+
+  const youtubeText = [
+    `${cleanArtist} — "${cleanTitle}" (${input.deliverableTitle})`,
+    "",
+    storyExcerpt ||
+      `Official ${cleanGenre ? `${cleanGenre} ` : ""}release from ${cleanArtist}.${input.releaseDate ? ` Released ${input.releaseDate}.` : ""}`,
+    "",
+    `▶ ${linkLine}`,
+    `🔔 Subscribe & turn on notifications so you never miss the next visual.`,
+    "",
+    hashtags.slice(0, 8).join(" "),
+  ].join("\n").trim();
 
   return {
     cta,
     hashtags,
+    hashtagGroups,
     platformCaptions: {
       instagram: igText,
       tiktok: tiktokText,
       x: xText,
+      threads: threadsText,
       youtube: youtubeText,
     },
   };
+}
+
+export type DirectSharePlatformId =
+  | "instagram"
+  | "tiktok"
+  | "x"
+  | "threads"
+  | "whatsapp"
+  | "facebook"
+  | "youtube"
+  | "telegram";
+
+export interface DirectSocialShareTarget {
+  id: DirectSharePlatformId;
+  label: string;
+  actionHint: string;
+  appSchemeUrl?: string;
+  webComposerUrl: string;
+  requiresMediaDownload: boolean;
+  supportsPrefillText: boolean;
+}
+
+export function isMobileTouchDevice(): boolean {
+  if (typeof navigator === "undefined") return false;
+  return /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || "");
+}
+
+export function buildSocialShareTargets(input: {
+  fullText: string;
+  xText: string;
+  shareUrl: string;
+}): Record<DirectSharePlatformId, DirectSocialShareTarget> {
+  const encodedFull = encodeURIComponent(input.fullText);
+  const encodedX = encodeURIComponent(input.xText.slice(0, 240));
+  const encodedUrl = encodeURIComponent(input.shareUrl);
+
+  return {
+    instagram: {
+      id: "instagram",
+      label: "Instagram",
+      actionHint: "Opens app camera / composer · caption copied",
+      appSchemeUrl: "instagram://story-camera",
+      webComposerUrl: "https://www.instagram.com/",
+      requiresMediaDownload: true,
+      supportsPrefillText: false,
+    },
+    tiktok: {
+      id: "tiktok",
+      label: "TikTok",
+      actionHint: "Opens TikTok upload · caption copied",
+      appSchemeUrl: "snssdk1233://",
+      webComposerUrl: "https://www.tiktok.com/upload?lang=en",
+      requiresMediaDownload: true,
+      supportsPrefillText: false,
+    },
+    x: {
+      id: "x",
+      label: "X (Twitter)",
+      actionHint: "Opens post composer with caption & link",
+      appSchemeUrl: `twitter://post?message=${encodedX}`,
+      webComposerUrl: `https://x.com/intent/tweet?text=${encodedX}&url=${encodedUrl}`,
+      requiresMediaDownload: false,
+      supportsPrefillText: true,
+    },
+    threads: {
+      id: "threads",
+      label: "Threads",
+      actionHint: "Opens Threads composer with full caption",
+      webComposerUrl: `https://www.threads.net/intent/post?text=${encodedFull}`,
+      requiresMediaDownload: false,
+      supportsPrefillText: true,
+    },
+    whatsapp: {
+      id: "whatsapp",
+      label: "WhatsApp",
+      actionHint: "Opens WhatsApp app / web with full post",
+      webComposerUrl: `https://wa.me/?text=${encodedFull}`,
+      requiresMediaDownload: false,
+      supportsPrefillText: true,
+    },
+    facebook: {
+      id: "facebook",
+      label: "Facebook",
+      actionHint: "Opens Facebook share dialog with link",
+      webComposerUrl: `https://www.facebook.com/sharer/sharer.php?u=${encodedUrl}&quote=${encodedFull}`,
+      requiresMediaDownload: false,
+      supportsPrefillText: true,
+    },
+    youtube: {
+      id: "youtube",
+      label: "YouTube",
+      actionHint: "Opens YouTube upload / Shorts · caption copied",
+      appSchemeUrl: "youtube://upload",
+      webComposerUrl: "https://studio.youtube.com/",
+      requiresMediaDownload: true,
+      supportsPrefillText: false,
+    },
+    telegram: {
+      id: "telegram",
+      label: "Telegram",
+      actionHint: "Opens Telegram app with link & caption",
+      webComposerUrl: `https://t.me/share/url?url=${encodedUrl}&text=${encodedFull}`,
+      requiresMediaDownload: false,
+      supportsPrefillText: true,
+    },
+  };
+}
+
+/**
+ * Opens a platform's posting composer directly. On mobile, tries the native
+ * app URI scheme first (if the app is installed) and cleanly falls back to
+ * the universal / web composer URL so the artist always lands somewhere useful.
+ */
+export function launchDirectSocialComposer(target: DirectSocialShareTarget): "app_attempted" | "web" {
+  if (typeof window === "undefined") return "web";
+  const mobile = isMobileTouchDevice();
+
+  // Trigger native mobile app URI scheme when available (iOS/Android installed apps)
+  if (mobile && target.appSchemeUrl) {
+    const appLink = document.createElement("a");
+    appLink.href = target.appSchemeUrl;
+    appLink.rel = "noopener noreferrer";
+    appLink.style.display = "none";
+    document.body.appendChild(appLink);
+    appLink.click();
+    document.body.removeChild(appLink);
+    return "app_attempted";
+  }
+
+  return "web";
 }
 
 export interface NativeShareInput {

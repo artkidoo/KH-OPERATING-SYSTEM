@@ -267,6 +267,100 @@ function mvgText(text: string): string {
     .trim();
 }
 
+function estimateMvgTextWidthPx(
+  text: string,
+  fontSize: number,
+  isMono = false
+): number {
+  const cleaned = mvgText(text);
+  if (!cleaned) return 0;
+  // Mirrors serverlessImageRenderer.ts SVG boost for <30px text + bundled DejaVu glyph metrics
+  let effectiveSize = fontSize;
+  if (effectiveSize < 15) effectiveSize = Math.round(effectiveSize * 1.18);
+  else if (effectiveSize < 22) effectiveSize = Math.round(effectiveSize * 1.16);
+  else if (effectiveSize < 30) effectiveSize = Math.round(effectiveSize * 1.10);
+  const ratio = isMono ? 0.64 : 0.72;
+  return Math.ceil(cleaned.length * effectiveSize * ratio);
+}
+
+function fitWidthFontSize(
+  text: string,
+  maxWidthPx: number,
+  baseSize: number,
+  minSize: number,
+  isMono: boolean
+): number {
+  const cleaned = mvgText(text);
+  if (!cleaned) return baseSize;
+  for (let size = baseSize; size >= minSize; size -= 1) {
+    if (estimateMvgTextWidthPx(cleaned, size, isMono) <= maxWidthPx) {
+      return size;
+    }
+  }
+  return minSize;
+}
+
+function clampTextToWidthPx(
+  text: string,
+  fontSize: number,
+  maxWidthPx: number,
+  isMono = false
+): string {
+  const cleaned = mvgText(text);
+  if (!cleaned) return "";
+  if (estimateMvgTextWidthPx(cleaned, fontSize, isMono) <= maxWidthPx) {
+    return cleaned;
+  }
+  let trimmed = cleaned;
+  while (
+    trimmed.length > 3 &&
+    estimateMvgTextWidthPx(`${trimmed}...`, fontSize, isMono) > maxWidthPx
+  ) {
+    trimmed = trimmed.slice(0, -1).trimEnd();
+  }
+  return trimmed.length > 0 ? `${trimmed}...` : cleaned.slice(0, 3);
+}
+
+function wrapWordsByWidth(
+  text: string,
+  fontSize: number,
+  maxWidthPx: number,
+  maxLines: number,
+  isMono = false
+): string[] {
+  const cleaned = mvgText(text);
+  if (!cleaned) return [];
+  const words = cleaned.split(" ");
+  const lines: string[] = [];
+  let current = "";
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i];
+    const candidate = current ? `${current} ${w}` : w;
+    if (estimateMvgTextWidthPx(candidate, fontSize, isMono) <= maxWidthPx) {
+      current = candidate;
+    } else {
+      if (current) {
+        lines.push(current);
+        current = "";
+        if (lines.length >= maxLines) break;
+        if (estimateMvgTextWidthPx(w, fontSize, isMono) <= maxWidthPx) {
+          current = w;
+        } else {
+          lines.push(clampTextToWidthPx(w, fontSize, maxWidthPx, isMono));
+          if (lines.length >= maxLines) break;
+        }
+      } else {
+        lines.push(clampTextToWidthPx(w, fontSize, maxWidthPx, isMono));
+        if (lines.length >= maxLines) break;
+      }
+    }
+  }
+  if (current && lines.length < maxLines) {
+    lines.push(current);
+  }
+  return lines.slice(0, maxLines);
+}
+
 function wrapWords(text: string, maxChars: number, maxLines: number): string[] {
   const cleaned = mvgText(text);
   if (!cleaned) return [];
@@ -287,11 +381,12 @@ function wrapWords(text: string, maxChars: number, maxLines: number): string[] {
   return lines.slice(0, maxLines);
 }
 
-function fitCondensedFontSize(text: string, maxWidthPx: number, baseSize: number, minSize = 34): number {
-  const len = Math.max(1, mvgText(text).length);
-  // Liberation-Sans-Narrow-Bold average uppercase glyph width ≈ 0.50 * fontSize
-  const estSize = Math.floor(maxWidthPx / (len * 0.52));
-  return Math.max(minSize, Math.min(baseSize, estSize));
+function fitCondensedFontSize(text: string, maxWidthPx: number, baseSize: number, minSize = 26): number {
+  return fitWidthFontSize(text, maxWidthPx, baseSize, minSize, false);
+}
+
+function fitMonoFontSize(text: string, maxWidthPx: number, baseSize: number, minSize = 12): number {
+  return fitWidthFontSize(text, maxWidthPx, baseSize, minSize, true);
 }
 
 function normalizeHex(hex: string | undefined, fallback: string): string {
@@ -533,26 +628,45 @@ function buildInfoSlotChipMvg(
     : isLight
     ? "#111318"
     : "#F8FAFC";
-  const lbl = mvgText(label).toUpperCase();
-  const maxChars = Math.max(12, Math.floor((w - 28) / 11));
-  const val = mvgText(value).slice(0, maxChars);
-  const valSize =
-    w < 240
-      ? (val.length > 15 ? 20 : 23)
-      : w < 300
-      ? (val.length > 18 ? 21 : 24)
-      : val.length > 30
-      ? 21
-      : val.length > 22
-      ? 24
-      : 27;
+  const innerWidth = Math.max(80, w - 34);
+  const rawLabel = mvgText(label).toUpperCase();
+  const lblSize = fitMonoFontSize(rawLabel, innerWidth, 13, 10);
+  const lbl = clampTextToWidthPx(rawLabel, lblSize, innerWidth, true);
+
+  const rawValue = mvgText(value);
+  const singleLineSize = fitCondensedFontSize(rawValue, innerWidth, Math.min(24, Math.max(18, Math.floor(h * 0.31))), 15);
+  const fitsSingleLine = estimateMvgTextWidthPx(rawValue, singleLineSize, false) <= innerWidth;
+
+  const textLines: string[] = [];
+  if (fitsSingleLine || h < 72) {
+    const val = clampTextToWidthPx(rawValue, singleLineSize, innerWidth, false);
+    textLines.push(
+      `font ${displayFont} font-size ${singleLineSize} fill ${valueFill} stroke none text ${x + 18},${y + h - 16} '${val}'`
+    );
+  } else {
+    const twoLineSize = Math.min(18, Math.max(14, Math.floor((h - 32) / 2.25)));
+    const wrapped = wrapWordsByWidth(rawValue, twoLineSize, innerWidth, 2, false);
+    const l0 = clampTextToWidthPx(wrapped[0] || rawValue, twoLineSize, innerWidth, false);
+    const l1 = wrapped[1] ? clampTextToWidthPx(wrapped[1], twoLineSize, innerWidth, false) : "";
+    if (l1) {
+      textLines.push(
+        `font ${displayFont} font-size ${twoLineSize} fill ${valueFill} stroke none text ${x + 18},${y + 47} '${l0}'`,
+        `font ${displayFont} font-size ${twoLineSize} fill ${valueFill} stroke none text ${x + 18},${y + h - 11} '${l1}'`
+      );
+    } else {
+      textLines.push(
+        `font ${displayFont} font-size ${singleLineSize} fill ${valueFill} stroke none text ${x + 18},${y + h - 16} '${l0}'`
+      );
+    }
+  }
+
   return [
     `fill ${bg} stroke ${borderColor} stroke-width ${isPlaceholder ? 2 : 1.5} rectangle ${x},${y} ${x + w},${y + h}`,
     isPlaceholder
       ? `fill ${accentHex} stroke none rectangle ${x},${y} ${x + 6},${y + h}`
       : `fill ${accentHex} stroke none rectangle ${x},${y} ${x + 8},${y + h}`,
-    `font ${monoFont} font-size 14 fill ${labelFill} stroke none text ${x + 18},${y + 23} '${lbl}'`,
-    `font ${displayFont} font-size ${valSize} fill ${valueFill} stroke none text ${x + 18},${y + h - 15} '${val}'`,
+    `font ${monoFont} font-size ${lblSize} fill ${labelFill} stroke none text ${x + 18},${y + 22} '${lbl}'`,
+    ...textLines,
   ].join("\n");
 }
 
@@ -885,34 +999,45 @@ async function renderPromoPackPosterInternal(
     const overlayMvg: string[] = [];
 
     if (postKey === "promo_01_next_gig") {
-      if (primaryImageSource && await prepPlate(primaryImageSource, photoPlatePath, 540, 720, "monochrome_high_contrast", primaryHex)) {
+      if (primaryImageSource && await prepPlate(primaryImageSource, photoPlatePath, 496, 688, "monochrome_high_contrast", primaryHex)) {
         usedArtistPhoto = hasPhoto;
         usedCoverArt = !hasPhoto && hasCover;
         overlayMvg.push(buildTornCardMvg(490, 96, 1028, 826, panelSurface, "#EAE4D7", 1));
         compositeArgs.push("-draw", overlayMvg.splice(0, overlayMvg.length).join("\n"));
-        compositeArgs.push(photoPlatePath, "-geometry", "+506+114", "-composite");
+        compositeArgs.push(photoPlatePath, "-geometry", "+512+114", "-composite");
       } else {
         overlayMvg.push(buildTornCardMvg(490, 96, 1028, 826, panelMuted, "#EAE4D7", 1));
         overlayMvg.push(buildSilhouettePortraitMvg(760, 440, 1.15, panelMuted, primaryHex, secondaryHex));
       }
 
+      const gigTitleSize = fitCondensedFontSize(fGigTitle, 420, 42, 22);
+      const gigTitleText = clampTextToWidthPx(fGigTitle, gigTitleSize, 420, false);
+      const gigGenreSize = fitMonoFontSize(genre, 420, 17, 12);
+      const gigGenreText = clampTextToWidthPx(genre, gigGenreSize, 420, true);
+      const doorsLine = `DOORS / SET: ${fGigDoors.text}`;
+      const doorsSize = fitMonoFontSize(doorsLine, 956, 15, 11);
+      const doorsText = clampTextToWidthPx(doorsLine, doorsSize, 956, true);
+      const ticketLine = `TICKETS: ${fTicketUrl.text}`;
+      const ticketSize = fitCondensedFontSize(ticketLine, 956, 36, 18);
+      const ticketText = clampTextToWidthPx(ticketLine, ticketSize, 956, false);
+
       overlayMvg.push(
         buildTranslucentTapeMvg(535, 118, 128, 34, -36),
         buildTranslucentTapeMvg(992, 124, 120, 34, 34),
-        `fill ${primaryHex} stroke none polygon 42,68 446,68 418,118 42,118`,
-        `font ${monoFont} font-size 19 fill #FFFFFF stroke none text 62,100 'LIVE PERFORMANCE // NEXT GIG'`,
-        `font ${displayFont} font-size 144 fill none stroke ${echoStroke} stroke-width 2.5 text 44,252 'NEXT GIG'`,
-        `font ${displayFont} font-size 144 fill ${inkPrimary} stroke none text 48,370 'NEXT'`,
-        `font ${displayFont} font-size 152 fill ${primaryHex} stroke none text 48,500 'GIG'`,
-        `font ${displayFont} font-size ${fitCondensedFontSize(fGigTitle, 410, 46, 28)} fill ${inkPrimary} stroke none text 48,568 '${fGigTitle}'`,
-        `font ${monoFont} font-size 18 fill ${isLight ? primaryHex : accentHex} stroke none text 48,604 '${genre}'`,
+        `fill ${primaryHex} stroke none polygon 42,68 456,68 428,118 42,118`,
+        `font ${monoFont} font-size 17 fill #FFFFFF stroke none text 60,99 'LIVE PERFORMANCE // NEXT GIG'`,
+        `font ${displayFont} font-size 104 fill none stroke ${echoStroke} stroke-width 2.5 text 44,234 'NEXT GIG'`,
+        `font ${displayFont} font-size 132 fill ${inkPrimary} stroke none text 48,354 'NEXT'`,
+        `font ${displayFont} font-size 138 fill ${primaryHex} stroke none text 48,480 'GIG'`,
+        `font ${displayFont} font-size ${gigTitleSize} fill ${inkPrimary} stroke none text 48,554 '${gigTitleText}'`,
+        `font ${monoFont} font-size ${gigGenreSize} fill ${isLight ? primaryHex : accentHex} stroke none text 48,594 '${gigGenreText}'`,
         buildTornHorizontalBandMvg(840, 1026, "#ECE6DA", "#040508", 2),
         buildChromeChainMvg(500, 818, 1028, 862, 11, 18, 9, 14),
-        buildInfoSlotChipMvg(48, 632, 424, 72, "VENUE", fGigVenue.text, primaryHex, fGigVenue.isPlaceholder, isLight, displayFont, monoFont),
-        buildInfoSlotChipMvg(48, 718, 206, 72, "CITY", fGigCity.text, accentHex, fGigCity.isPlaceholder, isLight, displayFont, monoFont),
-        buildInfoSlotChipMvg(266, 718, 206, 72, "DATE", fGigDate.text, accentHex, fGigDate.isPlaceholder, isLight, displayFont, monoFont),
-        `font ${monoFont} font-size 16 fill #111827 stroke none text 58,906 'DOORS / SET: ${fGigDoors.text}'`,
-        `font ${displayFont} font-size 40 fill #090A0F stroke none text 58,964 'TICKETS: ${fTicketUrl.text}'`,
+        buildInfoSlotChipMvg(48, 624, 424, 78, "VENUE", fGigVenue.text, primaryHex, fGigVenue.isPlaceholder, isLight, displayFont, monoFont),
+        buildInfoSlotChipMvg(48, 716, 206, 78, "CITY", fGigCity.text, accentHex, fGigCity.isPlaceholder, isLight, displayFont, monoFont),
+        buildInfoSlotChipMvg(266, 716, 206, 78, "DATE", fGigDate.text, accentHex, fGigDate.isPlaceholder, isLight, displayFont, monoFont),
+        `font ${monoFont} font-size ${doorsSize} fill #111827 stroke none text 58,906 '${doorsText}'`,
+        `font ${displayFont} font-size ${ticketSize} fill #090A0F stroke none text 58,966 '${ticketText}'`,
         buildChromeRivetMvg(58, 868, 11),
         buildChromeRivetMvg(1022, 868, 11),
         buildChromeStarMvg(456, 174, 22, inkPrimary)
@@ -928,21 +1053,26 @@ async function renderPromoPackPosterInternal(
       }
       const leftColumnVeil = isLight ? "rgba(245,240,230,0.88)" : "rgba(9,10,15,0.78)";
       const apertureVeil = isLight ? "rgba(245,240,230,0.28)" : "rgba(9,10,15,0.52)";
+      const clubArtistSize = fitCondensedFontSize(artistName, 540, 56, 28);
+      const clubArtistText = clampTextToWidthPx(artistName, clubArtistSize, 540, false);
+      const clubFooterRaw = `FEATURING ${releaseTitle} // ${genre}`;
+      const clubFooterSize = fitMonoFontSize(clubFooterRaw, 496, 15, 11);
+      const clubFooterText = clampTextToWidthPx(clubFooterRaw, clubFooterSize, 496, true);
       overlayMvg.push(
         `fill ${leftColumnVeil} stroke none rectangle 0,0 280,1080`,
         `fill ${apertureVeil} stroke ${primaryHex} stroke-width 2 polygon 252,138 1012,138 1012,898 252,898`,
         buildPolywrapSheenMvg(252, 138, 760, 760),
         buildChromeChainMvg(20, 170, 1060, 110, 18, 20, 10, 42),
-        `font ${displayFont} font-size 168 fill none stroke ${isLight ? inkPrimary : secondaryHex} stroke-width 3 text 52,320 'NIGHT'`,
-        `font ${displayFont} font-size 168 fill ${primaryHex} stroke ${isLight ? "#FFFFFF" : "#090A0F"} stroke-width 2 text 52,472 'CLUB'`,
-        `font ${monoFont} font-size 20 fill ${inkPrimary} stroke none text 58,526 'LIVE CLUB APPEARANCE'`,
-        `font ${displayFont} font-size ${fitCondensedFontSize(artistName, 540, 62, 34)} fill ${inkPrimary} stroke ${isLight ? "#FFFFFF" : "#090A0F"} stroke-width 1.5 text 56,608 '${artistName}'`,
-        buildTornCardMvg(48, 668, 594, 1012, panelSurface, primaryHex, 5),
-        buildInfoSlotChipMvg(72, 694, 496, 68, "CLUB / VENUE", fClubName.text, primaryHex, fClubName.isPlaceholder, isLight, displayFont, monoFont),
-        buildInfoSlotChipMvg(72, 774, 240, 68, "CITY", fClubCity.text, accentHex, fClubCity.isPlaceholder, isLight, displayFont, monoFont),
-        buildInfoSlotChipMvg(328, 774, 240, 68, "DATE", fClubDate.text, accentHex, fClubDate.isPlaceholder, isLight, displayFont, monoFont),
-        buildInfoSlotChipMvg(72, 854, 496, 68, "SET TIME", fClubTime.text, primaryHex, fClubTime.isPlaceholder, isLight, displayFont, monoFont),
-        `font ${monoFont} font-size 16 fill ${inkSecondary} stroke none text 74,966 'FEATURING ${releaseTitle} // ${genre}'`,
+        `font ${displayFont} font-size 144 fill none stroke ${isLight ? inkPrimary : secondaryHex} stroke-width 3 text 52,312 'NIGHT'`,
+        `font ${displayFont} font-size 148 fill ${primaryHex} stroke ${isLight ? "#FFFFFF" : "#090A0F"} stroke-width 2 text 52,458 'CLUB'`,
+        `font ${monoFont} font-size 18 fill ${inkPrimary} stroke none text 58,512 'LIVE CLUB APPEARANCE'`,
+        `font ${displayFont} font-size ${clubArtistSize} fill ${inkPrimary} stroke ${isLight ? "#FFFFFF" : "#090A0F"} stroke-width 1.5 text 56,592 '${clubArtistText}'`,
+        buildTornCardMvg(48, 656, 594, 1014, panelSurface, primaryHex, 5),
+        buildInfoSlotChipMvg(72, 684, 496, 74, "CLUB / VENUE", fClubName.text, primaryHex, fClubName.isPlaceholder, isLight, displayFont, monoFont),
+        buildInfoSlotChipMvg(72, 770, 240, 74, "CITY", fClubCity.text, accentHex, fClubCity.isPlaceholder, isLight, displayFont, monoFont),
+        buildInfoSlotChipMvg(328, 770, 240, 74, "DATE", fClubDate.text, accentHex, fClubDate.isPlaceholder, isLight, displayFont, monoFont),
+        buildInfoSlotChipMvg(72, 856, 496, 74, "SET TIME", fClubTime.text, primaryHex, fClubTime.isPlaceholder, isLight, displayFont, monoFont),
+        `font ${monoFont} font-size ${clubFooterSize} fill ${inkSecondary} stroke none text 74,974 '${clubFooterText}'`,
         buildChromeStarMvg(964, 964, 28, secondaryHex),
         buildTranslucentTapeMvg(630, 146, 150, 32, -8)
       );
@@ -951,12 +1081,12 @@ async function renderPromoPackPosterInternal(
         `fill ${panelSurface} stroke ${hairline} stroke-width 2 rectangle 36,36 1044,1044`,
         `fill ${primaryHex} stroke none rectangle 36,36 228,1044`,
         `push graphic-context`,
-        `translate 178,996 rotate -90`,
-        `font ${displayFont} font-size 142 fill ${isLight ? "#FFFFFF" : "#0B0C10"} stroke none text 0,0 'WEEKEND'`,
+        `translate 166,996 rotate -90`,
+        `font ${displayFont} font-size 120 fill ${isLight ? "#FFFFFF" : "#0B0C10"} stroke none text 0,0 'WEEKEND'`,
         `pop graphic-context`,
         `push graphic-context`,
-        `translate 292,996 rotate -90`,
-        `font ${displayFont} font-size 142 fill none stroke ${isLight ? primaryHex : secondaryHex} stroke-width 2.5 text 0,0 'TOUR RUN'`,
+        `translate 284,996 rotate -90`,
+        `font ${displayFont} font-size 116 fill none stroke ${isLight ? primaryHex : secondaryHex} stroke-width 2.5 text 0,0 'TOUR RUN'`,
         `pop graphic-context`
       );
       compositeArgs.push("-draw", overlayMvg.splice(0, overlayMvg.length).join("\n"));
@@ -970,33 +1100,49 @@ async function renderPromoPackPosterInternal(
         overlayMvg.push(buildSilhouettePortraitMvg(670, 260, 0.72, panelMuted, primaryHex, "#FFFFFF"));
       }
 
-      const cityLines = wrapWords(fTourCities.text, 34, 2);
+      const tourArtistSize = fitCondensedFontSize(artistName, 670, 68, 30);
+      const tourArtistText = clampTextToWidthPx(artistName, tourArtistSize, 670, false);
+      const tourTitleSize = fitCondensedFontSize(fTourTitle.text, 670, 40, 22);
+      const tourTitleText = clampTextToWidthPx(fTourTitle.text, tourTitleSize, 670, false);
+      const tourHeaderRaw = `OFFICIAL WEEKEND ITINERARY // ${genre}`;
+      const tourHeaderSize = fitMonoFontSize(tourHeaderRaw, 600, 15, 11);
+      const tourHeaderText = clampTextToWidthPx(tourHeaderRaw, tourHeaderSize, 600, true);
+      const tourDateSize = fitCondensedFontSize(fTourDates.text, 588, 28, 17);
+      const tourDateText = clampTextToWidthPx(fTourDates.text, tourDateSize, 588, false);
+      const cityLines = wrapWordsByWidth(fTourCities.text, 28, 588, 2, false);
+      const city0 = clampTextToWidthPx(cityLines[0] || fTourCities.text, 28, 588, false);
+      const city1 = cityLines[1] ? clampTextToWidthPx(cityLines[1], 26, 588, false) : "";
+      const tourTicketsLine = clampTextToWidthPx(`TICKETS & UPDATES: ${fTicketUrl.text}`, 15, 588, true);
+      const tourFooterRaw = `${releaseTitle} ERA // OFFICIAL LIVE ROUTING`;
+      const tourFooterSize = fitMonoFontSize(tourFooterRaw, 668, 16, 11);
+      const tourFooterText = clampTextToWidthPx(tourFooterRaw, tourFooterSize, 668, true);
+
       overlayMvg.push(
         buildPolywrapSheenMvg(332, 76, 676, 360),
         buildTranslucentTapeMvg(360, 86, 114, 30, -35),
         buildTranslucentTapeMvg(980, 424, 114, 30, -35),
-        `font ${displayFont} font-size ${fitCondensedFontSize(artistName, 670, 74, 38)} fill ${inkPrimary} stroke none text 334,514 '${artistName}'`,
-        `font ${displayFont} font-size 44 fill none stroke ${primaryHex} stroke-width 2 text 334,568 '${fTourTitle.text.slice(0, 30)}'`,
+        `font ${displayFont} font-size ${tourArtistSize} fill ${inkPrimary} stroke none text 334,514 '${tourArtistText}'`,
+        `font ${displayFont} font-size ${tourTitleSize} fill none stroke ${primaryHex} stroke-width 2 text 334,568 '${tourTitleText}'`,
         buildChromeChainMvg(332, 594, 1008, 594, 14, 17, 8, 6),
         buildTornCardMvg(326, 628, 1012, 960, "#ECE6DA", primaryHex, 7),
-        `font ${monoFont} font-size 16 fill #111827 stroke none text 358,666 'OFFICIAL WEEKEND ITINERARY // ${genre}'`,
-        `fill #111827 stroke none rectangle 358,686 980,762`,
-        `font ${monoFont} font-size 15 fill ${accentHex} stroke none text 376,712 'DATES'`,
-        `font ${displayFont} font-size 30 fill #F8FAFC stroke none text 376,748 '${fTourDates.text.slice(0, 36)}'`,
-        `fill #181A22 stroke none rectangle 358,778 980,916`,
-        `font ${monoFont} font-size 15 fill ${primaryHex} stroke none text 376,804 'ROUTING & CITIES'`,
-        `font ${displayFont} font-size 32 fill #FFFFFF stroke none text 376,850 '${cityLines[0] || fTourCities.text}'`,
-        cityLines[1]
-          ? `font ${displayFont} font-size 30 fill #CBD5E1 stroke none text 376,892 '${cityLines[1]}'`
-          : `font ${monoFont} font-size 16 fill #94A3B8 stroke none text 376,892 'TICKETS & UPDATES: ${fTicketUrl.text}'`,
-        `font ${monoFont} font-size 17 fill ${inkMuted} stroke none text 334,1012 '${releaseTitle} ERA // OFFICIAL LIVE ROUTING'`
+        `font ${monoFont} font-size ${tourHeaderSize} fill #111827 stroke none text 358,666 '${tourHeaderText}'`,
+        `fill #111827 stroke none rectangle 358,686 980,764`,
+        `font ${monoFont} font-size 14 fill ${accentHex} stroke none text 376,712 'DATES'`,
+        `font ${displayFont} font-size ${tourDateSize} fill #F8FAFC stroke none text 376,748 '${tourDateText}'`,
+        `fill #181A22 stroke none rectangle 358,780 980,918`,
+        `font ${monoFont} font-size 14 fill ${primaryHex} stroke none text 376,806 'ROUTING & CITIES'`,
+        `font ${displayFont} font-size 28 fill #FFFFFF stroke none text 376,852 '${city0}'`,
+        city1
+          ? `font ${displayFont} font-size 26 fill #CBD5E1 stroke none text 376,894 '${city1}'`
+          : `font ${monoFont} font-size 15 fill #94A3B8 stroke none text 376,894 '${tourTicketsLine}'`,
+        `font ${monoFont} font-size ${tourFooterSize} fill ${inkMuted} stroke none text 334,1012 '${tourFooterText}'`
       );
     } else if (postKey === "promo_04_artist_poster") {
-      const bgEcho = artistName.slice(0, 14);
+      const bgEcho = artistName.slice(0, 12);
       overlayMvg.push(
-        `font ${displayFont} font-size 184 fill none stroke ${echoStroke} stroke-width 2.5 text 40,210 '${bgEcho}'`,
-        `font ${displayFont} font-size 184 fill none stroke ${echoStroke} stroke-width 2.5 text 40,560 '${bgEcho}'`,
-        `font ${displayFont} font-size 184 fill none stroke ${echoStroke} stroke-width 2.5 text 40,910 '${bgEcho}'`
+        `font ${displayFont} font-size 168 fill none stroke ${echoStroke} stroke-width 2.5 text 40,210 '${bgEcho}'`,
+        `font ${displayFont} font-size 168 fill none stroke ${echoStroke} stroke-width 2.5 text 40,560 '${bgEcho}'`,
+        `font ${displayFont} font-size 168 fill none stroke ${echoStroke} stroke-width 2.5 text 40,910 '${bgEcho}'`
       );
       compositeArgs.push("-draw", overlayMvg.splice(0, overlayMvg.length).join("\n"));
 
@@ -1012,18 +1158,27 @@ async function renderPromoPackPosterInternal(
       }
 
       const bottomCardBg = isLight ? "rgba(255,255,255,0.94)" : "rgba(9,10,15,0.88)";
+      const posterArtistSize = fitCondensedFontSize(artistName, 920, 108, 40);
+      const posterArtistText = clampTextToWidthPx(artistName, posterArtistSize, 920, false);
+      const posterSubRaw = `${genre}  //  FEATURED: ${releaseTitle}`;
+      const posterSubSize = fitMonoFontSize(posterSubRaw, 920, 20, 13);
+      const posterSubText = clampTextToWidthPx(posterSubRaw, posterSubSize, 920, true);
+      const posterMetaRaw = `KEEDOHUB ARTIST EDITION  //  ${releaseDate}`;
+      const posterMetaSize = fitMonoFontSize(posterMetaRaw, 920, 15, 11);
+      const posterMetaText = clampTextToWidthPx(posterMetaRaw, posterMetaSize, 920, true);
+
       overlayMvg.push(
         buildPolywrapSheenMvg(182, 88, 716, 776),
         buildTranslucentTapeMvg(208, 108, 134, 34, -40),
         buildTranslucentTapeMvg(872, 108, 134, 34, 40),
         buildChromeStarMvg(152, 152, 34, inkPrimary),
         buildChromeStarMvg(928, 796, 34, accentHex),
-        `fill ${primaryHex} stroke none rectangle 74,74 352,118`,
-        `font ${monoFont} font-size 18 fill #FFFFFF stroke none text 94,104 'OFFICIAL ARTIST POSTER'`,
+        `fill ${primaryHex} stroke none rectangle 74,74 378,118`,
+        `font ${monoFont} font-size 16 fill #FFFFFF stroke none text 92,103 'OFFICIAL ARTIST POSTER'`,
         `fill ${bottomCardBg} stroke ${primaryHex} stroke-width 2 rectangle 54,792 1026,1022`,
-        `font ${displayFont} font-size ${fitCondensedFontSize(artistName, 920, 118, 52)} fill ${inkPrimary} stroke none text 78,912 '${artistName}'`,
-        `font ${monoFont} font-size 22 fill ${isLight ? primaryHex : accentHex} stroke none text 80,966 '${genre}  //  FEATURED: ${releaseTitle}'`,
-        `font ${monoFont} font-size 16 fill ${inkMuted} stroke none text 80,1000 'KEEDOHUB ARTIST EDITION  //  ${releaseDate}'`
+        `font ${displayFont} font-size ${posterArtistSize} fill ${inkPrimary} stroke none text 78,906 '${posterArtistText}'`,
+        `font ${monoFont} font-size ${posterSubSize} fill ${isLight ? primaryHex : accentHex} stroke none text 80,964 '${posterSubText}'`,
+        `font ${monoFont} font-size ${posterMetaSize} fill ${inkMuted} stroke none text 80,1000 '${posterMetaText}'`
       );
     } else if (postKey === "promo_05_out_now") {
       const innerMatte = isLight ? "rgba(250,246,237,0.86)" : "rgba(10,11,16,0.82)";
@@ -1054,110 +1209,149 @@ async function renderPromoPackPosterInternal(
         overlayMvg.push(buildSilhouettePortraitMvg(404, 420, 0.95, panelMuted, primaryHex, accentHex));
       }
 
+      const outTitleSize = fitCondensedFontSize(releaseTitle, 936, 78, 34);
+      const outTitleText = clampTextToWidthPx(releaseTitle, outTitleSize, 936, false);
+      const outSubRaw = `${artistName}  //  ${releaseType} ON ALL PLATFORMS`;
+      const outSubSize = fitMonoFontSize(outSubRaw, 936, 19, 12);
+      const outSubText = clampTextToWidthPx(outSubRaw, outSubSize, 936, true);
+
       overlayMvg.push(
         buildPolywrapSheenMvg(134, 154, 540, 540),
         buildChromeChainMvg(80, 128, 740, 168, 12, 18, 9, 18),
-        buildPromoEqStripMvg(64, 712, 32, 6, 4, 34, accentHex, echoStroke, 5),
-        `font ${monoFont} font-size 13 fill ${inkMuted} stroke none text 398,742 '00:00  /  MASTER FREQUENCY'`,
-        `font ${displayFont} font-size 102 fill none stroke ${echoStroke} stroke-width 2 text 64,812 'OUT NOW  //  STREAM'`,
-        `font ${displayFont} font-size 108 fill ${primaryHex} stroke none text 64,848 'OUT NOW'`,
-        `font ${displayFont} font-size 108 fill none stroke ${isLight ? inkPrimary : secondaryHex} stroke-width 2.5 text 548,848 'STREAM'`,
-        `font ${displayFont} font-size ${fitCondensedFontSize(releaseTitle, 940, 86, 40)} fill ${inkPrimary} stroke none text 64,942 '${releaseTitle}'`,
-        `font ${monoFont} font-size 21 fill ${isLight ? primaryHex : accentHex} stroke none text 66,988 '${artistName}  //  ${releaseType} ON ALL PLATFORMS'`,
+        buildPromoEqStripMvg(64, 712, 30, 6, 4, 34, accentHex, echoStroke, 5),
+        `font ${monoFont} font-size 13 fill ${inkMuted} stroke none text 392,742 '00:00  /  MASTER FREQUENCY'`,
+        `font ${displayFont} font-size 78 fill none stroke ${echoStroke} stroke-width 2 text 64,810 'OUT NOW  //  STREAM'`,
+        `font ${displayFont} font-size 92 fill ${primaryHex} stroke none text 64,852 'OUT NOW'`,
+        `font ${displayFont} font-size 92 fill none stroke ${isLight ? inkPrimary : secondaryHex} stroke-width 2.5 text 576,852 'STREAM'`,
+        `font ${displayFont} font-size ${outTitleSize} fill ${inkPrimary} stroke none text 64,942 '${outTitleText}'`,
+        `font ${monoFont} font-size ${outSubSize} fill ${isLight ? primaryHex : accentHex} stroke none text 66,988 '${outSubText}'`,
         `fill ${accentHex} stroke #FFFFFF stroke-width 2.5 circle 650,210 722,210`,
-        `font ${monoFont} font-size 15 fill #0B0C10 stroke none text 620,202 'STREAM'`,
-        `font ${displayFont} font-size 26 fill #0B0C10 stroke none text 627,232 'NOW'`
+        `font ${monoFont} font-size 14 fill #0B0C10 stroke none text 618,202 'STREAM'`,
+        `font ${displayFont} font-size 24 fill #0B0C10 stroke none text 626,232 'NOW'`
       );
     } else if (postKey === "promo_06_booking_promo") {
-      if (primaryImageSource && await prepPlate(primaryImageSource, photoPlatePath, 490, 960, "monochrome_high_contrast", primaryHex)) {
+      if (primaryImageSource && await prepPlate(primaryImageSource, photoPlatePath, 476, 960, "monochrome_high_contrast", primaryHex)) {
         usedArtistPhoto = hasPhoto;
         usedCoverArt = !hasPhoto && hasCover;
         compositeArgs.push(photoPlatePath, "-geometry", "+54+60", "-composite");
       } else {
-        overlayMvg.push(`fill ${panelMuted} stroke ${hairline} stroke-width 2 rectangle 54,60 544,1020`);
-        overlayMvg.push(buildSilhouettePortraitMvg(299, 520, 1.24, panelMuted, primaryHex, "#FFFFFF"));
+        overlayMvg.push(`fill ${panelMuted} stroke ${hairline} stroke-width 2 rectangle 54,60 530,1020`);
+        overlayMvg.push(buildSilhouettePortraitMvg(292, 520, 1.24, panelMuted, primaryHex, "#FFFFFF"));
       }
 
       const rightColumnBg = isLight ? "rgba(255,255,255,0.94)" : "rgba(14,16,22,0.94)";
+      const bookHeaderSize = fitMonoFontSize("BOOKINGS & LIVE AVAILABILITY", 436, 18, 12);
+      const bookHeadlineSize = fitCondensedFontSize("BOOKING", 448, 86, 56);
+      const bookArtistSize = fitCondensedFontSize(artistName, 448, 64, 28);
+      const bookArtistText = clampTextToWidthPx(artistName, bookArtistSize, 448, false);
+      const bookGenreRaw = `${genre} // OFFICIAL ROSTER`;
+      const bookGenreSize = fitMonoFontSize(bookGenreRaw, 448, 14, 11);
+      const bookGenreText = clampTextToWidthPx(bookGenreRaw, bookGenreSize, 448, true);
+      const bookCardLine1 = clampTextToWidthPx("LIVE SET // FESTIVAL // CLUB // PRESS", 14, 408, true);
+      const bookDropRaw = `DROP: ${releaseTitle}`;
+      const bookDropSize = fitCondensedFontSize(bookDropRaw, 408, 28, 18);
+      const bookDropText = clampTextToWidthPx(bookDropRaw, bookDropSize, 408, false);
+      const bookCardLine3 = clampTextToWidthPx("EPK & STAGE RIDER AVAILABLE ON REQUEST", 13, 408, true);
+
       overlayMvg.push(
-        buildPolywrapSheenMvg(54, 60, 490, 960),
+        buildPolywrapSheenMvg(54, 60, 476, 960),
         buildTranslucentTapeMvg(532, 130, 110, 32, 42),
         `fill ${rightColumnBg} stroke ${primaryHex} stroke-width 2 rectangle 518,92 1026,988`,
         `fill ${primaryHex} stroke none rectangle 518,92 1026,158`,
-        `font ${monoFont} font-size 20 fill #FFFFFF stroke none text 548,134 'BOOKINGS & LIVE AVAILABILITY'`,
-        `font ${displayFont} font-size 102 fill none stroke ${inkPrimary} stroke-width 2.5 text 544,264 'BOOKING'`,
-        `font ${displayFont} font-size ${fitCondensedFontSize(artistName, 450, 74, 38)} fill ${isLight ? primaryHex : accentHex} stroke none text 546,356 '${artistName}'`,
-        `font ${monoFont} font-size 14 fill ${inkSecondary} stroke none text 548,396 '${`${genre} // OFFICIAL ROSTER`.slice(0, 38)}'`,
-        buildChromeChainMvg(544, 434, 998, 434, 10, 16, 8, 6),
-        buildInfoSlotChipMvg(546, 476, 452, 82, "BOOKING EMAIL", fBookEmail.text, primaryHex, fBookEmail.isPlaceholder, isLight, displayFont, monoFont),
-        buildInfoSlotChipMvg(546, 574, 452, 82, "MANAGEMENT / AGENT", fBookAgent.text, accentHex, fBookAgent.isPlaceholder, isLight, displayFont, monoFont),
-        buildInfoSlotChipMvg(546, 672, 452, 82, "DIRECT CONTACT / PHONE", fBookPhone.text, primaryHex, fBookPhone.isPlaceholder, isLight, displayFont, monoFont),
+        `font ${monoFont} font-size ${bookHeaderSize} fill #FFFFFF stroke none text 546,133 'BOOKINGS & LIVE AVAILABILITY'`,
+        `font ${displayFont} font-size ${bookHeadlineSize} fill none stroke ${inkPrimary} stroke-width 2.5 text 546,262 'BOOKING'`,
+        `font ${displayFont} font-size ${bookArtistSize} fill ${isLight ? primaryHex : accentHex} stroke none text 546,350 '${bookArtistText}'`,
+        `font ${monoFont} font-size ${bookGenreSize} fill ${inkSecondary} stroke none text 546,390 '${bookGenreText}'`,
+        buildChromeChainMvg(546, 430, 998, 430, 10, 16, 8, 6),
+        buildInfoSlotChipMvg(546, 472, 452, 84, "BOOKING EMAIL", fBookEmail.text, primaryHex, fBookEmail.isPlaceholder, isLight, displayFont, monoFont),
+        buildInfoSlotChipMvg(546, 572, 452, 84, "MANAGEMENT / AGENT", fBookAgent.text, accentHex, fBookAgent.isPlaceholder, isLight, displayFont, monoFont),
+        buildInfoSlotChipMvg(546, 672, 452, 84, "DIRECT CONTACT / PHONE", fBookPhone.text, primaryHex, fBookPhone.isPlaceholder, isLight, displayFont, monoFont),
         buildTornCardMvg(546, 782, 998, 948, "#ECE6DA", accentHex, 9),
-        `font ${monoFont} font-size 15 fill #111827 stroke none text 568,828 'LIVE SET // FESTIVAL // CLUB // PRESS'`,
-        `font ${displayFont} font-size ${fitCondensedFontSize(`DROP: ${releaseTitle}`, 408, 30, 20)} fill #0B0C10 stroke none text 568,876 'DROP: ${releaseTitle.slice(0, 28)}'`,
-        `font ${monoFont} font-size 14 fill #334155 stroke none text 568,918 'EPK & STAGE RIDER AVAILABLE ON REQUEST'`,
+        `font ${monoFont} font-size 14 fill #111827 stroke none text 568,828 '${bookCardLine1}'`,
+        `font ${displayFont} font-size ${bookDropSize} fill #0B0C10 stroke none text 568,876 '${bookDropText}'`,
+        `font ${monoFont} font-size 13 fill #334155 stroke none text 568,918 '${bookCardLine3}'`,
         buildChromeRivetMvg(538, 114, 9),
         buildChromeRivetMvg(1004, 968, 9)
       );
     } else if (postKey === "promo_07_mixtape_download") {
+      const mixHeaderText = "MIXTAPE // DIGITAL DOWNLOAD";
+      const mixHeaderSize = fitCondensedFontSize(mixHeaderText, 960, 60, 38);
+      const mixSubRaw = `OFFICIAL RELEASE EDITION  //  ${releaseType}`;
+      const mixSubSize = fitMonoFontSize(mixSubRaw, 960, 17, 12);
+      const mixSubText = clampTextToWidthPx(mixSubRaw, mixSubSize, 960, true);
+
       overlayMvg.push(
         `fill ${primaryHex} stroke none polygon 0,210 1080,68 1080,278 0,420`,
         buildTornHorizontalBandMvg(76, 210, "#ECE6DA", "#040508", 4),
-        `font ${displayFont} font-size 78 fill #0B0C10 stroke none text 54,168 'MIXTAPE // DIGITAL DOWNLOAD'`,
-        `font ${monoFont} font-size 18 fill #334155 stroke none text 56,198 'OFFICIAL RELEASE EDITION  //  ${releaseType}'`
+        `font ${displayFont} font-size ${mixHeaderSize} fill #0B0C10 stroke none text 54,158 '${mixHeaderText}'`,
+        `font ${monoFont} font-size ${mixSubSize} fill #334155 stroke none text 56,194 '${mixSubText}'`
       );
       compositeArgs.push("-draw", overlayMvg.splice(0, overlayMvg.length).join("\n"));
 
+      // Compact 490x490 artwork at left (x=66..556) leaving 436px clean typography rail (x=590..1026)
       const mixImg = secondaryImageSource || primaryImageSource;
-      if (mixImg && await prepPlate(mixImg, coverPlatePath, 540, 540, "monochrome_high_contrast", accentHex)) {
+      if (mixImg && await prepPlate(mixImg, coverPlatePath, 490, 490, "monochrome_high_contrast", accentHex)) {
         usedCoverArt = hasCover;
         usedArtistPhoto = !hasCover && hasPhoto;
-        overlayMvg.push(`fill rgba(0,0,0,0.45) stroke ${accentHex} stroke-width 3 rectangle 84,264 636,816`);
+        overlayMvg.push(`fill rgba(0,0,0,0.45) stroke ${accentHex} stroke-width 3 rectangle 60,264 562,766`);
         compositeArgs.push("-draw", overlayMvg.splice(0, overlayMvg.length).join("\n"));
-        compositeArgs.push(coverPlatePath, "-geometry", "+90+270", "-composite");
+        compositeArgs.push(coverPlatePath, "-geometry", "+66+270", "-composite");
       } else {
-        overlayMvg.push(`fill ${panelMuted} stroke ${accentHex} stroke-width 3 rectangle 90,270 630,810`);
-        overlayMvg.push(buildSilhouettePortraitMvg(360, 540, 0.96, panelMuted, primaryHex, "#FFFFFF"));
+        overlayMvg.push(`fill ${panelMuted} stroke ${accentHex} stroke-width 3 rectangle 66,270 556,760`);
+        overlayMvg.push(buildSilhouettePortraitMvg(311, 515, 0.9, panelMuted, primaryHex, "#FFFFFF"));
       }
 
+      const streamSize = fitCondensedFontSize("STREAM", 430, 74, 52);
+      const downloadSize = fitCondensedFontSize("DOWNLOAD", 430, 72, 46);
+      const mixTitleSize = fitCondensedFontSize(releaseTitle, 430, 48, 24);
+      const mixTitleText = clampTextToWidthPx(releaseTitle, mixTitleSize, 430, false);
+      const mixByRaw = `BY ${artistName}`;
+      const mixBySize = fitMonoFontSize(mixByRaw, 430, 18, 12);
+      const mixByText = clampTextToWidthPx(mixByRaw, mixBySize, 430, true);
+      const mixFooterRaw = `FORMAT: HQ DIGITAL MASTER  //  GENRE: ${genre}  //  DATE: ${releaseDate}`;
+      const mixFooterSize = fitMonoFontSize(mixFooterRaw, 964, 16, 11);
+      const mixFooterText = clampTextToWidthPx(mixFooterRaw, mixFooterSize, 964, true);
+
       overlayMvg.push(
-        buildPolywrapSheenMvg(90, 270, 540, 540),
-        buildTranslucentTapeMvg(112, 286, 128, 32, -38),
-        buildTranslucentTapeMvg(610, 790, 128, 32, -38),
-        buildChromeStarMvg(720, 324, 30, inkPrimary),
-        `font ${displayFont} font-size 78 fill none stroke ${inkPrimary} stroke-width 2.2 text 674,436 'STREAM'`,
-        `font ${displayFont} font-size 78 fill ${isLight ? primaryHex : accentHex} stroke none text 674,522 'DOWNLOAD'`,
-        `font ${displayFont} font-size ${fitCondensedFontSize(releaseTitle, 360, 52, 28)} fill ${inkPrimary} stroke none text 674,598 '${releaseTitle}'`,
-        `font ${monoFont} font-size 19 fill ${inkSecondary} stroke none text 674,638 'BY ${artistName}'`,
-        buildPromoEqStripMvg(674, 738, 28, 6, 4, 38, primaryHex, echoStroke, 7),
-        buildChromeChainMvg(670, 690, 1020, 668, 9, 15, 8, 10),
-        buildInfoSlotChipMvg(54, 864, 972, 86, "OFFICIAL STREAM & DOWNLOAD LINK", fDownloadUrl.text, primaryHex, fDownloadUrl.isPlaceholder, isLight, displayFont, monoFont),
-        `font ${monoFont} font-size 17 fill ${inkMuted} stroke none text 58,996 'FORMAT: HQ DIGITAL MASTER  //  GENRE: ${genre}  //  DATE: ${releaseDate}'`
+        buildPolywrapSheenMvg(66, 270, 490, 490),
+        buildTranslucentTapeMvg(88, 286, 124, 32, -38),
+        buildTranslucentTapeMvg(538, 742, 124, 32, -38),
+        buildChromeStarMvg(626, 324, 28, inkPrimary),
+        `font ${displayFont} font-size ${streamSize} fill none stroke ${inkPrimary} stroke-width 2.2 text 590,432 'STREAM'`,
+        `font ${displayFont} font-size ${downloadSize} fill ${isLight ? primaryHex : accentHex} stroke none text 590,514 'DOWNLOAD'`,
+        `font ${displayFont} font-size ${mixTitleSize} fill ${inkPrimary} stroke none text 590,588 '${mixTitleText}'`,
+        `font ${monoFont} font-size ${mixBySize} fill ${inkSecondary} stroke none text 590,628 '${mixByText}'`,
+        buildPromoEqStripMvg(590, 720, 32, 7, 5, 38, primaryHex, echoStroke, 7),
+        buildChromeChainMvg(588, 678, 1020, 658, 10, 15, 8, 10),
+        buildInfoSlotChipMvg(54, 834, 972, 92, "OFFICIAL STREAM & DOWNLOAD LINK", fDownloadUrl.text, primaryHex, fDownloadUrl.isPlaceholder, isLight, displayFont, monoFont),
+        `font ${monoFont} font-size ${mixFooterSize} fill ${inkMuted} stroke none text 58,986 '${mixFooterText}'`
       );
     } else if (postKey === "promo_08_listening_party") {
+      const spineLabelRaw = `EXCLUSIVE LISTENING SESSION  //  ${releaseDate}`;
+      const spineLabel = clampTextToWidthPx(spineLabelRaw, 22, 860, true);
       overlayMvg.push(
         `fill ${panelSurface} stroke ${hairline} stroke-width 2 rectangle 52,52 1028,1028`,
         `fill ${accentHex} stroke none rectangle 52,52 146,1028`,
         `push graphic-context`,
-        `translate 116,994 rotate -90`,
-        `font ${monoFont} font-size 28 fill #0B0C10 stroke none text 0,0 'EXCLUSIVE LISTENING SESSION  //  ${releaseDate}'`,
+        `translate 114,988 rotate -90`,
+        `font ${monoFont} font-size 22 fill #0B0C10 stroke none text 0,0 '${spineLabel}'`,
         `pop graphic-context`
       );
       compositeArgs.push("-draw", overlayMvg.splice(0, overlayMvg.length).join("\n"));
 
       const discSrc = secondaryImageSource || primaryImageSource;
       const circlePlatePath = path.join(tmpDir, "plate_circle.png");
-      if (discSrc && await prepPlate(discSrc, coverPlatePath, 420, 420, "full_color_grade", accentHex)) {
+      if (discSrc && await prepPlate(discSrc, coverPlatePath, 408, 408, "full_color_grade", accentHex)) {
         const maskOk = (await execConv([
           coverPlatePath,
           "(",
           "-size",
-          "420x420",
+          "408x408",
           "xc:black",
           "-fill",
           "white",
           "-draw",
-          "circle 210,210 210,6",
+          "circle 204,204 204,6",
           ")",
           "-alpha",
           "off",
@@ -1169,46 +1363,58 @@ async function renderPromoPackPosterInternal(
         if (maskOk && fs.existsSync(circlePlatePath)) {
           usedCoverArt = hasCover;
           usedArtistPhoto = !hasCover && hasPhoto;
-          compositeArgs.push(circlePlatePath, "-geometry", "+572+124", "-composite");
+          compositeArgs.push(circlePlatePath, "-geometry", "+578+130", "-composite");
         }
       } else {
-        overlayMvg.push(`fill ${panelMuted} stroke ${accentHex} stroke-width 4 circle 782,334 990,334`);
+        overlayMvg.push(`fill ${panelMuted} stroke ${accentHex} stroke-width 4 circle 782,334 986,334`);
         overlayMvg.push(buildSilhouettePortraitMvg(782, 334, 0.72, panelMuted, primaryHex, "#FFFFFF"));
       }
 
+      // Strictly keep left column text inside x=184..548 (width 364px) so circle art at x=578 stays 100% clear
+      const listeningSize = fitCondensedFontSize("LISTENING", 360, 74, 48);
+      const partySize = fitCondensedFontSize("PARTY", 360, 88, 56);
+      const lpTitleSize = fitCondensedFontSize(releaseTitle, 360, 44, 22);
+      const lpTitleText = clampTextToWidthPx(releaseTitle, lpTitleSize, 360, false);
+      const lpHostRaw = `HOSTED BY ${artistName}`;
+      const lpHostSize = fitMonoFontSize(lpHostRaw, 360, 17, 11);
+      const lpHostText = clampTextToWidthPx(lpHostRaw, lpHostSize, 360, true);
+      const lpBannerRaw = `FIRST LISTEN INVITATION // ${genre}`;
+      const lpBannerSize = fitMonoFontSize(lpBannerRaw, 804, 16, 11);
+      const lpBannerText = clampTextToWidthPx(lpBannerRaw, lpBannerSize, 804, true);
+
       overlayMvg.push(
-        `fill none stroke ${secondaryHex} stroke-width 3 circle 782,334 998,334`,
-        `fill none stroke ${accentHex} stroke-width 2 stroke-dasharray 12 8 circle 782,334 1012,334`,
-        buildChromeStarMvg(572, 148, 24, accentHex),
-        `font ${displayFont} font-size 110 fill ${inkPrimary} stroke none text 192,202 'LISTENING'`,
-        `font ${displayFont} font-size 110 fill none stroke ${accentHex} stroke-width 2.5 text 192,312 'PARTY'`,
-        `font ${displayFont} font-size ${fitCondensedFontSize(releaseTitle, 360, 52, 28)} fill ${primaryHex} stroke none text 192,396 '${releaseTitle}'`,
-        `font ${monoFont} font-size 19 fill ${inkSecondary} stroke none text 192,438 'HOSTED BY ${artistName}'`,
-        buildPromoEqStripMvg(192, 464, 24, 6, 4, 26, accentHex, echoStroke, 8),
-        buildChromeChainMvg(188, 520, 540, 540, 9, 15, 7, 12),
+        `fill none stroke ${secondaryHex} stroke-width 3 circle 782,334 994,334`,
+        `fill none stroke ${accentHex} stroke-width 2 stroke-dasharray 12 8 circle 782,334 1008,334`,
+        buildChromeStarMvg(572, 148, 22, accentHex),
+        `font ${displayFont} font-size ${listeningSize} fill ${inkPrimary} stroke none text 184,204 'LISTENING'`,
+        `font ${displayFont} font-size ${partySize} fill none stroke ${accentHex} stroke-width 2.5 text 184,302 'PARTY'`,
+        `font ${displayFont} font-size ${lpTitleSize} fill ${primaryHex} stroke none text 184,382 '${lpTitleText}'`,
+        `font ${monoFont} font-size ${lpHostSize} fill ${inkSecondary} stroke none text 184,424 '${lpHostText}'`,
+        buildPromoEqStripMvg(184, 452, 24, 6, 4, 26, accentHex, echoStroke, 8),
+        buildChromeChainMvg(184, 514, 536, 532, 9, 15, 7, 12),
         buildTornHorizontalBandMvg(584, 622, "#ECE6DA", "#050507", 8),
-        `font ${monoFont} font-size 17 fill #111827 stroke none text 194,610 'FIRST LISTEN INVITATION // ${genre}'`,
-        buildInfoSlotChipMvg(188, 660, 520, 78, "VENUE OR STREAMING ROOM", fPartyVenue.text, accentHex, fPartyVenue.isPlaceholder, isLight, displayFont, monoFont),
-        buildInfoSlotChipMvg(726, 660, 266, 78, "DATE", fPartyDate.text, primaryHex, fPartyDate.isPlaceholder, isLight, displayFont, monoFont),
-        buildInfoSlotChipMvg(188, 754, 240, 78, "TIME", fPartyTime.text, primaryHex, fPartyTime.isPlaceholder, isLight, displayFont, monoFont),
-        buildInfoSlotChipMvg(446, 754, 546, 78, "ACCESS / RSVP", fPartyRsvp.text, accentHex, fPartyRsvp.isPlaceholder, isLight, displayFont, monoFont),
-        `font ${monoFont} font-size 17 fill ${inkMuted} stroke none text 190,906 'OFFICIAL FIRST LISTEN PASS // LIMITED ROOM'`,
+        `font ${monoFont} font-size ${lpBannerSize} fill #111827 stroke none text 188,610 '${lpBannerText}'`,
+        buildInfoSlotChipMvg(184, 656, 508, 84, "VENUE OR STREAMING ROOM", fPartyVenue.text, accentHex, fPartyVenue.isPlaceholder, isLight, displayFont, monoFont),
+        buildInfoSlotChipMvg(710, 656, 282, 84, "DATE", fPartyDate.text, primaryHex, fPartyDate.isPlaceholder, isLight, displayFont, monoFont),
+        buildInfoSlotChipMvg(184, 756, 264, 84, "TIME", fPartyTime.text, primaryHex, fPartyTime.isPlaceholder, isLight, displayFont, monoFont),
+        buildInfoSlotChipMvg(466, 756, 526, 84, "ACCESS / RSVP", fPartyRsvp.text, accentHex, fPartyRsvp.isPlaceholder, isLight, displayFont, monoFont),
+        `font ${monoFont} font-size 16 fill ${inkMuted} stroke none text 186,910 'OFFICIAL FIRST LISTEN PASS // LIMITED ROOM'`,
         buildChromeRivetMvg(976, 948, 12)
       );
     } else if (postKey === "promo_09_social_media") {
+      // Strictly contain left quote within x=48..466 (width 418px) clear of torn card at x=492
       const quoteRaw = lyrics || songStory || `New chapter: ${releaseTitle} by ${artistName}.`;
-      const quoteLines = wrapWords(quoteRaw, 20, 3);
-      const q0 = quoteLines[0] || releaseTitle;
-      const q1 = quoteLines[1];
-      const q2 = quoteLines[2];
-      const line0Text = q1 ? `\"${q0}` : `\"${q0}\"`;
-      const line1Text = q1 ? (q2 ? q1 : `${q1}\"`) : "";
-      const line2Text = q2 ? `${q2}\"` : "";
+      const quoteSize = 32;
+      const quoteLines = wrapWordsByWidth(quoteRaw, quoteSize, 412, 4, false);
+      const line0Text = quoteLines[0] || clampTextToWidthPx(releaseTitle, quoteSize, 412, false);
+      const line1Text = quoteLines[1] || "";
+      const line2Text = quoteLines[2] || "";
+      const line3Text = quoteLines[3] || "";
 
       overlayMvg.push(
-        `font ${displayFont} font-size 116 fill none stroke ${echoStroke} stroke-width 2 text 44,146 'NEW SOUND'`,
-        `font ${displayFont} font-size 116 fill none stroke ${echoStroke} stroke-width 2 text 44,980 'FOLLOW NOW'`,
-        buildTornCardMvg(492, 126, 1004, 718, "#ECE6DA", primaryHex, 11)
+        `font ${displayFont} font-size 108 fill none stroke ${echoStroke} stroke-width 2 text 44,140 'NEW SOUND'`,
+        `font ${displayFont} font-size 108 fill none stroke ${echoStroke} stroke-width 2 text 44,984 'FOLLOW NOW'`,
+        buildTornCardMvg(492, 126, 1004, 720, "#ECE6DA", primaryHex, 11)
       );
       compositeArgs.push("-draw", overlayMvg.splice(0, overlayMvg.length).join("\n"));
 
@@ -1222,30 +1428,44 @@ async function renderPromoPackPosterInternal(
         overlayMvg.push(buildSilhouettePortraitMvg(748, 382, 0.85, panelMuted, primaryHex, "#FFFFFF"));
       }
 
+      const cardArtistSize = fitMonoFontSize(artistName, 442, 18, 12);
+      const cardArtistText = clampTextToWidthPx(artistName, cardArtistSize, 442, true);
+      const cardRelSize = fitCondensedFontSize(releaseTitle, 442, 28, 18);
+      const cardRelText = clampTextToWidthPx(releaseTitle, cardRelSize, 442, false);
+      const socialStreamRaw = `STREAMING NOW: ${smartLink ? smartLink : "OFFICIAL LINK IN BIO"}`;
+      const socialStreamSize = fitMonoFontSize(socialStreamRaw, 892, 17, 11);
+      const socialStreamText = clampTextToWidthPx(socialStreamRaw, socialStreamSize, 892, true);
+
       overlayMvg.push(
         buildPolywrapSheenMvg(526, 160, 444, 444),
         buildTranslucentTapeMvg(748, 130, 174, 34, -4),
-        `font ${monoFont} font-size 20 fill #0F172A stroke none text 528,656 '${artistName}'`,
-        `font ${displayFont} font-size 30 fill ${primaryHex} stroke none text 528,694 '${releaseTitle.slice(0, 26)}'`,
-        `fill ${primaryHex} stroke none rectangle 48,180 434,234`,
-        `font ${monoFont} font-size 19 fill #FFFFFF stroke none text 68,215 'SOCIAL PROMO // SHARE'`,
-        `font ${displayFont} font-size 44 fill ${inkPrimary} stroke none text 48,322 '${line0Text}'`,
+        `font ${monoFont} font-size ${cardArtistSize} fill #0F172A stroke none text 528,654 '${cardArtistText}'`,
+        `font ${displayFont} font-size ${cardRelSize} fill ${primaryHex} stroke none text 528,694 '${cardRelText}'`,
+        `fill ${primaryHex} stroke none rectangle 48,180 438,234`,
+        `font ${monoFont} font-size 18 fill #FFFFFF stroke none text 66,214 'SOCIAL PROMO // SHARE'`,
+        `font ${displayFont} font-size ${quoteSize} fill ${inkPrimary} stroke none text 48,308 '${line0Text}'`,
         line1Text
-          ? `font ${displayFont} font-size 44 fill ${isLight ? primaryHex : accentHex} stroke none text 48,382 '${line1Text}'`
-          : `font ${monoFont} font-size 18 fill ${inkMuted} stroke none text 48,382 '${genre}'`,
+          ? `font ${displayFont} font-size ${quoteSize} fill ${isLight ? primaryHex : accentHex} stroke none text 48,358 '${line1Text}'`
+          : `font ${monoFont} font-size 16 fill ${inkMuted} stroke none text 48,358 '${clampTextToWidthPx(genre, 16, 412, true)}'`,
         line2Text
-          ? `font ${displayFont} font-size 42 fill ${inkSecondary} stroke none text 48,442 '${line2Text}'`
-          : `fill ${accentHex} stroke none rectangle 48,414 148,420`,
+          ? `font ${displayFont} font-size ${quoteSize} fill ${inkSecondary} stroke none text 48,408 '${line2Text}'`
+          : `fill ${accentHex} stroke none rectangle 48,392 148,398`,
+        line3Text
+          ? `font ${displayFont} font-size ${quoteSize} fill ${inkSecondary} stroke none text 48,458 '${line3Text}'`
+          : `fill none stroke none line 48,458 48,458`,
         buildChromeChainMvg(48, 558, 456, 520, 9, 15, 8, 12),
-        buildInfoSlotChipMvg(48, 762, 954, 92, "OFFICIAL HANDLE / TAG & SHARE", fSocialHandle.text, accentHex, fSocialHandle.isPlaceholder, isLight, displayFont, monoFont),
-        `font ${monoFont} font-size 18 fill ${inkSecondary} stroke none text 52,912 'STREAMING NOW: ${smartLink ? smartLink.slice(0, 44) : "OFFICIAL LINK IN BIO"}'`,
+        buildInfoSlotChipMvg(48, 760, 954, 92, "OFFICIAL HANDLE / TAG & SHARE", fSocialHandle.text, accentHex, fSocialHandle.isPlaceholder, isLight, displayFont, monoFont),
+        `font ${monoFont} font-size ${socialStreamSize} fill ${inkSecondary} stroke none text 52,906 '${socialStreamText}'`,
         buildChromeStarMvg(964, 928, 26, inkPrimary)
       );
     } else {
+      const recapBannerText = "EVENT & CAMPAIGN RECAP";
+      const recapBannerSize = fitCondensedFontSize(recapBannerText, 830, 62, 40);
+
       overlayMvg.push(
         `fill ${panelSurface} stroke ${hairline} stroke-width 2 rectangle 46,46 1034,1034`,
         `fill ${primaryHex} stroke none rectangle 46,46 1034,158`,
-        `font ${displayFont} font-size 72 fill #FFFFFF stroke none text 106,126 'EVENT & CAMPAIGN RECAP'`,
+        `font ${displayFont} font-size ${recapBannerSize} fill #FFFFFF stroke none text 124,122 '${recapBannerText}'`,
         buildChromeRivetMvg(72, 74, 9),
         buildChromeRivetMvg(1008, 74, 9)
       );
@@ -1268,20 +1488,26 @@ async function renderPromoPackPosterInternal(
         overlayMvg.push(buildSilhouettePortraitMvg(786, 410, 0.78, panelMuted, accentHex, "#FFFFFF"));
       }
 
-      const recapLines = wrapWords(fRecapNote, 52, 2);
+      const recapHeadSize = fitCondensedFontSize(fRecapHeadline, 816, 52, 26);
+      const recapHeadText = clampTextToWidthPx(fRecapHeadline, recapHeadSize, 816, false);
+      const recapLines = wrapWordsByWidth(fRecapNote, 17, 868, 2, true);
+      const recapFooterRaw = `OFFICIAL CAMPAIGN ARCHIVE  //  ${artistName} · ${genre}`;
+      const recapFooterSize = fitMonoFontSize(recapFooterRaw, 868, 14, 11);
+      const recapFooterText = clampTextToWidthPx(recapFooterRaw, recapFooterSize, 868, true);
+
       overlayMvg.push(
         buildPolywrapSheenMvg(76, 194, 460, 430),
         buildPolywrapSheenMvg(568, 194, 436, 430),
         buildTranslucentTapeMvg(552, 214, 108, 30, 6),
         buildTornCardMvg(70, 654, 1010, 998, "#ECE6DA", accentHex, 13),
-        `font ${displayFont} font-size ${fitCondensedFontSize(fRecapHeadline, 860, 58, 30)} fill #0B0C10 stroke none text 102,726 '${fRecapHeadline}'`,
-        `font ${monoFont} font-size 18 fill #334155 stroke none text 104,768 '${recapLines[0] || releaseTitle}'`,
+        `font ${displayFont} font-size ${recapHeadSize} fill #0B0C10 stroke none text 102,724 '${recapHeadText}'`,
+        `font ${monoFont} font-size 17 fill #334155 stroke none text 104,766 '${recapLines[0] || clampTextToWidthPx(releaseTitle, 17, 868, true)}'`,
         recapLines[1]
-          ? `font ${monoFont} font-size 18 fill #334155 stroke none text 104,798 '${recapLines[1]}'`
-          : `font ${monoFont} font-size 18 fill #475569 stroke none text 104,798 '${artistName} // ${genre}'`,
-        buildInfoSlotChipMvg(104, 836, 424, 78, "RECAP VENUE OR CITY", fRecapCity.text, primaryHex, fRecapCity.isPlaceholder, isLight, displayFont, monoFont),
-        buildInfoSlotChipMvg(552, 836, 424, 78, "ARTIST & RELEASE", `${artistName} / ${releaseTitle}`, accentHex, false, isLight, displayFont, monoFont),
-        `font ${monoFont} font-size 15 fill #1E293B stroke none text 104,956 'OFFICIAL CAMPAIGN ARCHIVE  //  ${artistName}  ·  ${genre}'`,
+          ? `font ${monoFont} font-size 17 fill #334155 stroke none text 104,796 '${recapLines[1]}'`
+          : `font ${monoFont} font-size 17 fill #475569 stroke none text 104,796 '${clampTextToWidthPx(`${artistName} // ${genre}`, 17, 868, true)}'`,
+        buildInfoSlotChipMvg(104, 832, 424, 82, "RECAP VENUE OR CITY", fRecapCity.text, primaryHex, fRecapCity.isPlaceholder, isLight, displayFont, monoFont),
+        buildInfoSlotChipMvg(552, 832, 424, 82, "ARTIST & RELEASE", `${artistName} / ${releaseTitle}`, accentHex, false, isLight, displayFont, monoFont),
+        `font ${monoFont} font-size ${recapFooterSize} fill #1E293B stroke none text 104,956 '${recapFooterText}'`,
         buildChromeStarMvg(962, 704, 22, primaryHex)
       );
     }

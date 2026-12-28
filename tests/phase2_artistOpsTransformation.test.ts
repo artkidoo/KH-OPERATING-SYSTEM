@@ -121,7 +121,7 @@ describe("KEEDOHUB PHASE 2 — ARTIST PRODUCT & OPERATIONS TRANSFORMATION", () =
 
   it("enforces 5-destination workspace navigation and retires Brand Room & legacy Brand UI surfaces", () => {
     const navKeys = workspaceNavFor().map((n) => n.key);
-    assert.deepEqual(navKeys, ["home", "creative-department", "my-work", "documents", "membership"]);
+    assert.deepEqual(navKeys, ["home", "creative-department", "my-work", "artist-dna", "membership"]);
 
     const shellSrc = fs.readFileSync(path.resolve(process.cwd(), "src/components/workspace/WorkspaceShell.tsx"), "utf8");
     assert.equal(shellSrc.includes("BrandGuardNotice"), false);
@@ -141,6 +141,7 @@ describe("KEEDOHUB PHASE 2 — ARTIST PRODUCT & OPERATIONS TRANSFORMATION", () =
     const creativeDeptSrc = fs.readFileSync(path.resolve(process.cwd(), "src/components/workspace/CreativeDepartmentView.tsx"), "utf8");
     assert.ok(creativeDeptSrc.includes("ReleasesView"));
     assert.ok(creativeDeptSrc.includes("ArtistContentStudioView"));
+    assert.ok(creativeDeptSrc.includes("DocumentsHub"));
     assert.ok(creativeDeptSrc.includes("ArtistOpportunitiesPanel"));
     assert.equal(creativeDeptSrc.includes("ArtistCreativeCatalogView"), false);
     assert.equal(creativeDeptSrc.includes("ArtistContentEngineView"), false);

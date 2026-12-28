@@ -53,11 +53,12 @@ describe("Workspace Simplification & DistroKid Partner Direction", () => {
     assert.equal(memberSrc.includes("futureExpansionRoadmap"), false);
   });
 
-  it("5. Creative Dept removes editorial promo slot and preserves 3 focused sub-tabs", () => {
+  it("5. Creative Dept removes editorial promo slot and includes Releases, Content Studio, Documents, and Opportunities", () => {
     const creativeSrc = read("src/components/workspace/CreativeDepartmentView.tsx");
     assert.equal(creativeSrc.includes("NativePromotionSlot"), false);
     assert.ok(creativeSrc.includes("ReleasesView"));
     assert.ok(creativeSrc.includes("ArtistContentStudioView"));
+    assert.ok(creativeSrc.includes("DocumentsHub"));
     assert.ok(creativeSrc.includes("ArtistOpportunitiesPanel"));
 
     const shellSrc = read("src/components/workspace/WorkspaceShell.tsx");

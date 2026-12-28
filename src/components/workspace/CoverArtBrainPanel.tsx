@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   Disc3,
   FileText,
+  Layers,
   Loader2,
   MessageSquare,
   Palette,
@@ -15,7 +16,20 @@ import {
 } from "lucide-react";
 import { api } from "../../services/api";
 import { useWorkspace } from "../../context/WorkspaceContext";
-import { DirectionSampleCover } from "./artworkCatalog";
+import {
+  DirectionSampleCover,
+  RELEASE_COVER_DIRECTIONS_META,
+  type ArtworkTexturePreset,
+} from "./artworkCatalog";
+
+const TEXTURE_OPTIONS: Array<{ id: ArtworkTexturePreset; label: string; spec: string }> = [
+  { id: "bristol", label: "Bristol Tooth", spec: "Cold-press cotton board + nib crosshatch depth" },
+  { id: "halftone", label: "Halftone Press", spec: "Offset Ben-Day ink dot screen" },
+  { id: "risograph", label: "Risograph Press", spec: "Soy-ink plate offset + grainy poster dots" },
+  { id: "vinyl_sleeve", label: "Vinyl Sleeve", spec: "Matte 12-inch jacket wear + spine crease" },
+  { id: "film", label: "35mm Grain", spec: "Subtle analog silver halide grain" },
+  { id: "clean", label: "Raw Line Ink", spec: "Clean unmasked vector contours" },
+];
 
 type IntelligenceOverview = Awaited<ReturnType<typeof api.creativeIntelligence.getOverview>>;
 type IntelligenceJob = IntelligenceOverview["recentJobs"][number];
@@ -55,6 +69,8 @@ export function CoverArtBrainPanel({
   const [releaseTitle, setReleaseTitle] = useState<string>("");
   const [moodOrTheme, setMoodOrTheme] = useState<string>("");
   const [directionId, setDirectionId] = useState<string>("");
+  const [texturePreset, setTexturePreset] = useState<ArtworkTexturePreset>("bristol");
+  const [previewWithType, setPreviewWithType] = useState<boolean>(true);
 
   const { artistDNA } = useWorkspace();
   const savedDnaLikenessConsent = Boolean(artistDNA?.likenessConsentApproved);
@@ -184,11 +200,18 @@ export function CoverArtBrainPanel({
     }
     setSubmittingRequest(true);
     setErrorBanner(null);
+    const chosenTex = TEXTURE_OPTIONS.find((t) => t.id === texturePreset);
+    const composedTheme = [
+      moodOrTheme.trim(),
+      chosenTex ? `Texture Finish: ${chosenTex.label} (${chosenTex.spec})` : "",
+    ]
+      .filter(Boolean)
+      .join(" | ");
     try {
       await api.creativeIntelligence.submitRequest(workspaceId, {
         releaseId: releaseId || undefined,
         releaseTitle: releaseTitle.trim(),
-        moodOrTheme: moodOrTheme.trim() || undefined,
+        moodOrTheme: composedTheme || undefined,
         directionId: directionId || undefined,
         referenceImageDataUrl: referenceDataUrl || undefined,
         useLikenessReference,
@@ -383,58 +406,176 @@ export function CoverArtBrainPanel({
           </label>
         </div>
 
-        {(overview?.directions || []).length > 0 && (
-          <div className="space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-              <span className="font-bold text-zinc-300">
-                Release Cover Art Directions ({overview!.directions.length})
-              </span>
-              {(() => {
-                const activeDir = overview!.directions.find((d) => d.id === directionId);
-                return activeDir?.lineworkNote ? (
-                  <span className="text-[10px] text-zinc-400 truncate max-w-xl">
-                    Cover treatment: {activeDir.lineworkNote}
-                  </span>
-                ) : null;
-              })()}
-            </div>
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5">
-              {overview!.directions.map((d) => {
-                const isSelected = d.id === directionId;
-                return (
-                  <button
-                    key={d.id}
-                    type="button"
-                    onClick={() => setDirectionId(d.id)}
-                    aria-pressed={isSelected}
-                    className={`group text-left rounded-lg border p-2 transition-colors cursor-pointer space-y-1.5 ${
-                      isSelected
-                        ? "border-[#FF1E1E] bg-[#FF1E1E]/[0.08]"
-                        : "border-white/[0.09] bg-[#080808] hover:border-white/[0.22]"
-                    }`}
-                  >
-                    <div className="rounded overflow-hidden">
+        {(overview?.directions || []).length > 0 && (() => {
+          const activeDir =
+            overview!.directions.find((d) => d.id === directionId) || overview!.directions[0];
+          const activeMeta = RELEASE_COVER_DIRECTIONS_META.find((m) => m.id === activeDir?.id);
+          const activeTexture = TEXTURE_OPTIONS.find((t) => t.id === texturePreset);
+
+          return (
+            <div className="space-y-4">
+              {/* Organized Active Art Direction Spotlight */}
+              {activeDir && (
+                <div className="rounded-xl border border-white/[0.1] bg-[#08080B] p-4 grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+                  <div className="lg:col-span-4 space-y-2.5 flex flex-col justify-between">
+                    <div className="rounded-lg overflow-hidden border border-white/[0.12] shadow-lg">
                       <DirectionSampleCover
-                        directionId={d.id}
-                        swatches={d.paletteHint || []}
-                        directionName={d.label}
+                        directionId={activeDir.id}
+                        swatches={activeDir.paletteHint || []}
+                        directionName={activeDir.label}
                         releaseTitle={releaseTitle.trim() || "SAMPLE"}
                         artistName={artistDNA?.stageName || artistDNA?.artistName || "Keedohub"}
-                        typographyPairing={d.typographyPairing}
-                        showTypography={true}
+                        typographyPairing={activeDir.typographyPairing}
+                        showTypography={previewWithType}
                         sampleMode="cover_art"
+                        texturePreset={texturePreset}
+                        catalogCode="KH-BRAIN"
                       />
                     </div>
-                    <div className="space-y-0.5 min-w-0">
-                      <div className="text-[11px] font-bold text-white truncate">{d.label}</div>
-                      <div className="text-[10px] text-zinc-400 truncate">{d.shortLabel}</div>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setPreviewWithType((v) => !v)}
+                        className="rounded-md border border-white/[0.12] bg-white/[0.04] hover:bg-white/[0.08] px-2.5 py-1 text-[10px] font-bold text-zinc-200 cursor-pointer"
+                      >
+                        {previewWithType ? "Clean Line-Art" : "Show Typography"}
+                      </button>
+                      <span className="text-[10px] font-mono text-zinc-500">
+                        1:1 · 3000×3000 Target
+                      </span>
                     </div>
-                  </button>
-                );
-              })}
+                  </div>
+
+                  <div className="lg:col-span-8 flex flex-col justify-between space-y-3">
+                    <div className="space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <div className="text-[10px] font-mono uppercase tracking-[0.2em] text-[#FF1E1E] font-bold">
+                            Active Art Direction · {activeMeta?.familyLabel || activeDir.shortLabel}
+                          </div>
+                          <h4 className="text-base font-black text-white tracking-tight mt-0.5">
+                            {activeDir.label}
+                          </h4>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          {(activeDir.paletteHint || []).slice(0, 4).map((hex) => (
+                            <span
+                              key={hex}
+                              className="inline-flex items-center gap-1 rounded border border-white/[0.12] bg-black/40 px-1.5 py-0.5 text-[10px] font-mono text-zinc-300"
+                            >
+                              <span
+                                className="w-2.5 h-2.5 rounded-sm border border-white/25"
+                                style={{ backgroundColor: hex }}
+                              />
+                              {hex}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+
+                      <p className="text-xs text-zinc-300 leading-relaxed">
+                        {activeMeta?.visualLanguage || activeDir.lineworkNote}
+                      </p>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-white/[0.07] text-[11px]">
+                        <div>
+                          <span className="block text-[10px] font-mono uppercase tracking-wider text-zinc-500">
+                            Linework &amp; Shading
+                          </span>
+                          <span className="text-zinc-200 leading-snug block mt-0.5">
+                            {activeMeta?.lineworkAndShading || activeDir.lineworkNote}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="block text-[10px] font-mono uppercase tracking-wider text-zinc-500">
+                            Color &amp; Surface Spec
+                          </span>
+                          <span className="text-zinc-200 leading-snug block mt-0.5">
+                            {activeMeta?.colorStrategy || "Aligned to Artist DNA swatches"} · {activeTexture?.spec}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Texture Finish Stack Selector */}
+                    <div className="pt-2 border-t border-white/[0.07] flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="inline-flex items-center gap-1 text-[10px] font-mono uppercase tracking-wider text-zinc-400 mr-1">
+                          <Layers className="w-3 h-3 text-[#FF1E1E]" />
+                          <span>Texture:</span>
+                        </span>
+                        {TEXTURE_OPTIONS.map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => setTexturePreset(opt.id)}
+                            className={`rounded-md border px-2.5 py-1 text-[10px] font-bold cursor-pointer transition-colors ${
+                              texturePreset === opt.id
+                                ? "border-[#FF1E1E] bg-[#FF1E1E]/15 text-white"
+                                : "border-white/[0.1] bg-[#0B0B0E] text-zinc-400 hover:text-white"
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                      <span className="text-[10px] text-zinc-500">
+                        Paired with {activeDir.typographyPairing || "editorial"} typography
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Organized Direction Selector Grid */}
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                <span className="font-bold text-zinc-300">
+                  Release Cover Art Directions ({overview!.directions.length})
+                </span>
+                <span className="text-[10px] text-zinc-500">
+                  Select a direction to preview live typography, weighted line-art &amp; surface texture
+                </span>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                {overview!.directions.map((d, idx) => {
+                  const isSelected = d.id === directionId;
+                  return (
+                    <button
+                      key={d.id}
+                      type="button"
+                      onClick={() => setDirectionId(d.id)}
+                      aria-pressed={isSelected}
+                      className={`group text-left rounded-lg border p-2 transition-colors cursor-pointer space-y-1.5 ${
+                        isSelected
+                          ? "border-[#FF1E1E] bg-[#FF1E1E]/[0.08]"
+                          : "border-white/[0.09] bg-[#080808] hover:border-white/[0.22]"
+                      }`}
+                    >
+                      <div className="rounded overflow-hidden">
+                        <DirectionSampleCover
+                          directionId={d.id}
+                          swatches={d.paletteHint || []}
+                          directionName={d.label}
+                          releaseTitle={releaseTitle.trim() || "SAMPLE"}
+                          artistName={artistDNA?.stageName || artistDNA?.artistName || "Keedohub"}
+                          typographyPairing={d.typographyPairing}
+                          showTypography={previewWithType}
+                          sampleMode="cover_art"
+                          texturePreset={texturePreset}
+                          catalogCode={`KH-${String(idx + 1).padStart(2, "0")}`}
+                        />
+                      </div>
+                      <div className="space-y-0.5 min-w-0">
+                        <div className="text-[11px] font-bold text-white truncate">{d.label}</div>
+                        <div className="text-[10px] text-zinc-400 truncate">{d.shortLabel}</div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
 
         <label className="space-y-1 block">
           <span className="text-[11px] font-bold text-zinc-400">

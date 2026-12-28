@@ -1832,6 +1832,30 @@ export const api = {
       );
     },
 
+    saveLyrics: async (
+      workspaceId: string,
+      releaseId: string,
+      payload: {
+        fullText: string;
+        lrcText?: string;
+        language?: string;
+        writers?: string[];
+        bpm?: number;
+        explicit?: boolean;
+        lines: Array<{ timeMs: number; timeFormatted: string; text: string; section?: string }>;
+      }
+    ) => {
+      const res = await request<{ success: boolean; release: Release }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/releases/${encodeURIComponent(releaseId)}/lyrics`,
+        {
+          method: "PUT",
+          body: JSON.stringify(payload),
+        }
+      );
+      invalidateReleaseClientCache(workspaceId);
+      return res;
+    },
+
     getPlan: async (workspaceId: string, releaseId: string) => {
       return request<{ plan: ArtistReleasePlan }>(
         `/api/workspaces/${encodeURIComponent(workspaceId)}/releases/${encodeURIComponent(releaseId)}/plan`
@@ -1876,6 +1900,7 @@ export const api = {
         activationCatalog?: import("../types").ReleaseActivationPackageItem[];
         inferredPackageKey?: "single" | "two_track" | "ep" | "album";
         isDemo?: boolean;
+        prerequisites?: import("../utils/releaseCampaignPrerequisites").ReleaseCampaignPrerequisiteCheck;
         distributionNote?: string;
         campaignPackage: ReleaseCampaignPackage | null;
       }>(
@@ -1886,11 +1911,12 @@ export const api = {
     requestCampaignKit: async (
       workspaceId: string,
       releaseId: string,
-      options?: { forceRegenerate?: boolean; remixSeed?: number }
+      options?: { forceRegenerate?: boolean; remixSeed?: number; requireComplete?: boolean }
     ) => {
       return request<{
         success: boolean;
         reused: boolean;
+        prerequisites?: import("../utils/releaseCampaignPrerequisites").ReleaseCampaignPrerequisiteCheck;
         campaignPackage: ReleaseCampaignPackage;
       }>(
         `/api/workspaces/${encodeURIComponent(workspaceId)}/releases/${encodeURIComponent(releaseId)}/request-campaign-kit`,
@@ -3257,10 +3283,28 @@ export const api = {
             eligibleUnassembled: number;
             templateLibraryVersion: string;
             templatesCount: number;
+            templateSuites?: Array<{
+              id: "classic_rollout" | "streaming_velocity" | "underground_zine";
+              name: string;
+              shortName: string;
+              version: string;
+              tagline: string;
+              visualStyle: string;
+              cadenceWindow: string;
+              accentLabel: string;
+              templateCount: number;
+            }>;
           };
         }>(`/api/admin/production/campaigns`);
       },
-      assemble: async (releaseId: string, options?: { forceRegenerate?: boolean; remixSeed?: number }) => {
+      assemble: async (
+        releaseId: string,
+        options?: {
+          forceRegenerate?: boolean;
+          remixSeed?: number;
+          templateSuiteId?: "classic_rollout" | "streaming_velocity" | "underground_zine";
+        }
+      ) => {
         return request<{
           success: boolean;
           reused: boolean;
@@ -3546,6 +3590,32 @@ export const api = {
       return request<{ plan: any }>("/api/ai/campaign-builder", {
         method: "POST",
         body: JSON.stringify({ workspaceId, ...data }),
+      });
+    },
+
+    lyricsAssistant: async (payload: {
+      workspaceId?: string;
+      title?: string;
+      artist?: string;
+      genre?: string;
+      mood?: string;
+      promptTheme?: string;
+      section?: string;
+    }) => {
+      return request<{
+        source: "gemini-ai" | "fallback";
+        data: {
+          title?: string;
+          bpm?: number;
+          keyTheme?: string;
+          rhymeScheme?: string;
+          lines?: Array<{ timeMs?: number; timeFormatted?: string; text: string; section?: string }>;
+          hookVariations?: string[];
+          syllableCadenceTip?: string;
+        };
+      }>("/api/ai/lyrics-assistant", {
+        method: "POST",
+        body: JSON.stringify(payload),
       });
     },
   },

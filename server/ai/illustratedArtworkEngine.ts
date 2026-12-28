@@ -55,9 +55,9 @@ export const CANONICAL_ARTWORK_DIRECTIONS: IllustratedVisualDirection[] = [
     colorStrategy:
       "Vibrant underground comic inks balancing neon lime focal glow, deep violet shadows, and warm tangerine skyline washes calibrated to Artist DNA tones",
     textureNotes:
-      "Cold-press Bristol paper tooth, authentic black India ink bleed, subtle halftone dot print grain, zero plastic 3D gloss",
+      "Cold-press Bristol paper tooth, authentic black India ink bleed, subtle halftone dot print grain, matte screenprint poster inks, slight analog plate offset, zero plastic 3D gloss",
     typographyPairing: "comic_display",
-    avoidNotes: "glossy AI airbrushing, plastic 3D CGI sheen, smooth blur gradients, generic stock clip-art",
+    avoidNotes: "glossy AI airbrushing, plastic 3D CGI sheen, smooth blur gradients, waxy skin highlights, generic stock clip-art",
     swatchHexes: ["#140F2D", "#84CC16", "#F97316", "#A855F7"],
     tierAccess: "free",
     enabled: true,
@@ -76,9 +76,9 @@ export const CANONICAL_ARTWORK_DIRECTIONS: IllustratedVisualDirection[] = [
     colorStrategy:
       "Warm twilight street coral and dusk slate balancing weathered brick reds, denim blue, gold jewelry highlights, and deep alleyway ink shadows",
     textureNotes:
-      "Matte comic-board ink linework, weathered street mural grain, crisp chalk and ink contour clarity, zero glossy CGI sheen",
+      "Matte comic-board ink linework, weathered street mural grain, risograph poster color separation, crisp chalk and ink contour clarity, zero glossy CGI sheen",
     typographyPairing: "comic_display",
-    avoidNotes: "3D Pixar-style plastic rendering, photorealistic stock lighting, generic neon cyber grids, blurred faces",
+    avoidNotes: "3D Pixar-style plastic rendering, photorealistic stock lighting, generic neon cyber grids, blurred faces, shiny AI render gloss",
     swatchHexes: ["#1C1917", "#EA580C", "#FACC15", "#38BDF8"],
     tierAccess: "free",
     enabled: true,
@@ -97,9 +97,9 @@ export const CANONICAL_ARTWORK_DIRECTIONS: IllustratedVisualDirection[] = [
     colorStrategy:
       "Flat editorial comic print palette pairing crisp lime and coral garments with muted concrete slate and banded pink-to-blue dusk skies",
     textureNotes:
-      "Vintage newsprint and cotton comic paper tooth, crisp black ink registration, authentic hand-drawn line variation",
+      "Vintage newsprint and cotton comic paper tooth, crisp black ink registration, matte offset print flatness, authentic hand-drawn line variation",
     typographyPairing: "editorial_bold",
-    avoidNotes: "glossy AI digital painting, airbrushed skin gradients, 3D CGI lighting, plastic anime gloss",
+    avoidNotes: "glossy AI digital painting, airbrushed skin gradients, 3D CGI lighting, plastic anime gloss, fake bokeh",
     swatchHexes: ["#18181B", "#4ADE80", "#FB7185", "#F59E0B"],
     tierAccess: "free",
     enabled: true,
@@ -767,9 +767,15 @@ export function compileIllustratedArtworkSpec(params: {
   }
 
   const isLineArtDirection =
-    /line[- ]?art|hand[- ]?inked|graphic[- ]?novel|underground-hip-hop|panorama/i.test(
+    /line[- ]?art|hand[- ]?inked|graphic[- ]?novel|underground-hip-hop|panorama|comic|zine/i.test(
       `${direction.id} ${direction.familyLabel} ${direction.lineworkAndShading}`
     );
+
+  const posterFinishCue = /risograph/i.test(`${brief.mood} ${brief.customStyleNotes || ""}`)
+    ? "RISOGRAPH PRESS REALISM: Simulate tactile two-to-four pass soy-ink risograph printing with subtle 1px plate misregistration, matte uncoated stock absorption, and crisp halftone screen density."
+    : /vinyl sleeve/i.test(`${brief.mood} ${brief.customStyleNotes || ""}`)
+    ? "MATTE VINYL SLEEVE REALISM: Grade tonal density like a printed 12-inch matte cardboard record sleeve with organic fiber warmth, honest ink black levels, and subtle handling patina — no digital glass glare."
+    : "";
 
   const promptSections = [
     `Original illustrated ${
@@ -780,8 +786,9 @@ export function compileIllustratedArtworkSpec(params: {
     `CREATIVE BRIEF: ${briefSummary}.`,
     `ART DIRECTION SPEC: ${styleSummary}.`,
     isLineArtDirection
-      ? "AUTHENTIC HAND-DRAWN INK CRAFT: Render unmistakable human-drawn black pen/brush ink line art with crisp varied line weights, detailed garment and environmental drawing, hand-inked crosshatching, and flat or cel comic washes on tactile paper — strictly avoid glossy synthetic AI airbrushing or plastic 3D CGI rendering."
-      : "",
+      ? "AUTHENTIC HAND-DRAWN INK CRAFT: Render unmistakable human-drawn black pen, crowquill, and dry-brush ink line art with varied contour pressure, crisp crosshatching in shadow recesses, detailed fabric creases and architectural perspective, and flat or cel print-poster color blocks on tactile cold-press paper — zero synthetic AI airbrushing, zero waxy skin smoothing, zero plastic 3D CGI rendering."
+      : "ANALOG POSTER & SLEEVE REALISM: Composite tonal contrast, shadow depth, and surface grain like an art-directed Photoshop record sleeve prepared for physical press printing — honest matte ink density, natural paper/film texture, and zero synthetic plastic gloss.",
+    posterFinishCue,
     `COMPOSITION & FRAMING: ${compositionSummary}.`,
     hasReferenceImages
       ? "REFERENCE GUIDANCE: Use the attached visual reference image(s) strictly as inspiration for artistic palette, lighting mood, character styling, and atmosphere while producing an original illustration."

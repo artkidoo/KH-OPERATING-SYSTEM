@@ -190,6 +190,14 @@ export type DirectionTypographyPairing =
   | "classic_serif"
   | "mono_street";
 
+export type ArtworkTexturePreset =
+  | "bristol"
+  | "halftone"
+  | "risograph"
+  | "vinyl_sleeve"
+  | "film"
+  | "clean";
+
 interface DirectionPreviewProps {
   directionId: string;
   swatches: string[];
@@ -200,6 +208,8 @@ interface DirectionPreviewProps {
   showReleaseOverlay?: boolean;
   square?: boolean;
   sampleMode?: "cover_art" | "visual_identity";
+  texturePreset?: ArtworkTexturePreset;
+  catalogCode?: string;
 }
 
 function isLightHex(hex: string): boolean {
@@ -504,35 +514,39 @@ function renderCoverTypographySvg(opts: {
     );
   }
 
-  // editorial_bold default
+  // editorial_bold default — balanced Swiss baseline lockup
   return (
     <g>
-      <rect x="0" y="236" width="320" height="84" fill={lightGround ? "rgba(248,250,252,0.84)" : "rgba(10,10,14,0.78)"} />
-      <rect x="22" y="250" width="4" height="44" fill={c1} />
+      <rect x="0" y="232" width="320" height="88" fill={lightGround ? "rgba(248,250,252,0.88)" : "rgba(8,9,13,0.84)"} />
+      <line x1="20" y1="232" x2="300" y2="232" stroke={c3} strokeOpacity="0.28" strokeWidth="1" />
+      <rect x="20" y="246" width="3.5" height="50" fill={c1} />
       <text
-        x="34"
-        y="264"
+        x="32"
+        y="261"
         fill={inkSub}
-        fontSize="10"
+        fontSize="9"
         fontWeight="700"
         fontFamily="'JetBrains Mono', monospace"
-        letterSpacing="3"
+        letterSpacing="3.2"
       >
         {artistUpper}
       </text>
       <text
-        x="34"
-        y="295"
+        x="32"
+        y="293"
         fill={inkMain}
-        fontSize="32"
+        fontSize="31"
         fontWeight="700"
         fontFamily="'Space Grotesk', sans-serif"
-        letterSpacing="2.5"
+        letterSpacing="2"
       >
         {titleUpper}
       </text>
-      <circle cx="288" cy="272" r="10" fill="none" stroke={c3} strokeOpacity="0.45" strokeWidth="1.5" />
-      <circle cx="288" cy="272" r="3" fill={c1} />
+      <g transform="translate(284, 272)">
+        <circle cx="0" cy="0" r="13" fill="none" stroke={c3} strokeOpacity="0.55" strokeWidth="1.2" />
+        <circle cx="0" cy="0" r="9.5" fill="none" stroke={c2} strokeOpacity="0.45" strokeWidth="0.8" strokeDasharray="2.5 2" />
+        <circle cx="0" cy="0" r="3" fill={c1} />
+      </g>
     </g>
   );
 }
@@ -573,6 +587,8 @@ export const DirectionArtworkPreview: React.FC<DirectionPreviewProps> = ({
   showReleaseOverlay = false,
   square = false,
   sampleMode = "cover_art",
+  texturePreset = "bristol",
+  catalogCode,
 }) => {
   const reactId = React.useId().replace(/[^a-z0-9]/gi, "");
   const c0 = swatches[0] || "#140F2D";
@@ -582,9 +598,16 @@ export const DirectionArtworkPreview: React.FC<DirectionPreviewProps> = ({
 
   const patternId = `halftone-${directionId.replace(/[^a-z0-9]/gi, "")}-${reactId}`;
   const pairing = (typographyPairing as DirectionTypographyPairing) || getDefaultTypographyPairing(directionId);
+  const lightCanvas =
+    directionId === "editorial-panorama-line-art" ||
+    directionId === "hand-inked-underground" ||
+    isLightHex(c0);
+  const lineInk = lightCanvas ? "#0F172A" : c3;
+  const subtleInk = lightCanvas ? "#475569" : c3;
 
   // Use crisp 320x320 album cover coordinate space; compact mode fits naturally inside aspect-[16/10]
   const viewBox = square ? "0 0 320 320" : "0 20 320 220";
+  const shortCat = catalogCode || `KH-${directionId.slice(0, 3).toUpperCase()}`;
 
   return (
     <div
@@ -604,83 +627,151 @@ export const DirectionArtworkPreview: React.FC<DirectionPreviewProps> = ({
         aria-hidden="true"
       >
         <defs>
-          <radialGradient id={`glow-${patternId}`} cx="50%" cy="42%" r="62%">
-            <stop offset="0%" stopColor={c1} stopOpacity="0.48" />
-            <stop offset="52%" stopColor={c2} stopOpacity="0.22" />
+          <radialGradient id={`glow-${patternId}`} cx="50%" cy="40%" r="64%">
+            <stop offset="0%" stopColor={c1} stopOpacity="0.46" />
+            <stop offset="50%" stopColor={c2} stopOpacity="0.2" />
             <stop offset="100%" stopColor={c0} stopOpacity="0" />
           </radialGradient>
+          <radialGradient id={`vignette-${patternId}`} cx="50%" cy="48%" r="72%">
+            <stop offset="55%" stopColor="#000000" stopOpacity="0" />
+            <stop offset="100%" stopColor="#000000" stopOpacity={lightCanvas ? "0.14" : "0.42"} />
+          </radialGradient>
           <linearGradient id={`chrome-${patternId}`} x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.95" />
-            <stop offset="45%" stopColor="#94A3B8" stopOpacity="0.85" />
-            <stop offset="100%" stopColor="#0F172A" stopOpacity="0.9" />
+            <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.96" />
+            <stop offset="45%" stopColor="#94A3B8" stopOpacity="0.86" />
+            <stop offset="100%" stopColor="#0F172A" stopOpacity="0.92" />
           </linearGradient>
-          <pattern id={patternId} width="9" height="9" patternUnits="userSpaceOnUse">
-            <circle cx="2" cy="2" r="1.15" fill={c3} fillOpacity="0.16" />
+
+          {/* Architectural micro grid */}
+          <pattern id={`grid-${patternId}`} width="32" height="32" patternUnits="userSpaceOnUse">
+            <path d="M 32 0 L 0 0 0 32" fill="none" stroke={lineInk} strokeOpacity="0.065" strokeWidth="0.7" />
           </pattern>
+
+          {/* Tilted Ben-Day halftone screen */}
+          <pattern
+            id={patternId}
+            width="7"
+            height="7"
+            patternUnits="userSpaceOnUse"
+            patternTransform="rotate(22)"
+          >
+            <circle cx="2" cy="2" r="1.05" fill={c3} fillOpacity={texturePreset === "halftone" || texturePreset === "risograph" ? "0.28" : "0.14"} />
+            <circle cx="5.2" cy="5.2" r="0.65" fill={c1} fillOpacity={texturePreset === "halftone" ? "0.22" : texturePreset === "risograph" ? "0.24" : "0.08"} />
+          </pattern>
+
+          {/* Nib-pen 45-degree crosshatch for shaded illustration planes */}
+          <pattern
+            id={`hatch-${patternId}`}
+            width="6"
+            height="6"
+            patternUnits="userSpaceOnUse"
+            patternTransform="rotate(42)"
+          >
+            <line x1="0" y1="0" x2="0" y2="6" stroke={lineInk} strokeOpacity="0.22" strokeWidth="0.9" />
+            <line x1="3" y1="0" x2="3" y2="6" stroke={c1} strokeOpacity="0.12" strokeWidth="0.6" />
+          </pattern>
+
+          {/* Procedural organic Bristol tooth / 35mm film grain / risograph filter */}
+          <filter id={`tooth-${patternId}`} x="0%" y="0%" width="100%" height="100%">
+            <feTurbulence
+              type="fractalNoise"
+              baseFrequency={texturePreset === "film" ? "0.72" : texturePreset === "risograph" ? "0.62" : "0.95"}
+              numOctaves="3"
+              seed={texturePreset === "risograph" ? "19" : "7"}
+              result="noise"
+            />
+            <feColorMatrix type="saturate" values={texturePreset === "risograph" ? "0.35" : "0"} in="noise" result="mono" />
+            <feComponentTransfer in="mono" result="grain">
+              <feFuncA
+                type="linear"
+                slope={
+                  texturePreset === "clean"
+                    ? "0"
+                    : texturePreset === "film"
+                    ? "0.2"
+                    : texturePreset === "risograph"
+                    ? "0.24"
+                    : texturePreset === "vinyl_sleeve"
+                    ? "0.18"
+                    : "0.15"
+                }
+              />
+            </feComponentTransfer>
+          </filter>
         </defs>
 
+        {/* Base ground, radial atmosphere & hairline construction grid */}
         <rect width="320" height="320" fill={c0} />
         <rect width="320" height="320" fill={`url(#glow-${patternId})`} />
+        <rect width="320" height="320" fill={`url(#grid-${patternId})`} />
         <rect width="320" height="320" fill={`url(#${patternId})`} />
-        <rect x="8" y="8" width="304" height="304" fill="none" stroke={c3} strokeOpacity="0.14" strokeWidth="1" />
+
+        {/* Orbital art-direction guide rings */}
+        <circle cx="160" cy="132" r="118" fill="none" stroke={lineInk} strokeOpacity="0.09" strokeWidth="0.8" strokeDasharray="3 5" />
+        <circle cx="160" cy="132" r="94" fill="none" stroke={c2} strokeOpacity="0.14" strokeWidth="0.8" />
 
         {directionId === "narrative-hip-hop-comic" && (
           <>
-            {/* City skyline silhouettes */}
-            <polygon points="0,210 0,132 34,132 34,104 72,104 72,146 112,146 112,92 162,92 162,138 208,138 208,84 256,84 256,126 320,126 320,210" fill="#09090D" fillOpacity="0.72" />
-            <circle cx="218" cy="96" r="56" fill={c1} fillOpacity="0.9" />
-            <circle cx="218" cy="96" r="68" fill="none" stroke={c2} strokeWidth="2.5" strokeDasharray="6 4" />
-            {/* Framed comic storytelling inset panel */}
-            <rect x="26" y="54" width="66" height="66" transform="rotate(-10 59 87)" fill={c3} fillOpacity="0.9" stroke="#09090B" strokeWidth="3.5" />
-            <circle cx="59" cy="83" r="12" fill={c2} stroke="#09090B" strokeWidth="2.5" />
-            {/* Expressive hooded MC protagonist + mic silhouette */}
-            <path d="M74 280 C82 182, 118 152, 162 152 C206 152, 240 182, 248 280 Z" fill={c0} stroke={c3} strokeWidth="4" />
-            <circle cx="162" cy="126" r="28" fill="#09090B" stroke={c3} strokeWidth="3.5" />
-            <path d="M138 154 L162 192 L186 154" fill="none" stroke={c2} strokeWidth="4.5" strokeLinecap="round" />
+            {/* Crosshatched urban skyline silhouettes & perspective antennas */}
+            <polygon points="0,224 0,132 34,132 34,104 72,104 72,146 112,146 112,92 162,92 162,138 208,138 208,84 256,84 256,126 320,126 320,224" fill="#09090D" fillOpacity="0.78" stroke={lineInk} strokeOpacity="0.28" strokeWidth="1" />
+            <polygon points="0,224 0,132 34,132 34,104 72,104 72,146 112,146 112,92 162,92 162,138 208,138 208,84 256,84 256,126 320,126 320,224" fill={`url(#hatch-${patternId})`} />
+            <line x1="232" y1="84" x2="232" y2="56" stroke={c3} strokeOpacity="0.5" strokeWidth="1.2" />
+            <line x1="138" y1="92" x2="138" y2="70" stroke={c2} strokeOpacity="0.6" strokeWidth="1.2" />
+            <circle cx="218" cy="96" r="54" fill={c1} fillOpacity="0.9" />
+            <circle cx="218" cy="96" r="66" fill="none" stroke={c2} strokeWidth="2" strokeDasharray="6 4" />
+            <circle cx="218" cy="96" r="76" fill="none" stroke={c3} strokeOpacity="0.3" strokeWidth="0.9" />
+            {/* Framed comic inset */}
+            <rect x="26" y="52" width="66" height="66" transform="rotate(-10 59 85)" fill={c3} fillOpacity="0.92" stroke="#09090B" strokeWidth="3.2" />
+            <circle cx="59" cy="82" r="13" fill={c2} stroke="#09090B" strokeWidth="2.2" />
+            <path d="M40 102 L78 96" stroke="#09090B" strokeWidth="1.8" />
+            {/* Detailed inked MC figure + crosshatched jacket folds + chrome mic */}
+            <path d="M74 280 C82 182, 118 152, 162 152 C206 152, 240 182, 248 280 Z" fill={c0} stroke={c3} strokeWidth="3.5" />
+            <path d="M74 280 C82 182, 118 152, 162 152 C206 152, 240 182, 248 280 Z" fill={`url(#hatch-${patternId})`} />
+            <path d="M114 176 L136 226 M210 176 L188 226" stroke={c3} strokeOpacity="0.4" strokeWidth="1.4" strokeLinecap="round" />
+            <circle cx="162" cy="126" r="28" fill="#09090B" stroke={c3} strokeWidth="3.2" />
+            <path d="M148 122 Q 162 114 176 122" fill="none" stroke={c2} strokeWidth="2" strokeLinecap="round" />
+            <path d="M138 154 L162 192 L186 154" fill="none" stroke={c2} strokeWidth="4" strokeLinecap="round" />
             <rect x="206" y="138" width="12" height="24" rx="5" fill={`url(#chrome-${patternId})`} stroke="#09090B" strokeWidth="2" />
-            <path d="M14 196 Q 160 144 306 198" fill="none" stroke={`url(#chrome-${patternId})`} strokeWidth="3" />
+            <line x1="212" y1="162" x2="212" y2="232" stroke={c3} strokeOpacity="0.6" strokeWidth="1.6" />
+            <path d="M14 196 Q 160 144 306 198" fill="none" stroke={`url(#chrome-${patternId})`} strokeWidth="2.5" />
           </>
         )}
 
         {directionId === "hand-inked-comic-style" && (
           <>
-            {/* Tangering skyline & violet underground ink crowd */}
-            <polygon points="0,118 46,72 90,96 144,54 198,98 258,48 320,88 320,174 0,174" fill={c2} fillOpacity="0.42" stroke="#09090B" strokeWidth="3" />
-            <rect x="0" y="174" width="320" height="146" fill={c3} fillOpacity="0.22" />
+            <polygon points="0,118 46,72 90,96 144,54 198,98 258,48 320,88 320,174 0,174" fill={c2} fillOpacity="0.38" stroke="#09090B" strokeWidth="3" />
+            <polygon points="0,118 46,72 90,96 144,54 198,98 258,48 320,88 320,174 0,174" fill={`url(#hatch-${patternId})`} />
+            <rect x="0" y="174" width="320" height="146" fill={c3} fillOpacity="0.18" />
             <line x1="0" y1="174" x2="320" y2="174" stroke="#09090B" strokeWidth="3.5" />
-            {/* Inked cables + rooftop hood silhouette */}
-            <path d="M0 98 Q 160 132 320 82" fill="none" stroke="#09090B" strokeWidth="2" />
-            <path d="M72 284 C80 182, 118 134, 166 134 C214 134, 246 182, 254 284 Z" fill="#CBD5E1" fillOpacity="0.88" stroke="#09090B" strokeWidth="4.5" />
-            <path d="M128 138 C126 88, 198 84, 202 136 C190 156, 140 156, 128 138 Z" fill="#09090B" stroke="#09090B" strokeWidth="4" />
-            <circle cx="152" cy="120" r="6" fill={c1} />
-            <circle cx="176" cy="120" r="6" fill={c1} />
-            {/* Glowing foreshortened comic fist & detailed sneaker foreground */}
-            <circle cx="96" cy="158" r="24" fill={c1} stroke="#09090B" strokeWidth="4" />
-            <circle cx="96" cy="158" r="32" fill="none" stroke={c1} strokeWidth="2" strokeDasharray="5 4" />
+            <path d="M0 98 Q 160 132 320 82" fill="none" stroke="#09090B" strokeWidth="1.8" />
+            <path d="M0 108 Q 160 144 320 92" fill="none" stroke="#09090B" strokeOpacity="0.45" strokeWidth="1" />
+            <path d="M72 284 C80 182, 118 134, 166 134 C214 134, 246 182, 254 284 Z" fill="#CBD5E1" fillOpacity="0.9" stroke="#09090B" strokeWidth="4.2" />
+            <path d="M110 164 C132 184, 152 218, 162 260 M214 166 C192 186, 178 218, 172 260" fill="none" stroke="#09090B" strokeWidth="1.8" strokeLinecap="round" />
+            <path d="M128 138 C126 88, 198 84, 202 136 C190 156, 140 156, 128 138 Z" fill="#09090B" stroke="#09090B" strokeWidth="3.8" />
+            <circle cx="152" cy="120" r="5.5" fill={c1} />
+            <circle cx="176" cy="120" r="5.5" fill={c1} />
+            <circle cx="96" cy="158" r="24" fill={c1} stroke="#09090B" strokeWidth="3.8" />
+            <circle cx="96" cy="158" r="33" fill="none" stroke={c1} strokeWidth="2" strokeDasharray="5 4" />
             <ellipse cx="222" cy="232" rx="34" ry="18" transform="rotate(-14 222 232)" fill={c1} stroke="#09090B" strokeWidth="3.5" />
-            {/* Nib crosshatch action strokes */}
-            <line x1="20" y1="204" x2="64" y2="188" stroke={c1} strokeWidth="3" />
-            <line x1="256" y1="196" x2="304" y2="180" stroke={c2} strokeWidth="3" />
+            <line x1="20" y1="204" x2="64" y2="188" stroke={c1} strokeWidth="3" strokeLinecap="round" />
+            <line x1="24" y1="214" x2="54" y2="202" stroke={c2} strokeWidth="1.5" strokeLinecap="round" />
+            <line x1="256" y1="196" x2="304" y2="180" stroke={c2} strokeWidth="3" strokeLinecap="round" />
           </>
         )}
 
         {directionId === "underground-hip-hop-art" && (
           <>
-            {/* Two-point perspective brick alley */}
-            <polygon points="0,36 102,78 102,226 0,276" fill={c1} fillOpacity="0.38" stroke="#09090B" strokeWidth="3" />
-            <polygon points="320,36 218,78 218,226 320,276" fill={c3} fillOpacity="0.24" stroke="#09090B" strokeWidth="3" />
+            <polygon points="0,36 102,78 102,226 0,276" fill={c1} fillOpacity="0.34" stroke="#09090B" strokeWidth="3" />
+            <polygon points="0,36 102,78 102,226 0,276" fill={`url(#hatch-${patternId})`} />
+            <polygon points="320,36 218,78 218,226 320,276" fill={c3} fillOpacity="0.22" stroke="#09090B" strokeWidth="3" />
             <line x1="0" y1="228" x2="320" y2="228" stroke="#09090B" strokeWidth="3" />
-            {/* Power lines across twilight alley */}
             <path d="M0 64 Q 160 92 320 58" fill="none" stroke="#09090B" strokeWidth="2" />
-            <path d="M0 80 Q 160 108 320 74" fill="none" stroke="#09090B" strokeWidth="1.5" />
-            {/* Beanie street protagonist + chunky gold chain */}
-            <path d="M112 252 L124 156 L196 156 L208 252 Z" fill={c3} stroke="#09090B" strokeWidth="4" />
-            <path d="M136 158 L160 198 L184 158" fill="none" stroke={c2} strokeWidth="6" strokeLinecap="round" strokeLinejoin="round" />
-            <circle cx="160" cy="118" r="28" fill="#8D5524" stroke="#09090B" strokeWidth="4" />
-            <path d="M128 108 C134 68, 186 68, 192 108 Z" fill={c1} stroke="#09090B" strokeWidth="4" />
-            {/* Stylized glowing palms & chunky kicks */}
-            <circle cx="94" cy="176" r="16" fill={c3} fillOpacity="0.45" stroke="#09090B" strokeWidth="2.5" />
-            <circle cx="226" cy="176" r="16" fill={c3} fillOpacity="0.45" stroke="#09090B" strokeWidth="2.5" />
+            <path d="M0 80 Q 160 108 320 74" fill="none" stroke="#09090B" strokeWidth="1.4" />
+            <path d="M112 252 L124 156 L196 156 L208 252 Z" fill={c3} stroke="#09090B" strokeWidth="3.8" />
+            <path d="M136 158 L160 198 L184 158" fill="none" stroke={c2} strokeWidth="5.5" strokeLinecap="round" strokeLinejoin="round" />
+            <circle cx="160" cy="118" r="28" fill="#8D5524" stroke="#09090B" strokeWidth="3.8" />
+            <path d="M128 108 C134 68, 186 68, 192 108 Z" fill={c1} stroke="#09090B" strokeWidth="3.8" />
+            <path d="M142 126 Q 160 134 178 126" fill="none" stroke="#09090B" strokeWidth="2" strokeLinecap="round" />
             <ellipse cx="132" cy="238" rx="24" ry="11" fill={c1} stroke="#09090B" strokeWidth="3" />
             <ellipse cx="188" cy="238" rx="24" ry="11" fill={c1} stroke="#09090B" strokeWidth="3" />
           </>
@@ -688,56 +779,56 @@ export const DirectionArtworkPreview: React.FC<DirectionPreviewProps> = ({
 
         {directionId === "indie-graphic-novel-line-art" && (
           <>
-            {/* Striped sunset graphic-novel sky */}
             <rect x="0" y="0" width="320" height="58" fill={c2} fillOpacity="0.72" />
             <rect x="0" y="58" width="320" height="52" fill={c3} fillOpacity="0.54" />
             <line x1="0" y1="110" x2="320" y2="110" stroke="#09090B" strokeWidth="3" />
-            {/* Architectural corner wall + framed window */}
             <rect x="0" y="56" width="98" height="264" fill="#CBD5E1" stroke="#09090B" strokeWidth="3" />
-            <rect x="18" y="80" width="56" height="44" fill="#FB7185" fillOpacity="0.35" stroke="#09090B" strokeWidth="2.5" />
-            {/* Clean pen-and-ink ensemble characters */}
+            <rect x="0" y="56" width="98" height="264" fill={`url(#hatch-${patternId})`} />
+            <rect x="18" y="80" width="56" height="44" fill="#FB7185" fillOpacity="0.38" stroke="#09090B" strokeWidth="2.5" />
+            <line x1="46" y1="80" x2="46" y2="124" stroke="#09090B" strokeWidth="1.5" />
             <circle cx="132" cy="142" r="24" fill="#FDE68A" stroke="#09090B" strokeWidth="3" />
             <path d="M100 280 C106 190, 158 190, 164 280 Z" fill={c3} stroke="#09090B" strokeWidth="3" />
             <circle cx="216" cy="126" r="27" fill="#FDE68A" stroke="#09090B" strokeWidth="3" />
             <path d="M168 280 C174 176, 258 176, 264 280 Z" fill={c1} stroke="#09090B" strokeWidth="3" />
-            {/* Ligne-claire sunglasses & bomber collar */}
             <rect x="196" y="116" width="16" height="10" fill="#09090B" />
             <rect x="218" y="116" width="16" height="10" fill="#09090B" />
+            <line x1="212" y1="120" x2="218" y2="120" stroke="#09090B" strokeWidth="2" />
             <path d="M198 178 L216 226 L234 178" fill="none" stroke="#09090B" strokeWidth="3.2" />
           </>
         )}
 
         {directionId === "editorial-panorama-line-art" && (
           <>
-            {/* Crisp light Bristol board */}
             <rect x="0" y="0" width="320" height="320" fill="#F8FAFC" />
-            {/* Fine fountain-pen skyline towers with watercolor washes */}
-            <rect x="22" y="102" width="42" height="130" fill="#E2E8F0" stroke={c1} strokeWidth="2" />
-            <rect x="76" y="76" width="34" height="156" fill="#DBEAFE" stroke={c1} strokeWidth="2" />
-            <rect x="122" y="62" width="28" height="170" fill="#FEF3C7" stroke={c1} strokeWidth="2" />
-            <rect x="162" y="92" width="32" height="140" fill="#FCE7F3" stroke={c1} strokeWidth="2" />
-            {/* Sweeping elevated transit curve */}
+            <rect x="0" y="0" width="320" height="320" fill={`url(#grid-${patternId})`} />
+            <rect x="22" y="102" width="42" height="130" fill="#E2E8F0" stroke={c1} strokeWidth="1.8" />
+            <rect x="76" y="76" width="34" height="156" fill="#DBEAFE" stroke={c1} strokeWidth="1.8" />
+            <rect x="122" y="62" width="28" height="170" fill="#FEF3C7" stroke={c1} strokeWidth="1.8" />
+            <rect x="162" y="92" width="32" height="140" fill="#FCE7F3" stroke={c1} strokeWidth="1.8" />
+            <rect x="162" y="92" width="32" height="140" fill={`url(#hatch-${patternId})`} />
+            {/* Fine fountain-pen facade lines */}
+            <line x1="30" y1="114" x2="56" y2="114" stroke={c1} strokeWidth="1" />
+            <line x1="30" y1="128" x2="56" y2="128" stroke={c1} strokeWidth="1" />
+            <line x1="84" y1="90" x2="102" y2="90" stroke={c1} strokeWidth="1" />
             <path d="M138 242 Q 198 118 308 242 L 264 260 Q 194 166 168 258 Z" fill={c2} fillOpacity="0.88" stroke={c1} strokeWidth="2.2" />
-            <path d="M150 242 Q 198 134 292 242" fill="none" stroke={c3} strokeWidth="6" />
-            {/* Expressive ink crowd vignettes along boardwalk */}
+            <path d="M150 242 Q 198 134 292 242" fill="none" stroke={c3} strokeWidth="5.5" />
             <line x1="14" y1="262" x2="306" y2="262" stroke={c1} strokeWidth="2" />
-            <circle cx="48" cy="248" r="8" fill={c3} stroke={c1} strokeWidth="2" />
-            <circle cx="84" cy="252" r="8" fill={c2} stroke={c1} strokeWidth="2" />
-            <circle cx="118" cy="246" r="8" fill="#F59E0B" stroke={c1} strokeWidth="2" />
-            <rect x="10" y="10" width="300" height="300" fill="none" stroke={c1} strokeOpacity="0.35" strokeWidth="1.5" />
+            <circle cx="48" cy="248" r="8" fill={c3} stroke={c1} strokeWidth="1.8" />
+            <circle cx="84" cy="252" r="8" fill={c2} stroke={c1} strokeWidth="1.8" />
+            <circle cx="118" cy="246" r="8" fill="#F59E0B" stroke={c1} strokeWidth="1.8" />
           </>
         )}
 
         {directionId === "surreal-comic-universe" && (
           <>
             <polygon points="0,236 124,206 320,248 320,320 0,320" fill={c3} fillOpacity="0.1" />
+            <line x1="0" y1="236" x2="320" y2="248" stroke={lineInk} strokeOpacity="0.4" strokeWidth="1.4" />
             <circle cx="222" cy="96" r="54" fill={c2} fillOpacity="0.92" />
-            <circle cx="222" cy="96" r="68" fill="none" stroke={c3} strokeWidth="2.5" strokeDasharray="7 4" />
-            {/* Floating surreal pyramid & comic portal window */}
-            <polygon points="44,244 146,104 252,244" fill={c1} fillOpacity="0.88" stroke={c0} strokeWidth="4" />
-            <polygon points="56,244 146,120 166,244" fill={c0} fillOpacity="0.35" />
-            <rect x="74" y="54" width="60" height="60" transform="rotate(-14 104 84)" fill={c3} fillOpacity="0.92" stroke={c0} strokeWidth="4" />
-            <path d="M18 196 Q 160 142 302 200" fill="none" stroke={`url(#chrome-${patternId})`} strokeWidth="4" />
+            <circle cx="222" cy="96" r="68" fill="none" stroke={c3} strokeWidth="2.2" strokeDasharray="7 4" />
+            <polygon points="44,244 146,104 252,244" fill={c1} fillOpacity="0.88" stroke={c0} strokeWidth="3.5" />
+            <polygon points="56,244 146,120 166,244" fill={`url(#hatch-${patternId})`} />
+            <rect x="74" y="54" width="60" height="60" transform="rotate(-14 104 84)" fill={c3} fillOpacity="0.92" stroke={c0} strokeWidth="3.5" />
+            <path d="M18 196 Q 160 142 302 200" fill="none" stroke={`url(#chrome-${patternId})`} strokeWidth="3.5" />
           </>
         )}
 
@@ -745,220 +836,324 @@ export const DirectionArtworkPreview: React.FC<DirectionPreviewProps> = ({
           <>
             <polygon points="0,192 96,178 218,196 320,174 320,320 0,320" fill={c1} fillOpacity="0.22" />
             <circle cx="160" cy="122" r="72" fill={c2} fillOpacity="0.92" />
-            <circle cx="160" cy="122" r="84" fill="none" stroke={c3} strokeOpacity="0.32" strokeWidth="1.5" strokeDasharray="5 5" />
-            <path d="M88 264 C94 186, 126 168, 160 168 C194 168, 226 186, 232 264 Z" fill={c0} stroke={c3} strokeWidth="4" />
-            <path d="M134 168 L160 202 L186 168" fill="none" stroke={`url(#chrome-${patternId})`} strokeWidth="4" />
-            <path d="M132 114 C132 90, 188 90, 188 114 L184 142 C182 158, 138 158, 136 142 Z" fill={c0} stroke={c3} strokeWidth="4" />
-            <path d="M134 112 L186 112" stroke={c1} strokeWidth="7" strokeLinecap="round" />
-            <rect x="24" y="42" width="24" height="104" fill={c1} fillOpacity="0.72" />
-            <rect x="272" y="54" width="24" height="86" fill={c3} fillOpacity="0.22" stroke={c3} strokeOpacity="0.35" strokeWidth="1" />
+            <circle cx="160" cy="122" r="84" fill="none" stroke={c3} strokeOpacity="0.4" strokeWidth="1.5" strokeDasharray="5 5" />
+            <path d="M88 264 C94 186, 126 168, 160 168 C194 168, 226 186, 232 264 Z" fill={c0} stroke={c3} strokeWidth="3.5" />
+            <path d="M88 264 C94 186, 126 168, 160 168 C194 168, 226 186, 232 264 Z" fill={`url(#hatch-${patternId})`} />
+            <path d="M134 168 L160 202 L186 168" fill="none" stroke={`url(#chrome-${patternId})`} strokeWidth="3.8" />
+            <path d="M132 114 C132 90, 188 90, 188 114 L184 142 C182 158, 138 158, 136 142 Z" fill={c0} stroke={c3} strokeWidth="3.5" />
+            <path d="M134 112 L186 112" stroke={c1} strokeWidth="6.5" strokeLinecap="round" />
+            <rect x="24" y="42" width="24" height="104" fill={c1} fillOpacity="0.72" stroke={c3} strokeOpacity="0.3" strokeWidth="1" />
+            <rect x="272" y="54" width="24" height="86" fill={c3} fillOpacity="0.18" stroke={c3} strokeOpacity="0.4" strokeWidth="1.2" />
           </>
         )}
 
         {directionId === "graphic-novel-cinematic" && (
           <>
-            <polygon points="0,0 212,0 118,264 0,264" fill={c1} fillOpacity="0.32" />
-            <rect x="202" y="28" width="90" height="214" fill={c2} fillOpacity="0.2" stroke={c3} strokeOpacity="0.4" strokeWidth="1.5" />
-            {/* Venetian blind shadow lines */}
-            <line x1="20" y1="62" x2="152" y2="48" stroke={c2} strokeOpacity="0.35" strokeWidth="3" />
-            <line x1="20" y1="92" x2="152" y2="78" stroke={c2} strokeOpacity="0.35" strokeWidth="3" />
-            {/* Noir trench silhouette */}
-            <path d="M62 252 L114 112 L144 126 L160 148 L194 252 Z" fill={c0} stroke={c3} strokeWidth="3" />
-            <path d="M114 112 L134 252 L194 252 L160 148 Z" fill={c1} fillOpacity="0.25" />
-            <circle cx="122" cy="88" r="20" fill={c3} />
-            <line x1="0" y1="214" x2="320" y2="174" stroke={c1} strokeWidth="3" />
+            <polygon points="0,0 212,0 118,264 0,264" fill={c1} fillOpacity="0.28" />
+            <rect x="202" y="28" width="90" height="214" fill={c2} fillOpacity="0.16" stroke={c3} strokeOpacity="0.45" strokeWidth="1.5" />
+            <rect x="202" y="28" width="90" height="214" fill={`url(#hatch-${patternId})`} />
+            <line x1="20" y1="62" x2="152" y2="48" stroke={c2} strokeOpacity="0.45" strokeWidth="3" />
+            <line x1="20" y1="92" x2="152" y2="78" stroke={c2} strokeOpacity="0.45" strokeWidth="3" />
+            <line x1="20" y1="122" x2="152" y2="108" stroke={c2} strokeOpacity="0.3" strokeWidth="2" />
+            <path d="M62 252 L114 112 L144 126 L160 148 L194 252 Z" fill={c0} stroke={c3} strokeWidth="2.8" />
+            <path d="M114 112 L134 252 L194 252 L160 148 Z" fill={c1} fillOpacity="0.28" />
+            <circle cx="122" cy="88" r="20" fill={c3} stroke={c0} strokeWidth="2" />
+            <line x1="0" y1="214" x2="320" y2="174" stroke={c1} strokeWidth="2.5" />
           </>
         )}
 
         {directionId === "psychedelic-fantasy" && (
           <>
-            <circle cx="160" cy="136" r="82" fill="none" stroke={c2} strokeWidth="3.5" />
-            <circle cx="160" cy="136" r="56" fill={c1} fillOpacity="0.72" stroke={c3} strokeWidth="2.5" />
-            <circle cx="160" cy="136" r="24" fill={c3} fillOpacity="0.88" />
-            <path d="M18 228 Q 92 126 160 186 T 302 152" fill="none" stroke={c2} strokeWidth="6" />
-            <path d="M18 250 Q 104 162 178 212 T 304 188" fill="none" stroke={c3} strokeOpacity="0.75" strokeWidth="3" />
-            <circle cx="72" cy="70" r="16" fill={c3} fillOpacity="0.88" />
-            <circle cx="248" cy="74" r="11" fill={c2} fillOpacity="0.88" />
+            <circle cx="160" cy="136" r="88" fill="none" stroke={c2} strokeOpacity="0.55" strokeWidth="1.5" strokeDasharray="4 4" />
+            <circle cx="160" cy="136" r="76" fill="none" stroke={c2} strokeWidth="3" />
+            <circle cx="160" cy="136" r="52" fill={c1} fillOpacity="0.7" stroke={c3} strokeWidth="2.2" />
+            <circle cx="160" cy="136" r="24" fill={c3} fillOpacity="0.9" />
+            <path d="M18 228 Q 92 126 160 186 T 302 152" fill="none" stroke={c2} strokeWidth="5" strokeLinecap="round" />
+            <path d="M18 250 Q 104 162 178 212 T 304 188" fill="none" stroke={c3} strokeOpacity="0.75" strokeWidth="2.5" strokeLinecap="round" />
+            <circle cx="72" cy="70" r="15" fill={c3} fillOpacity="0.88" stroke={c0} strokeWidth="2" />
+            <circle cx="248" cy="74" r="11" fill={c2} fillOpacity="0.88" stroke={c0} strokeWidth="2" />
           </>
         )}
 
         {directionId === "neo-graffiti-illustration" && (
           <>
-            <polygon points="16,216 280,38 308,86 44,264" fill={c1} fillOpacity="0.86" />
-            <polygon points="36,64 156,42 138,144 20,126" fill={c2} fillOpacity="0.88" stroke={c0} strokeWidth="4" />
-            <path d="M92 224 L178 88 L244 220 Z" fill={c3} fillOpacity="0.94" stroke={c0} strokeWidth="4" />
+            <polygon points="16,216 280,38 308,86 44,264" fill={c1} fillOpacity="0.86" stroke="#09090B" strokeWidth="2.5" />
+            <polygon points="36,64 156,42 138,144 20,126" fill={c2} fillOpacity="0.88" stroke={c0} strokeWidth="3.5" />
+            <path d="M92 224 L178 88 L244 220 Z" fill={c3} fillOpacity="0.94" stroke={c0} strokeWidth="3.5" />
+            <path d="M92 224 L178 88 L244 220 Z" fill={`url(#hatch-${patternId})`} />
             <rect x="208" y="34" width="84" height="24" transform="rotate(12 250 46)" fill={c3} fillOpacity="0.34" stroke={c3} strokeOpacity="0.6" strokeWidth="1.5" />
-            <circle cx="244" cy="184" r="26" fill={c0} stroke={c2} strokeWidth="4.5" />
+            <circle cx="244" cy="184" r="26" fill={c0} stroke={c2} strokeWidth="4" />
           </>
         )}
 
         {directionId === "cartoon-pop-surrealism" && (
           <>
-            <rect x="24" y="44" width="272" height="196" fill={c1} fillOpacity="0.24" stroke={c3} strokeWidth="3.5" />
-            <circle cx="106" cy="142" r="50" fill={c2} stroke="#09090B" strokeWidth="4.5" />
-            <rect x="158" y="92" width="102" height="102" rx="20" fill={c1} stroke="#09090B" strokeWidth="4.5" />
-            <circle cx="209" cy="143" r="22" fill={c3} stroke="#09090B" strokeWidth="3.5" />
+            <rect x="24" y="44" width="272" height="196" fill={c1} fillOpacity="0.24" stroke={c3} strokeWidth="3" />
+            <rect x="24" y="44" width="272" height="196" fill={`url(#hatch-${patternId})`} />
+            <circle cx="106" cy="142" r="50" fill={c2} stroke="#09090B" strokeWidth="4" />
+            <rect x="158" y="92" width="102" height="102" rx="20" fill={c1} stroke="#09090B" strokeWidth="4" />
+            <circle cx="209" cy="143" r="22" fill={c3} stroke="#09090B" strokeWidth="3" />
             <circle cx="209" cy="143" r="7" fill="#09090B" />
           </>
         )}
 
         {directionId === "dark-illustrated-mythology" && (
           <>
-            <polygon points="160,34 252,226 68,226" fill="none" stroke={`url(#chrome-${patternId})`} strokeWidth="3.5" />
-            <circle cx="160" cy="120" r="34" fill={c1} fillOpacity="0.9" stroke={c3} strokeWidth="2.5" />
-            <path d="M104 236 L160 128 L216 236 Z" fill={c0} stroke={c2} strokeWidth="3" />
-            <line x1="48" y1="120" x2="272" y2="120" stroke={c3} strokeOpacity="0.45" strokeWidth="1.5" />
-            <line x1="160" y1="34" x2="160" y2="236" stroke={c2} strokeOpacity="0.45" strokeWidth="1.5" />
+            <polygon points="160,30 256,226 64,226" fill="none" stroke={`url(#chrome-${patternId})`} strokeWidth="3" />
+            <polygon points="160,48 238,214 82,214" fill={`url(#hatch-${patternId})`} stroke={c2} strokeOpacity="0.4" strokeWidth="1" />
+            <circle cx="160" cy="120" r="34" fill={c1} fillOpacity="0.9" stroke={c3} strokeWidth="2.2" />
+            <circle cx="160" cy="120" r="46" fill="none" stroke={c3} strokeOpacity="0.45" strokeWidth="1" strokeDasharray="3 3" />
+            <path d="M104 236 L160 128 L216 236 Z" fill={c0} stroke={c2} strokeWidth="2.8" />
+            <line x1="48" y1="120" x2="272" y2="120" stroke={c3} strokeOpacity="0.45" strokeWidth="1.2" />
+            <line x1="160" y1="24" x2="160" y2="236" stroke={c2} strokeOpacity="0.45" strokeWidth="1.2" />
           </>
         )}
 
         {directionId === "experimental-afrofuturist" && (
           <>
-            <circle cx="160" cy="132" r="70" fill="none" stroke={c1} strokeWidth="5.5" />
+            <circle cx="160" cy="132" r="74" fill="none" stroke={c1} strokeWidth="4.5" />
+            <circle cx="160" cy="132" r="60" fill="none" stroke={c3} strokeOpacity="0.45" strokeWidth="1" strokeDasharray="4 4" />
             <circle cx="160" cy="132" r="44" fill={c2} fillOpacity="0.92" />
-            <polygon points="160,44 206,132 160,220 114,132" fill={c0} stroke={c3} strokeWidth="3.5" />
-            <path d="M30 220 L110 180 L210 180 L290 220" fill="none" stroke={c1} strokeWidth="3.5" />
-            <rect x="24" y="24" width="272" height="10" fill={c3} fillOpacity="0.72" />
+            <polygon points="160,44 206,132 160,220 114,132" fill={c0} stroke={c3} strokeWidth="3" />
+            <polygon points="160,44 206,132 160,220 114,132" fill={`url(#hatch-${patternId})`} />
+            <path d="M30 220 L110 180 L210 180 L290 220" fill="none" stroke={c1} strokeWidth="3" />
+            <rect x="24" y="24" width="272" height="8" fill={c3} fillOpacity="0.7" />
           </>
         )}
 
         {directionId === "hand-inked-underground" && (
           <>
             <rect x="0" y="0" width="320" height="320" fill={c0} />
-            <polygon points="16,22 304,18 296,246 20,242" fill="none" stroke={c1} strokeWidth="2.8" strokeDasharray="10 4" />
-            <path d="M52 224 C90 82, 166 82, 200 224" fill="none" stroke={c1} strokeWidth="5.5" />
-            <circle cx="222" cy="108" r="34" fill={c2} stroke={c1} strokeWidth="4" />
-            <line x1="34" y1="170" x2="288" y2="124" stroke={c1} strokeWidth="3" />
+            <rect x="0" y="0" width="320" height="320" fill={`url(#hatch-${patternId})`} />
+            <polygon points="16,22 304,18 296,246 20,242" fill="none" stroke={c1} strokeWidth="2.5" strokeDasharray="10 4" />
+            <path d="M52 224 C90 82, 166 82, 200 224" fill="none" stroke={c1} strokeWidth="4.5" strokeLinecap="round" />
+            <path d="M68 224 C98 106, 158 106, 186 224" fill="none" stroke={c1} strokeOpacity="0.45" strokeWidth="1.4" />
+            <circle cx="222" cy="108" r="34" fill={c2} stroke={c1} strokeWidth="3.5" />
+            <line x1="34" y1="170" x2="288" y2="124" stroke={c1} strokeWidth="2.8" />
             <line x1="48" y1="194" x2="180" y2="178" stroke={c3} strokeWidth="2" />
           </>
         )}
 
         {directionId === "dreamlike-illustrated-worlds" && (
           <>
-            <circle cx="218" cy="92" r="40" fill={c2} fillOpacity="0.9" />
-            <path d="M0 176 Q 96 138 182 184 T 320 164 L 320 320 L 0 320 Z" fill={c1} fillOpacity="0.6" />
-            <path d="M0 208 Q 112 178 214 214 T 320 198 L 320 320 L 0 320 Z" fill={c0} stroke={c0} fillOpacity="0.88" />
-            <rect x="92" y="148" width="14" height="46" fill={c3} fillOpacity="0.92" />
+            <circle cx="218" cy="92" r="40" fill={c2} fillOpacity="0.9" stroke={c3} strokeOpacity="0.4" strokeWidth="1.5" />
+            <circle cx="218" cy="92" r="54" fill="none" stroke={c3} strokeOpacity="0.3" strokeWidth="1" strokeDasharray="3 4" />
+            <path d="M0 176 Q 96 138 182 184 T 320 164 L 320 320 L 0 320 Z" fill={c1} fillOpacity="0.58" stroke={c3} strokeOpacity="0.35" strokeWidth="1.2" />
+            <path d="M0 208 Q 112 178 214 214 T 320 198 L 320 320 L 0 320 Z" fill={c0} stroke={c3} strokeOpacity="0.3" strokeWidth="1.2" fillOpacity="0.9" />
+            <rect x="92" y="148" width="14" height="46" fill={c3} fillOpacity="0.92" stroke={c0} strokeWidth="1.5" />
             <circle cx="99" cy="142" r="5" fill={c2} />
           </>
         )}
 
+        {/* ── 8 COVER ART BRAIN DIRECTIONS: INTRICATE WEIGHTED LINE-ART & ORGANIZED COMPOSITION ── */}
+
         {directionId === "editorial-portrait-cover" && (
           <>
-            {/* Dramatic keylight beam + studio backdrop gradient */}
-            <polygon points="0,0 185,0 112,260 0,260" fill={c1} fillOpacity="0.22" />
-            <circle cx="160" cy="126" r="88" fill="none" stroke={c2} strokeOpacity="0.32" strokeWidth="1.5" />
-            <circle cx="160" cy="126" r="66" fill={c1} fillOpacity="0.38" />
-            {/* High-fashion editorial portrait bust silhouette with crimson rim light */}
-            <path
-              d="M84 268 C88 192, 120 170, 160 170 C200 170, 232 192, 236 268 Z"
-              fill="#09090B"
-              stroke={c1}
-              strokeWidth="2.5"
-            />
-            <ellipse cx="160" cy="116" rx="28" ry="34" fill="#09090B" stroke={c2} strokeWidth="2" />
-            <path d="M182 96 C192 114, 188 140, 172 150" fill="none" stroke={c3} strokeWidth="2.5" opacity="0.85" />
-            <rect x="18" y="18" width="284" height="228" fill="none" stroke={c3} strokeOpacity="0.22" strokeWidth="1" />
+            {/* Dramatic keylight cone + perspective studio sweeps */}
+            <polygon points="0,0 196,0 118,260 0,260" fill={c1} fillOpacity="0.2" />
+            <line x1="196" y1="0" x2="118" y2="260" stroke={c2} strokeOpacity="0.45" strokeWidth="1.1" strokeDasharray="4 3" />
+            <circle cx="160" cy="124" r="92" fill="none" stroke={c2} strokeOpacity="0.32" strokeWidth="1.2" />
+            <circle cx="160" cy="124" r="68" fill={c1} fillOpacity="0.32" stroke={c3} strokeOpacity="0.38" strokeWidth="1" strokeDasharray="3 4" />
+            {/* Contoured portrait figure with crosshatched lapel & sculptural jaw linework */}
+            <path d="M78 264 C84 186, 118 166, 160 166 C202 166, 236 186, 242 264 Z" fill="#09090B" stroke={c1} strokeWidth="2.4" />
+            <path d="M78 264 C84 186, 118 166, 160 166 C202 166, 236 186, 242 264 Z" fill={`url(#hatch-${patternId})`} />
+            <path d="M126 172 L160 228 L194 172" fill="none" stroke={c3} strokeOpacity="0.65" strokeWidth="1.5" strokeLinecap="round" />
+            <path d="M100 202 L124 246 M220 202 L196 246" stroke={c3} strokeOpacity="0.35" strokeWidth="1.1" strokeLinecap="round" />
+            <ellipse cx="160" cy="114" rx="28" ry="35" fill="#09090B" stroke={c2} strokeWidth="2.2" />
+            {/* Expressive hair/glasses/ear-contour linework + tungsten rim */}
+            <path d="M132 108 C144 82, 178 82, 188 108" fill="none" stroke={c3} strokeOpacity="0.8" strokeWidth="1.6" />
+            <path d="M184 94 C194 114, 190 140, 174 150" fill="none" stroke={c3} strokeWidth="2.2" opacity="0.88" strokeLinecap="round" />
+            <path d="M142 114 H156 M164 114 H178" stroke={c2} strokeWidth="1.8" strokeLinecap="round" />
+            <rect x="20" y="20" width="280" height="218" fill="none" stroke={c3} strokeOpacity="0.22" strokeWidth="1" />
           </>
         )}
 
         {directionId === "minimalist-sleeve-typo" && (
           <>
             <rect x="0" y="0" width="320" height="320" fill={c0} />
-            {/* Swiss sleeve registration grid */}
-            <rect x="20" y="20" width="280" height="210" fill="none" stroke={c1} strokeOpacity="0.22" strokeWidth="1.2" />
-            <line x1="160" y1="20" x2="160" y2="230" stroke={c1} strokeOpacity="0.14" strokeWidth="1" />
-            <line x1="20" y1="125" x2="300" y2="125" stroke={c1} strokeOpacity="0.14" strokeWidth="1" />
-            {/* Brutalist vinyl disk / red focal disc */}
-            <circle cx="160" cy="125" r="56" fill={c1} />
-            <circle cx="186" cy="108" r="24" fill={c2} />
-            <circle cx="160" cy="125" r="7" fill={c0} />
-            <rect x="28" y="28" width="32" height="5" fill={c2} />
+            <rect x="0" y="0" width="320" height="320" fill={`url(#grid-${patternId})`} />
+            {/* Swiss architectural registration frame & golden ratio arcs */}
+            <rect x="20" y="20" width="280" height="206" fill="none" stroke={c1} strokeOpacity="0.35" strokeWidth="1.2" />
+            <line x1="160" y1="20" x2="160" y2="226" stroke={c1} strokeOpacity="0.18" strokeWidth="0.9" />
+            <line x1="20" y1="123" x2="300" y2="123" stroke={c1} strokeOpacity="0.18" strokeWidth="0.9" />
+            <circle cx="160" cy="123" r="82" fill="none" stroke={c1} strokeOpacity="0.24" strokeWidth="1" strokeDasharray="3 3" />
+            {/* Precision LP disc grooves + crisp geometric focal */}
+            <circle cx="160" cy="123" r="62" fill={c1} stroke={c1} strokeWidth="1.5" />
+            <circle cx="160" cy="123" r="48" fill="none" stroke={c0} strokeOpacity="0.35" strokeWidth="1" />
+            <circle cx="160" cy="123" r="35" fill="none" stroke={c0} strokeOpacity="0.35" strokeWidth="0.9" />
+            <circle cx="188" cy="105" r="24" fill={c2} stroke={c0} strokeWidth="1.5" />
+            <circle cx="160" cy="123" r="8" fill={c0} />
+            <circle cx="160" cy="123" r="2.5" fill={c2} />
+            <rect x="28" y="28" width="36" height="5" fill={c2} />
+            <line x1="28" y1="40" x2="92" y2="40" stroke={c1} strokeOpacity="0.45" strokeWidth="1" />
           </>
         )}
 
         {directionId === "analog-35mm-film" && (
           <>
-            {/* Wet late-night asphalt reflections & warm sodium streetlights */}
-            <rect x="0" y="0" width="320" height="178" fill="#0B1120" />
-            <rect x="0" y="178" width="320" height="142" fill="#060911" />
+            <rect x="0" y="0" width="320" height="176" fill="#0B1120" />
+            <rect x="0" y="176" width="320" height="144" fill="#060911" />
+            {/* Perspective wire horizon + wet asphalt linework */}
+            <line x1="0" y1="176" x2="320" y2="176" stroke={c2} strokeOpacity="0.65" strokeWidth="1.4" />
+            <line x1="160" y1="176" x2="18" y2="256" stroke={c3} strokeOpacity="0.22" strokeWidth="1" />
+            <line x1="160" y1="176" x2="302" y2="256" stroke={c3} strokeOpacity="0.22" strokeWidth="1" />
+            <line x1="160" y1="176" x2="160" y2="262" stroke={c2} strokeOpacity="0.35" strokeWidth="1.4" strokeDasharray="6 6" />
+            {/* Architectural street poles & overhead tram wires */}
+            <line x1="76" y1="84" x2="76" y2="176" stroke={c3} strokeOpacity="0.42" strokeWidth="1.5" />
+            <line x1="244" y1="98" x2="244" y2="176" stroke={c3} strokeOpacity="0.42" strokeWidth="1.4" />
+            <path d="M0 54 Q 160 88 320 50" fill="none" stroke={c3} strokeOpacity="0.28" strokeWidth="1.2" />
+            {/* Halation glow orbs + wet asphalt reflection streaks */}
             <circle cx="76" cy="78" r="28" fill={c1} fillOpacity="0.88" />
-            <circle cx="76" cy="78" r="46" fill={c1} fillOpacity="0.2" />
-            <circle cx="244" cy="96" r="18" fill={c2} fillOpacity="0.8" />
-            <line x1="0" y1="178" x2="320" y2="178" stroke={c2} strokeOpacity="0.55" strokeWidth="1.5" />
-            {/* Wet road reflections */}
-            <ellipse cx="76" cy="216" rx="16" ry="34" fill={c1} fillOpacity="0.32" />
-            <ellipse cx="244" cy="214" rx="10" ry="26" fill={c2} fillOpacity="0.28" />
-            {/* 35mm frame corner marks */}
-            <path d="M16 32 L16 16 L32 16 M288 16 L304 16 L304 32" fill="none" stroke={c3} strokeOpacity="0.45" strokeWidth="1.5" />
+            <circle cx="76" cy="78" r="48" fill="none" stroke={c1} strokeOpacity="0.42" strokeWidth="1.2" strokeDasharray="3 3" />
+            <circle cx="244" cy="96" r="18" fill={c2} fillOpacity="0.85" />
+            <ellipse cx="76" cy="210" rx="14" ry="30" fill={c1} fillOpacity="0.32" />
+            <ellipse cx="244" cy="208" rx="9" ry="24" fill={c2} fillOpacity="0.28" />
+            {/* 35mm Leica viewfinder reticle & sprockets */}
+            <path d="M16 32 L16 16 L32 16 M288 16 L304 16 L304 32" fill="none" stroke={c3} strokeOpacity="0.55" strokeWidth="1.4" />
+            <rect x="136" y="102" width="48" height="32" fill="none" stroke={c3} strokeOpacity="0.35" strokeWidth="0.9" strokeDasharray="3 3" />
           </>
         )}
 
         {directionId === "sculptural-object-still-life" && (
           <>
-            {/* Museum plinth + suspended metallic vinyl monolith */}
-            <polygon points="74,232 246,232 274,280 46,280" fill={c3} fillOpacity="0.14" />
-            <rect x="96" y="178" width="128" height="58" fill="#18181B" stroke={c3} strokeOpacity="0.32" strokeWidth="1.5" />
-            <polygon points="160,44 218,120 160,196 102,120" fill={`url(#chrome-${patternId})`} stroke={c1} strokeWidth="2.5" />
-            <circle cx="160" cy="120" r="24" fill={c2} fillOpacity="0.92" stroke="#09090B" strokeWidth="2" />
-            <line x1="160" y1="16" x2="160" y2="44" stroke={c3} strokeOpacity="0.35" strokeWidth="1.2" />
+            {/* Gallery spotlight cone */}
+            <polygon points="104,0 216,0 256,232 64,232" fill={c2} fillOpacity="0.08" />
+            {/* Crosshatched travertine museum plinth */}
+            <polygon points="72,226 248,226 280,280 40,280" fill={c3} fillOpacity="0.14" stroke={c3} strokeOpacity="0.3" strokeWidth="1.2" />
+            <rect x="96" y="176" width="128" height="54" fill="#141418" stroke={c3} strokeOpacity="0.45" strokeWidth="1.4" />
+            <rect x="96" y="176" width="128" height="54" fill={`url(#hatch-${patternId})`} />
+            {/* Faceted chrome sculptural monolith with inner wireframe axis */}
+            <polygon points="160,38 220,118 160,196 100,118" fill={`url(#chrome-${patternId})`} stroke={c1} strokeWidth="2.2" />
+            <line x1="160" y1="38" x2="160" y2="196" stroke="#09090B" strokeOpacity="0.45" strokeWidth="1.4" />
+            <line x1="100" y1="118" x2="220" y2="118" stroke="#09090B" strokeOpacity="0.45" strokeWidth="1.4" />
+            <circle cx="160" cy="118" r="24" fill={c2} fillOpacity="0.94" stroke="#09090B" strokeWidth="2" />
+            <circle cx="160" cy="118" r="36" fill="none" stroke={c3} strokeOpacity="0.45" strokeWidth="1" strokeDasharray="3 3" />
+            <line x1="160" y1="12" x2="160" y2="38" stroke={c3} strokeOpacity="0.45" strokeWidth="1.2" />
           </>
         )}
 
         {directionId === "monochrome-noir-cover" && (
           <>
             <rect x="0" y="0" width="320" height="320" fill="#09090B" />
-            {/* Harsh chiaroscuro Venetian slash + crimson collector seal */}
-            <polygon points="0,0 244,0 132,320 0,320" fill="#F4F4F5" fillOpacity="0.14" />
+            {/* Dramatic silver-gelatin chiaroscuro shafts + ruled Venetian slats */}
+            <polygon points="0,0 248,0 136,320 0,320" fill="#F4F4F5" fillOpacity="0.12" />
             <polygon points="44,0 156,0 74,320 0,320" fill="#F4F4F5" fillOpacity="0.88" />
-            <path d="M128 242 C132 162, 166 138, 198 138 C230 138, 256 162, 260 242 Z" fill="#09090B" stroke="#E4E4E7" strokeWidth="2.5" />
-            <circle cx="198" cy="108" r="26" fill="#09090B" stroke="#E4E4E7" strokeWidth="2.5" />
-            <circle cx="272" cy="48" r="14" fill={c3} />
+            <line x1="20" y1="44" x2="190" y2="28" stroke="#09090B" strokeWidth="2.2" />
+            <line x1="14" y1="74" x2="180" y2="58" stroke="#09090B" strokeWidth="2.2" />
+            <line x1="8" y1="104" x2="170" y2="88" stroke="#09090B" strokeWidth="2.2" />
+            <path d="M128 242 C132 162, 166 138, 198 138 C230 138, 256 162, 260 242 Z" fill="#09090B" stroke="#E4E4E7" strokeWidth="2.4" />
+            <path d="M128 242 C132 162, 166 138, 198 138 C230 138, 256 162, 260 242 Z" fill={`url(#hatch-${patternId})`} />
+            <circle cx="198" cy="108" r="26" fill="#09090B" stroke="#E4E4E7" strokeWidth="2.4" />
+            <path d="M180 104 Q 198 92 216 104" fill="none" stroke="#E4E4E7" strokeWidth="1.4" />
+            <circle cx="272" cy="48" r="14" fill={c3} stroke="#F4F4F5" strokeWidth="1.5" />
           </>
         )}
 
         {directionId === "chrome-modern-pop" && (
           <>
-            {/* Liquid prism + frosted glass gradient planes */}
             <circle cx="160" cy="124" r="76" fill={c1} fillOpacity="0.52" />
             <circle cx="198" cy="106" r="46" fill={c2} fillOpacity="0.55" />
-            <polygon points="58,58 238,38 262,196 82,216" fill="rgba(248,250,252,0.12)" stroke="rgba(255,255,255,0.45)" strokeWidth="1.5" />
-            <circle cx="156" cy="134" r="38" fill={`url(#chrome-${patternId})`} />
-            <path d="M36 176 Q 160 112 284 156" fill="none" stroke={c3} strokeOpacity="0.72" strokeWidth="2.5" />
+            {/* Prismatic frosted glass frame + wire contours */}
+            <polygon points="58,56 238,38 262,196 82,214" fill="rgba(248,250,252,0.1)" stroke="rgba(255,255,255,0.52)" strokeWidth="1.5" />
+            <polygon points="74,70 226,54 246,184 94,198" fill="none" stroke={c3} strokeOpacity="0.28" strokeWidth="1" strokeDasharray="4 4" />
+            <circle cx="156" cy="134" r="38" fill={`url(#chrome-${patternId})`} stroke="#FFFFFF" strokeOpacity="0.5" strokeWidth="1.2" />
+            <ellipse cx="156" cy="134" rx="56" ry="18" transform="rotate(-18 156 134)" fill="none" stroke={c3} strokeOpacity="0.72" strokeWidth="1.8" />
+            <path d="M36 176 Q 160 112 284 156" fill="none" stroke={c3} strokeOpacity="0.75" strokeWidth="2.2" />
           </>
         )}
 
         {directionId === "tactile-mixtape-collage" && (
           <>
-            {/* Layered torn paper planes + tape corners */}
+            {/* Layered torn Risograph cards + masking tape + pen sketch accents */}
             <rect x="26" y="34" width="164" height="190" transform="rotate(-5 108 129)" fill={c2} stroke="#09090B" strokeWidth="2.5" />
+            <rect x="26" y="34" width="164" height="190" transform="rotate(-5 108 129)" fill={`url(#hatch-${patternId})`} />
             <rect x="118" y="54" width="168" height="174" transform="rotate(4 202 141)" fill={c1} fillOpacity="0.92" stroke="#09090B" strokeWidth="2.5" />
             <circle cx="196" cy="132" r="40" fill={c3} stroke="#09090B" strokeWidth="2.5" />
+            <circle cx="196" cy="132" r="22" fill="none" stroke="#09090B" strokeWidth="1.5" strokeDasharray="4 3" />
             {/* Masking tape strips */}
-            <rect x="86" y="22" width="54" height="16" transform="rotate(-12 113 30)" fill="#FDE68A" fillOpacity="0.86" />
-            <rect x="218" y="42" width="52" height="16" transform="rotate(18 244 50)" fill="#FDE68A" fillOpacity="0.86" />
-            <line x1="34" y1="214" x2="286" y2="196" stroke="#09090B" strokeWidth="3" strokeDasharray="8 5" />
+            <rect x="86" y="22" width="54" height="16" transform="rotate(-12 113 30)" fill="#FDE68A" fillOpacity="0.88" stroke="#09090B" strokeOpacity="0.25" strokeWidth="1" />
+            <rect x="218" y="42" width="52" height="16" transform="rotate(18 244 50)" fill="#FDE68A" fillOpacity="0.88" stroke="#09090B" strokeOpacity="0.25" strokeWidth="1" />
+            <line x1="34" y1="214" x2="286" y2="196" stroke="#09090B" strokeWidth="2.8" strokeDasharray="8 5" />
           </>
         )}
 
         {directionId === "inherit-artist-visual-identity" && (
           <>
-            {/* Signature KeedoHub Triad Visual Identity Crest */}
-            <circle cx="160" cy="126" r="82" fill="none" stroke={c3} strokeOpacity="0.28" strokeDasharray="5 5" strokeWidth="1.5" />
-            <polygon points="160,52 246,198 74,198" fill={c1} fillOpacity="0.22" stroke={c1} strokeWidth="3" />
-            <polygon points="160,82 214,176 106,176" fill={c0} stroke={c2} strokeWidth="2.5" />
-            <circle cx="160" cy="142" r="14" fill={c1} />
-            <rect x="24" y="24" width="48" height="6" fill={c1} />
-            <rect x="24" y="34" width="28" height="6" fill={c2} />
-            <rect x="24" y="44" width="16" height="6" fill={c3} />
+            {/* Signature KeedoHub Geometric Art Direction Crest + Crosshair Precision */}
+            <circle cx="160" cy="126" r="84" fill="none" stroke={c3} strokeOpacity="0.34" strokeDasharray="4 4" strokeWidth="1.4" />
+            <circle cx="160" cy="126" r="68" fill="none" stroke={c2} strokeOpacity="0.4" strokeWidth="1" />
+            <polygon points="160,48 248,198 72,198" fill={c1} fillOpacity="0.22" stroke={c1} strokeWidth="2.8" />
+            <polygon points="160,48 248,198 72,198" fill={`url(#hatch-${patternId})`} />
+            <polygon points="160,82 214,176 106,176" fill={c0} stroke={c2} strokeWidth="2.4" />
+            <circle cx="160" cy="142" r="14" fill={c1} stroke={c3} strokeWidth="1.6" />
+            <line x1="160" y1="26" x2="160" y2="222" stroke={c3} strokeOpacity="0.24" strokeWidth="1" />
+            <line x1="46" y1="142" x2="274" y2="142" stroke={c3} strokeOpacity="0.24" strokeWidth="1" />
+            <rect x="24" y="24" width="48" height="5" fill={c1} />
+            <rect x="24" y="33" width="28" height="5" fill={c2} />
+            <rect x="24" y="42" width="16" height="5" fill={c3} />
           </>
         )}
 
         {!KNOWN_DIRECTION_IDS.includes(directionId) && (
           <>
-            <circle cx="160" cy="132" r="58" fill={c1} fillOpacity="0.85" stroke={c3} strokeWidth="3.5" />
+            <circle cx="160" cy="132" r="58" fill={c1} fillOpacity="0.85" stroke={c3} strokeWidth="3.2" />
             <polygon points="82,226 160,74 238,226" fill={c2} fillOpacity="0.48" stroke={c3} strokeWidth="2.5" />
           </>
+        )}
+
+        {/* Dope tactile finish: Vignette + Paper/Film Tooth Grain */}
+        <rect width="320" height="320" fill={`url(#vignette-${patternId})`} />
+        {texturePreset === "vinyl_sleeve" && (
+          <g pointerEvents="none" opacity="0.28">
+            <circle cx="160" cy="160" r="146" fill="none" stroke={subtleInk} strokeWidth="2.4" strokeOpacity="0.35" />
+            <circle cx="160" cy="160" r="142" fill="none" stroke={c0} strokeWidth="1" strokeOpacity="0.45" />
+            <rect x="0" y="0" width="6" height="320" fill={subtleInk} fillOpacity="0.16" />
+          </g>
+        )}
+        {texturePreset === "risograph" && (
+          <rect
+            x="2"
+            y="2"
+            width="316"
+            height="316"
+            fill="none"
+            stroke={c1}
+            strokeOpacity="0.22"
+            strokeWidth="1.4"
+            strokeDasharray="6 4"
+          />
+        )}
+        {texturePreset !== "clean" && (
+          <rect
+            width="320"
+            height="320"
+            filter={`url(#tooth-${patternId})`}
+            style={{ mixBlendMode: lightCanvas ? "multiply" : "overlay" }}
+          />
+        )}
+
+        {/* Organized Art-Direction Border & Swiss Corner Registration Crosshairs */}
+        <rect x="8" y="8" width="304" height="304" fill="none" stroke={subtleInk} strokeOpacity="0.2" strokeWidth="0.9" />
+        <path
+          d="M8 20 V8 H20 M300 8 H312 V20 M8 300 V312 H20 M300 312 H312 V300"
+          fill="none"
+          stroke={subtleInk}
+          strokeOpacity="0.58"
+          strokeWidth="1.2"
+        />
+        {!showReleaseOverlay && (
+          <text
+            x="16"
+            y="22"
+            fill={subtleInk}
+            fillOpacity="0.6"
+            fontSize="6.5"
+            fontWeight="700"
+            fontFamily="'JetBrains Mono', monospace"
+            letterSpacing="1.8"
+          >
+            {shortCat} · LINE ART
+          </text>
         )}
 
         {sampleMode === "visual_identity" && (
@@ -1017,6 +1212,8 @@ export interface DirectionSampleCoverProps {
   typographyPairing?: string;
   showTypography?: boolean;
   sampleMode?: "cover_art" | "visual_identity";
+  texturePreset?: ArtworkTexturePreset;
+  catalogCode?: string;
 }
 
 export const DirectionSampleCover: React.FC<DirectionSampleCoverProps> = ({
@@ -1028,6 +1225,8 @@ export const DirectionSampleCover: React.FC<DirectionSampleCoverProps> = ({
   typographyPairing,
   showTypography = true,
   sampleMode = "cover_art",
+  texturePreset = "bristol",
+  catalogCode,
 }) => {
   return (
     <DirectionArtworkPreview
@@ -1040,6 +1239,8 @@ export const DirectionSampleCover: React.FC<DirectionSampleCoverProps> = ({
       showReleaseOverlay={showTypography}
       square={true}
       sampleMode={sampleMode}
+      texturePreset={texturePreset}
+      catalogCode={catalogCode}
     />
   );
 };

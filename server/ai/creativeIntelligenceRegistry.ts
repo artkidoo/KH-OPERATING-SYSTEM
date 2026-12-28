@@ -4,7 +4,7 @@ export type CanonicalDestinationId =
   | "home"
   | "creative-department"
   | "my-work"
-  | "documents"
+  | "artist-dna"
   | "membership";
 
 export type CreativeProductStatus = "active_milestone_1" | "foundation_ready" | "planned";
@@ -51,7 +51,7 @@ export interface CreativeIntelligenceProviderCapability {
 
 /**
  * Ten canonical Creative Intelligence products mapped strictly inside KeedoHub's
- * 5 existing member destinations (Home, Creative Dept, My Work, Documents, Membership).
+ * 5 existing member destinations (Home, Creative, My Work, Artist DNA, Member).
  * Never introduces a 6th top-level sidebar destination.
  */
 export const CREATIVE_INTELLIGENCE_PRODUCTS: CreativeIntelligenceProductMeta[] = [
@@ -170,9 +170,9 @@ export const CREATIVE_INTELLIGENCE_PRODUCTS: CreativeIntelligenceProductMeta[] =
     shortLabel: "EPK Builder",
     summary:
       "Fact-grounded press bios, short/long editorial copy, and release press kit drafts with zero fabricated accolades.",
-    destination: "documents",
-    destinationLabel: "Documents",
-    hostSurface: "Documents → Artist Identity EPKs",
+    destination: "creative-department",
+    destinationLabel: "Creative",
+    hostSurface: "Creative → Documents → Artist Identity EPKs",
     status: "foundation_ready",
     minimumTier: "free",
     requiresExplicitCreditConfirmation: false,

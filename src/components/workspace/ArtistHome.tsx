@@ -24,6 +24,7 @@ import type {
 import { BrandLogoPreloader } from "../skeletons/ModuleSkeletons";
 import { computeFactualReleaseReadiness } from "../../utils/releaseOperations";
 import { AttentionBeacon } from "./AttentionBeacon";
+import { evaluateReleaseCampaignPrerequisites } from "../../utils/releaseCampaignPrerequisites";
 
 type CatalogProductItem = {
   id: string;
@@ -96,8 +97,6 @@ export function ArtistHome({
   const [catalogProducts, setCatalogProducts] = useState<CatalogProductItem[]>([]);
   const [opportunities, setOpportunities] = useState<ArtistOpportunityItem[]>([]);
   const [onboardingIncomplete, setOnboardingIncomplete] = useState(false);
-  const [careerIntel, setCareerIntel] = useState<any>(null);
-  const [careerIntelBusy, setCareerIntelBusy] = useState(false);
 
   const [initialLoading, setInitialLoading] = useState(true);
   const [featuredCoverError, setFeaturedCoverError] = useState(false);
@@ -149,7 +148,7 @@ export function ArtistHome({
     if (!activeWorkspace?.id) return;
     setInitialLoading(true);
     try {
-      const [dna, catRes, oppRes, lifecycleRes, planRes, careerRes] = await Promise.all([
+      const [dna, catRes, oppRes, lifecycleRes, planRes] = await Promise.all([
         loadArtistDNA().catch(() => null),
         api.creativeCatalog.get(activeWorkspace.id).catch(() => null),
         api.opportunities.list(activeWorkspace.id, { type: "all" }).catch(() => null),
@@ -157,7 +156,6 @@ export function ArtistHome({
         currentRelease?.id
           ? api.releases.getPlan(activeWorkspace.id, currentRelease.id).catch(() => null)
           : Promise.resolve(null),
-        api.phase3Intelligence.getCareerIntelligence(activeWorkspace.id).catch(() => null),
       ]);
 
       if (dna) setLoadedArtistDNA(dna);
@@ -173,7 +171,6 @@ export function ArtistHome({
         !isDemo && Boolean(lifecycleRes?.summary) && !lifecycleRes!.summary.onboarding.completed
       );
       setActivePlan(planRes?.plan || null);
-      if (careerRes?.report) setCareerIntel(careerRes.report);
       api.experience.evaluateReturnNudges(activeWorkspace.id).catch(() => null);
     } finally {
       setInitialLoading(false);
@@ -385,6 +382,7 @@ export function ArtistHome({
           label: string;
           meta: string;
           cta: string;
+          tone?: "amber" | "red";
           onClick: () => void;
         }> = [];
 
@@ -392,8 +390,9 @@ export function ArtistHome({
           attentionItems.push({
             key: "visual-identity",
             label: "Visual Identity proposal ready for your approval",
-            meta: "Waiting on you · Creative Dept",
+            meta: "Waiting on you · Artist DNA",
             cta: "Review",
+            tone: "red",
             onClick: () => handleNavigateTarget("visual-identity"),
           });
         }
@@ -403,9 +402,40 @@ export function ArtistHome({
             label: `Cover artwork proof awaiting review for ${currentRelease.title}`,
             meta: "Waiting on you · Release",
             cta: "Review",
+            tone: "red",
             onClick: () => handleNavigateTarget("releases", "creative", currentRelease.id),
           });
         }
+
+        // Flag active releases missing mandatory info before Campaign Kit unlocks
+        for (const rel of activeReleases) {
+          const prereq = evaluateReleaseCampaignPrerequisites(rel);
+          if (!prereq.ready) {
+            attentionItems.push({
+              key: `rel-prereq-${rel.id}`,
+              label: `Complete ${prereq.missingLabels.join(", ")} for "${rel.title}"`,
+              meta: "Blocks Campaign Kit · Creative → Releases",
+              cta: "Finish Info",
+              tone: "amber",
+              onClick: () => handleNavigateTarget("releases", "creative", rel.id),
+            });
+          } else if (rel.campaignPackage?.delivered && Array.isArray(rel.campaignPackage?.deliverables)) {
+            const unposted = rel.campaignPackage.deliverables.filter(
+              (d) => d.artistStatus !== "posted" && d.sequenceState !== "locked"
+            );
+            if (unposted.length > 0) {
+              attentionItems.push({
+                key: `rel-post-${rel.id}`,
+                label: `"${rel.title}" has ${unposted.length} active rollout step${unposted.length === 1 ? "" : "s"} ready to post`,
+                meta: "Campaign Kit · Ready to share",
+                cta: "Open Kit",
+                tone: "amber",
+                onClick: () => handleNavigateTarget("releases", "creative", rel.id),
+              });
+            }
+          }
+        }
+
         const clientReviewRequests = (creativeRequests || []).filter(
           (r: any) => String(r.status || "").toUpperCase() === "CLIENT_REVIEW"
         );
@@ -415,6 +445,7 @@ export function ArtistHome({
             label: `${clientReviewRequests.length} studio request${clientReviewRequests.length === 1 ? "" : "s"} awaiting your review`,
             meta: "Waiting on you · My Work",
             cta: "Review",
+            tone: "red",
             onClick: () => handleNavigateTarget("review"),
           });
         }
@@ -427,6 +458,7 @@ export function ArtistHome({
             label: `${reviewProjects.length} active project${reviewProjects.length === 1 ? "" : "s"} ready for your feedback`,
             meta: "Waiting on you · My Work",
             cta: "Open",
+            tone: "amber",
             onClick: () => handleNavigateTarget("projects"),
           });
         }
@@ -438,6 +470,7 @@ export function ArtistHome({
             label: "Complete your Artist DNA essentials",
             meta: "Unlocks EPKs & Visual Identity development",
             cta: "Complete",
+            tone: "amber",
             onClick: () => handleNavigateTarget("profile"),
           });
         }
@@ -450,7 +483,7 @@ export function ArtistHome({
           >
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-amber-400">
-                <AttentionBeacon tone="amber" size="xs" />
+                <AttentionBeacon tone="amber" size="sm" />
                 <span>Needs Your Attention</span>
               </div>
               <span className="font-mono text-[10px] text-[var(--bento-subtle)] tabular-nums">
@@ -461,13 +494,18 @@ export function ArtistHome({
               {attentionItems.map((item) => (
                 <div
                   key={item.key}
-                  className="py-2 first:pt-1 last:pb-0 flex flex-wrap items-center justify-between gap-2 text-xs"
+                  className="py-2.5 first:pt-1 last:pb-0 flex flex-wrap items-center justify-between gap-2 text-xs"
                 >
-                  <div className="min-w-0">
-                    <div className="font-semibold text-[var(--bento-text)] truncate">
-                      {item.label}
+                  <div className="min-w-0 flex items-start gap-2.5">
+                    <span className="mt-1.5 shrink-0">
+                      <AttentionBeacon tone={item.tone || "amber"} size="xs" />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="font-semibold text-[var(--bento-text)] truncate">
+                        {item.label}
+                      </div>
+                      <div className="text-[11px] text-[var(--bento-muted)]">{item.meta}</div>
                     </div>
-                    <div className="text-[11px] text-[var(--bento-muted)]">{item.meta}</div>
                   </div>
                   <button
                     type="button"
@@ -838,82 +876,6 @@ export function ArtistHome({
           </button>
         </div>
       </section>
-
-      {/* 4. CAREER INTELLIGENCE BRIEF (Provenanced Diagnostics & Inactive Area Guidance) */}
-      {careerIntel && (
-        <section aria-label="Career Intelligence" className="bento-card p-4 sm:p-5 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <p className="font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-[var(--accent-pill-text)]">
-                Career Intelligence Brief · Zero Invented Metrics
-              </p>
-              <p className="text-xs sm:text-sm text-[var(--bento-text)] mt-0.5 leading-relaxed">
-                {careerIntel.executiveSummary?.text}
-              </p>
-            </div>
-            <button
-              type="button"
-              disabled={careerIntelBusy}
-              onClick={async () => {
-                if (!activeWorkspace?.id) return;
-                setCareerIntelBusy(true);
-                try {
-                  const res = await api.phase3Intelligence.refreshCareerIntelligence(activeWorkspace.id, { useAi: true });
-                  if (res?.report) setCareerIntel(res.report);
-                  onNotify("Career intelligence refreshed.", "success");
-                } catch (err: any) {
-                  onNotify(err?.message || "Could not refresh career intelligence.", "error");
-                } finally {
-                  setCareerIntelBusy(false);
-                }
-              }}
-              className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-3 py-1.5 text-[11px] font-semibold text-[var(--bento-text)] hover:border-[var(--accent-border)] cursor-pointer disabled:opacity-50 shrink-0"
-            >
-              {careerIntelBusy ? "Refreshing..." : "Refresh Brief"}
-            </button>
-          </div>
-
-          {Array.isArray(careerIntel.positionSnapshots) && careerIntel.positionSnapshots.length > 0 && (
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 text-xs">
-              {careerIntel.positionSnapshots.slice(0, 4).map((snap: any) => (
-                <div key={snap.id} className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)]/60 p-2.5">
-                  <div className="flex items-center justify-between gap-1 text-[9px] font-mono uppercase text-[var(--bento-subtle)]">
-                    <span className="truncate">{snap.label}</span>
-                    <span className="text-[var(--accent-pill-text)] shrink-0">{snap.provenance}</span>
-                  </div>
-                  <div className="mt-1 font-semibold text-[var(--bento-text)] truncate">{snap.value}</div>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {Array.isArray(careerIntel.inactiveAreas) && careerIntel.inactiveAreas.length > 0 && (
-            <div className="flex flex-wrap gap-2 pt-1">
-              {careerIntel.inactiveAreas.slice(0, 3).map((area: any) => (
-                <button
-                  key={area.id}
-                  type="button"
-                  onClick={() =>
-                    handleNavigateTarget(
-                      area.recommendedDestination === "Creative Dept"
-                        ? "creative-department"
-                        : area.recommendedDestination === "Documents"
-                        ? "documents"
-                        : area.recommendedDestination === "My Work"
-                        ? "my-work"
-                        : "home"
-                    )
-                  }
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/30 bg-amber-500/[0.07] px-2.5 py-1.5 text-[11px] font-medium text-amber-200 hover:bg-amber-500/15 cursor-pointer"
-                >
-                  <span>{area.title}</span>
-                  <ArrowRight className="w-3 h-3" />
-                </button>
-              ))}
-            </div>
-          )}
-        </section>
-      )}
 
       {/* Fast Logo Preloader for Cold Hydrate */}
       {initialLoading && !currentRelease && catalogProducts.length === 0 && (

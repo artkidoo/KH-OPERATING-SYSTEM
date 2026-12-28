@@ -954,7 +954,7 @@ export const WorkspaceManagementTab: React.FC<WorkspaceManagementTabProps> = ({
                         onClick={() => onOpenArtworkStudio(selectedWs.workspace.id)}
                         className="px-2.5 py-1 rounded-lg border border-[var(--bento-border)] hover:border-[var(--accent-border)] text-[11px] font-bold text-[var(--bento-text)] cursor-pointer"
                       >
-                        Manage in Artwork Studio →
+                        Manage in Creative Identity →
                       </button>
                     )}
                   </div>
@@ -1006,7 +1006,7 @@ export const WorkspaceManagementTab: React.FC<WorkspaceManagementTabProps> = ({
                     }}
                     className="px-3 py-1.5 rounded-xl bg-theme-accent text-white text-xs font-semibold cursor-pointer"
                   >
-                    Artwork Studio →
+                    Creative Identity →
                   </button>
                 )}
                 {onOpenOpsWorkspace && selectedWs.workspace?.id && (

@@ -297,7 +297,7 @@ export function registerCreativeIntelligenceRoutes(
     const storage = getPrivateArtworkStorageSummary();
     res.json({
       success: true,
-      destinations: ["home", "creative-department", "my-work", "documents", "membership"],
+      destinations: ["home", "creative-department", "my-work", "artist-dna", "membership"],
       products: CREATIVE_INTELLIGENCE_PRODUCTS,
       providers: providerCapabilities,
       storage,

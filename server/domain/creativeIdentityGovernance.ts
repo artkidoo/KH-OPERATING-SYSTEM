@@ -165,6 +165,7 @@ export interface NormalizedCreativeIdentitySpec {
   referencesInput: string[];
   photographyTreatment?: string;
   graphicElements: string[];
+  motionIdentity?: string;
   preferredVisualFamilies: string[];
   genreCulturalInfluences: string[];
   consistencyRules: string[];
@@ -244,6 +245,9 @@ export function normalizeCreativeIdentitySpec(
       ? { photographyTreatment: String(raw.photographyTreatment).trim().slice(0, 400) }
       : {}),
     graphicElements: normalizeStringList(raw.graphicElements, 8, 180),
+    ...(raw.motionIdentity !== undefined && String(raw.motionIdentity || "").trim()
+      ? { motionIdentity: String(raw.motionIdentity).trim().slice(0, 320) }
+      : {}),
     preferredVisualFamilies: normalizeStringList(raw.preferredVisualFamilies, 6, 80),
     genreCulturalInfluences: normalizeStringList(raw.genreCulturalInfluences, 8, 160),
     consistencyRules: normalizeStringList(raw.consistencyRules, 8, 220),

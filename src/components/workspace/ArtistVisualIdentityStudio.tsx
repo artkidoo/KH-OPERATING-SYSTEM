@@ -128,6 +128,14 @@ function resolvePaletteSwatches(spec: ArtistVisualIdentitySpec | null): Array<{ 
 
 function resolveTypography(spec: ArtistVisualIdentitySpec | null): { display: string; body: string } | null {
   if (!spec) return null;
+  const dir: any = (spec as any).typographyDirection;
+  if (dir && typeof dir === "object") {
+    const display = String(dir.headingFont || dir.displayFont || dir.pairingName || "").trim();
+    const body = String(dir.bodyFont || dir.secondary || "").trim();
+    if (display || body) {
+      return { display: display || "Editorial Display", body: body || "Plus Jakarta Sans" };
+    }
+  }
   const raw = (spec as any).typographyPairing || (spec as any).typography;
   if (typeof raw === "string" && raw.trim()) {
     const parts = raw.split(/[\/·+]/).map((p) => p.trim()).filter(Boolean);
@@ -210,7 +218,15 @@ export function ArtistVisualIdentityStudio({
     "";
   const graphicElements = visibleSpec?.graphicElements || "";
   const photographyDirection = visibleSpec?.photographyTreatment || "";
-  const motionIdentity = (visibleSpec as any)?.motionIdentity || "";
+  const rawMotionIdentity = (visibleSpec as any)?.motionIdentity;
+  const motionIdentity =
+    typeof rawMotionIdentity === "string"
+      ? rawMotionIdentity
+      : rawMotionIdentity && typeof rawMotionIdentity === "object"
+      ? [rawMotionIdentity.character || rawMotionIdentity.feel, rawMotionIdentity.transitionStyle || rawMotionIdentity.motionLanguage]
+          .filter(Boolean)
+          .join(" — ")
+      : "";
   const versionLabel =
     visibleSpec?.versionNumber != null ? `v${visibleSpec.versionNumber}` : "";
 
@@ -395,7 +411,7 @@ export function ArtistVisualIdentityStudio({
             )}
 
             {/* CREDENTIAL SPECIFICATION GRID (Read-Only, Governed by Approved Direction) */}
-            {visibleSpec ? (
+            {visibleSpec && (
               <div className="border-t border-white/[0.08] pt-5 space-y-5">
                 {hasPendingProposal && (
                   <div className="rounded-xl border border-amber-500/35 bg-amber-500/[0.08] px-4 py-2.5 text-xs text-amber-200">
@@ -513,27 +529,6 @@ export function ArtistVisualIdentityStudio({
                     </div>
                   </div>
                 )}
-              </div>
-            ) : (
-              <div className="border-t border-white/[0.08] pt-5 grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
-                <div className="space-y-1">
-                  <p className="font-semibold text-white">01. You share your essentials</p>
-                  <p className="text-zinc-400 leading-relaxed">
-                    Stage name, bio, genres, and your official artist portrait live in Artist Profile.
-                  </p>
-                </div>
-                <div className="space-y-1">
-                  <p className="font-semibold text-white">02. Studio crafts your direction</p>
-                  <p className="text-zinc-400 leading-relaxed">
-                    KeedoHub defines your illustration style, colour system, typography, photography, and motion rules.
-                  </p>
-                </div>
-                <div className="space-y-1">
-                  <p className="font-semibold text-white">03. You review &amp; approve</p>
-                  <p className="text-zinc-400 leading-relaxed">
-                    Nothing becomes official until you explicitly approve it inside the Approval tab.
-                  </p>
-                </div>
               </div>
             )}
           </div>
