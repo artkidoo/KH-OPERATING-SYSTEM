@@ -358,7 +358,7 @@ export function ArtistMyContentLibraryPanel({
                 My Content Library &amp; Social Publishing Desk
               </h2>
               <p className="text-xs text-zinc-400 mt-0.5">
-                Permanent non-release archive, platform-prepared captions, and verified manual posting log.
+                Non-release archive, prepared captions, and manual post log.
               </p>
             </div>
             <div className="flex items-center gap-2">
@@ -717,8 +717,8 @@ export function ArtistMyContentLibraryPanel({
           <h3 className="text-sm font-black text-white">
             Your My Content library is empty
           </h3>
-          <p className="text-xs text-zinc-400 max-w-md mx-auto leading-relaxed">
-            Save an idea above or submit a request in Requests &amp; Drafts—every delivered visual, caption pack, approval, and post record lives here permanently.
+          <p className="text-xs text-zinc-400">
+            Save an idea above or create a draft in Creative Lab.
           </p>
           <div className="flex items-center justify-center gap-2 pt-1">
             {onGoToProducer && (
@@ -1227,7 +1227,7 @@ export function ArtistMyContentLibraryPanel({
               </p>
             </div>
           </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
+          <div className="grid grid-cols-2 lg:grid-cols-3 gap-2.5">
             {legacySavedItems.map((legacy) => (
               <div
                 key={legacy.id}
@@ -1260,7 +1260,7 @@ export function ArtistMyContentLibraryPanel({
           {readOnlyReleases.length === 0 ? (
             <p className="text-xs text-zinc-500">No released tracks found in your catalog yet.</p>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+            <div className="grid grid-cols-2 lg:grid-cols-3 gap-2">
               {readOnlyReleases.map((rel) => (
                 <div
                   key={rel.id}

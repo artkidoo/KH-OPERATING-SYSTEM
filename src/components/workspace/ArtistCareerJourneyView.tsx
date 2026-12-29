@@ -257,11 +257,11 @@ export const ArtistCareerJourneyView: React.FC<ArtistCareerJourneyViewProps> = (
                 </button>
               </div>
             ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="grid grid-cols-2 gap-2.5 sm:gap-4">
                 {visibleDimensions.map((dim) => (
                   <article
                     key={dim.id}
-                    className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-5 flex flex-col justify-between gap-4"
+                    className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-3 sm:p-5 flex flex-col justify-between gap-3 sm:gap-4"
                   >
                     <div className="space-y-3">
                       <div className="flex items-start justify-between gap-3 border-b border-[var(--bento-border)] pb-3">

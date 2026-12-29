@@ -223,10 +223,7 @@ export function MyWorkView({
         kind: "Request",
         title: req.title || req.serviceName || "Studio Request",
         status: formatStatusLabel(req.lifecycleStatus || req.status || "Submitted"),
-        description:
-          (req as any).briefDetails?.trim() ||
-          req.serviceName ||
-          "Active studio request in progress.",
+        description: (req as any).briefDetails?.trim() || "",
         updatedAt: req.updatedAt || req.createdAt,
         actionLabel: "View Request",
         onAction: () => setSubTab("requests"),
@@ -242,10 +239,7 @@ export function MyWorkView({
         kind: "Project",
         title: proj.title || "Project",
         status: formatStatusLabel(proj.status || "Active"),
-        description:
-          (proj as any).description?.trim() ||
-          (proj as any).serviceType ||
-          "Active studio project.",
+        description: (proj as any).description?.trim() || "",
         updatedAt: (proj as any).updatedAt || (proj as any).createdAt,
         actionLabel: "Open Project",
         onAction: () => {
@@ -474,10 +468,10 @@ export function MyWorkView({
                 })}
               </div>
             ) : (
-              <div className="rounded-xl border border-[var(--bento-border)] bg-[#0B0B0B] px-4 py-4 flex items-center gap-3">
+              <div className="rounded-xl border border-[var(--bento-border)] bg-[#0B0B0B] px-4 py-3.5 flex items-center gap-3">
                 <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
                 <p className="text-xs text-[var(--bento-muted)]">
-                  Nothing needs your decision right now. Studio proofs and clarification requests appear here when ready.
+                  All caught up — no approvals pending.
                 </p>
               </div>
             )}
@@ -508,9 +502,11 @@ export function MyWorkView({
                         <h3 className="text-sm font-bold text-[var(--bento-text)] line-clamp-1">
                           {card.title}
                         </h3>
-                        <p className="text-xs text-[var(--bento-muted)] line-clamp-2 leading-relaxed">
-                          {card.description}
-                        </p>
+                        {card.description && (
+                          <p className="text-xs text-[var(--bento-muted)] line-clamp-1">
+                            {card.description}
+                          </p>
+                        )}
                         {dateLabel && (
                           <p className="font-mono text-[10px] text-[var(--bento-subtle)] pt-0.5">
                             Updated {dateLabel}
@@ -531,12 +527,12 @@ export function MyWorkView({
                 })}
               </div>
             ) : (
-              <div className="rounded-xl border border-dashed border-[var(--bento-border)] bg-[#0B0B0B] px-5 py-6 text-center space-y-1.5">
+              <div className="rounded-xl border border-dashed border-[var(--bento-border)] bg-[#0B0B0B] px-5 py-5 text-center space-y-1">
                 <p className="text-xs font-bold text-[var(--bento-text)]">
-                  No active non-release projects or studio requests
+                  No active non-release studio work
                 </p>
-                <p className="text-xs text-[var(--bento-muted)] max-w-md mx-auto">
-                  Release tasks remain inside their Release workspace. Start a studio request whenever you need custom work.
+                <p className="text-xs text-[var(--bento-muted)]">
+                  Start a studio request anytime.
                 </p>
               </div>
             )}
@@ -660,8 +656,8 @@ export function MyWorkView({
                   <h3 className="text-sm font-bold text-[var(--bento-text)]">
                     Nothing Waiting for Approval
                   </h3>
-                  <p className="text-xs text-[var(--bento-muted)] max-w-md mx-auto">
-                    When KeedoHub Studio delivers proofs for review, you can inspect versions and approve them here.
+                  <p className="text-xs text-[var(--bento-muted)]">
+                    Studio proofs ready for review appear here.
                   </p>
                 </div>
               )}

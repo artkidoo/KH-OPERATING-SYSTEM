@@ -528,7 +528,7 @@ export function ArtistContentPlannerPanel({
         {(presenceOverview?.learnedMemory?.activePreferences?.length ||
           presenceOverview?.readOnlyCatalogContext?.approvedLyricTracks?.length ||
           presenceOverview?.readOnlyCatalogContext?.upcomingOpportunities?.length) ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2 border-t border-white/[0.06] text-xs">
+          <div className="grid grid-cols-2 gap-2.5 sm:gap-3 pt-2 border-t border-white/[0.06] text-xs">
             <div className="rounded-lg border border-white/[0.07] bg-[#111115] p-3 space-y-1">
               <div className="text-[10px] font-mono uppercase tracking-wider text-zinc-400">
                 Creative Memory &amp; Learned Preferences
@@ -712,7 +712,7 @@ export function ArtistContentPlannerPanel({
             <div>
               <h3 className="text-sm font-black text-white">Rolling 30-Day Monthly Programme</h3>
               <p className="text-xs text-zinc-400 mt-0.5">
-                4 coordinated weekly chapters balancing identity cards, storytelling, music-led spotlights, portraits, motion storyboards, fan engagement, and cultural moments.
+                4 coordinated weekly chapters balanced across identity, story, music, and motion.
               </p>
             </div>
             {presenceOverview?.rolling30DayProgramme && (
@@ -732,7 +732,7 @@ export function ArtistContentPlannerPanel({
               ))}
             </div>
           )}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
             {(presenceOverview?.rolling30DayProgramme?.weekPlans || plans.slice(0, 4)).map((wk, wIdx) => (
               <div key={wk.id} className="rounded-xl border border-white/[0.08] bg-[#111115] p-4 space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
@@ -781,8 +781,8 @@ export function ArtistContentPlannerPanel({
         <div className="rounded-xl border border-white/[0.08] bg-[#0B0B0E] p-10 text-center space-y-3">
           <CalendarDays className="w-8 h-8 text-zinc-600 mx-auto" />
           <h3 className="text-sm font-black text-white">No weekly plan created yet</h3>
-          <p className="text-xs text-zinc-400 max-w-md mx-auto leading-relaxed">
-            Pick a focus goal and cadence above or prepare your Rolling 30-Day Programme to build grounded weekly content tailored to your Artist DNA.
+          <p className="text-xs text-zinc-400">
+            Pick a focus goal above to build your weekly plan.
           </p>
         </div>
       ) : (

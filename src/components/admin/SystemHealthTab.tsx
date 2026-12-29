@@ -17,36 +17,75 @@ export const SystemHealthTab: React.FC = () => {
   const [health, setHealth] = useState<any | null>(null);
   const [loading, setLoading] = useState(true);
   const [pinging, setPinging] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const activeAbortRef = React.useRef<AbortController | null>(null);
 
   const fetchHealth = async () => {
+    activeAbortRef.current?.abort();
+    const controller = new AbortController();
+    activeAbortRef.current = controller;
     setLoading(true);
+    setLoadError(null);
     try {
-      const res = await api.admin.getSystemHealth();
+      const res = await api.admin.getSystemHealth({ signal: controller.signal });
+      if (controller.signal.aborted) return;
       if (res.health) {
         setHealth(res.health);
       }
-    } catch (err) {
-      console.error("Failed to load health", err);
+    } catch (err: any) {
+      if (
+        controller.signal.aborted ||
+        (err instanceof DOMException && err.name === "AbortError")
+      ) {
+        return;
+      }
+      setLoadError(
+        err instanceof TypeError
+          ? "Connection interrupted while loading system health. Please retry."
+          : err?.message || "Unable to load system health right now."
+      );
     } finally {
-      setLoading(false);
+      if (activeAbortRef.current === controller) {
+        setLoading(false);
+      }
     }
   };
 
   useEffect(() => {
     void fetchHealth();
+    return () => {
+      activeAbortRef.current?.abort();
+    };
   }, []);
 
   const handleRunPing = async () => {
+    activeAbortRef.current?.abort();
+    const controller = new AbortController();
+    activeAbortRef.current = controller;
     setPinging(true);
+    setLoadError(null);
     try {
-      const res = await api.admin.getSystemHealth();
+      const res = await api.admin.getSystemHealth({ signal: controller.signal });
+      if (controller.signal.aborted) return;
       if (res.health) {
         setHealth(res.health);
       }
-    } catch (err) {
-      console.error("Health ping failed", err);
+    } catch (err: any) {
+      if (
+        controller.signal.aborted ||
+        (err instanceof DOMException && err.name === "AbortError")
+      ) {
+        return;
+      }
+      setLoadError(
+        err instanceof TypeError
+          ? "Connection interrupted during diagnostic check. Please retry."
+          : err?.message || "Health check failed. Please retry."
+      );
     } finally {
-      setPinging(false);
+      if (activeAbortRef.current === controller) {
+        setPinging(false);
+      }
     }
   };
 
@@ -77,6 +116,23 @@ export const SystemHealthTab: React.FC = () => {
           <span>Run Diagnostic Check</span>
         </button>
       </div>
+
+      {loadError && (
+        <div className="p-4 rounded-2xl border border-rose-500/30 bg-rose-500/10 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2 text-xs text-rose-300">
+            <AlertTriangle className="w-4 h-4 shrink-0" />
+            <span>{loadError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => void fetchHealth()}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/40 bg-rose-500/15 px-3 py-1 text-xs font-semibold text-rose-200 hover:bg-rose-500/25 cursor-pointer"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            <span>Retry</span>
+          </button>
+        </div>
+      )}
 
       {loading && !health ? (
         <AdminPanelGridSkeleton panels={4} />

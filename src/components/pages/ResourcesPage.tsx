@@ -8,7 +8,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { NativePromotionSlot } from "../culture/NativePromotionSlot";
-import { PageVectorHero } from "./PageVectorHero";
+import { PageTitleBar, VectorArtwork } from "./PageVectorHero";
 import { exportCultureDropPdf } from "../../utils/cultureDropPdfExport";
 
 interface PageProps {
@@ -52,17 +52,16 @@ export const ResourcesPage: React.FC<PageProps> = ({ onNavigateTab, openBriefMod
 
   return (
     <div className="space-y-8 sm:space-y-12 py-3 sm:py-6 animate-fade-in text-left">
-      <PageVectorHero
-        kind="resources"
-        eyebrow="Resources · Resource Vault"
+      <PageTitleBar
+        kicker="Resources · Release Playbooks"
         title="Creative Resources & Playbooks."
-        description="Comprehensive release checklists, rights guides, and pro PDF playbooks owned by KeedoHub and built for independent music artists."
+        description="Downloadable PDF checklists, DSP technical specs, split guides, and post-release rollout playbooks ready for your next drop."
         actions={
           <>
             <button
               type="button"
               onClick={() => onNavigateTab("journal")}
-              className="px-4 py-2 rounded-xl bg-theme-accent text-white font-bold text-xs sm:text-sm font-['Space_Grotesk'] inline-flex items-center gap-2 shadow-sm hover:opacity-95 transition-opacity cursor-pointer whitespace-nowrap"
+              className="px-4 py-2 min-h-10 rounded-xl bg-theme-accent text-white font-bold text-xs sm:text-sm font-['Space_Grotesk'] inline-flex items-center gap-2 shadow-sm hover:opacity-95 transition-opacity cursor-pointer whitespace-nowrap"
             >
               <span>Tools Lab &amp; Culture</span>
               <ArrowRight className="w-4 h-4" />
@@ -70,7 +69,7 @@ export const ResourcesPage: React.FC<PageProps> = ({ onNavigateTab, openBriefMod
             <button
               type="button"
               onClick={openBriefModal}
-              className="workspace-os-panel px-4 py-2 rounded-xl text-[var(--bento-text)] font-semibold text-xs sm:text-sm hover:border-[var(--accent-border)] transition-colors cursor-pointer whitespace-nowrap"
+              className="workspace-os-panel min-h-10 px-4 py-2 rounded-xl text-[var(--bento-text)] font-semibold text-xs sm:text-sm hover:border-[var(--accent-border)] transition-colors cursor-pointer whitespace-nowrap"
             >
               Start Studio Brief
             </button>
@@ -78,56 +77,71 @@ export const ResourcesPage: React.FC<PageProps> = ({ onNavigateTab, openBriefMod
         }
       />
 
+      {/* Playbook Overview + Vector Graphic */}
+      <section className="workspace-os-glass p-4 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-4 items-center">
+        <div className="lg:col-span-7 space-y-1.5">
+          <div className="text-xs font-mono font-semibold text-[var(--accent-pill-text)]">
+            Structured Checklists
+          </div>
+          <h2 className="font-['Space_Grotesk'] text-lg sm:text-xl font-bold text-[var(--bento-text)]">
+            Practical studio playbooks built to save you days of release prep.
+          </h2>
+          <p className="text-xs sm:text-sm text-[var(--bento-muted)] leading-relaxed">
+            Every PDF guide turns KeedoHub&apos;s release engineering standards—from audio loudness ceilings to cover art typography and rollout pacing—into printable checklists.
+          </p>
+        </div>
+        <div className="lg:col-span-5 flex items-center justify-center">
+          <VectorArtwork kind="resources" className="w-full max-w-[235px] h-auto select-none" />
+        </div>
+      </section>
+
       {/* Downloadable Pro PDF Playbooks & Checklists */}
-      <section className="space-y-6">
-        <div className="flex flex-wrap items-end justify-between gap-3 border-b border-[var(--bento-border)] pb-4">
-          <div>
-            <div className="font-mono text-xs font-bold uppercase tracking-wider text-[var(--accent-pill-text)] inline-flex items-center gap-1.5">
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>Creative Drops · Pro PDF Edition</span>
-            </div>
-            <h2 className="font-['Space_Grotesk'] text-xl sm:text-3xl font-bold text-[var(--bento-text)] mt-1">
-              Downloadable Playbooks &amp; Checklists
+      <section className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--bento-border)] pb-3">
+          <div className="flex items-center gap-2.5">
+            <Sparkles className="w-4 h-4 text-[var(--accent-pill-text)]" />
+            <h2 className="font-['Space_Grotesk'] text-lg sm:text-2xl font-bold text-[var(--bento-text)]">
+              Pro PDF Playbooks
             </h2>
-            <p className="text-xs sm:text-sm text-[var(--bento-muted)] mt-1 max-w-2xl">
-              Original, high-detail professional playbooks owned by KeedoHub and formatted in vector PDF style for independent artists.
-            </p>
+            <span className="hidden sm:inline font-mono text-[10px] text-[var(--bento-muted)]">
+              · Vector Guides
+            </span>
           </div>
           <button
             type="button"
             onClick={() => onNavigateTab("journal")}
             className="text-xs font-bold text-[var(--accent-pill-text)] hover:underline cursor-pointer"
           >
-            Explore KH / CULTURE Articles
+            KH / CULTURE →
           </button>
         </div>
 
-        <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-5">
+        <div className="grid grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-4">
           {drops.map((drop) => (
             <div
               key={drop.id}
-              className="workspace-os-glass p-3.5 sm:p-6 flex flex-col justify-between gap-3 sm:gap-5 transition-transform hover:-translate-y-0.5 min-w-0"
+              className="workspace-os-glass p-3.5 sm:p-5 flex flex-col justify-between gap-3 transition-transform hover:-translate-y-0.5 min-w-0"
             >
-              <div className="space-y-2 sm:space-y-3 min-w-0">
-                <div className="flex flex-wrap items-center justify-between gap-1.5 sm:gap-2">
-                  <span className="font-mono text-[9px] sm:text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-md bg-[var(--bento-elevated)] text-[var(--accent-pill-text)] border border-[var(--bento-border)] truncate max-w-full">
+              <div className="space-y-2 min-w-0">
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                  <span className="font-mono text-[9px] sm:text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-[var(--bento-elevated)] text-[var(--accent-pill-text)] border border-[var(--bento-border)] truncate max-w-full">
                     {drop.category}
                   </span>
                   <span className="font-mono text-[9px] sm:text-[10px] text-[var(--bento-subtle)] hidden sm:inline-flex items-center gap-1 shrink-0">
                     <FileText className="w-3 h-3" />
-                    <span>Pro PDF</span>
+                    <span>PDF</span>
                   </span>
                 </div>
-                <h3 className="font-['Space_Grotesk'] text-sm sm:text-lg font-bold text-[var(--bento-text)] leading-snug break-words">
+                <h3 className="font-['Space_Grotesk'] text-sm sm:text-base font-bold text-[var(--bento-text)] leading-snug break-words">
                   {drop.title}
                 </h3>
-                <p className="text-[11px] sm:text-sm text-[var(--bento-muted)] leading-relaxed line-clamp-3 sm:line-clamp-none">
+                <p className="text-[11px] sm:text-xs text-[var(--bento-muted)] leading-snug line-clamp-2">
                   {drop.summary}
                 </p>
 
                 {Array.isArray(drop.deliverableItems) && drop.deliverableItems.length > 0 && (
                   <ul className="hidden sm:block space-y-1 pt-1 border-t border-[var(--bento-border)]/60">
-                    {drop.deliverableItems.map((item, idx) => (
+                    {drop.deliverableItems.slice(0, 2).map((item, idx) => (
                       <li key={idx} className="text-[11px] text-[var(--bento-subtle)] flex items-center gap-1.5 truncate">
                         <span className="text-emerald-500 font-bold">✓</span>
                         <span className="truncate">{item}</span>

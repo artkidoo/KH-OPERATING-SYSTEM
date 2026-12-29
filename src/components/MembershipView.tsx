@@ -555,12 +555,12 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
                   </span>
                 )}
               </div>
-              <p className="text-xs text-[var(--bento-muted)] mt-1 leading-relaxed">
+              <p className="text-xs text-[var(--bento-muted)] mt-1">
                 {effectiveTier === "premier"
-                  ? "Your full artist & team workspace with priority Creative Dept turnaround and 50% off every Release Campaign Kit."
+                  ? "Priority studio turnaround · 50% off Release Kits."
                   : effectiveTier === "pro"
-                  ? "Your everyday artist workspace with Content Studio, unlimited curator pitches, Fan CRM, and 25% off every Release Campaign Kit."
-                  : "Set up your Artist DNA and plan releases for free. Upgrade anytime for Content Studio, unlimited pitches, and member discounts on every release launch."}
+                  ? "Content Studio, curator pitches, Fan CRM · 25% off Release Kits."
+                  : "Plan releases free · Upgrade for Content Studio & kit discounts."}
               </p>
               {subscription?.manualOverride && (
                 <p className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 mt-1">
@@ -673,36 +673,25 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
         )}
 
         {/* Clean 3-Stat Real Value Strip (NO storage GB, NO fake quotas) */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-[var(--bento-border)] pt-4 border-t border-[var(--bento-border)]">
-          <div className="py-2.5 sm:pr-5 space-y-0.5">
-            <p className="text-[11px] font-semibold text-[var(--bento-muted)]">Content Studio</p>
-            <p className="text-base font-bold text-[var(--bento-text)] tabular-nums">
-              {contentStudioLimit > 0 ? `${contentStudioLimit} creations / mo` : "Locked on Starter"}
-            </p>
-            <p className="text-[11px] text-[var(--bento-subtle)]">
-              {contentStudioLimit > 0 ? "Saved visuals & captions each month" : "25/mo on Pro · 100/mo on Premier"}
+        <div className="grid grid-cols-3 divide-x divide-[var(--bento-border)] pt-3.5 border-t border-[var(--bento-border)]">
+          <div className="pr-2 sm:pr-5 space-y-0.5 min-w-0">
+            <p className="text-[10px] sm:text-[11px] font-semibold text-[var(--bento-muted)] truncate">Content Studio</p>
+            <p className="text-xs sm:text-base font-bold text-[var(--bento-text)] tabular-nums truncate">
+              {contentStudioLimit > 0 ? `${contentStudioLimit} / mo` : "Starter"}
             </p>
           </div>
 
-          <div className="py-2.5 sm:px-5 space-y-0.5">
-            <p className="text-[11px] font-semibold text-[var(--bento-muted)]">Release Kit Pricing</p>
-            <p className="text-base font-bold text-[var(--bento-text)] tabular-nums">
-              {currentDiscountPct > 0 ? `${currentDiscountPct}% member discount` : "Standard rate"}
-            </p>
-            <p className="text-[11px] text-[var(--bento-subtle)]">
-              {currentDiscountPct > 0
-                ? "Applied automatically at release checkout"
-                : "Save 25% on Pro · 50% on Premier"}
+          <div className="px-2 sm:px-5 space-y-0.5 min-w-0">
+            <p className="text-[10px] sm:text-[11px] font-semibold text-[var(--bento-muted)] truncate">Release Kits</p>
+            <p className="text-xs sm:text-base font-bold text-[var(--bento-text)] tabular-nums truncate">
+              {currentDiscountPct > 0 ? `${currentDiscountPct}% off` : "Standard"}
             </p>
           </div>
 
-          <div className="py-2.5 sm:pl-5 space-y-0.5">
-            <p className="text-[11px] font-semibold text-[var(--bento-muted)]">Creative Dept Briefs</p>
-            <p className="text-base font-bold text-[var(--bento-text)] tabular-nums">
+          <div className="pl-2 sm:pl-5 space-y-0.5 min-w-0">
+            <p className="text-[10px] sm:text-[11px] font-semibold text-[var(--bento-muted)] truncate">Dept Briefs</p>
+            <p className="text-xs sm:text-base font-bold text-[var(--bento-text)] tabular-nums truncate">
               {usage?.requestsUsedThisCycle || 0} / {entitlements?.limits.productionRequests || 3} used
-            </p>
-            <p className="text-[11px] text-[var(--bento-subtle)] tabular-nums">
-              {entitlements?.limits.revisions || 2} revision rounds per brief
             </p>
           </div>
         </div>
@@ -710,15 +699,10 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
 
       {/* 2. OUTCOME-BASED PLAN COMPARISON */}
       <section className="space-y-4">
-        <div className="flex flex-wrap items-end justify-between gap-3 px-0.5">
-          <div>
-            <h2 className="text-base font-bold text-[var(--bento-text)] tracking-tight">
-              Choose your plan
-            </h2>
-            <p className="text-xs text-[var(--bento-muted)] mt-0.5">
-              Membership runs your daily career tools and unlocks automatic discounts whenever you drop a release.
-            </p>
-          </div>
+        <div className="flex flex-wrap items-center justify-between gap-3 px-0.5">
+          <h2 className="text-base font-bold text-[var(--bento-text)] tracking-tight">
+            Choose your plan
+          </h2>
 
           <div className="flex flex-wrap items-center gap-2">
             <div className="inline-flex rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-1 text-xs">
@@ -760,7 +744,7 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="grid grid-cols-2 gap-2.5 sm:gap-4">
           {activeCatalogPlans.map((planItem) => {
             const isCurrent = entitlements?.effectivePlanCode === planItem.plan;
             const isPremier = planItem.tier === "premier";
@@ -776,25 +760,22 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
             const savings = computePlanSavings(planItem, currency);
             const outcomes = isPremier
               ? [
-                  "Everything in Artist Pro, plus:",
-                  "Expanded Content Studio (100 creations / month)",
-                  "30 Creative Dept briefs / month · 8 revision rounds",
-                  "Priority Creative Dept turnaround & team sharing",
-                  "50% off every Single, 2-Track, EP & Album Release Kit",
+                  "Everything in Artist Pro",
+                  "Content Studio (100 creations / mo)",
+                  "30 studio briefs / mo · 8 revisions",
+                  "Priority queue & team sharing",
                 ]
               : [
-                  "Artist Content Studio (25 creations / month)",
-                  "Unlimited playlist & curator submissions",
-                  "Fan CRM with segment exports & campaign link tracking",
-                  "Pro EPK, press kits & release planning workspace",
-                  "10 Creative Dept briefs / month · 5 revision rounds",
-                  "25% off every Single, 2-Track, EP & Album Release Kit",
+                  "Content Studio (25 creations / mo)",
+                  "Unlimited curator submissions",
+                  "Fan CRM & Pro EPK templates",
+                  "10 studio briefs / mo · 5 revisions",
                 ];
 
             return (
               <div
                 key={planItem.plan}
-                className={`bento-card p-5 sm:p-6 flex flex-col justify-between gap-5 ${
+                className={`bento-card p-3 sm:p-6 flex flex-col justify-between gap-3 sm:gap-4 min-w-0 ${
                   isCurrent
                     ? "ring-1 ring-[var(--accent-color)] border-[var(--accent-color)]"
                     : isPremier
@@ -802,7 +783,7 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
                     : ""
                 }`}
               >
-                <div className="space-y-4">
+                <div className="space-y-3.5">
                   <div className="flex items-start justify-between gap-3">
                     <div>
                       <p className="text-[10px] font-mono font-bold uppercase tracking-[0.14em] text-[var(--accent-pill-text)]">
@@ -818,10 +799,6 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
                       </span>
                     )}
                   </div>
-
-                  <p className="text-xs text-[var(--bento-muted)] leading-relaxed">
-                    {planItem.audienceDescription}
-                  </p>
 
                   <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
                     <span className="text-3xl font-bold text-[var(--bento-text)] tabular-nums tracking-tight">
@@ -911,9 +888,6 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
                       <ArrowUpRight className="w-4 h-4" />
                     </button>
                   )}
-                  <p className="text-[11px] text-[var(--bento-subtle)] text-center">
-                    Cancel anytime. Your releases, Artist DNA, and delivered work are always preserved.
-                  </p>
                 </div>
               </div>
             );
@@ -929,7 +903,7 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
                   Pay-Per-Release Campaign Kits
                 </h3>
                 <p className="text-xs text-[var(--bento-muted)] mt-0.5">
-                  Planning releases is free. Only pay when you activate a rollout kit — members automatically save 25% (Pro) or 50% (Premier).
+                  Planning is free. Pro saves 25%, Premier saves 50%.
                 </p>
               </div>
               <span className="text-[11px] text-[var(--bento-subtle)]">
@@ -937,7 +911,7 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
               </span>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
               {releaseActivationPackages.map((pkgItem) => {
                 const listFee = currency === "NGN" ? pkgItem.priceNGN : pkgItem.priceUSD;
                 const yourFee = applyDiscount(listFee, currentDiscountPct, currency);
@@ -988,14 +962,9 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
         >
           <div className="flex items-center gap-2.5">
             <Receipt className="w-4 h-4 text-[var(--accent-pill-text)] shrink-0" />
-            <div>
-              <h2 className="text-sm font-bold text-[var(--bento-text)] tabular-nums">
-                Payment History &amp; Receipts ({transactions.length})
-              </h2>
-              <p className="text-[11px] text-[var(--bento-muted)]">
-                Download receipts for memberships and release activations
-              </p>
-            </div>
+            <h2 className="text-sm font-bold text-[var(--bento-text)] tabular-nums">
+              Payment History &amp; Receipts ({transactions.length})
+            </h2>
           </div>
           {openHistory ? (
             <ChevronDown className="w-4 h-4 text-[var(--bento-muted)] shrink-0" />

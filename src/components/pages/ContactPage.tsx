@@ -11,7 +11,7 @@ import {
   Send,
   Sparkles,
 } from "lucide-react";
-import { PageVectorHero } from "./PageVectorHero";
+import { PageTitleBar, VectorArtwork } from "./PageVectorHero";
 
 interface PageProps {
   onNavigateTab: (tab: ActiveTab) => void;
@@ -42,15 +42,15 @@ export const ContactPage: React.FC<PageProps> = ({ openBriefModal }) => {
 
   return (
     <div className="space-y-8 sm:space-y-10 py-3 sm:py-6 animate-fade-in text-left max-w-5xl mx-auto">
-      <PageVectorHero
-        kind="contact"
-        eyebrow="Studio Contact · Direct Dispatch"
+      <PageTitleBar
+        kicker="Studio Contact · Direct Dispatch"
         title={
           <>
-            Let&apos;s make your next move <span className="text-theme-accent">intentional.</span>
+            Let&apos;s make your next release{" "}
+            <span className="text-theme-accent">intentional.</span>
           </>
         }
-        description="Send a direct message or creative brief—our studio producers respond within 24 hours."
+        description="Send a direct message, start a project brief, or connect on WhatsApp—our studio producers respond within 24 hours."
       />
 
       <div className="grid gap-5 lg:grid-cols-[1.2fr_.8fr] items-start">
@@ -155,7 +155,7 @@ export const ContactPage: React.FC<PageProps> = ({ openBriefModal }) => {
                 <button
                   type="submit"
                   disabled={isSubmitting}
-                  className="inline-flex items-center gap-2 rounded-xl bg-theme-accent px-5 py-2.5 text-xs sm:text-sm font-bold shadow-sm transition-opacity hover:opacity-95 disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                  className="inline-flex items-center gap-2 rounded-xl bg-theme-accent text-white px-5 py-2.5 text-xs sm:text-sm font-bold shadow-sm transition-opacity hover:opacity-95 disabled:opacity-50 cursor-pointer whitespace-nowrap"
                 >
                   <Send className="h-4 w-4" />
                   {isSubmitting ? "Sending..." : "Send message"}
@@ -167,6 +167,10 @@ export const ContactPage: React.FC<PageProps> = ({ openBriefModal }) => {
 
         {/* Direct Channels & Quick Brief */}
         <aside className="space-y-4">
+          <div className="workspace-os-glass p-4 flex items-center justify-center">
+            <VectorArtwork kind="contact" className="w-full max-w-[230px] h-auto select-none" />
+          </div>
+
           <div className="workspace-os-glass p-5 sm:p-6">
             <div className="text-[10px] font-mono font-bold uppercase tracking-widest text-theme-accent">
               Studio Channels
@@ -253,8 +257,9 @@ export const ContactPage: React.FC<PageProps> = ({ openBriefModal }) => {
               </p>
             </div>
             <button
+              type="button"
               onClick={openBriefModal}
-              className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-theme-accent px-4 py-2.5 text-xs font-bold transition-opacity hover:opacity-95 cursor-pointer whitespace-nowrap"
+              className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-theme-accent text-white px-4 py-2.5 text-xs font-bold transition-opacity hover:opacity-95 cursor-pointer whitespace-nowrap"
             >
               Launch brief <ArrowRight className="h-3.5 w-3.5" />
             </button>

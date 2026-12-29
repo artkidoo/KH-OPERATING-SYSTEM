@@ -1158,6 +1158,11 @@ export const MOTION_DELIVERABLE_KEYS = new Set<string>([
   "streaming_canvas_banners",
   "teaser_reel_storyboard_1",
   "performance_session_storyboard",
+  "vb_spotify_canvas_hud",
+  "vb_apple_spatial_vector",
+  "vb_visualizer_oscilloscope",
+  "vb_tiktok_kinetic_loop",
+  "vb_youtube_waveform_banner",
 ]);
 
 export function isAfterReleaseDayDeliverable(

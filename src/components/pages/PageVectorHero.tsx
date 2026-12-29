@@ -51,7 +51,10 @@ const KIND_OS_PATH: Record<PageVectorKind, string> = {
   security: "keedohub.os / vault-security",
 };
 
-const VectorArtwork: React.FC<{ kind: PageVectorKind }> = ({ kind }) => {
+export const VectorArtwork: React.FC<{ kind: PageVectorKind; className?: string }> = ({
+  kind,
+  className = "mx-auto block w-full max-w-[270px] sm:max-w-[310px] h-auto select-none pointer-events-none",
+}) => {
   const accent = "var(--accent-color)";
   const accentPill = "var(--accent-pill-text)";
 
@@ -424,7 +427,7 @@ const VectorArtwork: React.FC<{ kind: PageVectorKind }> = ({ kind }) => {
       viewBox="0 0 340 168"
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
-      className="mx-auto block w-full max-w-[270px] sm:max-w-[310px] h-auto select-none pointer-events-none"
+      className={className}
     >
       <path d="M12 10 H24 M12 10 V22" stroke="var(--bento-subtle)" strokeOpacity="0.45" strokeWidth="1.2" strokeLinecap="round" />
       <path d="M328 10 H316 M328 10 V22" stroke="var(--bento-subtle)" strokeOpacity="0.45" strokeWidth="1.2" strokeLinecap="round" />
@@ -432,6 +435,55 @@ const VectorArtwork: React.FC<{ kind: PageVectorKind }> = ({ kind }) => {
       <path d="M328 158 H316 M328 158 V146" stroke="var(--bento-subtle)" strokeOpacity="0.35" strokeWidth="1.2" strokeLinecap="round" />
       {renderScene()}
     </svg>
+  );
+};
+
+interface PageTitleBarProps {
+  kicker: string;
+  title: React.ReactNode;
+  description: string;
+  actions?: React.ReactNode;
+  rightSlot?: React.ReactNode;
+  footerSlot?: React.ReactNode;
+}
+
+/**
+ * Clean, lightweight editorial header for inner pages (no heavy hero card box).
+ * Keeps the homepage hero unique while giving every footer & utility page clear hierarchy.
+ */
+export const PageTitleBar: React.FC<PageTitleBarProps> = ({
+  kicker,
+  title,
+  description,
+  actions,
+  rightSlot,
+  footerSlot,
+}) => {
+  return (
+    <header className="border-b border-[var(--bento-border)] pb-5 sm:pb-6 space-y-4 text-left">
+      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+        <div className="space-y-1.5 max-w-3xl">
+          <div className="text-xs font-mono font-semibold text-[var(--accent-pill-text)]">
+            {kicker}
+          </div>
+          <h1 className="font-['Space_Grotesk'] text-2xl sm:text-4xl font-bold tracking-tight text-[var(--bento-text)] leading-[1.12] [text-wrap:balance]">
+            {title}
+          </h1>
+          <p className="text-xs sm:text-sm text-[var(--bento-muted)] leading-relaxed max-w-2xl">
+            {description}
+          </p>
+        </div>
+
+        {(actions || rightSlot) && (
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {actions}
+            {rightSlot}
+          </div>
+        )}
+      </div>
+
+      {footerSlot}
+    </header>
   );
 };
 

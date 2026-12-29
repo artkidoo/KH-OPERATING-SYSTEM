@@ -14,6 +14,10 @@ import {
   isUndergroundZineKey,
 } from "./undergroundZineArtboards.js";
 import {
+  buildVectorBlueprintPosterPlan,
+  isVectorBlueprintKey,
+} from "./vectorBlueprintArtboards.js";
+import {
   buildAtmosphericBgArgs,
   buildChromeChainMvg,
   buildChromeRivetMvg,
@@ -202,6 +206,9 @@ export function buildCampaignPosterPlan(ctx: StageArtboardContext): CampaignPost
   }
   if (isUndergroundZineKey(ctx.deliverableKey)) {
     return buildUndergroundZinePosterPlan(ctx);
+  }
+  if (isVectorBlueprintKey(ctx.deliverableKey)) {
+    return buildVectorBlueprintPosterPlan(ctx);
   }
   const w = Math.max(240, Math.min(2000, Math.round(ctx.w)));
   const h = Math.max(240, Math.min(2400, Math.round(ctx.h)));

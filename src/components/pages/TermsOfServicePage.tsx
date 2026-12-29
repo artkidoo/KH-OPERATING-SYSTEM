@@ -1,6 +1,8 @@
 import React from "react";
 import { ActiveTab } from "../../types";
-import { PageVectorHero } from "./PageVectorHero";
+import { ArrowRight } from "lucide-react";
+import { PageTitleBar } from "./PageVectorHero";
+import { CreatorOwnershipVector } from "./CreativeVisualExplainers";
 
 interface PageProps {
   onNavigateTab: (tab: ActiveTab) => void;
@@ -9,16 +11,28 @@ interface PageProps {
 
 export const TermsOfServicePage: React.FC<PageProps> = ({ onNavigateTab }) => {
   return (
-    <div className="space-y-8 sm:space-y-12 py-3 sm:py-6 animate-fade-in text-left">
-      <PageVectorHero
-        kind="terms"
-        eyebrow="Commercial Agreements · September 2026"
-        title="Terms of Service."
-        description="The terms governing access to KeedoHub Creative OS and 100% creator IP ownership."
+    <div className="space-y-7 sm:space-y-10 py-3 sm:py-6 animate-fade-in text-left">
+      <PageTitleBar
+        kicker="Terms of Service · Updated September 2026"
+        title="Clear creator terms built around 100% IP ownership."
+        description="The rules governing access to KeedoHub Creative OS—affirming that artists and collaborators retain full rights over their catalog, masters, artwork, and split sheets."
+        actions={
+          <button
+            type="button"
+            onClick={() => onNavigateTab("privacy")}
+            className="workspace-os-panel min-h-10 px-4 py-2 text-xs font-semibold text-[var(--bento-text)] hover:border-[var(--accent-border)] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+          >
+            <span>Privacy Policy</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </button>
+        }
       />
 
+      {/* Visual Creator Ownership Schematic + Plain Explanation */}
+      <CreatorOwnershipVector />
+
       {/* Main Terms Body */}
-      <div className="workspace-os-glass p-6 sm:p-10 space-y-8 text-[var(--bento-text)] max-w-4xl mx-auto">
+      <div className="workspace-os-glass p-6 sm:p-8 space-y-7 text-[var(--bento-text)] max-w-4xl mx-auto">
         <div className="space-y-2">
           <h2 className="font-['Space_Grotesk'] text-lg sm:text-xl font-bold">
             1. Acceptance of Terms
@@ -68,6 +82,7 @@ export const TermsOfServicePage: React.FC<PageProps> = ({ onNavigateTab }) => {
         <div className="pt-4 border-t border-[var(--bento-border)] text-xs text-[var(--bento-muted)] flex flex-wrap items-center justify-between gap-3">
           <span>KeedoHub Legal Desk</span>
           <button
+            type="button"
             onClick={() => onNavigateTab("privacy")}
             className="text-theme-accent hover:underline cursor-pointer font-semibold whitespace-nowrap"
           >

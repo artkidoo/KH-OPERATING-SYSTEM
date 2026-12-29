@@ -154,8 +154,8 @@ export function ArtistContentStudioView({
             <h1 className="text-xl sm:text-2xl font-black tracking-tight text-white">
               Your creative world. Always moving.
             </h1>
-            <p className="text-xs text-zinc-400 max-w-2xl leading-relaxed">
-              Ongoing non-release artist presence grounded in your Artist DNA, Creative Identity, approved photos, and released catalog—kept strictly separate from Release Campaign Kits.
+            <p className="text-xs text-zinc-400">
+              Always-on presence grounded in Artist DNA · Separate from Release Kits.
             </p>
           </div>
 
@@ -201,76 +201,72 @@ export function ArtistContentStudioView({
           <button
             type="button"
             onClick={() => setActiveTab("creative-lab")}
-            className="text-left px-5 py-3.5 hover:bg-white/[0.02] transition-colors cursor-pointer"
+            className="text-left px-4 py-3 hover:bg-white/[0.02] transition-colors cursor-pointer flex items-center justify-between gap-2"
           >
-            <div className="text-[10px] font-mono uppercase tracking-[0.14em] text-zinc-400">
-              Prepared for You
+            <div>
+              <div className="text-[10px] font-mono uppercase tracking-[0.14em] text-zinc-400">
+                Prepared
+              </div>
+              <div className="text-lg font-black text-white tabular-nums">{attn.preparedForReviewCount}</div>
             </div>
-            <div className="mt-1 flex items-baseline gap-2 tabular-nums">
-              <span className="text-lg font-black text-white">{attn.preparedForReviewCount}</span>
-              <span className="text-[11px] text-zinc-400">ready for review</span>
-            </div>
+            <Sparkles className="w-4 h-4 text-[#FF1E1E] shrink-0" />
           </button>
 
           <button
             type="button"
             onClick={() => setActiveTab("creative-lab")}
-            className="text-left px-5 py-3.5 hover:bg-white/[0.02] transition-colors cursor-pointer"
+            className="text-left px-4 py-3 hover:bg-white/[0.02] transition-colors cursor-pointer flex items-center justify-between gap-2"
           >
-            <div className="text-[10px] font-mono uppercase tracking-[0.14em] text-zinc-400">
-              In Production
+            <div>
+              <div className="text-[10px] font-mono uppercase tracking-[0.14em] text-zinc-400">
+                In Studio
+              </div>
+              <div className="text-lg font-black text-white tabular-nums">{attn.inProductionCount}</div>
             </div>
-            <div className="mt-1 flex items-baseline gap-2 tabular-nums">
-              <span className="text-lg font-black text-white">{attn.inProductionCount}</span>
-              <span className="text-[11px] text-zinc-400">active studio items</span>
-            </div>
+            <FolderKanban className="w-4 h-4 text-zinc-400 shrink-0" />
           </button>
 
           <button
             type="button"
             onClick={() => setActiveTab("my-plan")}
-            className="text-left px-5 py-3.5 hover:bg-white/[0.02] transition-colors cursor-pointer"
+            className="text-left px-4 py-3 hover:bg-white/[0.02] transition-colors cursor-pointer flex items-center justify-between gap-2"
           >
-            <div className="text-[10px] font-mono uppercase tracking-[0.14em] text-zinc-400">
-              Coming Next
+            <div>
+              <div className="text-[10px] font-mono uppercase tracking-[0.14em] text-zinc-400">
+                Weekly Slots
+              </div>
+              <div className="text-lg font-black text-white tabular-nums">{attn.upcomingPlannedCount}</div>
             </div>
-            <div className="mt-1 flex items-baseline gap-2 tabular-nums">
-              <span className="text-lg font-black text-white">{attn.upcomingPlannedCount}</span>
-              <span className="text-[11px] text-zinc-400">planned slots this week</span>
-            </div>
+            <CalendarDays className="w-4 h-4 text-zinc-400 shrink-0" />
           </button>
 
           <button
             type="button"
             onClick={() => setActiveTab("publishing-desk")}
-            className="text-left px-5 py-3.5 hover:bg-white/[0.02] transition-colors cursor-pointer"
+            className="text-left px-4 py-3 hover:bg-white/[0.02] transition-colors cursor-pointer flex items-center justify-between gap-2"
           >
-            <div className="text-[10px] font-mono uppercase tracking-[0.14em] text-zinc-400">
-              Publishing Desk
+            <div>
+              <div className="text-[10px] font-mono uppercase tracking-[0.14em] text-zinc-400">
+                Ready to Post
+              </div>
+              <div className="text-lg font-black text-emerald-400 tabular-nums">{attn.readyToPublishCount}</div>
             </div>
-            <div className="mt-1 flex items-baseline gap-2 tabular-nums">
-              <span className="text-lg font-black text-emerald-400">{attn.readyToPublishCount}</span>
-              <span className="text-[11px] text-zinc-400">approved for export</span>
-            </div>
+            <Send className="w-4 h-4 text-emerald-400 shrink-0" />
           </button>
         </div>
       </section>
 
       {/* Honest Identity / DNA Onboarding Guidance when Incomplete */}
       {readiness && readiness.readinessTier !== "ready" && readiness.missingGuidance.length > 0 && (
-        <section className="rounded-xl border border-amber-500/25 bg-[#12100B] px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-start gap-2.5 min-w-0">
-            <AlertTriangle className="w-4 h-4 text-amber-400 mt-0.5 shrink-0" />
-            <div className="space-y-0.5 text-xs">
-              <p className="font-bold text-amber-200">
-                {readiness.readinessTier === "needs_identity_setup"
-                  ? "Complete your Artist DNA to unlock automatic presence planning"
-                  : "Strengthen your creative foundation for richer presence concepts"}
-              </p>
-              <p className="text-amber-200/75">
-                Next up: {readiness.missingGuidance.map((m) => m.label).join(" · ")}
-              </p>
-            </div>
+        <section className="rounded-xl border border-amber-500/25 bg-[#12100B] px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0 text-xs">
+            <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+            <p className="font-semibold text-amber-200 truncate">
+              {readiness.readinessTier === "needs_identity_setup"
+                ? "Finish Artist DNA"
+                : "Next up"}{" "}
+              · <span className="font-normal text-amber-200/80">{readiness.missingGuidance.map((m) => m.label).join(" · ")}</span>
+            </p>
           </div>
           {onNavigateSection && (
             <div className="flex items-center gap-2 shrink-0">

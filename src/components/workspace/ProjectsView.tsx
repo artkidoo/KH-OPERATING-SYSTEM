@@ -219,7 +219,7 @@ export function ProjectsView({
               </h1>
               <p className="mt-1 text-sm text-[var(--bento-muted)] max-w-2xl">
                 {openProject.description ||
-                  "Primary container for all release information, creative assets, deliverables, and agency requests."}
+                  "Container for release assets, deliverables, and studio briefs."}
               </p>
             </div>
 
@@ -403,7 +403,7 @@ export function ProjectsView({
                 No files in this section yet
               </p>
               <p className="text-xs text-[var(--bento-muted)] max-w-sm mx-auto">
-                Commission creative assets through your Studio Requests or add finalized files here.
+                Commission assets via Studio Requests or upload here.
               </p>
             </div>
           )}
@@ -450,7 +450,7 @@ export function ProjectsView({
           ) : (
             <div className="rounded-2xl border border-dashed border-[var(--bento-border)] bg-[var(--bento-card)] p-5 text-center">
               <p className="text-xs text-[var(--bento-muted)]">
-                No active studio requests for this project. Submit work through <span className="text-[var(--accent-pill-text)] font-semibold">Requests</span> to assign creative direction here.
+                No requests yet. Submit one in <span className="text-[var(--accent-pill-text)] font-semibold">Requests</span>.
               </p>
             </div>
           )}
@@ -470,7 +470,7 @@ export function ProjectsView({
           </span>
           <h1 className="text-2xl font-bold text-[var(--bento-text)] tracking-tight">Creative Projects</h1>
           <p className="text-xs text-[var(--bento-muted)] mt-0.5">
-            Every release, visual identity, creative asset, and studio brief lives inside a project.
+            Organize releases, visuals, assets, and studio briefs.
           </p>
         </div>
 
@@ -525,9 +525,11 @@ export function ProjectsView({
                     <h3 className="text-xs sm:text-base font-bold text-[var(--bento-text)] group-hover:text-[var(--accent-pill-text)] transition-colors line-clamp-1 sm:line-clamp-none">
                       {proj.title}
                     </h3>
-                    <p className="text-[11px] sm:text-xs text-[var(--bento-muted)] line-clamp-1 sm:line-clamp-2 mt-1">
-                      {proj.description || "Active release & creative production workspace."}
-                    </p>
+                    {proj.description && (
+                      <p className="text-[11px] sm:text-xs text-[var(--bento-muted)] line-clamp-1 mt-1">
+                        {proj.description}
+                      </p>
+                    )}
                     {pRelease && (
                       <p className="mt-1.5 inline-flex items-center gap-1 text-[10px] font-mono font-semibold text-[var(--accent-pill-text)] truncate max-w-full">
                         <Disc3 className="w-3 h-3 shrink-0" />
@@ -556,7 +558,7 @@ export function ProjectsView({
           <FolderKanban className="mx-auto w-10 h-10 text-[var(--bento-subtle)]" />
           <h3 className="text-base font-bold text-[var(--bento-text)]">No projects created yet</h3>
           <p className="text-xs text-[var(--bento-muted)] max-w-sm mx-auto">
-            Create your first project to organize release materials, creative packages, and agency deliverables.
+            Create a project to organize assets and deliverables.
           </p>
           <button
             onClick={() => setShowCreateModal(true)}
@@ -578,7 +580,7 @@ export function ProjectsView({
           <div className="relative w-full max-w-md rounded-3xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-6 shadow-2xl space-y-4">
             <h3 className="text-lg font-bold text-[var(--bento-text)]">Create New Project</h3>
             <p className="text-xs text-[var(--bento-muted)]">
-              Organize release artwork, master files, campaign briefs, and studio deliverables inside one focused project workspace.
+              Keep artwork, masters, and studio briefs together.
             </p>
 
             <div className="space-y-3">

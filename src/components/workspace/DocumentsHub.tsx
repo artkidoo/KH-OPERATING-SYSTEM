@@ -706,8 +706,8 @@ export function DocumentsHub({
           >
             Artist Identity &amp; Release Press Kits
           </h1>
-          <p className="text-xs text-[var(--bento-muted)] max-w-2xl leading-relaxed">
-            Editorial press kits, career documents and agreements populated directly from your Artist DNA and canonical release catalog.
+          <p className="text-xs text-[var(--bento-muted)]">
+            Press kits and agreements synced from Artist DNA.
           </p>
         </div>
 
@@ -756,37 +756,31 @@ export function DocumentsHub({
               onClick={() => {
                 setDestination(dest.id);
               }}
-              className={`min-w-0 rounded-xl border p-3.5 sm:p-5 text-left transition-colors cursor-pointer flex flex-col justify-between gap-2.5 sm:gap-3 ${
+              className={`min-w-0 rounded-xl border p-3.5 sm:p-4 text-left transition-colors cursor-pointer flex items-center justify-between gap-3 ${
                 active
                   ? "border-[#FF1E1E] bg-[#080808]"
                   : "border-[var(--bento-border)] bg-[#0B0B0B] hover:border-white/25"
               }`}
             >
-              <div className="space-y-1.5 min-w-0">
-                <div className="flex items-center justify-between gap-2 font-mono text-[9px] sm:text-[10px] uppercase tracking-[0.14em]">
-                  <span className="inline-flex items-center gap-1.5 text-[#FF1E1E] font-bold truncate">
-                    <Icon className="w-3.5 h-3.5 shrink-0" />
+              <div className="flex items-center gap-3 min-w-0">
+                <span className="w-9 h-9 rounded-lg border border-white/10 bg-[#0F0F0F] flex items-center justify-center text-[#FF1E1E] shrink-0">
+                  <Icon className="w-4 h-4" />
+                </span>
+                <div className="min-w-0">
+                  <div className="font-mono text-[9px] sm:text-[10px] uppercase tracking-[0.14em] text-[#FF1E1E] font-bold truncate">
                     <span className="hidden sm:inline">{dest.eyebrow}</span>
                     <span className="sm:hidden">
                       {dest.id === "artist_identity" ? "Lifetime" : "Release"}
                     </span>
-                  </span>
-                  <span className="text-[var(--bento-subtle)] tabular-nums shrink-0">
-                    {scopeCounts[dest.id]}
-                  </span>
+                  </div>
+                  <h2 className="text-sm sm:text-xl font-semibold text-[#F5F2EB] leading-tight tracking-tight truncate">
+                    {dest.label}
+                  </h2>
                 </div>
-                <h2
-                  className="text-base sm:text-2xl font-semibold text-[#F5F2EB] leading-tight tracking-tight"
-                >
-                  {dest.label}
-                </h2>
-                <p className="text-[11px] sm:text-xs text-[var(--bento-muted)] leading-relaxed line-clamp-2">
-                  {dest.description}
-                </p>
               </div>
-              <div className="font-mono text-[9px] sm:text-[10px] uppercase tracking-[0.16em] text-white/75">
-                {active ? "Active Destination" : "Switch View"}
-              </div>
+              <span className="font-mono text-xs font-bold text-[var(--bento-subtle)] tabular-nums shrink-0">
+                {scopeCounts[dest.id]}
+              </span>
             </button>
           );
         })}
@@ -808,8 +802,8 @@ export function DocumentsHub({
                 >
                   {identityContext?.displayName || activeWorkspace?.name} — Official Artist EPK
                 </h2>
-                <p className="text-xs sm:text-sm text-white/65 leading-relaxed max-w-xl">
-                  Cover plate, artistic introduction, short &amp; extended press bio, real discography, career markers, press clippings, visual identity and booking desk — formatted for Obsidian, Warm Paper and Signal Red PDF export.
+                <p className="text-xs sm:text-sm text-white/65">
+                  5-page press kit, bio, discography &amp; PDF export.
                 </p>
                 <div className="flex flex-wrap items-center gap-2.5 pt-1">
                   <button
@@ -906,8 +900,8 @@ export function DocumentsHub({
             </div>
             <p className="text-xs text-[var(--bento-muted)]">
               {selectedReleaseObj
-                ? `All documents below pull strictly from "${selectedReleaseObj.title}" (${selectedReleaseObj.releaseType} · ${selectedReleaseObj.releaseDate || "Date TBA"}).`
-                : "Create a release first to generate release-specific press kits without manual re-entry."}
+                ? `Synced to "${selectedReleaseObj.title}".`
+                : "Select or create a release first."}
             </p>
           </div>
           {activeReleasesList.length > 0 ? (
@@ -1100,14 +1094,11 @@ export function DocumentsHub({
                     <h3 className="text-xs sm:text-sm font-bold text-[var(--bento-text)] leading-snug line-clamp-2 sm:line-clamp-1">
                       {tpl.name}
                     </h3>
-                    <p className="text-[11px] sm:text-xs text-[var(--bento-muted)] line-clamp-2 leading-relaxed">
-                      {tpl.description}
-                    </p>
                     <div className="font-mono text-[9px] sm:text-[10px] text-[var(--bento-subtle)] truncate pt-0.5">
                       {tpl.scope === "release_specific"
                         ? selectedReleaseObj?.title || "Select a release"
-                        : "Synced from Artist DNA"}
-                      {doc?.freshness?.isStale ? " · Source updated" : ""}
+                        : "Artist DNA"}
+                      {doc?.freshness?.isStale ? " · Update available" : ""}
                     </div>
                   </div>
 

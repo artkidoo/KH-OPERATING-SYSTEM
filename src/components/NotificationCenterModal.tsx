@@ -149,6 +149,26 @@ function getCategoryIcon(category?: string, severity?: string) {
   }
 }
 
+function getNotifTimeMs(value: {
+  timestamp?: string | number;
+  createdAt?: string;
+  updatedAt?: string;
+}): number {
+  const raw = value.timestamp ?? value.createdAt ?? value.updatedAt;
+  if (typeof raw === "number") return Number.isFinite(raw) ? raw : 0;
+  if (typeof raw === "string" && raw.trim()) {
+    const ms = Date.parse(raw);
+    if (Number.isFinite(ms)) return ms;
+  }
+  return 0;
+}
+
+function sortByRecent<
+  T extends { timestamp?: string | number; createdAt?: string; updatedAt?: string }
+>(items: T[]): T[] {
+  return [...items].sort((a, b) => getNotifTimeMs(b) - getNotifTimeMs(a));
+}
+
 function emitNotificationsChanged(detail?: { count?: number; mode?: "workspace" | "admin" }) {
   if (typeof window !== "undefined") {
     window.dispatchEvent(new CustomEvent("keedohub:notifications-changed", { detail }));
@@ -176,6 +196,22 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
   const [prefsError, setPrefsError] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const activeFetchControllerRef = useRef<AbortController | null>(null);
+  const silentPollControllerRef = useRef<AbortController | null>(null);
+  const onUnreadCountChangeRef = useRef(onUnreadCountChange);
+  onUnreadCountChangeRef.current = onUnreadCountChange;
+  const showPreferencesRef = useRef(showPreferences);
+  showPreferencesRef.current = showPreferences;
+  const isLoadingRef = useRef(isLoading);
+  isLoadingRef.current = isLoading;
+  const workspaceNotifsRef = useRef(workspaceNotifs);
+  workspaceNotifsRef.current = workspaceNotifs;
+  const adminNotifsRef = useRef(adminNotifs);
+  adminNotifsRef.current = adminNotifs;
+  const requestSeqRef = useRef(0);
+
+  useEffect(() => {
+    setWorkspaceNotifs([]);
+  }, [workspaceId]);
 
   const loadNotifications = useCallback(
     async (signal?: AbortSignal, options?: { silent?: boolean }) => {
@@ -187,6 +223,8 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
         return;
       }
 
+      const seq = silent ? requestSeqRef.current : ++requestSeqRef.current;
+
       if (isAdminMode) {
         try {
           if (!silent) {
@@ -195,10 +233,13 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
           }
           const res = await api.admin.notifications.list({ signal });
           if (!signal?.aborted) {
-            const list = res.notifications || [];
+            const list = sortByRecent(res.notifications || []);
             setAdminNotifs(list);
-            const nextUnread = typeof res.unreadCount === "number" ? res.unreadCount : list.filter((n) => !n.read).length;
-            onUnreadCountChange?.(nextUnread);
+            const nextUnread =
+              typeof res.unreadCount === "number"
+                ? res.unreadCount
+                : list.filter((n) => !n.read).length;
+            onUnreadCountChangeRef.current?.(nextUnread);
           }
         } catch (err) {
           if (signal?.aborted) return;
@@ -215,7 +256,9 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
             }
           }
         } finally {
-          if (!signal?.aborted && !silent) setIsLoading(false);
+          if (!silent && requestSeqRef.current === seq) {
+            setIsLoading(false);
+          }
         }
         return;
       }
@@ -228,13 +271,13 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
         }
         const res = await api.workflow.getNotifications(workspaceId, undefined, { signal });
         if (!signal?.aborted) {
-          const list = res.notifications || [];
+          const list = sortByRecent(res.notifications || []);
           setWorkspaceNotifs(list);
           const nextUnread =
             typeof res.unreadCount === "number"
               ? res.unreadCount
               : list.filter((n) => !n.read && !n.resolved).length;
-          onUnreadCountChange?.(nextUnread);
+          onUnreadCountChangeRef.current?.(nextUnread);
         }
       } catch (err) {
         if (signal?.aborted) return;
@@ -251,10 +294,12 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
           }
         }
       } finally {
-        if (!signal?.aborted && !silent) setIsLoading(false);
+        if (!silent && requestSeqRef.current === seq) {
+          setIsLoading(false);
+        }
       }
     },
-    [isAdminMode, workspaceId, onUnreadCountChange]
+    [isAdminMode, workspaceId]
   );
 
   const loadPreferences = useCallback(async (signal?: AbortSignal) => {
@@ -277,22 +322,51 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
   }, [isAdminMode, workspaceId]);
 
   useEffect(() => {
+    if (!isAdminMode && !workspaceId) {
+      setWorkspaceNotifs([]);
+      setIsLoading(false);
+      return;
+    }
+
     if (!isOpen) {
       setShowPreferences(false);
       activeFetchControllerRef.current?.abort();
-      return;
+      silentPollControllerRef.current?.abort();
+
+      // Warm notification cache silently so opening the modal renders immediately without clicking Refresh.
+      const warmController = new AbortController();
+      silentPollControllerRef.current = warmController;
+      void loadNotifications(warmController.signal, { silent: true });
+
+      const onChanged = () => {
+        if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+        silentPollControllerRef.current?.abort();
+        const nextController = new AbortController();
+        silentPollControllerRef.current = nextController;
+        void loadNotifications(nextController.signal, { silent: true });
+      };
+      window.addEventListener("keedohub:notifications-changed", onChanged);
+      return () => {
+        warmController.abort();
+        silentPollControllerRef.current?.abort();
+        window.removeEventListener("keedohub:notifications-changed", onChanged);
+      };
     }
+
     const controller = new AbortController();
     activeFetchControllerRef.current = controller;
-    void loadNotifications(controller.signal);
+    const hasWarmItems = isAdminMode
+      ? adminNotifsRef.current.length > 0
+      : workspaceNotifsRef.current.length > 0;
+    void loadNotifications(controller.signal, { silent: hasWarmItems });
 
-    let pollController: AbortController | null = null;
     const silentRefresh = () => {
-      if (showPreferences) return;
+      if (showPreferencesRef.current) return;
+      if (isLoadingRef.current) return;
       if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
-      pollController?.abort();
-      pollController = new AbortController();
-      activeFetchControllerRef.current = pollController;
+      silentPollControllerRef.current?.abort();
+      const pollController = new AbortController();
+      silentPollControllerRef.current = pollController;
       void loadNotifications(pollController.signal, { silent: true });
     };
     const timer = setInterval(silentRefresh, 10000);
@@ -305,17 +379,18 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
 
     return () => {
       controller.abort();
-      pollController?.abort();
+      silentPollControllerRef.current?.abort();
       clearInterval(timer);
       window.removeEventListener("focus", silentRefresh);
       window.removeEventListener("keedohub:notifications-changed", silentRefresh);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [isOpen, loadNotifications, showPreferences]);
+  }, [isOpen, isAdminMode, workspaceId, loadNotifications]);
 
   const handleManualRefresh = () => {
     if (isLoading) return;
     activeFetchControllerRef.current?.abort();
+    silentPollControllerRef.current?.abort();
     const controller = new AbortController();
     activeFetchControllerRef.current = controller;
     if (showPreferences) {
@@ -571,17 +646,19 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
   };
 
   const visibleWorkspaceNotifs = useMemo(() => {
-    return workspaceNotifs.filter((n) => {
-      if (viewFilter === "done") return Boolean(n.resolved);
-      if (n.resolved) return false;
-      if (viewFilter === "unread") return !n.read;
-      return true;
-    });
+    return sortByRecent(
+      workspaceNotifs.filter((n) => {
+        if (viewFilter === "done") return Boolean(n.resolved);
+        if (n.resolved) return false;
+        if (viewFilter === "unread") return !n.read;
+        return true;
+      })
+    );
   }, [workspaceNotifs, viewFilter]);
 
   const visibleAdminNotifs = useMemo(() => {
-    if (viewFilter === "unread") return adminNotifs.filter((n) => !n.read);
-    return adminNotifs;
+    const filtered = viewFilter === "unread" ? adminNotifs.filter((n) => !n.read) : adminNotifs;
+    return sortByRecent(filtered);
   }, [adminNotifs, viewFilter]);
 
   const unreadCount = useMemo(() => {

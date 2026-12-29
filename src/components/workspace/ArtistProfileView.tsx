@@ -908,7 +908,7 @@ export function ArtistProfileView({
               {stageName.trim() || artistName.trim() || "Your Artist Profile"}
             </h1>
             <p className="text-xs text-[var(--bento-muted)] leading-relaxed max-w-2xl">
-              Manage your factual Artist DNA, review the Creative Department&apos;s visual direction, and approve proposals before production.
+              Manage your Artist DNA and approve Creative Dept visual direction.
             </p>
           </div>
 
@@ -940,7 +940,7 @@ export function ArtistProfileView({
         <div
           role="tablist"
           aria-label="Artist Profile and Creative Identity Sections"
-          className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-3 border-t border-[var(--bento-border)]"
+          className="grid grid-cols-3 gap-1.5 sm:gap-2 pt-3 border-t border-[var(--bento-border)]"
         >
           {identitySections.map((tab) => {
             const isActive = activeSection === tab.id;
@@ -1008,12 +1008,12 @@ export function ArtistProfileView({
         </div>
         {missingRequired.length > 0 ? (
           <p className="text-[11px] text-[var(--bento-muted)]">
-            Complete the required fields: {missingRequired.join(" · ")}.
+            Missing: {missingRequired.join(" · ")}.
           </p>
         ) : (
           <p className="text-[11px] text-emerald-600 dark:text-emerald-400 inline-flex items-center gap-1.5">
             <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-            <span>All 5 core Artist DNA essentials are complete.</span>
+            <span>All 5 Artist DNA essentials complete.</span>
           </p>
         )}
       </section>
@@ -1030,7 +1030,7 @@ export function ArtistProfileView({
                 1. Artist Essentials &amp; Profile Photograph
               </h2>
               <p className="text-xs text-[var(--bento-muted)]">
-                Your stage name, country/location, and official artist portrait (distinct from release cover artwork).
+                Stage name, location, and official artist portrait.
               </p>
             </div>
           </div>
@@ -1194,7 +1194,7 @@ export function ArtistProfileView({
                 2. Music Genre &amp; Sound
               </h2>
               <p className="text-xs text-[var(--bento-muted)]">
-                Search and select 1 primary genre and up to 2 secondary genres (maximum 3 total).
+                Select 1 primary genre and up to 2 secondary genres.
               </p>
             </div>
           </div>
@@ -1250,7 +1250,7 @@ export function ArtistProfileView({
                 3. Artist Biography
               </h2>
               <p className="text-xs text-[var(--bento-muted)]">
-                Short factual biography used across press kits, EPKs, and release rollouts.
+                Factual artist bio for press kits, EPKs, and rollouts.
               </p>
             </div>
           </div>
@@ -1447,13 +1447,13 @@ export function ArtistProfileView({
                 4. Artist Links <span className="text-xs font-normal text-[var(--bento-subtle)]">(Optional)</span>
               </h2>
               <p className="text-xs text-[var(--bento-muted)]">
-                Keep one primary music destination and one primary social profile here. Release-specific streaming links live on each release.
+                Primary music and social links. Release links live on each release.
               </p>
             </div>
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div className="grid grid-cols-2 gap-2.5 sm:gap-4">
           <div className="space-y-1.5">
             <label className="block text-xs font-semibold text-[var(--bento-text)]">
               Primary Music Link
@@ -1500,7 +1500,7 @@ export function ArtistProfileView({
               <p className="text-xs text-[var(--bento-muted)] truncate">
                 {publicEnabled
                   ? `Live at ${publicUrl}`
-                  : "Share a clean public artist page and press link when ready."}
+                  : "Shareable public artist & press page."}
               </p>
             </div>
             {showShowcasePanel ? (
@@ -1546,7 +1546,7 @@ export function ArtistProfileView({
                 )}
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="grid grid-cols-2 gap-2.5 sm:gap-4">
                 <div>
                   <label className="block text-xs font-semibold text-[var(--bento-text)] mb-1">
                     Public URL Slug

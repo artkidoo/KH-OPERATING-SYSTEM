@@ -12,7 +12,7 @@ import {
 import coverArtSpecimen from "../../assets/images/cover_art_direction_1796392256034.jpg";
 import releaseCampaignSpecimen from "../../assets/images/release_campaign_system_1796392257820.jpg";
 import { PortfolioPageSkeleton } from "../skeletons/ModuleSkeletons";
-import { PageVectorHero } from "./PageVectorHero";
+import { PageTitleBar } from "./PageVectorHero";
 
 interface PortfolioPageProps {
   onNavigateTab: (tab: ActiveTab) => void;
@@ -153,7 +153,7 @@ export const PortfolioPage: React.FC<PortfolioPageProps> = ({
                   {selectedItem.summary}
                 </p>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-3 border-t border-[var(--bento-border)]">
+                <div className="grid grid-cols-2 gap-3 sm:gap-4 pt-3 border-t border-[var(--bento-border)]">
                   <div>
                     <h2 className="font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--bento-subtle)] mb-1">
                       Context &amp; Challenge
@@ -178,7 +178,7 @@ export const PortfolioPage: React.FC<PortfolioPageProps> = ({
                   <h2 className="font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--bento-subtle)] mb-2">
                     Deliverables Included
                   </h2>
-                  <ul className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs text-[var(--bento-text)]">
+                  <ul className="grid grid-cols-2 gap-1.5 text-xs text-[var(--bento-text)]">
                     {(selectedItem.deliverables || []).map((del) => (
                       <li key={del} className="flex items-start gap-1.5">
                         <Check className="w-3.5 h-3.5 text-emerald-500 shrink-0 mt-0.5" />
@@ -206,11 +206,10 @@ export const PortfolioPage: React.FC<PortfolioPageProps> = ({
 
   return (
     <div className="space-y-8 sm:space-y-10 py-3 sm:py-6 text-left animate-fade-in">
-      <PageVectorHero
-        kind="portfolio"
-        eyebrow="Studio Portfolio · Approved Archive"
+      <PageTitleBar
+        kicker="Studio Portfolio · Approved Archive"
         title="Approved Studio Work."
-        description="Client work publishes here only after explicit client approval and confidentiality clearance."
+        description="Selected release visuals, artist direction, and promotional systems published here only after explicit client clearance."
         footerSlot={
           hasPublishedClientWork ? (
             <div className="pt-3 border-t border-[var(--bento-border)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">

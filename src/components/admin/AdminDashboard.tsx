@@ -13,6 +13,7 @@ import {
   LogIn,
   LogOut,
   Menu,
+  Moon,
   PanelLeftClose,
   PanelLeftOpen,
   RefreshCw,
@@ -20,9 +21,11 @@ import {
   Shield,
   ShieldAlert,
   ShieldCheck,
+  Sun,
   X,
 } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
+import { useTheme } from "../../context/ThemeContext";
 import { api } from "../../services/api";
 import { subscribeToNotificationStream } from "../../services/notificationStream";
 import { AdminOverviewStats, SystemAdminRole } from "../../types";
@@ -137,6 +140,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
   const [isQuickJumpOpen, setIsQuickJumpOpen] = useState(false);
+  const { themeMode, toggleThemeMode } = useTheme();
   const [isAdminNotifOpen, setIsAdminNotifOpen] = useState(false);
   const [adminUnreadCount, setAdminUnreadCount] = useState(0);
   const [dismissSandboxNotice, setDismissSandboxNotice] = useState(false);
@@ -479,6 +483,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 {adminUnreadCount > 9 ? "9+" : adminUnreadCount}
               </span>
             )}
+          </button>
+
+          <button
+            id="admin-theme-toggle-btn"
+            type="button"
+            onClick={toggleThemeMode}
+            aria-label={themeMode === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+            title={themeMode === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+            className="p-1.5 rounded-lg border border-[var(--bento-border)] text-[var(--bento-muted)] hover:text-[var(--bento-text)] cursor-pointer"
+          >
+            {themeMode === "dark" ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
           </button>
 
           <button

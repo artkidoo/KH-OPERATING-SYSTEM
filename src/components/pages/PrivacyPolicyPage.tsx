@@ -1,8 +1,9 @@
 import React from "react";
 import { ActiveTab } from "../../types";
 import { usePublicBrandContact } from "../../hooks/usePublicBrandContact";
-import { ShieldCheck } from "lucide-react";
-import { PageVectorHero } from "./PageVectorHero";
+import { ArrowRight, ShieldCheck } from "lucide-react";
+import { PageTitleBar } from "./PageVectorHero";
+import { PrivacyDataBoundaryVector } from "./CreativeVisualExplainers";
 
 interface PageProps {
   onNavigateTab: (tab: ActiveTab) => void;
@@ -13,22 +14,34 @@ export const PrivacyPolicyPage: React.FC<PageProps> = ({ onNavigateTab }) => {
   const publicContact = usePublicBrandContact();
 
   return (
-    <div className="space-y-8 sm:space-y-12 py-3 sm:py-6 animate-fade-in text-left">
-      <PageVectorHero
-        kind="privacy"
-        eyebrow="Legal Notice · September 2026"
-        title="Privacy Policy."
-        description="How KeedoHub collects, stores, and protects your account details, creative assets, and workspace records."
+    <div className="space-y-7 sm:space-y-10 py-3 sm:py-6 animate-fade-in text-left">
+      <PageTitleBar
+        kicker="Privacy Policy · Updated September 2026"
+        title="How KeedoHub protects your identity and unreleased music."
+        description="Plain-language commitments explaining what workspace details we collect, why your unreleased stems never train public models, and how you control or delete your records."
+        actions={
+          <button
+            type="button"
+            onClick={() => onNavigateTab("security")}
+            className="workspace-os-panel min-h-10 px-4 py-2 text-xs font-semibold text-[var(--bento-text)] hover:border-[var(--accent-border)] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+          >
+            <span>View Security Architecture</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </button>
+        }
       />
 
+      {/* Visual Non-Training Boundary Diagram paired with Plain-Language Summary */}
+      <PrivacyDataBoundaryVector />
+
       {/* Main Content */}
-      <div className="workspace-os-glass p-6 sm:p-10 space-y-8 text-[var(--bento-text)] max-w-4xl mx-auto">
+      <div className="workspace-os-glass p-6 sm:p-8 space-y-7 text-[var(--bento-text)] max-w-4xl mx-auto">
         <div className="space-y-2">
           <h2 className="font-['Space_Grotesk'] text-lg sm:text-xl font-bold">
             1. Overview &amp; Commitment to Creator Privacy
           </h2>
           <p className="text-xs sm:text-sm text-[var(--bento-muted)] leading-relaxed">
-            KeedoHub Creative OS (&ldquo;KeedoHub&rdquo;, &ldquo;we&rdquo;, &ldquo;us&rdquo;, or &ldquo;our&rdquo;) is dedicated to safeguarding the privacy and intellectual integrity of our users. This Privacy Policy details the types of information we collect when you use our web platform, APIs, and Artist Creative OS workspaces, and how that data is processed.
+            KeedoHub Creative OS (&ldquo;KeedoHub&rdquo;, &ldquo;we&rdquo;, &ldquo;us&rdquo;, or &ldquo;our&rdquo;) is dedicated to safeguarding the privacy and intellectual integrity of our users. This Privacy Policy details the types of information we collect when you use our web platform, APIs, and Artist Workspaces, and how that data is handled.
           </p>
         </div>
 
@@ -37,7 +50,7 @@ export const PrivacyPolicyPage: React.FC<PageProps> = ({ onNavigateTab }) => {
             2. Information We Collect
           </h2>
           <p className="text-xs sm:text-sm text-[var(--bento-muted)] leading-relaxed">
-            We collect information strictly necessary to provide and operate the Creative Operating System:
+            We collect information strictly necessary to provide and operate your Artist Workspace:
           </p>
           <ul className="list-disc list-inside space-y-1.5 text-xs sm:text-sm text-[var(--bento-muted)] pl-2">
             <li>
@@ -115,6 +128,7 @@ export const PrivacyPolicyPage: React.FC<PageProps> = ({ onNavigateTab }) => {
         <div className="pt-4 border-t border-[var(--bento-border)] text-xs text-[var(--bento-muted)] flex flex-wrap items-center justify-between gap-3">
           <span>KeedoHub Legal &amp; Privacy Desk</span>
           <button
+            type="button"
             onClick={() => onNavigateTab("terms")}
             className="text-theme-accent hover:underline cursor-pointer font-semibold whitespace-nowrap"
           >

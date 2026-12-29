@@ -8628,6 +8628,12 @@ export class Database {
       list = list.filter((n) => Boolean(n.resolved) === options.resolved);
     }
 
+    list.sort((a, b) => {
+      const aMs = Date.parse((a as any).timestamp || a.createdAt || "") || 0;
+      const bMs = Date.parse((b as any).timestamp || b.createdAt || "") || 0;
+      return bMs - aMs;
+    });
+
     const offset = Math.max(0, options?.offset || 0);
     const limit = Math.min(1000, Math.max(1, options?.limit || 80));
     return list.slice(offset, offset + limit);
@@ -8751,6 +8757,11 @@ export class Database {
       if (params.actionTab) existing.actionTab = params.actionTab;
       if (params.actionLabel) existing.actionLabel = params.actionLabel;
       if (params.link) existing.link = params.link;
+      const existingIdx = this.data.notifications.indexOf(existing);
+      if (existingIdx > 0) {
+        this.data.notifications.splice(existingIdx, 1);
+        this.data.notifications.unshift(existing);
+      }
       this.save();
       emitWorkspaceNotificationChange(workspaceId);
       return existing;
@@ -11907,10 +11918,10 @@ export class Database {
 
     const severityRank: Record<string, number> = { critical: 0, high: 1, medium: 2, low: 3 };
     items.sort((a, b) => {
+      const timeDiff = (Date.parse(b.createdAt || "") || 0) - (Date.parse(a.createdAt || "") || 0);
+      if (timeDiff !== 0) return timeDiff;
       if (a.read !== b.read) return a.read ? 1 : -1;
-      const sr = (severityRank[a.severity] ?? 3) - (severityRank[b.severity] ?? 3);
-      if (sr !== 0) return sr;
-      return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+      return (severityRank[a.severity] ?? 3) - (severityRank[b.severity] ?? 3);
     });
 
     const unreadCount = items.filter((i) => !i.read).length;

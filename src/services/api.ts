@@ -624,12 +624,13 @@ export async function apiRequest<T>(endpoint: string, options: RequestInit = {})
         });
         break;
       } catch (fetchErr: any) {
-        // Only retry once on transient TypeError network failure for idempotent GET requests
+        // Retry up to 2 times with backoff on transient TypeError network failures for idempotent GET requests
         const isAbort = fetchErr instanceof DOMException && fetchErr.name === "AbortError";
         const isTransient = fetchErr instanceof TypeError;
         const isOnline = typeof navigator === "undefined" || navigator.onLine !== false;
-        if (isGet && isTransient && !isAbort && isOnline && attempt < 2 && !options.signal?.aborted) {
-          await new Promise((r) => setTimeout(r, 200));
+        if (isGet && isTransient && !isAbort && isOnline && attempt < 3 && !options.signal?.aborted) {
+          const delayMs = attempt === 1 ? 300 : 900;
+          await new Promise((r) => setTimeout(r, delayMs));
           continue;
         }
         throw fetchErr;
@@ -3293,7 +3294,7 @@ export const api = {
             templateLibraryVersion: string;
             templatesCount: number;
             templateSuites?: Array<{
-              id: "classic_rollout" | "streaming_velocity" | "underground_zine";
+              id: "vector_blueprint" | "classic_rollout" | "streaming_velocity" | "underground_zine";
               name: string;
               shortName: string;
               version: string;
@@ -3311,7 +3312,7 @@ export const api = {
         options?: {
           forceRegenerate?: boolean;
           remixSeed?: number;
-          templateSuiteId?: "classic_rollout" | "streaming_velocity" | "underground_zine";
+          templateSuiteId?: "vector_blueprint" | "classic_rollout" | "streaming_velocity" | "underground_zine";
         }
       ) => {
         return request<{
@@ -4530,22 +4531,29 @@ export const api = {
       );
     },
 
-    getActivity: async (params?: { workspaceId?: string; limit?: number }) => {
+    getActivity: async (
+      params?: { workspaceId?: string; limit?: number },
+      options?: { signal?: AbortSignal }
+    ) => {
       const searchParams = new URLSearchParams();
       if (params?.workspaceId) searchParams.append("workspaceId", params.workspaceId);
       if (params?.limit) searchParams.append("limit", params.limit.toString());
       const query = searchParams.toString();
       return request<{ success: boolean; activityLogs: ActivityLog[]; auditLogs: AdminAuditLogItem[] }>(
-        `/api/admin/activity${query ? `?${query}` : ""}`
+        `/api/admin/activity${query ? `?${query}` : ""}`,
+        options?.signal ? { signal: options.signal } : {}
       );
     },
 
-    getAuditLogs: async (params?: {
-      targetType?: string;
-      action?: string;
-      adminUserId?: string;
-      limit?: number;
-    }) => {
+    getAuditLogs: async (
+      params?: {
+        targetType?: string;
+        action?: string;
+        adminUserId?: string;
+        limit?: number;
+      },
+      options?: { signal?: AbortSignal }
+    ) => {
       const searchParams = new URLSearchParams();
       if (params?.targetType) searchParams.append("targetType", params.targetType);
       if (params?.action) searchParams.append("action", params.action);
@@ -4553,7 +4561,8 @@ export const api = {
       if (params?.limit) searchParams.append("limit", params.limit.toString());
       const query = searchParams.toString();
       return request<{ success: boolean; logs: AdminAuditLogItem[]; total: number }>(
-        `/api/admin/audit-logs${query ? `?${query}` : ""}`
+        `/api/admin/audit-logs${query ? `?${query}` : ""}`,
+        options?.signal ? { signal: options.signal } : {}
       );
     },
 
@@ -4637,11 +4646,11 @@ export const api = {
       });
     },
 
-    getSystemHealth: async () => {
+    getSystemHealth: async (options?: { signal?: AbortSignal }) => {
       return request<{
         success: boolean;
         health: any;
-      }>("/api/admin/system/health");
+      }>("/api/admin/system/health", options?.signal ? { signal: options.signal } : {});
     },
 
     notifications: {

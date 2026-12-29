@@ -50,15 +50,15 @@ export function AttentionBeacon({
     <span
       aria-hidden={title ? undefined : true}
       title={title}
-      className={`relative inline-flex items-center justify-center shrink-0 ${sizeClass} ${className}`}
+      className={`relative inline-flex items-center justify-center shrink-0 overflow-visible ${sizeClass} ${className}`}
     >
       {ping && (
         <span
-          className={`absolute inline-flex h-full w-full rounded-full kh-beacon-halo motion-reduce:animate-none ${palette.ping}`}
+          className={`pointer-events-none absolute inset-0 rounded-full kh-beacon-halo motion-reduce:animate-none ${palette.ping}`}
         />
       )}
       <span
-        className={`relative inline-flex rounded-full ${sizeClass} ${palette.core} ${palette.glow} ${
+        className={`relative z-10 inline-flex rounded-full ${sizeClass} ${palette.core} ${palette.glow} ${
           ping ? "kh-beacon-core motion-reduce:animate-none" : ""
         }`}
       />

@@ -229,4 +229,44 @@ test("KeedoHub Phase 8 — Notifications & Connected Workflows", async (t) => {
     assert.equal(afterRead.unreadCount, 0);
     assert.ok(afterRead.notifications.every((n) => n.read));
   });
+
+  await t.test("Workspace and admin notifications sort strictly newest-first", async () => {
+    const sortWsOwner = db.createUser(
+      `sort_ws_${Date.now()}@test.com`,
+      "password123",
+      "Sort Artist"
+    );
+    const sortWs = db.createWorkspace(sortWsOwner.id, "Sort Test Workspace", "artist");
+
+    const older = db.emitOperationalNotification(sortWs.id, {
+      eventType: "lifecycleUpdates",
+      fingerprint: "sort:older",
+      title: "Older Notice",
+      message: "First created",
+    })!;
+    older.createdAt = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+
+    const newer = db.emitOperationalNotification(sortWs.id, {
+      eventType: "lifecycleUpdates",
+      fingerprint: "sort:newer",
+      title: "Newer Notice",
+      message: "Created later",
+    })!;
+    newer.createdAt = new Date(Date.now() - 5 * 60 * 1000).toISOString();
+
+    let ordered = db.getNotifications(sortWs.id);
+    assert.equal(ordered[0].id, newer.id, "Newer workspace notification must appear first");
+    assert.equal(ordered[1].id, older.id);
+
+    // Updating an existing older fingerprint bumps its timestamp and moves it back to the top
+    db.emitOperationalNotification(sortWs.id, {
+      eventType: "lifecycleUpdates",
+      fingerprint: "sort:older",
+      title: "Older Notice Updated",
+      message: "Bumped just now",
+    });
+
+    ordered = db.getNotifications(sortWs.id);
+    assert.equal(ordered[0].id, older.id, "Updated notification with newer timestamp must sort to the top");
+  });
 });

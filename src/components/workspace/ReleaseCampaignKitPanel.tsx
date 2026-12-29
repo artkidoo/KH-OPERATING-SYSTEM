@@ -407,7 +407,12 @@ export function ReleaseCampaignKitPanel({
         item &&
           (isMotionDeliverableAsset(item) ||
             item.key === "youtube_visualizer_thumb" ||
-            item.key === "streaming_canvas_banners")
+            item.key === "streaming_canvas_banners" ||
+            item.key === "vb_spotify_canvas_hud" ||
+            item.key === "vb_apple_spatial_vector" ||
+            item.key === "vb_visualizer_oscilloscope" ||
+            item.key === "vb_tiktok_kinetic_loop" ||
+            item.key === "vb_youtube_waveform_banner")
       ),
     []
   );
@@ -1482,7 +1487,12 @@ export function ReleaseCampaignKitPanel({
         k === "apple_music_motion_artwork" ||
         k === "visualizer_short_loop" ||
         k === "streaming_canvas_banners" ||
-        k === "youtube_visualizer_thumb"
+        k === "youtube_visualizer_thumb" ||
+        k === "vb_spotify_canvas_hud" ||
+        k === "vb_apple_spatial_vector" ||
+        k === "vb_visualizer_oscilloscope" ||
+        k === "vb_tiktok_kinetic_loop" ||
+        k === "vb_youtube_waveform_banner"
       );
     },
     []
@@ -1814,7 +1824,7 @@ export function ReleaseCampaignKitPanel({
           )}
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-2.5">
           {items.map((item) => (
             <div
               key={item.key}
@@ -2077,45 +2087,38 @@ export function ReleaseCampaignKitPanel({
     postedDeliverables.some((d) => matchesStage(d, stageFilter));
 
   return (
-    <div className="bento-card p-3.5 sm:p-5 space-y-4 sm:space-y-5">
-      {/* Header & Execution Progress */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 sm:gap-4 border-b border-[var(--bento-border)] pb-4">
-        <div className="space-y-1">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <div className="inline-flex items-center gap-2 font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-emerald-400 whitespace-nowrap">
+    <div className="bento-card p-3.5 sm:p-5 space-y-4">
+      {/* Unified Header & Suite Switcher */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-[var(--bento-border)] pb-3.5">
+        <div className="space-y-1.5 min-w-0">
+          <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] uppercase tracking-[0.12em]">
+            <span className="inline-flex items-center gap-1.5 font-bold text-emerald-400 whitespace-nowrap">
               <AttentionBeacon tone={pkg.delivered ? "emerald" : "amber"} size="xs" />
               <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-              <span>
-                {pkg.delivered
-                  ? "Approved / Final · Ready"
-                  : `${totalCount}/${fullPackageTotal} Rollout Assets Ready`}
-              </span>
-            </div>
-            <span
-              className={`font-mono text-[10px] font-bold uppercase tracking-[0.12em] whitespace-nowrap rounded-md border px-2 py-0.5 ${
-                pkg.templateSuiteId === "streaming_velocity"
-                  ? "border-cyan-500/40 bg-cyan-950/40 text-cyan-300"
-                  : pkg.templateSuiteId === "underground_zine"
-                  ? "border-amber-500/40 bg-amber-950/40 text-amber-300"
-                  : "border-[var(--bento-border)] bg-[var(--bento-bg)] text-[var(--bento-muted)]"
-              }`}
-            >
-              {pkg.templateSuiteId === "streaming_velocity"
-                ? `Streaming Velocity · v${pkg.templateLibraryVersion}`
+              <span>{pkg.delivered ? "Ready" : `${totalCount}/${fullPackageTotal} Ready`}</span>
+            </span>
+            <span className="text-[var(--bento-subtle)]" aria-hidden="true">·</span>
+            <span className="text-[var(--bento-muted)] whitespace-nowrap">
+              {pkg.templateSuiteId === "vector_blueprint"
+                ? "Vector Blueprint"
+                : pkg.templateSuiteId === "streaming_velocity"
+                ? "Streaming Velocity"
                 : pkg.templateSuiteId === "underground_zine"
-                ? `Underground Zine · v${pkg.templateLibraryVersion}`
-                : `Editorial Launch · v${pkg.templateLibraryVersion}`}
+                ? "Underground Zine"
+                : "Editorial Launch"}
+            </span>
+            <span className="text-[var(--bento-subtle)]" aria-hidden="true">·</span>
+            <span className="text-[var(--bento-subtle)] tabular-nums whitespace-nowrap">
+              {pkg.earliestScheduledDate} → {pkg.latestScheduledDate}
             </span>
           </div>
-          <h3 className="text-lg font-bold text-[var(--bento-text)]">
-            {release.title} — Campaign Kit &amp; Schedule
-          </h3>
-          <p className="text-xs text-[var(--bento-muted)]">
-            {pkg.earliestScheduledDate} → {pkg.latestScheduledDate} ({pkg.campaignSpanDays}-day schedule) · {postedCount} of {totalCount} unlocked items posted ({pct}%)
-          </p>
-          <div className="flex flex-wrap items-center gap-2.5 pt-1 text-[11px] text-[var(--bento-muted)]">
+
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="font-['Space_Grotesk'] text-base sm:text-lg font-bold text-[var(--bento-text)]">
+              Release Campaign Kit
+            </h3>
             {syncedDirectionItem && (
-              <div className="w-7 h-7 rounded-md overflow-hidden border border-[var(--bento-border)] shrink-0">
+              <div className="w-5 h-5 rounded overflow-hidden border border-[var(--bento-border)] shrink-0">
                 <DirectionSampleCover
                   directionId={syncedDirectionItem.id}
                   swatches={syncedDirectionItem.swatchHexes}
@@ -2128,18 +2131,7 @@ export function ReleaseCampaignKitPanel({
                 />
               </div>
             )}
-            <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-emerald-400">
-              {activeVisualIdentity.source === "approved"
-                ? `Approved Identity${activeVisualIdentity.versionNumber ? ` v${activeVisualIdentity.versionNumber}` : ""}`
-                : activeVisualIdentity.source === "selected_style"
-                  ? "Selected Identity Style"
-                  : activeVisualIdentity.source === "custom_dna"
-                    ? "Artist DNA Palette"
-                    : pkg.contextBrief?.styleSignature?.themeMode
-                      ? `Campaign Vibe (${pkg.contextBrief.styleSignature.themeMode})`
-                      : "Visual Identity"}
-            </span>
-            <span className="text-[var(--bento-text)] font-medium">
+            <span className="text-xs text-[var(--bento-muted)] truncate">
               {activeVisualIdentity.source !== "default"
                 ? activeVisualIdentity.directionName
                 : pkg.contextBrief?.visualIdentityDirectionName ||
@@ -2158,46 +2150,45 @@ export function ReleaseCampaignKitPanel({
                 ))}
               </span>
             )}
-            <span className="font-mono text-[10px] text-[var(--bento-subtle)]">
-              {activeVisualIdentity.headingFont} / {activeVisualIdentity.bodyFont}
-            </span>
             {isVisualIdentityOutOfSync && (
               <button
                 type="button"
                 disabled={upgradingVisuals || requesting}
                 onClick={() => void handleRequestKit({ forceRegenerate: true })}
-                className="inline-flex items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-1 text-[10px] font-bold text-amber-300 hover:bg-amber-500/20 cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0 transition-colors"
+                className="inline-flex items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[10px] font-bold text-amber-300 hover:bg-amber-500/20 cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
               >
                 {upgradingVisuals ? (
                   <Loader2 className="w-3 h-3 animate-spin shrink-0" />
                 ) : (
                   <RotateCcw className="w-3 h-3 shrink-0" />
                 )}
-                <span>{upgradingVisuals ? "Syncing…" : "Sync Visual Identity"}</span>
+                <span>{upgradingVisuals ? "Syncing…" : "Sync Identity"}</span>
               </button>
             )}
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="Campaign suites">
+        <div className="grid grid-cols-2 sm:flex items-center gap-2 shrink-0" role="tablist" aria-label="Campaign suites">
           <button
             type="button"
             role="tab"
             aria-selected={activeSuite === "rollout"}
             onClick={() => setActiveSuite("rollout")}
-            className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold cursor-pointer whitespace-nowrap tabular-nums transition-colors ${
+            className={`inline-flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold cursor-pointer whitespace-nowrap tabular-nums transition-colors ${
               activeSuite === "rollout"
                 ? "bg-theme-accent text-white"
                 : "border border-[var(--bento-border)] bg-[var(--bento-bg)] text-[var(--bento-text)] hover:border-[var(--accent-color)]"
             }`}
           >
             <Layers className="w-3.5 h-3.5 shrink-0" />
-            <span>
-              {pkg.templateSuiteId === "streaming_velocity"
-                ? `Streaming Velocity Kit (${totalCount})`
+            <span className="truncate">
+              {pkg.templateSuiteId === "vector_blueprint"
+                ? `Vector Kit (${totalCount})`
+                : pkg.templateSuiteId === "streaming_velocity"
+                ? `Streaming Kit (${totalCount})`
                 : pkg.templateSuiteId === "underground_zine"
-                ? `Underground Zine Kit (${totalCount})`
-                : `30-Day Rollout Kit (${totalCount})`}
+                ? `Zine Kit (${totalCount})`
+                : `30-Day Kit (${totalCount})`}
             </span>
           </button>
           <button
@@ -2205,68 +2196,45 @@ export function ReleaseCampaignKitPanel({
             role="tab"
             aria-selected={activeSuite === "promo_pack"}
             onClick={() => setActiveSuite("promo_pack")}
-            className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold cursor-pointer whitespace-nowrap tabular-nums transition-colors ${
+            className={`inline-flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold cursor-pointer whitespace-nowrap tabular-nums transition-colors ${
               activeSuite === "promo_pack"
                 ? "bg-theme-accent text-white"
                 : "border border-[var(--bento-border)] bg-[var(--bento-bg)] text-[var(--bento-text)] hover:border-[var(--accent-color)]"
             }`}
           >
             <Sparkles className="w-3.5 h-3.5 shrink-0" />
-            <span>10-Post Promo Pack ({promoPosts.length > 0 ? promoPosts.length : promoTotalCount})</span>
+            <span className="truncate">Promo Pack ({promoPosts.length > 0 ? promoPosts.length : promoTotalCount})</span>
           </button>
         </div>
       </div>
 
       {/* 10-POST EVERGREEN ARTIST PROMO PACK VIEW */}
       {activeSuite === "promo_pack" && (
-        <div className="space-y-4">
-          <div className="rounded-2xl border border-[var(--bento-border)] bg-[#0B0B0F] p-4 sm:p-5 space-y-3">
-            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-              <div className="space-y-1">
-                <p className="font-mono text-[10px] font-bold uppercase tracking-[0.18em] text-[#FF1E1E]">
-                  Evergreen Square Poster Suite · 1080×1080
+        <div className="space-y-3.5">
+          <div className="rounded-xl border border-[var(--bento-border)] bg-[#0B0B0F] p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="space-y-1 min-w-0">
+              <p className="font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-[#FF1E1E]">
+                10-Post Artist Promo Pack · 1080×1080
+              </p>
+              <p className="text-xs text-zinc-300 leading-snug">
+                Evergreen square flyers for gigs, club nights, bookings, listening parties, and milestone recaps.
+              </p>
+              {Array.isArray(promoPackData?.missingFields) && promoPackData.missingFields.length > 0 && (
+                <p className="text-[11px] text-amber-300">
+                  Needs info: {promoPackData.missingFields.slice(0, 4).map((f: any) => f.label).join(", ")}
                 </p>
-                <h4 className="text-base font-bold text-white">
-                  10-Post Artist Promo Pack — Anytime Real-World Promotion
-                </h4>
-                <p className="text-xs text-zinc-300 max-w-3xl leading-relaxed">
-                  While the <strong className="text-white">30-Day Rollout Kit</strong> guides your sequential song launch day by day (Pre-Release → Release Day → Post-Release), the <strong className="text-white">10-Post Promo Pack</strong> gives you 10 evergreen square posters for real-world moments — upcoming gigs, club nights, listening parties, booking contacts, weekend tours, DJ shoutouts, and milestone recaps. Post them whenever you have a show, booking push, or need fresh feed momentum.
-                </p>
-              </div>
-              {promoPackData?.contactSheetUrl && (
-                <a
-                  href={promoPackData.contactSheetUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-white/20 bg-white/[0.06] hover:bg-white/[0.12] px-3.5 py-2 text-xs font-bold text-white whitespace-nowrap shrink-0"
-                >
-                  <Download className="w-3.5 h-3.5 text-[#FF1E1E]" />
-                  <span>Open Contact Sheet</span>
-                </a>
               )}
             </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-2 border-t border-white/[0.07] text-[11px] text-zinc-300">
-              <div className="rounded-xl border border-white/[0.07] bg-black/40 p-3">
-                <p className="font-mono text-[10px] uppercase text-amber-300 font-bold mb-1">1. Before &amp; During Drop</p>
-                <p>Share the Social Handle, Download Link, and Listening Party posters to pull fans off Instagram &amp; WhatsApp onto your music.</p>
-              </div>
-              <div className="rounded-xl border border-white/[0.07] bg-black/40 p-3">
-                <p className="font-mono text-[10px] uppercase text-emerald-300 font-bold mb-1">2. Gigs, Club &amp; Bookings</p>
-                <p>Use the Gig Flyer, Club Night, Weekend Tour, and Booking Info cards to book real shows and keep promoters updated.</p>
-              </div>
-              <div className="rounded-xl border border-white/[0.07] bg-black/40 p-3">
-                <p className="font-mono text-[10px] uppercase text-sky-300 font-bold mb-1">3. Post-Drop Momentum</p>
-                <p>Drop the Recap Highlight &amp; milestone posters after shows or radio plays to extend the track&apos;s life beyond 30 days.</p>
-              </div>
-            </div>
-
-            {Array.isArray(promoPackData?.missingFields) && promoPackData.missingFields.length > 0 && (
-              <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-100">
-                <span className="font-bold">Optional details awaiting your info:</span>{" "}
-                {promoPackData.missingFields.slice(0, 6).map((f: any) => f.label).join(", ")}
-                {promoPackData.missingFields.length > 6 ? ` +${promoPackData.missingFields.length - 6} more` : ""}. Update your booking/show details in Studio or ask KeedoHub to swap them in before posting event flyers.
-              </div>
+            {promoPackData?.contactSheetUrl && (
+              <a
+                href={promoPackData.contactSheetUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-white/20 bg-white/[0.06] hover:bg-white/[0.12] px-3 py-2 text-xs font-bold text-white whitespace-nowrap shrink-0 self-start sm:self-auto"
+              >
+                <Download className="w-3.5 h-3.5 text-[#FF1E1E]" />
+                <span>Contact Sheet</span>
+              </a>
             )}
           </div>
 
@@ -2277,11 +2245,11 @@ export function ReleaseCampaignKitPanel({
                 10-Post Promo Pack Awaiting Admin Approval
               </p>
               <p className="text-xs text-[var(--bento-muted)] max-w-md mx-auto">
-                Your 10 evergreen square promo posters are assembled alongside this release and unlock here automatically once approved in Creative Department → Campaign Kits.
+                Your 10 evergreen square promo posters unlock automatically once approved in Creative Department.
               </p>
             </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            <div className="grid grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-4 items-stretch">
               {promoPosts.map((post: any, idx: number) => {
                 const postTags = organizeHashtagClusters(
                   Array.isArray(post.hashtags) ? post.hashtags : []
@@ -2299,31 +2267,29 @@ export function ReleaseCampaignKitPanel({
                 return (
                   <article
                     key={post.key || idx}
-                    className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-bg)] overflow-hidden flex flex-col"
+                    className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-bg)] overflow-hidden flex flex-col min-w-0"
                   >
-                    {/* Top Metadata Bar — Zero corner overlap on poster artwork */}
-                    <div className="flex items-center justify-between gap-2 px-3.5 py-2 border-b border-[var(--bento-border)] bg-[var(--bento-card)]">
-                      <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--bento-muted)] tabular-nums">
-                        #{String(idx + 1).padStart(2, "0")} · 1080×1080
+                    <div className="flex items-center justify-between gap-1.5 px-2.5 sm:px-3.5 py-2 border-b border-[var(--bento-border)] bg-[var(--bento-card)]">
+                      <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--bento-muted)] tabular-nums truncate">
+                        #{String(idx + 1).padStart(2, "0")} · 1:1
                       </span>
                       {post.hasPlaceholders ? (
-                        <span className="inline-flex items-center gap-1 rounded-md border border-amber-500/35 bg-amber-500/10 px-2 py-0.5 font-mono text-[9.5px] font-bold text-amber-300 uppercase">
+                        <span className="inline-flex items-center gap-1 font-mono text-[9.5px] font-bold text-amber-300 uppercase shrink-0">
                           <AttentionBeacon tone="amber" size="xs" />
-                          <span>Needs Info</span>
+                          <span>Info</span>
                         </span>
                       ) : (
-                        <span className="inline-flex items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 font-mono text-[9.5px] font-bold text-emerald-300 uppercase">
+                        <span className="font-mono text-[9.5px] font-bold text-emerald-400 uppercase shrink-0">
                           Ready
                         </span>
                       )}
                     </div>
 
-                    {/* Full Uncropped 1:1 Poster Frame */}
                     <button
                       type="button"
                       onClick={() => setPromoModalPost({ ...post, _idx: idx })}
                       className="group relative aspect-square w-full bg-[#09090D] border-b border-[var(--bento-border)] overflow-hidden cursor-pointer focus:outline-none"
-                      title="Inspect full 1080×1080 poster and post options"
+                      title="Inspect poster"
                     >
                       <CampaignAssetImage
                         src={post.visualPreviewUrl}
@@ -2333,34 +2299,28 @@ export function ReleaseCampaignKitPanel({
                       />
                     </button>
 
-                    <div className="p-3.5 space-y-3 flex-1 flex flex-col">
-                      <div className="space-y-1">
-                        <p className="font-mono text-[10px] uppercase tracking-wider text-[var(--accent-pill-text)] font-bold">
-                          {post.category || post.slotLabel || "Promo Poster"}
+                    <div className="p-2.5 sm:p-3.5 space-y-2.5 flex-1 flex flex-col min-w-0">
+                      <div className="space-y-1 min-w-0">
+                        <p className="font-mono text-[9.5px] uppercase tracking-wider text-[var(--accent-pill-text)] font-bold truncate">
+                          {post.category || post.slotLabel || "Promo"}
                         </p>
-                        <h5 className="text-sm font-bold text-[var(--bento-text)] leading-snug">
+                        <h5 className="text-xs sm:text-sm font-bold text-[var(--bento-text)] leading-snug line-clamp-2">
                           {post.title}
                         </h5>
                         {(post.purpose || post.caption) && (
-                          <p className="text-xs text-[var(--bento-muted)] leading-relaxed">
+                          <p className="text-[11px] sm:text-xs text-[var(--bento-muted)] leading-snug line-clamp-2">
                             {post.purpose || post.caption}
                           </p>
                         )}
                       </div>
 
-                      {postTags.all.length > 0 && (
-                        <p className="font-mono text-[10.5px] text-sky-400/90 leading-relaxed break-words">
-                          {postTags.all.slice(0, 6).join(" ")}
-                        </p>
-                      )}
-
-                      <div className="mt-auto flex flex-wrap items-center gap-1.5 pt-2.5 border-t border-[var(--bento-border)]">
+                      <div className="mt-auto flex flex-wrap items-center gap-1.5 pt-2 border-t border-[var(--bento-border)]">
                         <button
                           type="button"
                           onClick={() => setPromoModalPost({ ...post, _idx: idx })}
-                          className="inline-flex items-center justify-center gap-1 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-elevated)] hover:border-[var(--accent-color)] px-2.5 py-1.5 text-[11px] font-bold text-[var(--bento-text)] cursor-pointer"
+                          className="flex-1 inline-flex items-center justify-center gap-1 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-elevated)] hover:border-[var(--accent-color)] px-2 py-1.5 text-[11px] font-bold text-[var(--bento-text)] cursor-pointer"
                         >
-                          <Eye className="w-3 h-3" />
+                          <Eye className="w-3 h-3 shrink-0" />
                           <span>Open</span>
                         </button>
                         {fullCaption && (
@@ -2373,56 +2333,25 @@ export function ReleaseCampaignKitPanel({
                                 `promo-${post.key || idx}`
                               )
                             }
-                            className="flex-1 inline-flex items-center justify-center gap-1 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-elevated)] hover:border-[var(--accent-color)] px-2.5 py-1.5 text-[11px] font-bold text-[var(--bento-text)] cursor-pointer whitespace-nowrap"
+                            aria-label="Copy caption"
+                            className="inline-flex items-center justify-center gap-1 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-elevated)] hover:border-[var(--accent-color)] px-2 py-1.5 text-[11px] font-bold text-[var(--bento-text)] cursor-pointer whitespace-nowrap"
                           >
                             {copiedId === `promo-${post.key || idx}` ? (
-                              <>
-                                <Check className="w-3 h-3 text-emerald-400" />
-                                <span>Copied</span>
-                              </>
+                              <Check className="w-3 h-3 text-emerald-400" />
                             ) : (
-                              <>
-                                <Copy className="w-3 h-3" />
-                                <span>Copy</span>
-                              </>
+                              <Copy className="w-3 h-3" />
                             )}
                           </button>
                         )}
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            const file = post.visualPreviewUrl
-                              ? await fetchAssetFile(post.visualPreviewUrl, postFilename, "image/png")
-                              : null;
-                            const outcome = await performNativeAssetShare({
-                              title: `${release.title} — ${post.title}`,
-                              text: fullCaption || `${release.title} · ${post.title}`,
-                              file,
-                            });
-                            if (outcome.cancelled) return;
-                            if (outcome.method === "native_file") {
-                              onNotify("Opened share sheet with poster & caption.", "success");
-                            } else {
-                              if (fullCaption) {
-                                await handleCopy(fullCaption, "Poster caption", `promo-share-${post.key || idx}`);
-                              }
-                              setPromoModalPost({ ...post, _idx: idx });
-                            }
-                          }}
-                          className="inline-flex items-center justify-center gap-1 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-elevated)] hover:border-[var(--accent-color)] px-2.5 py-1.5 text-[11px] font-bold text-[var(--bento-text)] cursor-pointer"
-                          title="Share or post directly"
-                        >
-                          <Share2 className="w-3 h-3" />
-                          <span>Post</span>
-                        </button>
                         {post.visualPreviewUrl && (
                           <a
                             href={post.visualPreviewUrl}
                             download={postFilename}
-                            className="inline-flex items-center justify-center gap-1 rounded-lg bg-theme-accent hover:opacity-90 px-2.5 py-1.5 text-[11px] font-bold text-white whitespace-nowrap"
+                            className="inline-flex items-center justify-center gap-1 rounded-lg bg-theme-accent hover:opacity-90 px-2 py-1.5 text-[11px] font-bold text-white whitespace-nowrap"
+                            aria-label="Download PNG"
                           >
                             <Download className="w-3 h-3" />
-                            <span>PNG</span>
+                            <span className="hidden sm:inline">PNG</span>
                           </a>
                         )}
                       </div>
@@ -2435,148 +2364,62 @@ export function ReleaseCampaignKitPanel({
         </div>
       )}
 
-      <div className={activeSuite === "rollout" ? "space-y-4 sm:space-y-5" : "hidden"}>
+      <div className={activeSuite === "rollout" ? "space-y-3.5" : "hidden"}>
 
-      {/* Compact Horizontal 16:9 Release Campaign Card (Release-specific only; separate from Content Studio) */}
-      <div className="relative overflow-hidden rounded-2xl border border-white/[0.12] bg-[#080808] p-4 sm:p-5 transition-transform duration-200 hover:-translate-y-0.5">
-        <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-center">
-          {/* 16:9 Release Visual Frame */}
-          <div className="sm:col-span-5 lg:col-span-4 aspect-video w-full overflow-hidden rounded-xl border border-white/[0.1] bg-[#0C0C0C] relative">
-            <CampaignAssetImage
-              src={release.coverUrl || undefined}
-              alt={`${release.title} campaign visual`}
-              className="h-full w-full object-cover transition-transform duration-500 hover:scale-[1.03]"
-              fallbackLabel="Campaign Visual"
-            />
-            <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/20 to-transparent pointer-events-none" />
-            <div className="absolute bottom-2.5 left-3 right-3 flex items-center justify-between text-[10px] font-mono uppercase tracking-wider text-white/90">
-              <span>
-                {stageFilter === "launch"
-                  ? "Launch Day"
-                  : stageFilter === "post_release"
-                  ? "Post-Release"
-                  : stageFilter === "streaming_motion"
-                  ? "Streaming & Motion"
-                  : "Pre-Release"}
-              </span>
-              <span className="tabular-nums">{totalCount} Steps</span>
-            </div>
-          </div>
-
-          {/* Campaign Status & Action */}
-          <div className="sm:col-span-7 lg:col-span-8 flex flex-col justify-between gap-3 min-w-0">
-            <div className="space-y-1">
-              <p className="text-[11px] font-medium text-emerald-400">
-                Release-Specific Rollout · {Math.max(0, totalCount - postedCount)} remaining · {postedCount} posted
-              </p>
-              <h4 className="font-['Space_Grotesk'] text-base sm:text-lg font-bold text-white truncate">
-                30-Day Campaign &amp; Schedule
-              </h4>
-            </div>
-
-            <div className="space-y-2">
-              <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/[0.08]">
-                <div
-                  className="h-full bg-[#FF1E1E] transition-all duration-300"
-                  style={{
-                    width: `${totalCount > 0 ? Math.min(100, Math.round((postedCount / totalCount) * 100)) : 0}%`,
-                  }}
-                />
-              </div>
-              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-400 tabular-nums">
-                <span>
-                  {totalCount > 0 ? Math.round((postedCount / totalCount) * 100) : 0}% complete
-                </span>
-                {seqSummary && !seqSummary.completedAll && seqSummary.currentDeliverableKey && (
-                  <button
-                    type="button"
-                    onClick={() => handleJumpToActiveStep(false)}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#FF1E1E] px-3 py-1.5 text-xs font-semibold text-white hover:opacity-95 transition-opacity cursor-pointer whitespace-nowrap"
-                  >
-                    <span>{seqSummary.dailyCapReached ? "Preview Next Step" : "Open Active Step"}</span>
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </button>
-                )}
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Sequential Rollout Progression (Separate from Campaign Activation) */}
-      {seqSummary && seqSummary.total > 0 && (
-        <div
-          className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3.5 space-y-2.5"
-          aria-label="Sequential campaign progression"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="space-y-0.5 min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <p className="font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-[var(--accent-pill-text)]">
-                  {seqSummary.completedAll
+      {/* Single Unified Progress & Active Step Strip */}
+      <div
+        className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3 sm:p-3.5 space-y-2.5"
+        aria-label="Sequential campaign progression"
+      >
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div className="space-y-0.5 min-w-0">
+            <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] font-bold uppercase tracking-[0.12em]">
+              <span className="text-[var(--accent-pill-text)] tabular-nums">
+                {seqSummary
+                  ? seqSummary.completedAll
                     ? "Sequence Complete"
                     : seqSummary.dailyCapReached
-                    ? `Step ${seqSummary.currentStepIndex ?? 1} of ${seqSummary.total} · Prep for Tomorrow`
-                    : `Step ${seqSummary.currentStepIndex ?? 1} of ${seqSummary.total} Ready Today`}
-                </p>
-                {!seqSummary.completedAll && (
-                  <span
-                    className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 font-mono text-[9.5px] font-bold uppercase tracking-wider tabular-nums ${
-                      seqSummary.dailyCapReached
-                        ? "border border-amber-500/40 bg-amber-500/12 text-amber-300"
-                        : "border border-emerald-500/40 bg-emerald-500/12 text-emerald-300"
-                    }`}
-                  >
-                    {seqSummary.dailyCapReached ? (
-                      <>
-                        <Clock className="w-2.5 h-2.5" />
-                        <span>
-                          Today: {seqSummary.postedTodayCount ?? 1}/{seqSummary.dailyLimit ?? 1} Done
-                        </span>
-                      </>
-                    ) : (
-                      <span>
-                        Today: {seqSummary.postedTodayCount ?? 0}/{seqSummary.dailyLimit ?? 1} Posted
-                      </span>
-                    )}
-                  </span>
-                )}
-              </div>
-              <p className="text-xs font-bold text-[var(--bento-text)] truncate">
-                {seqSummary.completedAll
-                  ? `All ${seqSummary.total} campaign deliverables marked posted`
-                  : seqSummary.dailyCapReached && seqSummary.nextPostEligibleDate
-                  ? `Next up: ${seqSummary.currentDeliverableTitle || "Next deliverable"} — Posting opens ${formatDropDate(seqSummary.nextPostEligibleDate)}`
-                  : `Today's step: ${seqSummary.currentDeliverableTitle || "Next deliverable"}`}
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2.5 text-[11px] font-mono tabular-nums shrink-0">
-              <span className="text-emerald-400 font-bold">{seqSummary.postedCount} Posted</span>
-              <span className="text-[var(--accent-pill-text)] font-bold">{seqSummary.unlockedCount} Open</span>
-              <span className="text-[var(--bento-muted)] flex items-center gap-1">
-                <Lock className="w-3 h-3" />
-                {seqSummary.lockedCount} Locked
+                    ? `Step ${seqSummary.currentStepIndex ?? 1} of ${seqSummary.total} · Prep Tomorrow`
+                    : `Step ${seqSummary.currentStepIndex ?? 1} of ${seqSummary.total} Ready`
+                  : `${postedCount} of ${totalCount} posted (${pct}%)`}
               </span>
-              {!seqSummary.completedAll && seqSummary.currentDeliverableKey && (
-                <button
-                  type="button"
-                  onClick={() => handleJumpToActiveStep(false)}
-                  className="inline-flex items-center gap-1 rounded-lg bg-theme-accent px-2.5 py-1 text-[10.5px] font-sans font-bold text-white hover:opacity-90 cursor-pointer whitespace-nowrap"
-                >
-                  <span>{seqSummary.dailyCapReached ? "Prep Next" : "Jump to Active"}</span>
-                  <ArrowRight className="w-3 h-3" />
-                </button>
+              {seqSummary && !seqSummary.completedAll && (
+                <span className="text-emerald-400 tabular-nums">
+                  · Today {seqSummary.postedTodayCount ?? 0}/{seqSummary.dailyLimit ?? 1}
+                </span>
               )}
+              <span className="text-[var(--bento-subtle)] tabular-nums">
+                · {seqSummary ? `${seqSummary.postedCount} Posted · ${seqSummary.unlockedCount} Open · ${seqSummary.lockedCount} Locked` : `${pct}%`}
+              </span>
             </div>
+            <p className="text-xs sm:text-sm font-bold text-[var(--bento-text)] truncate">
+              {seqSummary
+                ? seqSummary.completedAll
+                  ? `All ${seqSummary.total} campaign deliverables posted`
+                  : seqSummary.dailyCapReached && seqSummary.nextPostEligibleDate
+                  ? `Next: ${seqSummary.currentDeliverableTitle || "Next deliverable"} (opens ${formatDropDate(seqSummary.nextPostEligibleDate)})`
+                  : `Today's step: ${seqSummary.currentDeliverableTitle || "Next deliverable"}`
+                : `Release Rollout · ${totalCount} assets`}
+            </p>
           </div>
-          <div className="h-1.5 w-full rounded-full bg-[var(--bento-elevated)] overflow-hidden">
-            <div
-              className="h-full bg-emerald-500 transition-all duration-300"
-              style={{ width: `${Math.round((seqSummary.postedCount / seqSummary.total) * 100)}%` }}
-            />
-          </div>
+          {seqSummary && !seqSummary.completedAll && seqSummary.currentDeliverableKey && (
+            <button
+              type="button"
+              onClick={() => handleJumpToActiveStep(false)}
+              className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-theme-accent px-3.5 py-2 text-xs font-bold text-white hover:opacity-90 cursor-pointer whitespace-nowrap shrink-0 self-start sm:self-auto"
+            >
+              <span>{seqSummary.dailyCapReached ? "Preview Next" : "Open Active Step"}</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          )}
         </div>
-      )}
+        <div className="h-1.5 w-full rounded-full bg-[var(--bento-elevated)] overflow-hidden">
+          <div
+            className="h-full bg-emerald-500 transition-all duration-300"
+            style={{ width: `${pct}%` }}
+          />
+        </div>
+      </div>
 
       {/* Persistent Inline Error / Retry Banner */}
       {actionError && (
@@ -2686,21 +2529,21 @@ export function ReleaseCampaignKitPanel({
                   setShowPostedHistory(false);
                   setStageFilter(cat.id);
                 }}
-                className={`group relative overflow-hidden rounded-2xl border p-3.5 sm:p-4 text-left cursor-pointer transition-all duration-200 flex flex-col justify-between gap-3 min-h-[104px] ${
+                className={`group relative overflow-hidden rounded-xl border p-2.5 sm:p-3.5 text-left cursor-pointer transition-all duration-200 flex flex-col justify-between gap-2 min-h-[78px] sm:min-h-[90px] ${
                   isSelected
-                    ? `${cat.activeClass} shadow-lg`
+                    ? `${cat.activeClass} shadow-md`
                     : "border-[var(--bento-border)] bg-[var(--bento-elevated)]/70 hover:border-white/25 hover:bg-[var(--bento-elevated)]"
                 }`}
               >
-                <div className="flex items-start justify-between gap-2 w-full">
-                  <div className="flex items-center gap-2 min-w-0">
+                <div className="flex items-center justify-between gap-1.5 w-full">
+                  <div className="flex items-center gap-1.5 min-w-0">
                     <StageIcon
-                      className={`w-4 h-4 shrink-0 ${
+                      className={`w-3.5 h-3.5 shrink-0 ${
                         isSelected ? cat.accentText : "text-[var(--bento-subtle)] group-hover:text-[var(--bento-text)]"
                       }`}
                     />
                     <span
-                      className={`font-mono text-[11px] font-bold tracking-[0.12em] tabular-nums ${
+                      className={`font-mono text-[10px] font-bold tracking-[0.12em] tabular-nums ${
                         isSelected ? cat.accentText : "text-[var(--bento-subtle)]"
                       }`}
                     >
@@ -2708,7 +2551,7 @@ export function ReleaseCampaignKitPanel({
                     </span>
                   </div>
                   <span
-                    className={`inline-flex items-center justify-center rounded-lg px-2.5 py-1 min-w-[34px] text-sm font-extrabold font-mono leading-none tabular-nums ${
+                    className={`inline-flex items-center justify-center rounded-md px-2 py-0.5 min-w-[28px] text-xs font-extrabold font-mono leading-none tabular-nums ${
                       isSelected
                         ? cat.countClass
                         : "bg-[var(--bento-bg)] text-[var(--bento-text)] border border-[var(--bento-border)]"
@@ -2718,12 +2561,12 @@ export function ReleaseCampaignKitPanel({
                   </span>
                 </div>
 
-                <div className="space-y-0.5 min-w-0">
-                  <p className="font-['Space_Grotesk'] text-sm sm:text-base font-extrabold text-[var(--bento-text)] leading-tight whitespace-nowrap truncate">
+                <div className="min-w-0">
+                  <p className="font-['Space_Grotesk'] text-xs sm:text-sm font-extrabold text-[var(--bento-text)] leading-tight whitespace-nowrap truncate">
                     {cat.label}
                   </p>
                   <p
-                    className={`text-xs leading-snug truncate ${
+                    className={`text-[11px] leading-snug truncate ${
                       isSelected ? "text-[var(--bento-text)]/80" : "text-[var(--bento-muted)]"
                     }`}
                   >
@@ -2744,12 +2587,7 @@ export function ReleaseCampaignKitPanel({
 
         {/* Clean Action Strip */}
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)]/60 px-3 py-2">
-          <p className="text-xs sm:text-[13px] text-[var(--bento-muted)]">
-            Showing{" "}
-            <strong className="text-[var(--bento-text)] tabular-nums">
-              {activeDeliverables.length}
-            </strong>{" "}
-            ready kit{activeDeliverables.length === 1 ? "" : "s"} in{" "}
+          <p className="text-xs text-[var(--bento-muted)]">
             <strong className="text-[var(--bento-text)]">
               {stageFilter === "launch"
                 ? "Release Day"
@@ -2758,9 +2596,14 @@ export function ReleaseCampaignKitPanel({
                 : stageFilter === "streaming_motion"
                 ? "Streaming & Motion"
                 : "Pre-Release"}
-            </strong>
+            </strong>{" "}
+            ·{" "}
+            <strong className="text-[var(--bento-text)] tabular-nums">
+              {activeDeliverables.length}
+            </strong>{" "}
+            ready
           </p>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
             <button
               type="button"
               disabled={postedDeliverables.length === 0}
@@ -2770,7 +2613,7 @@ export function ReleaseCampaignKitPanel({
                   ? "View or undo previously posted deliverables"
                   : "Items appear here once you mark them as posted"
               }
-              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 min-h-[38px] text-xs font-bold cursor-pointer whitespace-nowrap tabular-nums transition-colors disabled:opacity-45 disabled:cursor-not-allowed ${
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-bold cursor-pointer whitespace-nowrap tabular-nums transition-colors disabled:opacity-45 disabled:cursor-not-allowed ${
                 showPostedHistory
                   ? "border-emerald-500/60 bg-emerald-500/15 text-emerald-300"
                   : "border-[var(--bento-border)] bg-[var(--bento-bg)] text-[var(--bento-text)] hover:border-emerald-500/50"
@@ -2788,14 +2631,14 @@ export function ReleaseCampaignKitPanel({
               disabled={upgradingVisuals || requesting}
               onClick={() => void handleRequestKit({ forceRegenerate: true })}
               title="Re-render all campaign cards with the latest art direction and cover artwork"
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] px-3 py-2 min-h-[38px] text-xs font-bold text-[var(--bento-text)] hover:border-[var(--accent-color)] cursor-pointer disabled:opacity-50 whitespace-nowrap transition-colors"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] px-2.5 py-1.5 text-xs font-bold text-[var(--bento-text)] hover:border-[var(--accent-color)] cursor-pointer disabled:opacity-50 whitespace-nowrap transition-colors"
             >
               {upgradingVisuals ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--accent-color)] shrink-0" />
               ) : (
                 <RotateCcw className="w-3.5 h-3.5 shrink-0" />
               )}
-              <span>{upgradingVisuals ? "Updating Cards…" : "Refresh Designs"}</span>
+              <span>{upgradingVisuals ? "Updating…" : "Refresh"}</span>
             </button>
             <button
               type="button"
@@ -2806,14 +2649,14 @@ export function ReleaseCampaignKitPanel({
                   ? "Download unlocked deliverables in this stage as a ZIP pack"
                   : "Complete the previous step to unlock deliverables in this stage"
               }
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] px-3 py-2 min-h-[38px] text-xs font-bold text-[var(--bento-text)] hover:border-[var(--accent-color)] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap transition-colors"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-card)] px-2.5 py-1.5 text-xs font-bold text-[var(--bento-text)] hover:border-[var(--accent-color)] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap transition-colors"
             >
               {exportingZip ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--accent-color)] shrink-0" />
               ) : (
                 <Archive className="w-3.5 h-3.5 text-[var(--accent-color)] shrink-0" />
               )}
-              <span>{exportingZip ? "Building ZIP…" : "Export ZIP"}</span>
+              <span>{exportingZip ? "ZIP…" : "Export ZIP"}</span>
             </button>
           </div>
         </div>
@@ -2963,7 +2806,7 @@ export function ReleaseCampaignKitPanel({
               </div>
             </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5 items-stretch">
+            <div className="grid grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-4 items-stretch">
               {activeDeliverables.map((d, idx) => {
                 const itemVariants = Array.isArray(d.platformVariants) ? d.platformVariants : [];
                 const primaryVar = itemVariants[0];
@@ -2992,7 +2835,7 @@ export function ReleaseCampaignKitPanel({
                     ? "Prep Next"
                     : d.artistStatus === "in_progress"
                     ? "In Progress"
-                    : "Ready Today";
+                    : "Ready";
                 const statusTextClass =
                   d.artistStatus === "posted"
                     ? "text-emerald-400"
@@ -3028,7 +2871,7 @@ export function ReleaseCampaignKitPanel({
                 return (
                   <article
                     key={d.key}
-                    className={`group h-full rounded-2xl border p-3.5 sm:p-4 flex flex-col justify-between gap-3.5 min-w-0 transition-all duration-200 ${
+                    className={`group h-full rounded-2xl border p-2.5 sm:p-4 flex flex-col justify-between gap-2.5 sm:gap-3.5 min-w-0 transition-all duration-200 ${
                       isSeqLocked
                         ? "border-[var(--bento-border)] bg-[var(--bento-bg)]/60 opacity-80"
                         : isJustUnlocked
@@ -3038,7 +2881,7 @@ export function ReleaseCampaignKitPanel({
                         : "border-[var(--bento-border)] bg-[var(--bento-bg)] hover:border-white/30"
                     }`}
                   >
-                    <div className="space-y-3 min-w-0">
+                    <div className="space-y-2.5 sm:space-y-3 min-w-0">
                       <button
                         type="button"
                         onClick={() => {
@@ -3131,34 +2974,33 @@ export function ReleaseCampaignKitPanel({
                         )}
                       </button>
 
-                      <div className="space-y-2 min-w-0">
-                        <div className="flex items-center justify-between gap-2 text-xs font-mono tabular-nums">
-                          <span className="text-[var(--accent-pill-text)] font-bold">
-                            Step {String(stepNum).padStart(2, "0")}
+                      <div className="space-y-1.5 min-w-0">
+                        <div className="flex items-center justify-between gap-1.5 text-[10px] sm:text-xs font-mono tabular-nums">
+                          <span className="text-[var(--accent-pill-text)] font-bold truncate">
+                            #{String(stepNum).padStart(2, "0")}
                             {d.offsetLabel ? ` · ${d.offsetLabel}` : ""}
                           </span>
                           <span className={`font-bold whitespace-nowrap shrink-0 inline-flex items-center gap-1 ${statusTextClass}`}>
-                            {isSeqLocked && <Lock className="w-3 h-3" />}
+                            {isSeqLocked && <Lock className="w-2.5 h-2.5" />}
                             {statusText}
                           </span>
                         </div>
 
-                        <h4 className="font-['Space_Grotesk'] text-base sm:text-[17px] font-extrabold text-[var(--bento-text)] leading-snug">
+                        <h4 className="font-['Space_Grotesk'] text-xs sm:text-base font-extrabold text-[var(--bento-text)] leading-snug line-clamp-2">
                           {d.title}
                         </h4>
 
-                        <p className="text-xs text-[var(--bento-muted)]">
+                        <p className="text-[10.5px] sm:text-xs text-[var(--bento-muted)] truncate">
                           {platformLabel} · {formatLabel}
-                          {!hideAfterReleaseDate && d.scheduledDate ? ` · ${d.scheduledDate}` : ""}
                         </p>
 
                         {isSeqLocked ? (
-                          <p className="text-xs sm:text-[13px] text-[var(--bento-subtle)] leading-relaxed">
+                          <p className="hidden sm:block text-xs text-[var(--bento-subtle)] leading-snug line-clamp-2">
                             Unlocks after: {d.prerequisiteDeliverableTitle || "previous step"}
                           </p>
                         ) : (
                           cardCopySnippet && (
-                            <p className="text-[13px] text-[var(--bento-muted)] leading-relaxed line-clamp-2">
+                            <p className="hidden sm:block text-xs text-[var(--bento-muted)] leading-snug line-clamp-2">
                               {cardCopySnippet}
                             </p>
                           )
@@ -3170,19 +3012,19 @@ export function ReleaseCampaignKitPanel({
                       <button
                         type="button"
                         disabled
-                        className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)]/50 px-3 py-2.5 min-h-[42px] text-xs font-bold text-[var(--bento-subtle)] cursor-not-allowed whitespace-nowrap"
+                        className="w-full inline-flex items-center justify-center gap-1 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)]/50 px-2.5 sm:px-3 py-2 min-h-[38px] sm:min-h-[42px] text-[11px] sm:text-xs font-bold text-[var(--bento-subtle)] cursor-not-allowed whitespace-nowrap"
                       >
                         <Lock className="w-3.5 h-3.5 shrink-0" />
                         <span>Locked</span>
                       </button>
                     ) : (
-                      <div className="flex flex-wrap items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                         <button
                           type="button"
                           onClick={() => setPreviewItem(d)}
-                          className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] hover:border-[var(--accent-border)] px-3 py-2.5 min-h-[42px] text-xs sm:text-[13px] font-bold text-[var(--bento-text)] cursor-pointer whitespace-nowrap transition-colors"
+                          className="flex-1 inline-flex items-center justify-center gap-1 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] hover:border-[var(--accent-border)] px-2 sm:px-3 py-2 min-h-[38px] sm:min-h-[42px] text-[11px] sm:text-[13px] font-bold text-[var(--bento-text)] cursor-pointer whitespace-nowrap transition-colors"
                         >
-                          <Eye className="w-4 h-4 shrink-0" />
+                          <Eye className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
                           <span>Open &amp; Post</span>
                         </button>
                         <button
@@ -3196,12 +3038,12 @@ export function ReleaseCampaignKitPanel({
                           }
                           title="Copy caption & hashtags"
                           aria-label={`Copy caption and hashtags for ${d.title}`}
-                          className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] hover:border-[var(--accent-border)] px-3 py-2.5 min-h-[42px] text-xs font-bold text-[var(--bento-text)] cursor-pointer whitespace-nowrap transition-colors"
+                          className="inline-flex items-center justify-center gap-1 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] hover:border-[var(--accent-border)] px-2.5 sm:px-3 py-2 min-h-[38px] sm:min-h-[42px] text-[11px] sm:text-xs font-bold text-[var(--bento-text)] cursor-pointer whitespace-nowrap transition-colors"
                         >
                           {copiedId === `card_copy_${d.key}` ? (
-                            <Check className="w-4 h-4 text-emerald-400 shrink-0" />
+                            <Check className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-400 shrink-0" />
                           ) : (
-                            <Copy className="w-4 h-4 shrink-0" />
+                            <Copy className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
                           )}
                           <span className="hidden sm:inline">
                             {copiedId === `card_copy_${d.key}` ? "Copied" : "Copy"}
@@ -3213,10 +3055,10 @@ export function ReleaseCampaignKitPanel({
                               type="button"
                               disabled
                               title={`Daily pace reached (1 post per day). Posting unlocks on ${unlockDateLabel}.`}
-                              className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl border border-amber-500/35 bg-amber-500/10 px-3 py-2 min-h-[40px] text-xs font-bold text-amber-300 cursor-not-allowed whitespace-nowrap"
+                              className="w-full inline-flex items-center justify-center gap-1 rounded-xl border border-amber-500/35 bg-amber-500/10 px-2 sm:px-3 py-2 min-h-[36px] sm:min-h-[40px] text-[10.5px] sm:text-xs font-bold text-amber-300 cursor-not-allowed whitespace-nowrap"
                             >
-                              <Clock className="w-3.5 h-3.5 shrink-0" />
-                              <span>Posting unlocks {unlockDateLabel.replace(/,\s*\d{4}$/, "")}</span>
+                              <Clock className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
+                              <span className="truncate">Unlocks {unlockDateLabel.replace(/,\s*\d{4}$/, "")}</span>
                             </button>
                           ) : (
                             <button
@@ -3224,12 +3066,12 @@ export function ReleaseCampaignKitPanel({
                               disabled={updatingKey === d.key}
                               onClick={() => void handleStatusChange(d.key, "posted")}
                               title="Confirm you published today's step on your platform"
-                              className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 px-3 py-2 min-h-[40px] text-xs sm:text-[13px] font-bold text-white cursor-pointer disabled:opacity-50 whitespace-nowrap transition-colors"
+                              className="w-full inline-flex items-center justify-center gap-1 rounded-xl bg-emerald-600 hover:bg-emerald-500 px-2.5 sm:px-3 py-2 min-h-[36px] sm:min-h-[40px] text-[11px] sm:text-[13px] font-bold text-white cursor-pointer disabled:opacity-50 whitespace-nowrap transition-colors"
                             >
                               {updatingKey === d.key ? (
-                                <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                                <Loader2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 animate-spin shrink-0" />
                               ) : (
-                                <Check className="w-4 h-4 shrink-0" />
+                                <Check className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
                               )}
                               <span>Mark Posted</span>
                             </button>
@@ -3255,7 +3097,7 @@ export function ReleaseCampaignKitPanel({
                   Unlocks individually as approved · Non-blocking across phases
                 </span>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+              <div className="grid grid-cols-2 lg:grid-cols-3 gap-2">
                 {lockedList.map((lk) => (
                   <div
                     key={lk.key}

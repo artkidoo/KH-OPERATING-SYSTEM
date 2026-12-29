@@ -42,6 +42,17 @@ import {
 
 const FALLBACK_TEMPLATE_SUITES: CampaignTemplateSuiteMeta[] = [
   {
+    id: "vector_blueprint",
+    name: "Vector Motion Blueprint Suite",
+    shortName: "Vector Blueprint",
+    version: "6.0.0",
+    tagline: "Bold drafting grids, corner crop brackets, counter-rotating orbital reticles, live HUD players, and oscilloscope streaming motion loops ordered across all 30 days.",
+    visualStyle: "Blueprint · Vector · Live HUD",
+    cadenceWindow: "T-14 to T+21 Days",
+    accentLabel: "Default · Vector & Motion",
+    templateCount: 22,
+  },
+  {
     id: "classic_rollout",
     name: "Editorial Launch Suite",
     shortName: "Editorial Launch",
@@ -182,7 +193,7 @@ export function CampaignPackageApprovalPanel({
   const [selectedReleaseId, setSelectedReleaseId] = useState<string | null>(initialReleaseId || null);
   const [stageFilter, setStageFilter] = useState<"all" | CampaignStageKey>("all");
   const [activeView, setActiveView] = useState<"rollout" | "promo_pack">("rollout");
-  const [selectedSuiteId, setSelectedSuiteId] = useState<CampaignTemplateSuiteId>("classic_rollout");
+  const [selectedSuiteId, setSelectedSuiteId] = useState<CampaignTemplateSuiteId>("vector_blueprint");
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [assemblingId, setAssemblingId] = useState<string | null>(null);
   const [delivering, setDelivering] = useState(false);
@@ -253,6 +264,7 @@ export function CampaignPackageApprovalPanel({
 
   useEffect(() => {
     if (
+      pkg?.templateSuiteId === "vector_blueprint" ||
       pkg?.templateSuiteId === "streaming_velocity" ||
       pkg?.templateSuiteId === "underground_zine" ||
       pkg?.templateSuiteId === "classic_rollout"
@@ -667,14 +679,18 @@ export function CampaignPackageApprovalPanel({
                       </div>
                       <p
                         className={`text-[10px] font-medium ${
-                          entry.campaignPackage?.templateSuiteId === "streaming_velocity"
+                          entry.campaignPackage?.templateSuiteId === "vector_blueprint"
+                            ? "text-sky-300"
+                            : entry.campaignPackage?.templateSuiteId === "streaming_velocity"
                             ? "text-cyan-300"
                             : entry.campaignPackage?.templateSuiteId === "underground_zine"
                             ? "text-amber-300"
                             : "text-zinc-500"
                         }`}
                       >
-                        {entry.campaignPackage?.templateSuiteId === "streaming_velocity"
+                        {entry.campaignPackage?.templateSuiteId === "vector_blueprint"
+                          ? "Vector Blueprint v6.0.0"
+                          : entry.campaignPackage?.templateSuiteId === "streaming_velocity"
                           ? "Streaming Velocity v4.0.0"
                           : entry.campaignPackage?.templateSuiteId === "underground_zine"
                           ? "Underground Zine v5.0.0"
@@ -821,7 +837,7 @@ export function CampaignPackageApprovalPanel({
                         selectedEntry.releaseId,
                         true,
                         undefined,
-                        (pkg.templateSuiteId as CampaignTemplateSuiteId) || "classic_rollout"
+                        (pkg.templateSuiteId as CampaignTemplateSuiteId) || "vector_blueprint"
                       )
                     }
                     className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-900 px-3 py-2 text-xs font-bold text-zinc-200 hover:bg-zinc-800 cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
@@ -870,7 +886,9 @@ export function CampaignPackageApprovalPanel({
                     </span>
                     <span
                       className={`text-xs font-bold ${
-                        activeSuiteMeta.id === "streaming_velocity"
+                        activeSuiteMeta.id === "vector_blueprint"
+                          ? "text-sky-300"
+                          : activeSuiteMeta.id === "streaming_velocity"
                           ? "text-cyan-300"
                           : activeSuiteMeta.id === "underground_zine"
                           ? "text-amber-300"
@@ -890,7 +908,8 @@ export function CampaignPackageApprovalPanel({
 
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
                   {templateSuites.map((suite) => {
-                    const isCurrent = (pkg.templateSuiteId || "classic_rollout") === suite.id;
+                    const isCurrent = (pkg.templateSuiteId || "vector_blueprint") === suite.id;
+                    const isVector = suite.id === "vector_blueprint";
                     const isStreaming = suite.id === "streaming_velocity";
                     const isZine = suite.id === "underground_zine";
                     return (
@@ -901,7 +920,9 @@ export function CampaignPackageApprovalPanel({
                         onClick={() => void handleAssemble(selectedEntry.releaseId, true, undefined, suite.id)}
                         className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-[11px] font-bold transition-colors whitespace-nowrap shrink-0 ${
                           isCurrent
-                            ? isStreaming
+                            ? isVector
+                              ? "border-sky-400/70 bg-sky-500/20 text-sky-200 cursor-default"
+                              : isStreaming
                               ? "border-cyan-400/70 bg-cyan-500/20 text-cyan-200 cursor-default"
                               : isZine
                               ? "border-amber-400/70 bg-amber-500/20 text-amber-200 cursor-default"
@@ -909,7 +930,9 @@ export function CampaignPackageApprovalPanel({
                             : "border-zinc-700 bg-zinc-900 text-zinc-300 hover:border-zinc-500 hover:text-white cursor-pointer disabled:opacity-50"
                         }`}
                       >
-                        {isStreaming ? (
+                        {isVector ? (
+                          <Layers className="w-3 h-3" />
+                        ) : isStreaming ? (
                           <Radio className="w-3 h-3" />
                         ) : isZine ? (
                           <Sparkles className="w-3 h-3" />

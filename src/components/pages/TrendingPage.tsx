@@ -17,7 +17,7 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { PageVectorHero } from "./PageVectorHero";
+import { PageTitleBar } from "./PageVectorHero";
 
 interface PageProps {
   onNavigateTab: (tab: ActiveTab) => void;
@@ -148,9 +148,8 @@ export const TrendingPage: React.FC<PageProps> = ({ onNavigateTab, onNavigatePat
 
   return (
     <div className="space-y-8 sm:space-y-10 py-3 sm:py-6 animate-fade-in text-left">
-      <PageVectorHero
-        kind="trending"
-        eyebrow="KeedoHub Blog & Discovery"
+      <PageTitleBar
+        kicker="KeedoHub Blog & Discovery"
         title="Discover Artists, Releases & Curated Sounds."
         description="Explore independent artists, published releases, verified playlist curators, and live industry radar—free from algorithmic pay-to-play."
         actions={
@@ -267,11 +266,11 @@ export const TrendingPage: React.FC<PageProps> = ({ onNavigateTab, onNavigatePat
               No public artists match your filters yet. Artists appear here when they enable their public showcase profile in Artist DNA.
             </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            <div className="grid grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-4">
               {artists.map((a) => (
                 <div
                   key={a.workspaceId}
-                  className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-5 flex flex-col justify-between gap-4"
+                  className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-3 sm:p-5 flex flex-col justify-between gap-3 sm:gap-4"
                 >
                   <div className="space-y-2">
                     <div className="flex items-center justify-between gap-2 text-[10px] font-mono uppercase">
@@ -344,7 +343,7 @@ export const TrendingPage: React.FC<PageProps> = ({ onNavigateTab, onNavigatePat
               No public releases match your search filters right now.
             </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            <div className="grid grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-4">
               {releases.map((r) => (
                 <div
                   key={r.id}
@@ -409,11 +408,11 @@ export const TrendingPage: React.FC<PageProps> = ({ onNavigateTab, onNavigatePat
                 <Sparkles className="w-3.5 h-3.5" />
                 <span>Editorial Picks (Non-Sponsored)</span>
               </div>
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div className="grid grid-cols-2 md:grid-cols-3 gap-2.5 sm:gap-4">
                 {editorialPlaylists.map((pl) => (
                   <div
                     key={pl.id}
-                    className="rounded-2xl border border-emerald-500/30 bg-[var(--bento-card)] p-4 flex flex-col justify-between gap-3"
+                    className="rounded-2xl border border-emerald-500/30 bg-[var(--bento-card)] p-3 sm:p-4 flex flex-col justify-between gap-2.5 sm:gap-3"
                   >
                     <div className="space-y-1.5">
                       <div className="flex items-center justify-between gap-2 text-[10px] font-mono uppercase">
@@ -462,11 +461,11 @@ export const TrendingPage: React.FC<PageProps> = ({ onNavigateTab, onNavigatePat
               <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-amber-400">
                 <span>Sponsored Collections (Clearly Disclosed)</span>
               </div>
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div className="grid grid-cols-2 md:grid-cols-3 gap-2.5 sm:gap-4">
                 {sponsoredPlaylists.map((pl) => (
                   <div
                     key={pl.id}
-                    className="rounded-2xl border border-amber-500/40 bg-[var(--bento-card)] p-4 flex flex-col justify-between gap-3"
+                    className="rounded-2xl border border-amber-500/40 bg-[var(--bento-card)] p-3 sm:p-4 flex flex-col justify-between gap-2.5 sm:gap-3"
                   >
                     <div className="space-y-1.5">
                       <div className="flex items-center justify-between gap-2 text-[10px] font-mono uppercase">
@@ -500,11 +499,11 @@ export const TrendingPage: React.FC<PageProps> = ({ onNavigateTab, onNavigatePat
               <p className="text-xs font-bold uppercase tracking-wider text-[var(--bento-subtle)]">
                 Artist-Curated Playlists
               </p>
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div className="grid grid-cols-2 md:grid-cols-3 gap-2.5 sm:gap-4">
                 {communityPlaylists.map((pl) => (
                   <div
                     key={pl.id}
-                    className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-4 flex flex-col justify-between gap-3"
+                    className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-3 sm:p-4 flex flex-col justify-between gap-2.5 sm:gap-3"
                   >
                     <div className="space-y-1.5">
                       <div className="flex items-center justify-between gap-2 text-[10px] font-mono uppercase text-[var(--bento-subtle)]">
@@ -551,11 +550,11 @@ export const TrendingPage: React.FC<PageProps> = ({ onNavigateTab, onNavigatePat
               {curators.length}
             </span>
           </div>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div className="grid grid-cols-2 md:grid-cols-3 gap-2.5 sm:gap-4">
             {curators.map((c) => (
               <div
                 key={c.id}
-                className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-4 space-y-2"
+                className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-3 sm:p-4 space-y-2"
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-sm font-bold text-[var(--bento-text)]">{c.displayName}</span>
@@ -601,11 +600,11 @@ export const TrendingPage: React.FC<PageProps> = ({ onNavigateTab, onNavigatePat
             </button>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div className="grid grid-cols-2 md:grid-cols-3 gap-2.5 sm:gap-4">
             {liveRadar.map((sig) => (
               <div
                 key={sig.id}
-                className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-4 sm:p-5 flex flex-col justify-between gap-3"
+                className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-3 sm:p-5 flex flex-col justify-between gap-2.5 sm:gap-3"
               >
                 <div className="space-y-2">
                   <div className="flex items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-wider">

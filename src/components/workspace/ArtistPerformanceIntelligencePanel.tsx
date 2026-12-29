@@ -135,15 +135,15 @@ export const ArtistPerformanceIntelligencePanel: React.FC<{
         </div>
 
         {/* Summary Provenance Grid */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 text-xs">
-          <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-4 space-y-2 tabular-nums">
+        <div className="grid grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-4 text-xs">
+          <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-3 sm:p-4 space-y-2 tabular-nums">
             <div className="flex items-center justify-between">
               <span className="font-mono text-[10px] uppercase text-emerald-400 font-bold">
                 KeedoHub Measured (30d)
               </span>
-              <Activity className="w-3.5 h-3.5 text-emerald-400" />
+              <Activity className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
             </div>
-            <p className="text-2xl font-bold text-[var(--bento-text)]">
+            <p className="text-lg sm:text-2xl font-bold text-[var(--bento-text)]">
               {measured?.totalEvents ?? 0} tracked events
             </p>
             <div className="text-[11px] text-[var(--bento-muted)] space-y-1">
@@ -162,14 +162,14 @@ export const ArtistPerformanceIntelligencePanel: React.FC<{
             </div>
           </div>
 
-          <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-4 space-y-2 tabular-nums">
+          <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-3 sm:p-4 space-y-2 tabular-nums">
             <div className="flex items-center justify-between">
               <span className="font-mono text-[10px] uppercase text-amber-400 font-bold">
                 Artist-Entered Outcomes
               </span>
-              <BarChart3 className="w-3.5 h-3.5 text-amber-400" />
+              <BarChart3 className="w-3.5 h-3.5 text-amber-400 shrink-0" />
             </div>
-            <p className="text-2xl font-bold text-[var(--bento-text)]">
+            <p className="text-lg sm:text-2xl font-bold text-[var(--bento-text)]">
               {(entered?.releases.streamsEntered ?? 0).toLocaleString()} streams logged
             </p>
             <p className="text-[11px] text-[var(--bento-muted)]">
@@ -178,12 +178,12 @@ export const ArtistPerformanceIntelligencePanel: React.FC<{
             </p>
           </div>
 
-          <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-4 space-y-2">
+          <div className="col-span-2 lg:col-span-1 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-3 sm:p-4 space-y-2">
             <div className="flex items-center justify-between">
               <span className="font-mono text-[10px] uppercase text-[var(--bento-subtle)] font-bold">
                 External DSP Telemetry
               </span>
-              <Link2 className="w-3.5 h-3.5 text-[var(--bento-subtle)]" />
+              <Link2 className="w-3.5 h-3.5 text-[var(--bento-subtle)] shrink-0" />
             </div>
             <p className="text-sm font-bold text-[var(--bento-text)]">
               {integrations.filter((i) => i.status === "Not connected").length} Platforms Disconnected
@@ -294,7 +294,7 @@ export const ArtistPerformanceIntelligencePanel: React.FC<{
             {comparisons.map((rel) => (
               <article
                 key={rel.releaseId}
-                className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-4 grid grid-cols-1 lg:grid-cols-4 gap-3 text-xs tabular-nums"
+                className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-3.5 sm:p-4 grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs tabular-nums"
               >
                 <div className="space-y-1">
                   <button

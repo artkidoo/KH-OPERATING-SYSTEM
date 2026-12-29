@@ -11,6 +11,7 @@ import {
   Palette,
   Send,
   ShieldCheck,
+  Sparkles,
   Type,
   XCircle,
 } from "lucide-react";
@@ -20,7 +21,11 @@ import {
   CreativeIdentityRevisionEvent,
   CreativeIdentityStatus,
 } from "../../types";
-import type { VisualIdentityPalette } from "./artworkCatalog";
+import {
+  ILLUSTRATED_IDENTITY_DIRECTIONS,
+  type VisualIdentityDirectionCatalogItem,
+  type VisualIdentityPalette,
+} from "./artworkCatalog";
 
 export type { VisualIdentityPalette };
 
@@ -83,6 +88,37 @@ export interface ArtistVisualIdentityStudioProps {
   onNotify: (m: string, t?: "success" | "info" | "error") => void;
   displayMode?: "all" | "identity" | "approval";
   onSelectSection?: (sec: "profile" | "identity" | "approval") => void;
+}
+
+type IllustratedStyleArchetype =
+  | "comic"
+  | "street_graffiti"
+  | "cinematic_noir"
+  | "afrofuturist"
+  | "ligne_claire"
+  | "minimal_vector";
+
+function resolveStyleArchetype(
+  directionId?: string,
+  directionName?: string
+): IllustratedStyleArchetype {
+  const key = `${directionId || ""} ${directionName || ""}`.toLowerCase();
+  if (/comic|cartoon|pop-surrealism|graphic-novel|hand-inked-comic/.test(key)) {
+    return "comic";
+  }
+  if (/graffiti|street|rap-character|underground/.test(key)) {
+    return "street_graffiti";
+  }
+  if (/noir|cinematic|mythology|monochrome|dark/.test(key)) {
+    return "cinematic_noir";
+  }
+  if (/afrofuturist|psychedelic|surreal|fantasy|dreamlike/.test(key)) {
+    return "afrofuturist";
+  }
+  if (/ligne-claire|panorama|clean-pen|realism|architectural/.test(key)) {
+    return "ligne_claire";
+  }
+  return "minimal_vector";
 }
 
 function computeArtistSerial(workspaceId: string, slug: string, location: string): string {
@@ -154,6 +190,132 @@ function resolveTypography(spec: ArtistVisualIdentitySpec | null): { display: st
   return null;
 }
 
+/**
+ * Authentic vector background geometry tuned to the selected illustrated identity style.
+ */
+const StyleVectorBackdrop: React.FC<{
+  archetype: IllustratedStyleArchetype;
+  accentHex: string;
+}> = ({ archetype, accentHex }) => {
+  return (
+    <svg
+      aria-hidden="true"
+      className="pointer-events-none absolute inset-0 h-full w-full select-none"
+      preserveAspectRatio="none"
+      viewBox="0 0 1000 600"
+      fill="none"
+    >
+      <defs>
+        {/* Halftone dot pattern for comic/cartoon styles */}
+        <pattern id="cred-halftone-dots" x="0" y="0" width="16" height="16" patternUnits="userSpaceOnUse">
+          <circle cx="8" cy="8" r="1.5" fill={accentHex} fillOpacity="0.14" />
+        </pattern>
+        {/* Diagonal crosshatch for street/ink styles */}
+        <pattern id="cred-crosshatch" x="0" y="0" width="20" height="20" patternUnits="userSpaceOnUse">
+          <line x1="0" y1="0" x2="20" y2="20" stroke="#FFFFFF" strokeWidth="0.6" strokeOpacity="0.08" />
+        </pattern>
+      </defs>
+
+      {/* Baseline Outer Registration Border & Calibration Rulers */}
+      <rect x="12" y="12" width="976" height="576" stroke="#FFFFFF" strokeWidth="0.75" strokeOpacity="0.15" />
+      <line x1="12" y1="56" x2="988" y2="56" stroke="#FFFFFF" strokeWidth="0.6" strokeOpacity="0.12" />
+
+      {/* Corner Registration Target Crosshairs (┌ ┐ └ ┘) */}
+      <g stroke={accentHex} strokeWidth="1.2" strokeOpacity="0.7">
+        <path d="M6 24V6H24M976 6H994V24M6 576V594H24M976 594H994V576" />
+      </g>
+
+      {/* Style-Specific Vector Geometry */}
+      {archetype === "comic" && (
+        <g aria-hidden="true">
+          <rect x="12" y="56" width="976" height="532" fill="url(#cred-halftone-dots)" />
+          {/* Action perspective rays radiating from top-right */}
+          <g stroke={accentHex} strokeWidth="0.8" strokeOpacity="0.25">
+            <line x1="950" y1="80" x2="200" y2="600" />
+            <line x1="950" y1="80" x2="420" y2="600" />
+            <line x1="950" y1="80" x2="680" y2="600" />
+            <line x1="950" y1="80" x2="0" y2="380" />
+            <line x1="950" y1="80" x2="0" y2="220" />
+          </g>
+          {/* Comic panel angle cut */}
+          <polygon points="900,56 988,56 988,144" fill={accentHex} fillOpacity="0.08" />
+        </g>
+      )}
+
+      {archetype === "street_graffiti" && (
+        <g aria-hidden="true">
+          <rect x="12" y="56" width="976" height="532" fill="url(#cred-crosshatch)" />
+          {/* 45-degree street stencil cuts & marker strokes */}
+          <g stroke={accentHex} strokeWidth="1" strokeOpacity="0.32">
+            <line x1="720" y1="56" x2="988" y2="324" />
+            <line x1="760" y1="56" x2="988" y2="284" strokeDasharray="6 6" />
+            <line x1="12" y1="460" x2="152" y2="600" />
+          </g>
+          <g stroke="#FFFFFF" strokeWidth="0.6" strokeOpacity="0.18">
+            <rect x="780" y="90" width="160" height="90" strokeDasharray="3 4" />
+            <circle cx="860" cy="135" r="28" />
+          </g>
+        </g>
+      )}
+
+      {archetype === "cinematic_noir" && (
+        <g aria-hidden="true">
+          {/* High-contrast chiaroscuro light beams */}
+          <polygon points="12,56 420,56 988,600 580,600" fill="#FFFFFF" fillOpacity="0.03" />
+          <polygon points="620,56 860,56 988,380 988,180" fill={accentHex} fillOpacity="0.05" />
+          {/* Anamorphic widescreen 2.39:1 scope crosshairs */}
+          <g stroke="#FFFFFF" strokeWidth="0.75" strokeOpacity="0.25">
+            <line x1="880" y1="120" x2="960" y2="120" />
+            <line x1="920" y1="80" x2="920" y2="160" />
+            <circle cx="920" cy="120" r="18" strokeDasharray="4 4" />
+          </g>
+        </g>
+      )}
+
+      {archetype === "afrofuturist" && (
+        <g aria-hidden="true">
+          {/* Concentric planetary orbit vectors & radiant sonic wave */}
+          <circle cx="860" cy="220" r="160" stroke={accentHex} strokeWidth="0.8" strokeOpacity="0.3" strokeDasharray="8 6" />
+          <circle cx="860" cy="220" r="110" stroke="#FFFFFF" strokeWidth="0.6" strokeOpacity="0.2" />
+          <circle cx="860" cy="220" r="60" stroke={accentHex} strokeWidth="1" strokeOpacity="0.45" />
+          {/* Wave line */}
+          <path
+            d="M50 360 Q 250 280, 450 360 T 850 360 T 988 360"
+            stroke="#FFFFFF"
+            strokeWidth="0.75"
+            strokeOpacity="0.18"
+            strokeDasharray="4 4"
+          />
+        </g>
+      )}
+
+      {archetype === "ligne_claire" && (
+        <g aria-hidden="true">
+          {/* Precision architectural draft grid */}
+          <g stroke="#FFFFFF" strokeWidth="0.5" strokeOpacity="0.14">
+            <line x1="300" y1="56" x2="300" y2="588" />
+            <line x1="650" y1="56" x2="650" y2="588" />
+            <line x1="12" y1="280" x2="988" y2="280" />
+          </g>
+          {/* Compass calibration arcs */}
+          <path d="M 820 90 A 90 90 0 0 1 970 240" stroke={accentHex} strokeWidth="1" strokeOpacity="0.35" />
+          <circle cx="820" cy="240" r="6" stroke={accentHex} strokeWidth="1.2" />
+        </g>
+      )}
+
+      {archetype === "minimal_vector" && (
+        <g aria-hidden="true">
+          {/* Swiss precision lines & registration bullseye */}
+          <circle cx="910" cy="130" r="48" stroke="#FFFFFF" strokeWidth="0.6" strokeOpacity="0.18" />
+          <circle cx="910" cy="130" r="24" stroke={accentHex} strokeWidth="0.9" strokeOpacity="0.4" />
+          <line x1="910" y1="70" x2="910" y2="190" stroke="#FFFFFF" strokeWidth="0.5" strokeOpacity="0.2" />
+          <line x1="850" y1="130" x2="970" y2="130" stroke="#FFFFFF" strokeWidth="0.5" strokeOpacity="0.2" />
+        </g>
+      )}
+    </svg>
+  );
+};
+
 export function ArtistVisualIdentityStudio({
   workspaceId,
   artistName,
@@ -200,7 +362,7 @@ export function ArtistVisualIdentityStudio({
     [workspaceId, publicSlug, displayName, location]
   );
 
-  // Only show artist-approved identity as official; pending proposal is explicitly labelled as proposal.
+  // Active identity specification: pending proposal takes review priority; otherwise approved identity
   const officialIdentity =
     creativeIdentityStatus === "approved" && approvedVisualIdentity
       ? approvedVisualIdentity
@@ -217,7 +379,6 @@ export function ArtistVisualIdentityStudio({
     visibleSpec?.visualMood ||
     "";
   const graphicElements = visibleSpec?.graphicElements || "";
-  const photographyDirection = visibleSpec?.photographyTreatment || "";
   const rawMotionIdentity = (visibleSpec as any)?.motionIdentity;
   const motionIdentity =
     typeof rawMotionIdentity === "string"
@@ -229,6 +390,40 @@ export function ArtistVisualIdentityStudio({
       : "";
   const versionLabel =
     visibleSpec?.versionNumber != null ? `v${visibleSpec.versionNumber}` : "";
+
+  // Match active direction against illustrated catalog
+  const matchedDirection: VisualIdentityDirectionCatalogItem | null = useMemo(() => {
+    if (!visibleSpec) return null;
+    const dirId = (visibleSpec as any).visualDirectionId;
+    if (dirId) {
+      const found = ILLUSTRATED_IDENTITY_DIRECTIONS.find((d) => d.id === dirId);
+      if (found) return found;
+    }
+    const nameLower = (visibleSpec.directionName || "").toLowerCase();
+    return (
+      ILLUSTRATED_IDENTITY_DIRECTIONS.find(
+        (d) =>
+          d.id.toLowerCase() === nameLower ||
+          d.name.toLowerCase() === nameLower ||
+          nameLower.includes(d.name.toLowerCase()) ||
+          nameLower.includes(d.id.toLowerCase())
+      ) || null
+    );
+  }, [visibleSpec]);
+
+  const archetype: IllustratedStyleArchetype = useMemo(
+    () =>
+      resolveStyleArchetype(
+        (visibleSpec as any)?.visualDirectionId || matchedDirection?.id,
+        directionName || matchedDirection?.name
+      ),
+    [visibleSpec, matchedDirection, directionName]
+  );
+
+  const accentHex =
+    paletteSwatches.find((s) => s.role.toLowerCase() === "accent")?.hex ||
+    paletteSwatches[0]?.hex ||
+    "#FF1E1E";
 
   const statusColorClass =
     creativeIdentityStatus === "approved"
@@ -244,80 +439,105 @@ export function ArtistVisualIdentityStudio({
 
   return (
     <div className="space-y-6">
-      {/* OFFICIAL VECTOR-STYLE ARTIST IDENTITY CREDENTIAL */}
+      {/* ===================================================================== */}
+      {/* BESPOKE ILLUSTRATED VECTOR ARTIST IDENTITY CREDENTIAL                */}
+      {/* ===================================================================== */}
       {showIdentityView && (
         <section
           aria-label="Artist Identity Credential"
-          className="relative overflow-hidden rounded-2xl border border-white/[0.12] bg-[#080808] text-white"
+          className="relative overflow-hidden rounded-2xl border border-white/[0.14] bg-[#070709] text-white shadow-xl"
         >
-          {/* Subtle architectural vector background geometry */}
-          <svg
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0 h-full w-full opacity-[0.14]"
-            preserveAspectRatio="none"
-            viewBox="0 0 1200 540"
-            fill="none"
-          >
-            <path d="M0 90H1200M0 450H1200" stroke="#FFFFFF" strokeWidth="0.75" strokeOpacity="0.35" />
-            <path d="M360 0V540M840 0V540" stroke="#FFFFFF" strokeWidth="0.6" strokeOpacity="0.22" />
-            <circle cx="1090" cy="110" r="140" stroke="#FF1E1E" strokeWidth="0.9" strokeOpacity="0.55" />
-            <circle cx="1090" cy="110" r="88" stroke="#FFFFFF" strokeWidth="0.6" strokeOpacity="0.3" />
-            <path d="M840 450L1090 110L1200 220" stroke="#FFFFFF" strokeWidth="0.6" strokeOpacity="0.25" />
-          </svg>
+          {/* Dynamic Illustrated Vector Linework Backdrop */}
+          <StyleVectorBackdrop archetype={archetype} accentHex={accentHex} />
 
-          <div className="relative z-10 p-5 sm:p-7 space-y-6">
-            {/* Credential Top Strip */}
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] pb-4">
+          <div className="relative z-10 p-4 sm:p-7 space-y-6">
+            {/* 1. Official Header & Serial Strip */}
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.1] pb-3.5">
               <div className="flex items-center gap-2.5 text-[11px] font-mono uppercase tracking-[0.18em] text-zinc-400">
-                <span className="text-[#FF1E1E] font-bold">KeedoHub</span>
-                <span aria-hidden="true">·</span>
-                <span>Artist Identity Credential</span>
+                <span className="text-[#FF1E1E] font-bold">KEEDOHUB</span>
+                <span aria-hidden="true" className="text-zinc-600">/</span>
+                <span className="text-zinc-200 font-bold">Artist Identity Credential</span>
                 {versionLabel && (
                   <>
-                    <span aria-hidden="true">·</span>
-                    <span className="tabular-nums text-zinc-300">{versionLabel}</span>
+                    <span aria-hidden="true" className="text-zinc-600">·</span>
+                    <span className="rounded bg-white/10 px-1.5 py-0.5 font-bold tabular-nums text-white">
+                      {versionLabel}
+                    </span>
                   </>
                 )}
               </div>
 
-              <div className="flex items-center gap-3 text-xs">
-                <span className={`font-semibold ${statusColorClass}`}>
-                  {hasPendingProposal ? "Proposal Awaiting Approval" : statusMeta.label}
+              <div className="flex items-center gap-2.5 text-xs">
+                <span className={`inline-flex items-center gap-1.5 font-bold uppercase tracking-wider text-[10px] ${statusColorClass}`}>
+                  <span
+                    className={`h-2 w-2 rounded-full ${
+                      creativeIdentityStatus === "approved"
+                        ? "bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)]"
+                        : "bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.8)]"
+                    }`}
+                  />
+                  <span>{hasPendingProposal ? "PROPOSAL · PENDING APPROVAL" : statusMeta.label}</span>
                 </span>
                 <span aria-hidden="true" className="text-zinc-700">|</span>
-                <span className="font-mono text-[11px] text-zinc-500 tabular-nums">{serialId}</span>
+                <span className="font-mono text-[11px] text-zinc-400 tabular-nums">{serialId}</span>
               </div>
             </div>
 
-            {/* Credential Hero Split: Portrait + Core Identity */}
-            <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-center">
+            {/* 2. Hero Identity Block: Illustrated Portrait Frame + Direct Artist Explanation */}
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-5 sm:gap-6 items-center">
+              {/* Illustrated Portrait Frame with Vector Brackets */}
               <div className="md:col-span-3 flex justify-center md:justify-start">
-                <div className="relative w-32 h-32 sm:w-36 sm:h-36 rounded-2xl overflow-hidden border border-white/[0.14] bg-[#0C0C0C] flex items-center justify-center shrink-0">
-                  {pressPhotoUrl && !portraitBroken ? (
-                    <img
-                      src={pressPhotoUrl}
-                      alt={`${displayName} official artist portrait`}
-                      referrerPolicy="no-referrer"
-                      onError={() => setPortraitBroken(true)}
-                      className="h-full w-full object-cover"
-                    />
-                  ) : (
-                    <div className="flex flex-col items-center justify-center gap-1 text-zinc-500">
-                      <span className="font-['Space_Grotesk'] text-3xl font-bold tracking-tight text-white/80">
-                        {getInitials(displayName)}
-                      </span>
-                      <span className="text-[10px] font-mono uppercase tracking-wider">Portrait</span>
+                <div className="relative p-1 rounded-2xl border border-white/20 bg-[#0C0C0E] shadow-lg">
+                  {/* Outer vector bracket accents */}
+                  <span className="pointer-events-none absolute -top-1 -left-1 h-3 w-3 border-t-2 border-l-2 border-[#FF1E1E]" />
+                  <span className="pointer-events-none absolute -top-1 -right-1 h-3 w-3 border-t-2 border-r-2 border-[#FF1E1E]" />
+                  <span className="pointer-events-none absolute -bottom-1 -left-1 h-3 w-3 border-b-2 border-l-2 border-[#FF1E1E]" />
+                  <span className="pointer-events-none absolute -bottom-1 -right-1 h-3 w-3 border-b-2 border-r-2 border-[#FF1E1E]" />
+
+                  <div className="relative w-32 h-32 sm:w-36 sm:h-36 rounded-xl overflow-hidden bg-black flex items-center justify-center">
+                    {pressPhotoUrl && !portraitBroken ? (
+                      <img
+                        src={pressPhotoUrl}
+                        alt={`${displayName} official artist portrait`}
+                        referrerPolicy="no-referrer"
+                        onError={() => setPortraitBroken(true)}
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      <div className="flex flex-col items-center justify-center gap-1 text-zinc-500">
+                        <span className="font-['Space_Grotesk'] text-3xl font-bold tracking-tight text-white/80">
+                          {getInitials(displayName)}
+                        </span>
+                        <span className="text-[10px] font-mono uppercase tracking-wider">Portrait</span>
+                      </div>
+                    )}
+                    {/* Corner badge tag */}
+                    <div className="absolute bottom-1.5 inset-x-1.5 bg-black/85 backdrop-blur-sm border border-white/10 px-2 py-0.5 text-center font-mono text-[8.5px] uppercase tracking-wider text-zinc-300 truncate">
+                      {displayName}
                     </div>
-                  )}
+                  </div>
                 </div>
               </div>
 
+              {/* Direct Explanation to the Artist */}
               <div className="md:col-span-9 space-y-3 text-center md:text-left min-w-0">
                 <div className="space-y-1">
-                  <h2 className="font-['Space_Grotesk'] text-2xl sm:text-3xl font-bold tracking-tight text-white truncate">
+                  <div className="inline-flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-[#FF1E1E]">
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>
+                      {isOfficial
+                        ? "YOUR OFFICIAL VISUAL IDENTITY"
+                        : hasPendingProposal
+                        ? "PROPOSED VISUAL IDENTITY DIRECTION"
+                        : "ARTIST CREATIVE IDENTITY"}
+                    </span>
+                  </div>
+
+                  <h1 className="font-['Space_Grotesk'] text-2xl sm:text-4xl font-extrabold tracking-tight text-white truncate">
                     {displayName}
-                  </h2>
-                  <p className="text-xs sm:text-sm text-zinc-400">
+                  </h1>
+
+                  <p className="font-mono text-xs text-zinc-400 tabular-nums">
                     {[
                       primaryGenre || "Genre unset",
                       ...secondaryGenres.slice(0, 2),
@@ -328,12 +548,22 @@ export function ArtistVisualIdentityStudio({
                   </p>
                 </div>
 
-                <p className="text-xs text-zinc-400 leading-relaxed max-w-2xl">
-                  {isOfficial
-                    ? "Your approved Creative Identity governs colour, typography, imagery, and motion direction across releases, press kits, and studio assets."
-                    : hasPendingProposal
-                    ? "A Creative Identity proposal from KeedoHub Studio is ready for your review. It does not become official until you approve it."
-                    : statusMeta.helper}
+                {/* Plain, direct explanation to the artist without lecturing on color theory */}
+                <p className="text-xs sm:text-sm text-zinc-300 leading-relaxed max-w-2xl">
+                  {isOfficial ? (
+                    <>
+                      <strong className="text-white font-semibold">This is your visual identity.</strong> Everything
+                      released in your name—cover artwork, Spotify Canvas loops, social rollout suites, and press
+                      materials—is designed in this illustrated visual world.
+                    </>
+                  ) : hasPendingProposal ? (
+                    <>
+                      <strong className="text-amber-200 font-semibold">This is your proposed visual identity.</strong> KeedoHub
+                      Studio crafted this direction from your sound and DNA. Review the illustrated style below and approve to make it official.
+                    </>
+                  ) : (
+                    statusMeta.helper
+                  )}
                 </p>
 
                 <div className="flex flex-wrap items-center justify-center md:justify-start gap-2.5 pt-1">
@@ -341,9 +571,9 @@ export function ArtistVisualIdentityStudio({
                     <button
                       type="button"
                       onClick={() => onSelectSection("approval")}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#FF1E1E] px-4 py-2 text-xs font-bold text-white hover:opacity-95 transition-opacity cursor-pointer"
+                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-[#FF1E1E] px-4 py-2 text-xs font-bold text-white hover:bg-[#DC1414] transition-colors cursor-pointer"
                     >
-                      <ShieldCheck className="w-3.5 h-3.5" />
+                      <ShieldCheck className="w-4 h-4" />
                       <span>Review &amp; Approve Proposal</span>
                     </button>
                   )}
@@ -352,18 +582,18 @@ export function ArtistVisualIdentityStudio({
                     <button
                       type="button"
                       onClick={() => setShowRequestBox((v) => !v)}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#FF1E1E] px-4 py-2 text-xs font-bold text-white hover:opacity-95 transition-opacity cursor-pointer"
+                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-[#FF1E1E] px-4 py-2 text-xs font-bold text-white hover:bg-[#DC1414] transition-colors cursor-pointer"
                     >
-                      <Send className="w-3.5 h-3.5" />
+                      <Send className="w-4 h-4" />
                       <span>Request Creative Identity</span>
                     </button>
                   )}
 
                   {brandBriefPendingReview && !hasPendingProposal && (
-                    <span className="inline-flex items-center gap-1.5 text-xs text-amber-300">
+                    <span className="inline-flex items-center gap-1.5 text-xs text-amber-300 font-mono">
                       <Clock className="w-3.5 h-3.5" />
                       <span>
-                        Request received
+                        Request in review
                         {brandBriefSubmittedAt ? ` · ${formatIdentityDate(brandBriefSubmittedAt)}` : ""}
                       </span>
                     </span>
@@ -372,18 +602,18 @@ export function ArtistVisualIdentityStudio({
               </div>
             </div>
 
-            {/* Optional lightweight request note (no questionnaires, no 3D brand pillars) */}
+            {/* Optional lightweight creative note */}
             {showRequestBox && !visibleSpec && onSubmitIdentityBrief && (
-              <div className="rounded-xl border border-white/[0.1] bg-[#0C0C0C] p-4 space-y-3">
+              <div className="rounded-xl border border-white/15 bg-[#0C0C0E] p-4 space-y-3">
                 <label className="block text-xs font-semibold text-zinc-200">
-                  Optional creative direction note for KeedoHub Studio
+                  Optional visual notes or references for KeedoHub Studio
                 </label>
                 <textarea
                   rows={2}
                   value={requestNote}
                   onChange={(e) => setRequestNote(e.target.value)}
-                  placeholder="Share any references, mood, or visual boundaries (optional)..."
-                  className="w-full rounded-lg border border-white/[0.12] bg-[#080808] px-3 py-2 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-[#FF1E1E]"
+                  placeholder="Share any preferred visual moods, references, or boundaries (optional)..."
+                  className="w-full rounded-lg border border-white/15 bg-[#080808] px-3 py-2 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-[#FF1E1E]"
                 />
                 <div className="flex items-center justify-end gap-2">
                   <button
@@ -404,126 +634,177 @@ export function ArtistVisualIdentityStudio({
                     className="inline-flex items-center gap-1.5 rounded-lg bg-[#FF1E1E] px-4 py-1.5 text-xs font-bold text-white cursor-pointer disabled:opacity-50"
                   >
                     {submittingBrief ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
-                    <span>{submittingBrief ? "Sending..." : "Send Request"}</span>
+                    <span>{submittingBrief ? "Sending..." : "Submit to Studio"}</span>
                   </button>
                 </div>
               </div>
             )}
 
-            {/* CREDENTIAL SPECIFICATION GRID (Read-Only, Governed by Approved Direction) */}
+            {/* ================================================================= */}
+            {/* 3. CENTERPIECE: ILLUSTRATED VECTOR IDENTITY SPECIFICATION PLATE    */}
+            {/* ================================================================= */}
             {visibleSpec && (
-              <div className="border-t border-white/[0.08] pt-5 space-y-5">
-                {hasPendingProposal && (
-                  <div className="rounded-xl border border-amber-500/35 bg-amber-500/[0.08] px-4 py-2.5 text-xs text-amber-200">
-                    Proposed direction awaiting your approval — not yet active as your official Artist Identity.
-                  </div>
-                )}
-
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                  {/* Illustration / Visual Direction */}
-                  <div className="rounded-xl border border-white/[0.08] bg-[#0B0B0B] p-4 space-y-1.5">
-                    <div className="flex items-center gap-2 text-[11px] font-medium text-zinc-400">
-                      <Palette className="w-3.5 h-3.5 text-[#FF1E1E]" />
-                      <span>Visual Direction</span>
-                    </div>
-                    <p className="text-sm font-semibold text-white">
-                      {directionName || "Custom Studio Direction"}
-                    </p>
-                    <p className="text-xs text-zinc-400 leading-relaxed">
-                      {visualLanguage || "Curated by KeedoHub Studio from your sound and approved portrait."}
-                    </p>
-                  </div>
-
-                  {/* Colour System (Read-Only) */}
-                  <div className="rounded-xl border border-white/[0.08] bg-[#0B0B0B] p-4 space-y-2.5">
-                    <div className="flex items-center justify-between text-[11px] font-medium text-zinc-400">
-                      <span>Colour System</span>
-                      <span className="font-mono text-[10px] text-zinc-500">Studio-governed</span>
-                    </div>
-                    {paletteSwatches.length > 0 ? (
-                      <div className="grid grid-cols-5 gap-2">
-                        {paletteSwatches.map((sw) => (
-                          <div key={`${sw.role}-${sw.hex}`} className="space-y-1 min-w-0">
-                            <div
-                              className="h-8 w-full rounded-md border border-white/15"
-                              style={{ backgroundColor: sw.hex }}
-                              title={`${sw.role}: ${sw.hex}`}
-                            />
-                            <p className="truncate font-mono text-[9.5px] text-zinc-400">{sw.role}</p>
-                            <p className="truncate font-mono text-[9px] text-zinc-500 tabular-nums">{sw.hex}</p>
-                          </div>
-                        ))}
+              <div className="border-t border-white/[0.1] pt-5 space-y-4">
+                {/* Visual Direction Banner Plate */}
+                <div className="relative overflow-hidden rounded-xl border border-white/15 bg-gradient-to-r from-[#121216] via-[#0C0C0E] to-[#121216] p-4 sm:p-5">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono text-[9px] uppercase tracking-[0.2em] text-[#FF1E1E] font-bold">
+                          {matchedDirection?.familyLabel || "ILLUSTRATED VECTOR DIRECTION"}
+                        </span>
+                        <span aria-hidden="true" className="text-zinc-600">·</span>
+                        <span className="font-mono text-[10px] uppercase text-zinc-400">
+                          {archetype.replace("_", " ")}
+                        </span>
                       </div>
-                    ) : (
-                      <p className="text-xs text-zinc-500">Defined with your published identity package.</p>
-                    )}
-                  </div>
-
-                  {/* Typography System (Read-Only) */}
-                  <div className="rounded-xl border border-white/[0.08] bg-[#0B0B0B] p-4 space-y-1.5">
-                    <div className="flex items-center gap-2 text-[11px] font-medium text-zinc-400">
-                      <Type className="w-3.5 h-3.5 text-[#FF1E1E]" />
-                      <span>Typography System</span>
+                      <h2 className="font-['Space_Grotesk'] text-lg sm:text-2xl font-bold text-white tracking-tight truncate">
+                        {directionName || matchedDirection?.name || "Studio Visual Identity"}
+                      </h2>
+                      <p className="text-xs text-zinc-300 max-w-2xl line-clamp-2">
+                        {visualLanguage ||
+                          matchedDirection?.visualLanguage ||
+                          "Grounded visual world crafted for your releases and merchandise."}
+                      </p>
                     </div>
-                    <p className="text-sm font-semibold text-white">
-                      {typography?.display || "Studio-selected Display"}
-                    </p>
-                    <p className="text-xs text-zinc-400">
-                      Body: {typography?.body || "Plus Jakarta Sans"}
-                    </p>
-                  </div>
 
-                  {/* Graphic Elements */}
-                  <div className="rounded-xl border border-white/[0.08] bg-[#0B0B0B] p-4 space-y-1.5">
-                    <div className="text-[11px] font-medium text-zinc-400">Graphic Elements</div>
-                    <p className="text-xs text-zinc-300 leading-relaxed">
-                      {Array.isArray(graphicElements)
-                        ? graphicElements.join(" · ")
-                        : graphicElements || "Hairline framing, editorial contrast, and disciplined spacing."}
-                    </p>
-                  </div>
-
-                  {/* Photography Direction */}
-                  <div className="rounded-xl border border-white/[0.08] bg-[#0B0B0B] p-4 space-y-1.5">
-                    <div className="flex items-center gap-2 text-[11px] font-medium text-zinc-400">
-                      <ImageIcon className="w-3.5 h-3.5 text-[#FF1E1E]" />
-                      <span>Photography Direction</span>
+                    {/* Vector Linework Badge */}
+                    <div className="rounded-lg border border-white/15 bg-black/60 px-3 py-2 shrink-0 sm:text-right space-y-0.5">
+                      <div className="font-mono text-[9px] uppercase text-zinc-400">Linework Craft</div>
+                      <div className="font-['Space_Grotesk'] text-xs font-bold text-[#FF1E1E] truncate max-w-[200px]">
+                        {matchedDirection?.lineworkAndShading?.split(",")[0] || "Weighted Ink Contours"}
+                      </div>
                     </div>
-                    <p className="text-xs text-zinc-300 leading-relaxed">
-                      {photographyDirection || "Artist portrait photography remains strictly distinct from release cover artwork."}
-                    </p>
-                  </div>
-
-                  {/* Motion Identity (Connected to Motion Brain) */}
-                  <div className="rounded-xl border border-white/[0.08] bg-[#0B0B0B] p-4 space-y-1.5">
-                    <div className="flex items-center gap-2 text-[11px] font-medium text-zinc-400">
-                      <Film className="w-3.5 h-3.5 text-[#FF1E1E]" />
-                      <span>Motion Identity</span>
-                    </div>
-                    <p className="text-xs text-zinc-300 leading-relaxed">
-                      {motionIdentity || "Measured pacing and crisp editorial transitions shared across visualizers and teasers."}
-                    </p>
                   </div>
                 </div>
 
-                {/* Approved / Proposed Reference Examples */}
+                {/* Sleek 4-Column Vector Spec Ledger (Low text, high vector presence) */}
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
+                  {/* SPEC 1: Colour System (swatches rendered as clean color blocks) */}
+                  <div className="rounded-xl border border-white/15 bg-[#0C0C0E] p-3.5 flex flex-col justify-between gap-2.5 min-w-0">
+                    <div className="flex items-center justify-between">
+                      <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-zinc-300">
+                        Colour System
+                      </span>
+                      <Palette className="w-3.5 h-3.5 text-[#FF1E1E]" />
+                    </div>
+
+                    {paletteSwatches.length > 0 ? (
+                      <div className="space-y-1.5">
+                        <div className="grid grid-cols-5 gap-1 rounded-md overflow-hidden border border-white/15 p-0.5 bg-black/50">
+                          {paletteSwatches.map((sw) => (
+                            <div
+                              key={`${sw.role}-${sw.hex}`}
+                              className="h-7 w-full rounded-xs transition-transform hover:scale-105"
+                              style={{ backgroundColor: sw.hex }}
+                              title={`${sw.role}: ${sw.hex}`}
+                            />
+                          ))}
+                        </div>
+                        <div className="flex items-center justify-between font-mono text-[9px] text-zinc-400 tabular-nums">
+                          <span className="truncate">{paletteSwatches[0]?.hex}</span>
+                          <span className="truncate">{paletteSwatches[2]?.hex || paletteSwatches[1]?.hex}</span>
+                        </div>
+                      </div>
+                    ) : (
+                      <p className="text-xs text-zinc-500 font-mono">Palette calibrated per release.</p>
+                    )}
+                  </div>
+
+                  {/* SPEC 2: Typography System (type specimen preview) */}
+                  <div className="rounded-xl border border-white/15 bg-[#0C0C0E] p-3.5 flex flex-col justify-between gap-2 min-w-0">
+                    <div className="flex items-center justify-between">
+                      <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-zinc-300">
+                        Typography System
+                      </span>
+                      <Type className="w-3.5 h-3.5 text-[#FF1E1E]" />
+                    </div>
+
+                    <div className="space-y-1 min-w-0">
+                      <div className="font-['Space_Grotesk'] text-sm sm:text-base font-bold text-white truncate">
+                        {typography?.display || "Space Grotesk"}
+                      </div>
+                      <div className="font-mono text-[10px] text-zinc-400 truncate">
+                        Body: {typography?.body || "Plus Jakarta Sans"}
+                      </div>
+                    </div>
+
+                    <div className="font-mono text-[10px] text-zinc-500 tracking-widest pt-1 border-t border-white/10 truncate">
+                      Aa Bb Gg 0-9
+                    </div>
+                  </div>
+
+                  {/* SPEC 3: Motion Identity (vector loop cadence) */}
+                  <div className="rounded-xl border border-white/15 bg-[#0C0C0E] p-3.5 flex flex-col justify-between gap-2 min-w-0">
+                    <div className="flex items-center justify-between">
+                      <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-zinc-300">
+                        Motion Identity
+                      </span>
+                      <Film className="w-3.5 h-3.5 text-[#FF1E1E]" />
+                    </div>
+
+                    <div className="space-y-1 min-w-0">
+                      <div className="font-['Space_Grotesk'] text-xs sm:text-sm font-bold text-white truncate">
+                        {motionIdentity ? motionIdentity.split("—")[0].trim() : "Kinetic Vector Loop"}
+                      </div>
+                      <p className="text-[11px] text-zinc-400 line-clamp-2">
+                        {motionIdentity || "Crisp editorial cuts & loop pacing for Spotify Canvas and teasers."}
+                      </p>
+                    </div>
+
+                    <div className="font-mono text-[9px] text-[#FF1E1E] uppercase tracking-wider pt-1 border-t border-white/10">
+                      1080×1920 CANVAS READY
+                    </div>
+                  </div>
+
+                  {/* SPEC 4: Graphic Elements & Vector Framing */}
+                  <div className="rounded-xl border border-white/15 bg-[#0C0C0E] p-3.5 flex flex-col justify-between gap-2 min-w-0">
+                    <div className="flex items-center justify-between">
+                      <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-zinc-300">
+                        Vector Linework
+                      </span>
+                      <Sparkles className="w-3.5 h-3.5 text-[#FF1E1E]" />
+                    </div>
+
+                    <div className="space-y-1 min-w-0">
+                      <div className="font-['Space_Grotesk'] text-xs sm:text-sm font-bold text-white truncate">
+                        {matchedDirection?.lineworkAndShading?.split(",")[0] || "Heavy Ink Outlines"}
+                      </div>
+                      <p className="text-[11px] text-zinc-400 line-clamp-2">
+                        {Array.isArray(graphicElements)
+                          ? graphicElements.slice(0, 3).join(" · ")
+                          : graphicElements || matchedDirection?.textureNotes || "Halftone dots, hairline framing & cel shading."}
+                      </p>
+                    </div>
+
+                    <div className="font-mono text-[9px] text-zinc-500 uppercase tracking-wider pt-1 border-t border-white/10">
+                      3000×3000 DSP VAULT
+                    </div>
+                  </div>
+                </div>
+
+                {/* Visual Reference Thumbnails */}
                 {safeReferenceUrls.length > 0 && (
-                  <div className="space-y-2.5 pt-1">
-                    <p className="text-[11px] font-medium text-zinc-400">
-                      {hasPendingProposal ? "Proposed Visual References" : "Approved Visual Examples"}
-                    </p>
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  <div className="space-y-2 pt-1">
+                    <div className="flex items-center justify-between font-mono text-[10px] uppercase text-zinc-400 tracking-wider">
+                      <span>{hasPendingProposal ? "Proposed Style References" : "Approved Style Specimens"}</span>
+                      <span className="text-zinc-500 tabular-nums">{safeReferenceUrls.length} assets</span>
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                       {safeReferenceUrls.slice(0, 4).map((url, idx) => (
                         <div
                           key={`${url}-${idx}`}
-                          className="aspect-square overflow-hidden rounded-xl border border-white/[0.1] bg-[#0C0C0C]"
+                          className="group relative aspect-square overflow-hidden rounded-lg border border-white/15 bg-black"
                         >
                           <img
                             src={url}
                             alt={`Visual identity reference ${idx + 1}`}
                             referrerPolicy="no-referrer"
-                            className="h-full w-full object-cover"
+                            className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
                           />
+                          <span className="absolute top-1.5 left-1.5 bg-black/80 px-1.5 py-0.5 font-mono text-[8px] font-bold text-white">
+                            0{idx + 1}
+                          </span>
                         </div>
                       ))}
                     </div>
@@ -535,27 +816,29 @@ export function ArtistVisualIdentityStudio({
         </section>
       )}
 
-      {/* APPROVAL, LIKENESS CONSENT & VERSION GOVERNANCE */}
+      {/* ===================================================================== */}
+      {/* APPROVAL, LIKENESS CONSENT & VERSION GOVERNANCE                       */}
+      {/* ===================================================================== */}
       {showApprovalView && (
         <section
           aria-label="Creative Identity Approval and Governance"
-          className="bento-card p-5 sm:p-6 space-y-5"
+          className="bento-card p-4 sm:p-6 space-y-4 sm:space-y-5"
         >
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--bento-border)] pb-4">
-            <div className="space-y-1">
-              <div className="flex items-center gap-2 text-xs font-semibold text-[var(--bento-text)]">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--bento-border)] pb-3.5">
+            <div className="space-y-0.5">
+              <div className="flex items-center gap-2 text-xs sm:text-sm font-bold text-[var(--bento-text)]">
                 <ShieldCheck className="w-4 h-4 text-[#FF1E1E]" />
                 <span>Creative Identity Approval &amp; Likeness Consent</span>
               </div>
               <p className="text-xs text-[var(--bento-muted)]">{statusMeta.helper}</p>
             </div>
-            <span className={`text-xs font-semibold ${statusColorClass}`}>
+            <span className={`text-xs font-bold uppercase tracking-wider ${statusColorClass}`}>
               {statusMeta.label}
             </span>
           </div>
 
           {/* Likeness Consent */}
-          <label className="flex items-start gap-3 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-4 cursor-pointer">
+          <label className="flex items-start gap-3 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3.5 sm:p-4 cursor-pointer">
             <input
               type="checkbox"
               checked={likenessConsentApproved}
@@ -603,7 +886,7 @@ export function ArtistVisualIdentityStudio({
                   type="button"
                   disabled={respondingIdentity}
                   onClick={() => onRespondCreativeIdentity("approve")}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#FF1E1E] px-4 py-2 text-xs font-bold text-white cursor-pointer disabled:opacity-50"
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-[#FF1E1E] px-4 py-2 text-xs font-bold text-white hover:bg-[#DC1414] transition-colors cursor-pointer disabled:opacity-50"
                 >
                   {respondingIdentity ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
                   <span>Approve Identity</span>
@@ -619,7 +902,7 @@ export function ArtistVisualIdentityStudio({
                       onRespondCreativeIdentity("request_changes");
                     }
                   }}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-4 py-2 text-xs font-semibold text-[var(--bento-text)] cursor-pointer disabled:opacity-50"
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-4 py-2 text-xs font-semibold text-[var(--bento-text)] hover:border-[#FF1E1E] transition-colors cursor-pointer disabled:opacity-50"
                 >
                   <MessageSquare className="w-3.5 h-3.5" />
                   <span>{showRevisionInput ? "Submit Revision Notes" : "Request Revisions"}</span>
@@ -630,7 +913,7 @@ export function ArtistVisualIdentityStudio({
                     type="button"
                     disabled={respondingIdentity}
                     onClick={() => onRespondCreativeIdentity("reject")}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-red-500/35 px-3.5 py-2 text-xs font-semibold text-red-400 cursor-pointer disabled:opacity-50"
+                    className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-red-500/35 px-3.5 py-2 text-xs font-semibold text-red-400 hover:bg-red-500/10 transition-colors cursor-pointer disabled:opacity-50"
                   >
                     <XCircle className="w-3.5 h-3.5" />
                     <span>Decline Proposal</span>

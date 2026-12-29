@@ -218,8 +218,8 @@ export function ArtistPublishingDeskPanel({
                   : "Direct Social Auto-Publish Not Connected"}
               </span>
             </div>
-            <p className="text-[11px] text-zinc-400 mt-1">
-              Download format-verified exports and copy channel-tailored captions below. Downloading never auto-marks a post as published — confirm your live post explicitly to log publication history.
+            <p className="text-[11px] text-zinc-400 mt-0.5">
+              Download exports and copy captions below, then confirm once live.
             </p>
           </div>
         </div>
@@ -242,10 +242,10 @@ export function ArtistPublishingDeskPanel({
       </div>
 
       {items.length === 0 ? (
-        <div className="rounded-xl border border-[#1E1E26] bg-[#0B0B0E] p-8 text-center space-y-2">
-          <p className="text-sm font-bold text-white">No approved deliverables ready in Publishing Desk yet</p>
-          <p className="text-xs text-zinc-400 max-w-lg mx-auto">
-            Review prepared drafts in Creative Lab and approve them to unlock channel-formatted exports across Instagram, TikTok, Facebook, WhatsApp Status, X, and YouTube Community.
+        <div className="rounded-xl border border-[#1E1E26] bg-[#0B0B0E] p-8 text-center space-y-1.5">
+          <p className="text-sm font-bold text-white">No approved deliverables ready yet</p>
+          <p className="text-xs text-zinc-400">
+            Approve drafts in Creative Lab to unlock platform exports.
           </p>
         </div>
       ) : (

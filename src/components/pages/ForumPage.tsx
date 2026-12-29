@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { ActiveTab } from "../../types";
 import { ArrowRight, Send } from "lucide-react";
-import { PageVectorHero } from "./PageVectorHero";
+import { PageTitleBar } from "./PageVectorHero";
 
 interface PageProps {
   onNavigateTab: (tab: ActiveTab) => void;
@@ -62,9 +62,8 @@ export const ForumPage: React.FC<PageProps> = ({ onNavigateTab, openBriefModal }
 
   return (
     <div className="space-y-8 sm:space-y-12 py-3 sm:py-6 animate-fade-in text-left">
-      <PageVectorHero
-        kind="forum"
-        eyebrow="Curated Playbook Topics"
+      <PageTitleBar
+        kicker="Curated Playbook Topics"
         title="Artist & Release Playbooks."
         description="Operational guides covering release prep, mastering targets, visual identity, and rights documentation."
         actions={

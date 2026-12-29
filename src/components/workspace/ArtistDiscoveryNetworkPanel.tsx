@@ -441,7 +441,7 @@ export const ArtistDiscoveryNetworkPanel: React.FC<{
                         No organic playlists listed yet. Check Curator Profiles below.
                       </div>
                     ) : (
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                      <div className="grid grid-cols-2 gap-2.5 sm:gap-3.5">
                         {editorialPlaylists.map((pl) => {
                           const extHref = safeExternalUrl(pl.officialDestinationUrl);
                           return (
@@ -528,7 +528,7 @@ export const ArtistDiscoveryNetworkPanel: React.FC<{
                       <h3 className="text-sm font-bold text-amber-400">
                         Disclosed Sponsored Playlists ({sponsoredPlaylists.length})
                       </h3>
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                      <div className="grid grid-cols-2 gap-2.5 sm:gap-3.5">
                         {sponsoredPlaylists.map((pl) => (
                           <article
                             key={pl.id}
@@ -556,7 +556,7 @@ export const ArtistDiscoveryNetworkPanel: React.FC<{
                     {curators.length === 0 ? (
                       <p className="text-xs text-[var(--bento-muted)]">No curators listed yet.</p>
                     ) : (
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
                         {curators.map((cur) => {
                           const subHref = safeExternalUrl(cur.officialSubmissionUrl);
                           return (
@@ -949,7 +949,7 @@ export const ArtistDiscoveryNetworkPanel: React.FC<{
                 </p>
               </div>
             ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+              <div className="grid grid-cols-2 gap-2.5 sm:gap-3.5">
                 {collaborators.map((col) => (
                   <article
                     key={col.workspaceId}

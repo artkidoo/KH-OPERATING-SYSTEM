@@ -9,6 +9,7 @@ import {
 } from "./DspPlatformLogos";
 
 export type MotionStageTheme =
+  | "vector_hud"
   | "vinyl_sleeve"
   | "turntable_dark"
   | "frequency_neon"
@@ -19,6 +20,11 @@ export const MOTION_STAGE_THEMES: Array<{
   label: string;
   tagline: string;
 }> = [
+  {
+    id: "vector_hud",
+    label: "Vector HUD",
+    tagline: "Blueprint grid, dual counter-orbits, radar sweep & oscilloscope",
+  },
   {
     id: "vinyl_sleeve",
     label: "Vinyl Sleeve",
@@ -43,19 +49,20 @@ export const MOTION_STAGE_THEMES: Array<{
 
 export function resolveDefaultStageThemeForDeliverable(key?: string): MotionStageTheme {
   const clean = String(key || "").trim().toLowerCase();
+  if (clean.startsWith("vb_")) return "vector_hud";
   if (clean === "visualizer_short_loop") return "frequency_neon";
   if (clean === "apple_music_motion_artwork") return "turntable_dark";
   if (clean === "streaming_canvas_banners") return "vinyl_sleeve";
   if (clean === "youtube_visualizer_thumb") return "frequency_neon";
   if (clean === "spotify_canvas_vertical_loop") return "spatial_prism";
-  return "vinyl_sleeve";
+  return "vector_hud";
 }
 
 export function resolveDefaultDspPlatformsForDeliverable(key?: string): DspPlatformId[] {
   const clean = String(key || "").trim().toLowerCase();
-  if (clean === "spotify_canvas_vertical_loop") return ["spotify"];
-  if (clean === "apple_music_motion_artwork") return ["apple_music"];
-  if (clean === "youtube_visualizer_thumb") {
+  if (clean === "spotify_canvas_vertical_loop" || clean === "vb_spotify_canvas_hud") return ["spotify"];
+  if (clean === "apple_music_motion_artwork" || clean === "vb_apple_spatial_vector") return ["apple_music"];
+  if (clean === "youtube_visualizer_thumb" || clean === "vb_youtube_waveform_banner") {
     return ["youtube_music", "spotify", "apple_music"];
   }
   return ["spotify", "apple_music", "youtube_music", "deezer"];
@@ -765,6 +772,278 @@ export function MotionVectorLoopPreview({
                       />
                     ))}
                   </div>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* =================================================================
+            STAGE THEME 0: VECTOR HUD (Signature Blueprint · Dual Orbits · Radar Sweep · Oscilloscope)
+            ================================================================= */}
+        {resolvedTheme === "vector_hud" && (
+          <div
+            className={`relative z-10 w-full h-full flex flex-col justify-between overflow-hidden ${
+              compactCardMode ? "p-2.5" : "p-4"
+            }`}
+            style={{
+              backgroundImage:
+                "linear-gradient(to right, rgba(226,232,240,0.08) 1px, transparent 1px), linear-gradient(to bottom, rgba(226,232,240,0.08) 1px, transparent 1px)",
+              backgroundSize: compactCardMode ? "18px 18px" : "24px 24px",
+            }}
+          >
+            {/* Dark blueprint vignette */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0"
+              style={{
+                background: `radial-gradient(circle at 50% 44%, ${accentColor}26 0%, rgba(7,9,15,0.68) 62%, rgba(7,9,15,0.92) 100%)`,
+              }}
+            />
+
+            {/* Animated vertical scanline beam */}
+            {!paused && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-0 top-0 h-1/3 kh-vec-scan"
+                style={{
+                  background: `linear-gradient(to bottom, transparent 0%, ${accentColor}22 72%, ${accentColor}88 99%, transparent 100%)`,
+                }}
+              />
+            )}
+
+            {/* Corner registration reticle brackets */}
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 100 100"
+              preserveAspectRatio="none"
+              className="pointer-events-none absolute inset-1.5 w-[calc(100%-12px)] h-[calc(100%-12px)] opacity-80"
+            >
+              <path d="M0,10 L0,0 L10,0" fill="none" stroke={accentColor} strokeWidth="1.2" vectorEffect="non-scaling-stroke" />
+              <path d="M90,0 L100,0 L100,10" fill="none" stroke={accentColor} strokeWidth="1.2" vectorEffect="non-scaling-stroke" />
+              <path d="M0,90 L0,100 L10,100" fill="none" stroke={accentColor} strokeWidth="1.2" vectorEffect="non-scaling-stroke" />
+              <path d="M90,100 L100,100 L100,90" fill="none" stroke={accentColor} strokeWidth="1.2" vectorEffect="non-scaling-stroke" />
+            </svg>
+
+            {/* Top Blueprint Rail */}
+            <div className="relative z-10 flex items-center justify-between gap-2 border-b border-white/15 pb-1">
+              <div className="inline-flex items-center gap-1.5 min-w-0">
+                <span
+                  className={`h-1.5 w-1.5 rounded-full shrink-0 ${paused ? "" : "animate-pulse"}`}
+                  style={{ backgroundColor: accentColor }}
+                />
+                <span
+                  className={`font-mono font-bold uppercase tracking-[0.14em] text-white truncate ${
+                    compactCardMode ? "text-[6.5px]" : "text-[8.5px]"
+                  }`}
+                >
+                  {deliverableKey === "vb_spotify_canvas_hud"
+                    ? "CANVAS // 08S"
+                    : deliverableKey === "vb_apple_spatial_vector"
+                    ? "SPATIAL // VECTOR"
+                    : deliverableKey === "vb_visualizer_oscilloscope"
+                    ? "OSC // LIVE"
+                    : deliverableKey === "vb_tiktok_kinetic_loop"
+                    ? "KINETIC // 9:16"
+                    : deliverableKey === "vb_youtube_waveform_banner"
+                    ? "WAVEFORM // 16:9"
+                    : "KH // VECTOR HUD"}
+                </span>
+              </div>
+              <span
+                className={`font-mono font-bold uppercase tracking-wider text-white/60 tabular-nums shrink-0 ${
+                  compactCardMode ? "text-[6.5px]" : "text-[8px]"
+                }`}
+              >
+                {durationSeconds}S
+              </span>
+            </div>
+
+            {/* Centerpiece: Radar Sweep + Dual Counter-Rotating Orbital Rings + Artwork */}
+            <div className="relative z-10 flex items-center justify-center my-auto py-1">
+              {/* Conic Radar Sweep behind orbital frame */}
+              {!paused && (
+                <div
+                  aria-hidden="true"
+                  className={`pointer-events-none absolute rounded-full opacity-55 kh-vec-radar-sweep ${
+                    isLandscape ? "h-[148px] w-[148px]" : compactCardMode ? "w-[86%] aspect-square" : "w-[88%] aspect-square"
+                  }`}
+                  style={{
+                    background: `conic-gradient(from 0deg, ${accentColor}55 0deg, ${accentColor}12 42deg, transparent 78deg, transparent 360deg)`,
+                    animationDuration: audioPlaying ? "3.2s" : "5.8s",
+                  }}
+                />
+              )}
+
+              {/* Dual Counter-Rotating SVG Schematic Reticles */}
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 220 220"
+                className={`pointer-events-none absolute ${
+                  isLandscape ? "w-44 h-44" : "w-[96%] h-[96%]"
+                }`}
+              >
+                {/* Breathing outer pulse ring */}
+                <circle
+                  cx="110"
+                  cy="110"
+                  r="102"
+                  fill="none"
+                  stroke={accentColor}
+                  strokeOpacity="0.32"
+                  strokeWidth="1"
+                  className={paused ? "" : "kh-vec-ring-breathe"}
+                />
+                {/* Outer clockwise dashed reticle */}
+                <g className={paused ? "" : "kh-vec-orbit"} style={{ animationDuration: audioPlaying ? "10s" : "18s" }}>
+                  <circle
+                    cx="110"
+                    cy="110"
+                    r="94"
+                    fill="none"
+                    stroke="rgba(255,255,255,0.45)"
+                    strokeWidth="1.25"
+                    strokeDasharray="18 10 4 10"
+                  />
+                  {[0, 90, 180, 270].map((deg) => {
+                    const rad = (deg * Math.PI) / 180;
+                    const x1 = 110 + Math.cos(rad) * 86;
+                    const y1 = 110 + Math.sin(rad) * 86;
+                    const x2 = 110 + Math.cos(rad) * 101;
+                    const y2 = 110 + Math.sin(rad) * 101;
+                    return (
+                      <line
+                        key={deg}
+                        x1={x1}
+                        y1={y1}
+                        x2={x2}
+                        y2={y2}
+                        stroke={accentColor}
+                        strokeWidth="2.4"
+                      />
+                    );
+                  })}
+                </g>
+                {/* Inner counter-rotating accent arc */}
+                <g className={paused ? "" : "kh-vec-orbit-reverse"} style={{ animationDuration: audioPlaying ? "7s" : "13s" }}>
+                  <circle
+                    cx="110"
+                    cy="110"
+                    r="82"
+                    fill="none"
+                    stroke={accentColor}
+                    strokeOpacity="0.88"
+                    strokeWidth="2"
+                    strokeDasharray="46 28 14 28"
+                  />
+                  <circle cx="192" cy="110" r="3.5" fill="#FFFFFF" />
+                  <circle cx="28" cy="110" r="3" fill={accentColor} />
+                </g>
+                {/* Static crosshair axis lines */}
+                <line x1="6" y1="110" x2="28" y2="110" stroke="rgba(255,255,255,0.35)" strokeWidth="1" />
+                <line x1="192" y1="110" x2="214" y2="110" stroke="rgba(255,255,255,0.35)" strokeWidth="1" />
+                <line x1="110" y1="6" x2="110" y2="28" stroke="rgba(255,255,255,0.35)" strokeWidth="1" />
+                <line x1="110" y1="192" x2="110" y2="214" stroke="rgba(255,255,255,0.35)" strokeWidth="1" />
+              </svg>
+
+              {/* Center Sleeve + Optional Vinyl Peek */}
+              <div
+                className={`relative z-10 flex items-center justify-center ${
+                  isLandscape ? "w-28 h-28" : compactCardMode ? "w-[56%] aspect-square" : "w-[62%] aspect-square"
+                } ${paused ? "" : "kh-sleeve-tilt"}`}
+              >
+                <div
+                  className="absolute -inset-1.5 rounded-xl border opacity-60"
+                  style={{ borderColor: accentColor }}
+                  aria-hidden="true"
+                />
+                {renderArtworkPlate("w-full h-full")}
+              </div>
+            </div>
+
+            {/* Bottom Oscilloscope Waveform + Mirrored EQ + Timecode Scrubber */}
+            <div className={`relative z-10 ${compactCardMode ? "space-y-1" : "space-y-1.5"}`}>
+              {/* Flowing Oscilloscope SVG Line */}
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 240 24"
+                preserveAspectRatio="none"
+                className={`w-full ${compactCardMode ? "h-3" : "h-4"} overflow-visible`}
+              >
+                <path
+                  d="M0,12 Q15,2 30,12 T60,12 T90,12 T120,12 T150,12 T180,12 T210,12 T240,12"
+                  fill="none"
+                  stroke="rgba(255,255,255,0.22)"
+                  strokeWidth="1.2"
+                />
+                <path
+                  d="M0,12 L18,12 L26,4 L34,20 L42,8 L50,16 L58,12 L78,12 L86,3 L94,21 L102,6 L110,18 L118,12 L140,12 L148,5 L156,19 L164,7 L172,17 L180,12 L202,12 L210,4 L218,20 L226,12 L240,12"
+                  fill="none"
+                  stroke={accentColor}
+                  strokeWidth="1.8"
+                  strokeDasharray="60 12"
+                  className={paused ? "" : "kh-vec-dash-flow"}
+                  style={{ animationDuration: audioPlaying ? "1.6s" : "3.2s" }}
+                />
+              </svg>
+
+              {/* Mirrored High-Energy EQ Bars */}
+              <div className="flex items-center justify-between gap-[2px] h-3.5" aria-hidden="true">
+                {topEqHeights.map((eqH, i) => (
+                  <span
+                    key={i}
+                    className={`flex-1 rounded-full ${paused ? "" : "kh-vec-eq-spike"}`}
+                    style={{
+                      height: `${Math.max(26, eqH)}%`,
+                      backgroundColor: i % 4 === 0 ? "#FFFFFF" : accentColor,
+                      animationDelay: `${(i * 0.065).toFixed(3)}s`,
+                      animationDuration: audioPlaying ? "0.55s" : "0.95s",
+                    }}
+                  />
+                ))}
+              </div>
+
+              {/* Release Title + Scrubber Bar */}
+              <div className="flex items-center justify-between gap-2 pt-0.5 border-t border-white/15">
+                <div className="min-w-0">
+                  <p
+                    className={`font-['Space_Grotesk'] font-extrabold uppercase tracking-tight text-white truncate leading-tight ${
+                      compactCardMode ? "text-[9px]" : "text-xs"
+                    }`}
+                  >
+                    {cleanTitle}
+                  </p>
+                  {!compactCardMode && (
+                    <p className="font-mono text-[8.5px] uppercase tracking-wider text-white/60 truncate">
+                      {cleanArtist} · {cleanCta}
+                    </p>
+                  )}
+                </div>
+                <span
+                  className={`font-mono font-bold tabular-nums shrink-0 ${
+                    compactCardMode ? "text-[6.5px]" : "text-[8.5px]"
+                  }`}
+                  style={{ color: accentColor }}
+                >
+                  {audioTimeLabel || "00:08"} / {formatMiniTime(durationSeconds)}
+                </span>
+              </div>
+
+              <div className="relative h-1 rounded-full bg-white/15 overflow-hidden">
+                <div
+                  className="h-full rounded-full transition-all duration-150"
+                  style={{
+                    width: `${Math.min(100, Math.max(12, audioProgressPct))}%`,
+                    backgroundColor: accentColor,
+                  }}
+                />
+              </div>
+
+              {showDspLockup && !compactCardMode && (
+                <div className="flex items-center justify-end gap-1.5 pt-0.5">
+                  {resolvedDsps.slice(0, 4).map((p) => (
+                    <DspPlatformIcon key={p} platform={p} className="w-3 h-3" />
+                  ))}
                 </div>
               )}
             </div>

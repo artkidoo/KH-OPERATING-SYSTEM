@@ -8,161 +8,132 @@ import {
   ShieldCheck,
   Zap,
 } from "lucide-react";
-import { PageVectorHero } from "./PageVectorHero";
+import { PageTitleBar, VectorArtwork } from "./PageVectorHero";
+import { LayeredSystemStackVector } from "./CreativeVisualExplainers";
 
 interface PageProps {
   onNavigateTab: (tab: ActiveTab) => void;
   openBriefModal: () => void;
 }
 
-const FOUNDATIONS = [
-  {
-    number: "01",
-    title: "One source of truth",
-    copy: "Every brief, master file, release spec, and visual identity decision lives inside one structured workspace.",
-  },
-  {
-    number: "02",
-    title: "Built for velocity",
-    copy: "Turn a raw concept into a DSP-ready release or cohesive visual era without stitching tools together.",
-  },
-  {
-    number: "03",
-    title: "Ownership by default",
-    copy: "Your creative work, rights splits, and catalog data remain 100% yours from day one.",
-  },
-] as const;
-
-const PILLARS = [
+const CORE_COMMITMENTS = [
   {
     icon: Disc3,
     index: "01",
-    label: "Release readiness",
-    copy: "Audio masters, cover specs, split sheets, metadata, and rollout momentum in one view.",
+    label: "Release Readiness",
+    desc: "Every single, EP, or album is checked across audio mastering, 3000px artwork, lyrics, splits, and press kits before release day.",
     tone: "text-theme-accent border-[var(--accent-border)] bg-[var(--accent-light)]",
   },
   {
     icon: Layers,
     index: "02",
-    label: "Catalog ownership",
-    copy: "Your masters, stems, strategy docs, and visual identity systems stay unconditionally yours.",
+    label: "100% Ownership",
+    desc: "Artists retain unconditional rights to all master tracks, compositions, split agreements, cover art, and promotional assets.",
     tone: "text-blue-500 border-blue-500/25 bg-blue-500/10",
   },
   {
     icon: Zap,
     index: "03",
-    label: "Proactive intelligence",
-    copy: "Workspace guidance flags missing rollout assets before deadlines cost you placement.",
+    label: "Proactive Gap Signals",
+    desc: "Workspace intelligence catches missing splits, loudness deviations, or late pitch windows early and routes clear fixes.",
     tone: "text-amber-500 border-amber-500/25 bg-amber-500/10",
   },
   {
     icon: Globe2,
     index: "04",
-    label: "Global by design",
-    copy: "Engineered in Lagos for independent music artists, managers, and label teams everywhere.",
+    label: "Built for Global Drops",
+    desc: "Rooted in Lagos and engineered for worldwide DSP standards so independent talent competes at flagship level anywhere.",
     tone: "text-emerald-500 border-emerald-500/25 bg-emerald-500/10",
   },
 ] as const;
 
 export const AboutPage: React.FC<PageProps> = ({ onNavigateTab, openBriefModal }) => {
   return (
-    <div className="space-y-8 sm:space-y-12 py-3 sm:py-6 animate-fade-in text-left">
-      <PageVectorHero
-        kind="about"
-        eyebrow="About KeedoHub"
+    <div className="space-y-7 sm:space-y-10 py-3 sm:py-6 animate-fade-in text-left">
+      <PageTitleBar
+        kicker="About KeedoHub"
         title={
           <>
-            The infrastructure behind <span className="text-theme-accent">better work.</span>
+            The creative operating system behind{" "}
+            <span className="text-theme-accent">independent music careers.</span>
           </>
         }
-        description="A unified Creative Operating System helping music artists and their teams move from scattered output to intentional momentum."
+        description="KeedoHub brings Artist DNA, release preparation, visual production, and ongoing campaign momentum into one clear workspace—so artists ship studio-caliber releases without losing ownership."
         actions={
           <>
             <button
+              type="button"
               onClick={() => onNavigateTab("command-center")}
-              className="inline-flex items-center gap-2 rounded-xl bg-theme-accent px-4 py-2 font-['Space_Grotesk'] text-xs sm:text-sm font-bold shadow-sm hover:opacity-95 transition-opacity cursor-pointer whitespace-nowrap"
+              className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-theme-accent px-4 py-2 font-['Space_Grotesk'] text-xs sm:text-sm font-bold text-white shadow-sm hover:opacity-95 transition-opacity cursor-pointer whitespace-nowrap"
             >
-              Enter Workspace <ArrowRight className="h-4 w-4" />
+              <span>Enter Workspace</span>
+              <ArrowRight className="h-4 w-4" />
             </button>
             <button
+              type="button"
               onClick={openBriefModal}
-              className="workspace-os-panel px-4 py-2 text-xs sm:text-sm font-semibold text-[var(--bento-text)] transition-colors hover:border-[var(--accent-border)] cursor-pointer whitespace-nowrap"
+              className="workspace-os-panel min-h-10 px-4 py-2 text-xs sm:text-sm font-semibold text-[var(--bento-text)] transition-colors hover:border-[var(--accent-border)] cursor-pointer whitespace-nowrap"
             >
-              Start a project
+              Start Brief
             </button>
           </>
         }
       />
 
-      <section className="grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-3">
-        {FOUNDATIONS.map((item) => (
-          <div
-            key={item.number}
-            className="workspace-os-glass p-3.5 sm:p-5 flex flex-col justify-between gap-3 sm:gap-4"
-          >
-            <div className="font-mono text-[10px] font-bold uppercase tracking-widest text-theme-accent tabular-nums">
-              {item.number} · Core Principle
-            </div>
-            <div>
-              <h2 className="font-['Space_Grotesk'] text-sm sm:text-base font-bold text-[var(--bento-text)]">
-                {item.title}
-              </h2>
-              <p className="mt-1.5 text-xs leading-relaxed text-[var(--bento-muted)]">
-                {item.copy}
-              </p>
-            </div>
+      {/* Who We Are: Clear Explanatory Narrative + Embedded Vector Artwork */}
+      <section className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-8 items-center">
+        <div className="lg:col-span-7 space-y-3.5">
+          <div className="text-xs font-mono font-semibold text-[var(--accent-pill-text)]">
+            What KeedoHub Solves
           </div>
-        ))}
-      </section>
-
-      <section className="workspace-os-stage bg-bento-grid p-5 sm:p-8 grid gap-6 lg:grid-cols-[.85fr_1.15fr] lg:gap-10 items-start">
-        <div className="space-y-3">
-          <div className="text-[10px] font-mono font-bold uppercase tracking-[.2em] text-theme-accent">
-            Why we exist
-          </div>
-          <h2 className="font-['Space_Grotesk'] text-2xl sm:text-3xl font-bold leading-tight text-[var(--bento-text)] [text-wrap:balance]">
-            Talent should not have to become an operations department.
+          <h2 className="font-['Space_Grotesk'] text-xl sm:text-2xl font-bold text-[var(--bento-text)] [text-wrap:balance]">
+            Independent artists create brilliant music inside fragmented tools.
           </h2>
+          <p className="text-sm text-[var(--bento-muted)] leading-relaxed">
+            Too often, great songs lose momentum because audio masters live in email threads, split sheets stay unsigned, cover art misses DSP specs, and release week arrives with no structured rollout plan.
+          </p>
+          <p className="text-sm text-[var(--bento-muted)] leading-relaxed">
+            KeedoHub fixes the workflow behind the music. Inside one connected Artist Workspace, musicians anchor their visual and sonic identity, prepare 7-pillar release assets, collaborate with producers and designers, and turn every drop into an organized catalog asset.
+          </p>
         </div>
 
-        <div className="space-y-4 text-xs sm:text-sm leading-relaxed text-[var(--bento-muted)]">
-          <p>
-            Great work is often slowed by the invisible layer around it: version control, rights splits, deadlines, studio handoffs, and disconnected tools. KeedoHub brings that entire layer into a transparent workspace.
-          </p>
-          <p>
-            We give independent artists and recording teams the same operational leverage as an elite studio, without asking anyone to trade away voice or ownership.
-          </p>
-          <div className="workspace-os-panel p-4 flex items-center gap-3">
-            <div className="h-8 w-8 rounded-lg bg-[var(--accent-light)] border border-[var(--accent-border)] flex items-center justify-center shrink-0">
-              <ShieldCheck className="h-4 w-4 text-theme-accent" />
-            </div>
-            <span className="font-['Space_Grotesk'] text-sm sm:text-base font-bold text-[var(--bento-text)]">
-              Enterprise-grade rails. Creator-first control.
-            </span>
+        <div className="lg:col-span-5 workspace-os-glass p-4 sm:p-5 flex flex-col items-center justify-center gap-3">
+          <VectorArtwork kind="about" className="w-full max-w-[280px] h-auto select-none" />
+          <div className="w-full pt-2 border-t border-[var(--bento-border)] flex items-center justify-between text-[11px] font-mono text-[var(--bento-muted)]">
+            <span>Unified Artist Workspace</span>
+            <span className="text-theme-accent font-semibold">Zero Fragmentation</span>
           </div>
         </div>
       </section>
 
-      <section className="space-y-5">
-        <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-end">
-          <div>
-            <div className="text-[10px] font-mono font-bold uppercase tracking-[.2em] text-[var(--bento-muted)]">
-              The KeedoHub standard
-            </div>
-            <h2 className="mt-1.5 font-['Space_Grotesk'] text-2xl sm:text-3xl font-bold text-[var(--bento-text)] [text-wrap:balance]">
-              A system with a point of view.
-            </h2>
-          </div>
-          <p className="max-w-xs text-xs leading-relaxed text-[var(--bento-muted)]">
-            Four foundational standards built into every workspace workflow we ship.
+      {/* Visual 3-Layer Stack Architecture with Narrative Context */}
+      <LayeredSystemStackVector
+        eyebrow="System Architecture"
+        headline="Studio leverage without giving up ownership."
+        description="KeedoHub is structured in three calm layers: your permanent ownership vault at the base, our studio visual engine in the middle, and an organized release surface on top."
+        layers={[
+          { code: "03", label: "Artist Surface", tag: "Releases · EPKs · Promo" },
+          { code: "02", label: "Visual Engine", tag: "Covers · Motion · QA" },
+          { code: "01", label: "Ownership Vault", tag: "100% Masters & Splits" },
+        ]}
+      />
+
+      {/* 4 Core Commitments: Combined Clear Writing & Icons */}
+      <section className="space-y-4">
+        <div className="space-y-1">
+          <h2 className="font-['Space_Grotesk'] text-lg sm:text-xl font-bold text-[var(--bento-text)]">
+            How we show up for artists
+          </h2>
+          <p className="text-xs sm:text-sm text-[var(--bento-muted)]">
+            Four clear standards behind every workspace, cover commission, and rollout calendar.
           </p>
         </div>
 
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
-          {PILLARS.map(({ icon: Icon, index, label, copy, tone }) => (
+          {CORE_COMMITMENTS.map(({ icon: Icon, index, label, desc, tone }) => (
             <div
               key={label}
-              className="workspace-os-glass p-3.5 sm:p-5 flex flex-col justify-between gap-4"
+              className="workspace-os-glass p-3.5 sm:p-5 flex flex-col justify-between gap-3"
             >
               <div className="flex items-center justify-between gap-2">
                 <div className={`flex h-9 w-9 items-center justify-center rounded-xl border ${tone}`}>
@@ -172,12 +143,12 @@ export const AboutPage: React.FC<PageProps> = ({ onNavigateTab, openBriefModal }
                   {index}
                 </span>
               </div>
-              <div>
+              <div className="space-y-1.5">
                 <h3 className="font-['Space_Grotesk'] text-xs sm:text-base font-bold text-[var(--bento-text)]">
                   {label}
                 </h3>
-                <p className="mt-1.5 text-[11px] sm:text-xs leading-relaxed text-[var(--bento-muted)]">
-                  {copy}
+                <p className="text-[11px] sm:text-xs text-[var(--bento-muted)] leading-relaxed">
+                  {desc}
                 </p>
               </div>
             </div>
@@ -185,20 +156,30 @@ export const AboutPage: React.FC<PageProps> = ({ onNavigateTab, openBriefModal }
         </div>
       </section>
 
-      <section className="workspace-os-glass p-6 sm:p-8 flex flex-col justify-between gap-5 sm:flex-row sm:items-center">
-        <div className="max-w-2xl space-y-1.5">
-          <div className="text-[10px] font-mono font-bold uppercase tracking-[.2em] text-theme-accent">
-            Make room for the work
+      <section className="workspace-os-glass p-5 sm:p-7 flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+        <div className="flex items-start sm:items-center gap-3">
+          <div className="h-10 w-10 rounded-xl bg-[var(--accent-light)] border border-[var(--accent-border)] flex items-center justify-center shrink-0">
+            <ShieldCheck className="h-5 w-5 text-theme-accent" />
           </div>
-          <h2 className="font-['Space_Grotesk'] text-xl sm:text-2xl font-bold text-[var(--bento-text)] [text-wrap:balance]">
-            Your next chapter deserves cleaner infrastructure.
-          </h2>
+          <div className="space-y-0.5">
+            <div className="text-xs font-mono font-semibold text-theme-accent">
+              Creator-First Control
+            </div>
+            <h2 className="font-['Space_Grotesk'] text-base sm:text-xl font-bold text-[var(--bento-text)]">
+              Clean operational rails for your next release.
+            </h2>
+            <p className="text-xs text-[var(--bento-muted)]">
+              Want to talk through a release schedule, studio brief, or team workspace?
+            </p>
+          </div>
         </div>
         <button
+          type="button"
           onClick={() => onNavigateTab("contact")}
-          className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-theme-accent px-5 py-2.5 text-xs sm:text-sm font-bold transition-opacity hover:opacity-95 cursor-pointer whitespace-nowrap"
+          className="inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-xl bg-theme-accent px-5 py-2.5 text-xs sm:text-sm font-bold text-white transition-opacity hover:opacity-95 cursor-pointer whitespace-nowrap"
         >
-          Meet the team <ArrowRight className="h-4 w-4" />
+          <span>Meet the team</span>
+          <ArrowRight className="h-4 w-4" />
         </button>
       </section>
     </div>

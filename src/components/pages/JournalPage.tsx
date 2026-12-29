@@ -22,7 +22,7 @@ import { EditorialThumbnail } from "../culture/EditorialThumbnail";
 import { EditorialArticleCard } from "../culture/EditorialArticleCard";
 import { getCultureVisitorKey, NativePromotionSlot } from "../culture/NativePromotionSlot";
 import { CultureArticleView } from "../culture/CultureArticleView";
-import { PageVectorHero } from "./PageVectorHero";
+import { PageTitleBar } from "./PageVectorHero";
 
 import {
   JOURNAL_ARTICLES,
@@ -322,9 +322,8 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
 
   return (
     <div className="w-full min-h-screen text-[var(--bento-text)] pb-20 space-y-8 text-left">
-      <PageVectorHero
-        kind="journal"
-        eyebrow="KH / CULTURE · Editorial"
+      <PageTitleBar
+        kicker="KH / CULTURE · Editorial"
         title="Music News, Releases & Stories."
         description="Verified music news, approved KeedoHub artist release announcements, and editorial features."
         rightSlot={

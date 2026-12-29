@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { ActiveTab } from "../../types";
 import { ArrowRight, Copy, Check } from "lucide-react";
-import { PageVectorHero } from "./PageVectorHero";
+import { PageTitleBar, VectorArtwork } from "./PageVectorHero";
 
 interface PageProps {
   onNavigateTab: (tab: ActiveTab) => void;
@@ -73,15 +73,15 @@ export const DocumentationPage: React.FC<PageProps> = ({ onNavigateTab }) => {
 
   return (
     <div className="space-y-8 sm:space-y-12 py-3 sm:py-6 animate-fade-in text-left">
-      <PageVectorHero
-        kind="docs"
-        eyebrow="Developer & System Docs"
-        title="System Architecture & Guides."
-        description="Reference for workspace entity models, 7-pillar release standards, and studio pipelines."
+      <PageTitleBar
+        kicker="System & Release Documentation"
+        title="Platform Architecture & Release Guides."
+        description="Technical and operational reference covering artist workspace boundaries, 7-pillar release readiness checks, promotional workflows, and keyboard navigation."
         actions={
           <button
+            type="button"
             onClick={() => onNavigateTab("command-center")}
-            className="px-4 py-2 rounded-xl bg-theme-accent font-bold text-xs sm:text-sm font-['Space_Grotesk'] inline-flex items-center gap-2 shadow-sm hover:opacity-95 transition-opacity cursor-pointer whitespace-nowrap"
+            className="px-4 py-2 min-h-10 rounded-xl bg-theme-accent text-white font-bold text-xs sm:text-sm font-['Space_Grotesk'] inline-flex items-center gap-2 shadow-sm hover:opacity-95 transition-opacity cursor-pointer whitespace-nowrap"
           >
             <span>Launch Workspace</span>
             <ArrowRight className="w-4 h-4" />
@@ -129,13 +129,17 @@ export const DocumentationPage: React.FC<PageProps> = ({ onNavigateTab }) => {
             </a>
           </div>
 
+          <div className="workspace-os-glass p-4 flex items-center justify-center">
+            <VectorArtwork kind="docs" className="w-full max-w-[230px] h-auto select-none" />
+          </div>
+
           <div className="workspace-os-panel p-5 space-y-2">
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-mono font-bold text-[var(--bento-text)]">
                 Platform Runtime
               </span>
               <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-emerald-500">
-                v3.0.0 · Stable
+                Stable Release
               </span>
             </div>
             <p className="text-xs text-[var(--bento-muted)] leading-relaxed">

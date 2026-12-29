@@ -7,14 +7,13 @@ import { api, getStoredToken } from "../services/api";
 import { subscribeToNotificationStream } from "../services/notificationStream";
 import { lazyWithRetry } from "../utils/lazyWithRetry";
 
+import { NotificationCenterModal } from "./NotificationCenterModal";
+
 const ThemeSelectorModal = lazyWithRetry(() =>
   import("./ThemeSelectorModal").then((m) => ({ default: m.ThemeSelectorModal }))
 );
 const AuthModal = lazyWithRetry(() =>
   import("./AuthModal").then((m) => ({ default: m.AuthModal }))
-);
-const NotificationCenterModal = lazyWithRetry(() =>
-  import("./NotificationCenterModal").then((m) => ({ default: m.NotificationCenterModal }))
 );
 import {
   BookOpen,
@@ -249,18 +248,14 @@ export const Header: React.FC<HeaderProps> = ({
         </React.Suspense>
       )}
 
-      {isNotificationModalOpen && (
-        <React.Suspense fallback={null}>
-          <NotificationCenterModal
-            isOpen={isNotificationModalOpen}
-            onClose={() => setIsNotificationModalOpen(false)}
-            workspaceId={user ? activeWorkspace?.id : undefined}
-            onNavigateTab={setActiveTab}
-            onOpenAuth={(mode) => openAuthModal(mode)}
-            onUnreadCountChange={setUnreadNotifCount}
-          />
-        </React.Suspense>
-      )}
+      <NotificationCenterModal
+        isOpen={isNotificationModalOpen}
+        onClose={() => setIsNotificationModalOpen(false)}
+        workspaceId={user ? activeWorkspace?.id : undefined}
+        onNavigateTab={setActiveTab}
+        onOpenAuth={(mode) => openAuthModal(mode)}
+        onUnreadCountChange={setUnreadNotifCount}
+      />
 
       <header
         id="app-global-header"
@@ -270,10 +265,10 @@ export const Header: React.FC<HeaderProps> = ({
             : "bg-[var(--bento-bg)] border-[var(--bento-border)]"
         }`}
       >
-        <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8">
-          <div className="flex items-center justify-between lg:grid lg:grid-cols-[1fr_auto_1fr] h-15 sm:h-16 gap-1 sm:gap-3">
+        <div className="max-w-7xl mx-auto px-2.5 sm:px-6 lg:px-8">
+          <div className="flex items-center justify-between lg:grid lg:grid-cols-[1fr_auto_1fr] h-14 sm:h-16 gap-1.5 sm:gap-3">
             {/* Left: Brand Logo & Active Workspace Switcher */}
-            <div className="flex min-w-0 items-center justify-start lg:justify-self-start gap-2 sm:gap-3 shrink-0">
+            <div className="flex min-w-0 items-center justify-start lg:justify-self-start gap-1.5 sm:gap-3">
               <button
                 id="header-brand-logo-btn"
                 type="button"
@@ -281,17 +276,17 @@ export const Header: React.FC<HeaderProps> = ({
                   setMobileMenuOpen(false);
                   setActiveTab("overview");
                 }}
-                className="flex items-center gap-1.5 sm:gap-2 group cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-pill-text)] rounded-lg"
+                className="flex min-w-0 items-center gap-1.5 sm:gap-2 group cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-pill-text)] rounded-lg"
                 aria-label="KeedoHub home"
                 title="KeedoHub home"
               >
                 <KeedohubLogo size="sm" showText={false} />
-                <div className="flex items-center gap-2">
-                  <span className="font-['Space_Grotesk'] text-sm sm:text-base font-bold tracking-tight text-[var(--bento-text)] group-hover:text-[var(--accent-pill-text)] transition-colors">
+                <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+                  <span className="font-['Space_Grotesk'] text-xs sm:text-base font-bold tracking-tight text-[var(--bento-text)] group-hover:text-[var(--accent-pill-text)] transition-colors truncate">
                     KEEDOHUB
                   </span>
                   {isDemo && (
-                    <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-500 border border-amber-500/40 font-bold tracking-wider leading-none">
+                    <span className="text-[8px] sm:text-[9px] font-mono px-1 sm:px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-500 border border-amber-500/40 font-bold tracking-wider leading-none shrink-0">
                       DEMO
                     </span>
                   )}
@@ -410,7 +405,7 @@ export const Header: React.FC<HeaderProps> = ({
             )}
 
             {/* Right: Restrained Utilities + Auth / Workspace Actions */}
-            <div className="flex shrink-0 items-center justify-end lg:justify-self-end gap-1.5 sm:gap-2">
+            <div className="flex shrink-0 items-center justify-end lg:justify-self-end gap-1 sm:gap-2">
               {/* Notification Bell Trigger (honest auth-aware boundary) */}
               <button
                 id="header-notification-center-btn"
@@ -446,7 +441,7 @@ export const Header: React.FC<HeaderProps> = ({
                 id="header-theme-toggle-btn"
                 type="button"
                 onClick={toggleThemeMode}
-                className="hidden sm:flex w-8 h-8 sm:w-9 sm:h-9 rounded-xl text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:bg-[var(--bento-elevated)] transition-colors cursor-pointer items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-pill-text)]"
+                className="flex w-8 h-8 sm:w-9 sm:h-9 rounded-xl text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:bg-[var(--bento-elevated)] transition-colors cursor-pointer items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-pill-text)]"
                 title={themeMode === "dark" ? "Switch to light mode" : "Switch to dark mode"}
                 aria-label={themeMode === "dark" ? "Switch to light mode" : "Switch to dark mode"}
                 aria-pressed={themeMode === "light"}
@@ -463,7 +458,7 @@ export const Header: React.FC<HeaderProps> = ({
                 id="header-studio-theme-btn"
                 type="button"
                 onClick={() => setIsThemeModalOpen(true)}
-                className="hidden sm:flex w-8 h-8 sm:w-9 sm:h-9 rounded-xl text-[var(--bento-muted)] hover:text-[var(--accent-pill-text)] hover:bg-[var(--bento-elevated)] transition-colors cursor-pointer items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-pill-text)]"
+                className="flex w-8 h-8 sm:w-9 sm:h-9 rounded-xl text-[var(--bento-muted)] hover:text-[var(--accent-pill-text)] hover:bg-[var(--bento-elevated)] transition-colors cursor-pointer items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-pill-text)]"
                 title="Studio theme palette"
                 aria-label="Open studio theme palette"
                 aria-haspopup="dialog"

@@ -1399,7 +1399,7 @@ export function ReleasesView({
                   Releases
                 </h2>
                 <p className="text-xs sm:text-sm text-[var(--bento-muted)] max-w-2xl">
-                  Your release workspaces—manage artwork, master audio, staged campaigns, promotional assets, and distribution links together.
+                  Release workspaces for artwork, audio, campaigns, and links.
                 </p>
               </div>
 
@@ -1426,7 +1426,7 @@ export function ReleasesView({
                     : "No releases match this filter"}
                 </p>
                 <p className="text-xs text-[var(--bento-muted)] max-w-md mx-auto">
-                  Create your first single, EP, or album dossier to organize artwork, master audio, promotion, and distribution readiness.
+                  Add artwork, master audio, and distribution links in one place.
                 </p>
               </div>
               <button
@@ -1778,9 +1778,8 @@ export function ReleasesView({
             </div>
           </div>
 
-          {/* Release Dossier Header (Editorial Studio Press-Sheet Layout) */}
+          {/* Release Dossier Header (Compact Unified Studio Card) */}
           <div className="bento-card p-0 overflow-hidden">
-            {/* Top Studio Signal Rule */}
             <div
               aria-hidden="true"
               className="h-[2px] w-full"
@@ -1790,28 +1789,27 @@ export function ReleasesView({
               }}
             />
 
-            <div className="p-4 sm:p-6 space-y-4 sm:space-y-5">
-              {/* Top Side-by-Side Header: Crisp Framed Cover (Left) + Identity & Metadata (Right) */}
-              <div className="grid grid-cols-[92px_minmax(0,1fr)] sm:grid-cols-[136px_minmax(0,1fr)] items-center sm:items-start gap-4 sm:gap-6">
-                <div className="w-[92px] h-[92px] sm:w-[136px] sm:h-[136px] rounded-xl bg-[var(--bento-elevated)] border border-[var(--bento-border)] overflow-hidden shrink-0 shadow-sm">
+            <div className="p-3.5 sm:p-5 space-y-3.5">
+              {/* Top Row: Cover + Release Identity + Inline Quick Controls */}
+              <div className="grid grid-cols-[76px_minmax(0,1fr)] sm:grid-cols-[104px_minmax(0,1fr)] items-center gap-3.5 sm:gap-5">
+                <div className="w-[76px] h-[76px] sm:w-[104px] sm:h-[104px] rounded-xl bg-[var(--bento-elevated)] border border-[var(--bento-border)] overflow-hidden shrink-0">
                   <ProgressiveArtworkImage
                     src={activeCoverUrl}
                     alt={selectedRelease.title}
                     fallback={
-                      <div className="flex flex-col items-center justify-center p-2.5 text-center text-[var(--bento-muted)]">
-                        <Disc3 className="w-6 h-6 sm:w-8 sm:h-8 mb-1 opacity-80" />
-                        <span className="text-[8px] sm:text-[9px] font-mono uppercase tracking-wider">
-                          Artwork Pending
+                      <div className="flex flex-col items-center justify-center p-2 text-center text-[var(--bento-muted)]">
+                        <Disc3 className="w-6 h-6 mb-0.5 opacity-80" />
+                        <span className="text-[8px] font-mono uppercase tracking-wider">
+                          Pending
                         </span>
                       </div>
                     }
                   />
                 </div>
 
-                <div className="min-w-0 space-y-2 sm:space-y-2.5">
-                  {/* Editorial Typographic Metadata Row (Zero Pill Clutter) */}
-                  <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 font-mono text-[10px] sm:text-[11px] uppercase tracking-[0.14em]">
-                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
+                <div className="min-w-0 space-y-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.14em]">
+                    <div className="flex items-center gap-1.5 min-w-0">
                       <span className="font-bold text-[var(--accent-pill-text)]">
                         {selectedRelease.releaseType || "Single"}
                       </span>
@@ -1838,11 +1836,25 @@ export function ReleasesView({
                     </span>
                   </div>
 
-                  <div className="space-y-0.5 sm:space-y-1">
-                    <h1 className="font-['Space_Grotesk'] text-xl sm:text-3xl font-bold text-[var(--bento-text)] tracking-tight leading-tight truncate sm:whitespace-normal [text-wrap:balance]">
+                  <div className="flex flex-col sm:flex-row sm:items-baseline sm:justify-between gap-1">
+                    <h1 className="font-['Space_Grotesk'] text-lg sm:text-2xl font-bold text-[var(--bento-text)] tracking-tight leading-tight truncate [text-wrap:balance]">
                       {selectedRelease.title}
                     </h1>
-                    <p className="text-xs sm:text-sm text-[var(--bento-muted)] truncate">
+                    <span className="font-mono text-[11px] text-[var(--bento-subtle)] tabular-nums shrink-0">
+                      {selectedRelease.releaseDate || "Date TBA"}
+                      {activeReleasePlan?.daysUntilRelease !== null &&
+                      activeReleasePlan?.daysUntilRelease !== undefined
+                        ? ` (${
+                            activeReleasePlan.daysUntilRelease >= 0
+                              ? `T-${activeReleasePlan.daysUntilRelease}d`
+                              : `T+${Math.abs(activeReleasePlan.daysUntilRelease)}d`
+                          })`
+                        : ""}
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                    <p className="text-xs text-[var(--bento-muted)] truncate">
                       By{" "}
                       <span className="text-[var(--bento-text)] font-medium">
                         {selectedRelease.artistName}
@@ -1851,195 +1863,72 @@ export function ReleasesView({
                       selectedRelease.featuredArtists.length > 0
                         ? ` ft. ${selectedRelease.featuredArtists.join(", ")}`
                         : ""}
+                      <span className="text-[var(--bento-subtle)]"> · </span>
+                      <span className="font-mono text-[11px] tabular-nums">
+                        {releaseTracks.length} track{releaseTracks.length === 1 ? "" : "s"}
+                      </span>
                     </p>
-                  </div>
 
-                  {/* Desktop Factual 3-Pillar Status Strip */}
-                  {selectedFactualReadiness && (
-                    <div className="hidden sm:grid grid-cols-3 gap-2 pt-1 max-w-xl">
-                      {[selectedFactualReadiness.preparation, selectedFactualReadiness.distribution, selectedFactualReadiness.campaign].map((pillar) => (
-                        <div
-                          key={pillar.label}
-                          className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)]/60 px-2.5 py-2"
+                    <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                      {releaseTracks[0]?.audioAssetId && (
+                        <button
+                          type="button"
+                          disabled={audioStreamLoadingId === `detail_${selectedRelease.id}`}
+                          onClick={() =>
+                            void handleToggleAudioPlayback(
+                              `detail_${selectedRelease.id}`,
+                              releaseTracks[0].audioAssetId!
+                            )
+                          }
+                          aria-label={
+                            playingTrackId === `detail_${selectedRelease.id}`
+                              ? `Stop ${selectedRelease.title} audio`
+                              : `Play ${selectedRelease.title} audio`
+                          }
+                          className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-bold cursor-pointer whitespace-nowrap transition-colors disabled:opacity-60 ${
+                            playingTrackId === `detail_${selectedRelease.id}`
+                              ? "border-[var(--accent-border)] bg-[var(--accent-light)] text-[var(--accent-pill-text)]"
+                              : "border-[var(--bento-border)] bg-[var(--bento-elevated)] hover:border-[var(--accent-border)] text-[var(--bento-text)]"
+                          }`}
                         >
-                          <p className="font-mono text-[9px] uppercase tracking-[0.12em] text-[var(--bento-subtle)]">
-                            {pillar.label}
-                          </p>
-                          <p className={`mt-0.5 text-xs font-bold truncate ${
-                            pillar.tone === "success"
-                              ? "text-emerald-400"
-                              : pillar.tone === "warning"
-                              ? "text-amber-400"
-                              : pillar.tone === "danger"
-                              ? "text-rose-400"
-                              : pillar.tone === "info"
-                              ? "text-sky-400"
-                              : "text-[var(--bento-text)]"
-                          }`}>
-                            {pillar.status}
-                          </p>
-                        </div>
-                      ))}
+                          {playingTrackId === `detail_${selectedRelease.id}` ? (
+                            <Square className="w-2.5 h-2.5 fill-current shrink-0" />
+                          ) : (
+                            <Play className="w-3 h-3 fill-current shrink-0" />
+                          )}
+                          <span>
+                            {audioStreamLoadingId === `detail_${selectedRelease.id}`
+                              ? "..."
+                              : playingTrackId === `detail_${selectedRelease.id}`
+                              ? "Stop"
+                              : "Play"}
+                          </span>
+                        </button>
+                      )}
+                      {releaseTracks.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => void handleToggleAudioIntelligence()}
+                          className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-elevated)] hover:border-[var(--accent-border)] px-2.5 py-1 text-[11px] font-bold text-[var(--bento-text)] cursor-pointer whitespace-nowrap"
+                        >
+                          {audioIntelOpen ? "Hide Check" : "Audio Check"}
+                        </button>
+                      )}
+                      {!selectedRelease.archived && selectedRelease.status !== "cancelled" && (
+                        <button
+                          type="button"
+                          onClick={openDistributionDrawer}
+                          className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-elevated)] hover:border-[var(--accent-border)] px-2.5 py-1 text-[11px] font-bold text-[var(--bento-text)] cursor-pointer whitespace-nowrap"
+                        >
+                          {showDistributionForm ? "Close Links" : "Update Links"}
+                        </button>
+                      )}
                     </div>
-                  )}
+                  </div>
                 </div>
               </div>
 
-              {/* Mobile Factual 3-Pillar Status Strip */}
-              {selectedFactualReadiness && (
-                <div className="sm:hidden grid grid-cols-3 gap-1.5">
-                  {[selectedFactualReadiness.preparation, selectedFactualReadiness.distribution, selectedFactualReadiness.campaign].map((pillar) => (
-                    <div
-                      key={pillar.label}
-                      className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)]/60 px-2 py-1.5"
-                    >
-                      <p className="font-mono text-[8px] uppercase tracking-[0.1em] text-[var(--bento-subtle)] truncate">
-                        {pillar.label.replace("Release ", "")}
-                      </p>
-                      <p className={`mt-0.5 text-[11px] font-bold truncate ${
-                        pillar.tone === "success"
-                          ? "text-emerald-400"
-                          : pillar.tone === "warning"
-                          ? "text-amber-400"
-                          : pillar.tone === "danger"
-                          ? "text-rose-400"
-                          : pillar.tone === "info"
-                          ? "text-sky-400"
-                          : "text-[var(--bento-text)]"
-                      }`}>
-                        {pillar.status}
-                      </p>
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              {/* 4-Cell Editorial Spec Strip (Clean, Scannable Studio Data) */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-px rounded-xl border border-[var(--bento-border)] bg-[var(--bento-border)] overflow-hidden">
-                <div className="bg-[var(--bento-bg)]/60 px-2.5 sm:px-3 py-2 sm:py-2.5">
-                  <p className="font-mono text-[9px] uppercase tracking-[0.14em] text-[var(--bento-subtle)]">
-                    Release Date
-                  </p>
-                  <p className="mt-0.5 font-mono text-xs font-semibold text-[var(--bento-text)] tabular-nums truncate">
-                    {selectedRelease.releaseDate || "Date TBA"}
-                    {activeReleasePlan?.daysUntilRelease !== null &&
-                    activeReleasePlan?.daysUntilRelease !== undefined
-                      ? ` (${
-                          activeReleasePlan.daysUntilRelease >= 0
-                            ? `T-${activeReleasePlan.daysUntilRelease}d`
-                            : `T+${Math.abs(activeReleasePlan.daysUntilRelease)}d`
-                        })`
-                      : ""}
-                  </p>
-                </div>
-
-                <div className="bg-[var(--bento-bg)]/60 px-2.5 sm:px-3 py-2 sm:py-2.5 flex items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="font-mono text-[9px] uppercase tracking-[0.14em] text-[var(--bento-subtle)]">
-                      Master Audio
-                    </p>
-                    <p className="mt-0.5 font-mono text-xs font-semibold text-[var(--bento-text)] tabular-nums truncate">
-                      {releaseTracks.length} track{releaseTracks.length === 1 ? "" : "s"}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    {releaseTracks.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => void handleToggleAudioIntelligence()}
-                        className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-card)] hover:border-[var(--accent-border)] px-2 py-1.5 text-[10px] font-bold text-[var(--bento-text)] cursor-pointer whitespace-nowrap"
-                      >
-                        {audioIntelOpen ? "Hide Check" : "Audio Check"}
-                      </button>
-                    )}
-                    {releaseTracks[0]?.audioAssetId && (
-                      <button
-                        type="button"
-                        disabled={audioStreamLoadingId === `detail_${selectedRelease.id}`}
-                        onClick={() =>
-                          void handleToggleAudioPlayback(
-                            `detail_${selectedRelease.id}`,
-                            releaseTracks[0].audioAssetId!
-                          )
-                        }
-                        aria-label={
-                          playingTrackId === `detail_${selectedRelease.id}`
-                            ? `Stop ${selectedRelease.title} audio`
-                            : `Play ${selectedRelease.title} audio`
-                        }
-                        className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-bold cursor-pointer whitespace-nowrap shrink-0 transition-colors disabled:opacity-60 ${
-                          playingTrackId === `detail_${selectedRelease.id}`
-                            ? "border-[var(--accent-border)] bg-[var(--accent-light)] text-[var(--accent-pill-text)]"
-                            : "border-[var(--bento-border)] bg-[var(--bento-card)] hover:bg-[var(--bento-elevated)] text-[var(--bento-text)]"
-                        }`}
-                      >
-                        {playingTrackId === `detail_${selectedRelease.id}` ? (
-                          <Square className="w-2.5 h-2.5 fill-current shrink-0" />
-                        ) : (
-                          <Play className="w-3 h-3 fill-current shrink-0" />
-                        )}
-                        <span>
-                          {audioStreamLoadingId === `detail_${selectedRelease.id}`
-                            ? "..."
-                            : playingTrackId === `detail_${selectedRelease.id}`
-                            ? "Stop"
-                            : "Play"}
-                        </span>
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                <div className="bg-[var(--bento-bg)]/60 px-2.5 sm:px-3 py-2 sm:py-2.5">
-                  <p className="font-mono text-[9px] uppercase tracking-[0.14em] text-[var(--bento-subtle)]">
-                    Cover Art
-                  </p>
-                  <p className="mt-0.5 font-mono text-xs font-semibold text-[var(--bento-text)] truncate">
-                    {activeCoverUrl
-                      ? "Attached"
-                      : coverMilestoneStatus === "awaiting_review"
-                      ? "Proof Ready"
-                      : coverMilestoneStatus !== "not_requested"
-                      ? "In Studio"
-                      : "Pending"}
-                  </p>
-                </div>
-
-                <div className="bg-[var(--bento-bg)]/60 px-2.5 sm:px-3 py-2 sm:py-2.5 flex items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="font-mono text-[9px] uppercase tracking-[0.14em] text-[var(--bento-subtle)]">
-                      Release Links
-                    </p>
-                    <p className="mt-0.5 font-mono text-xs font-semibold text-[var(--bento-text)] truncate">
-                      {selectedRelease.distributionStatus === "live"
-                        ? "Marked Live"
-                        : selectedRelease.distributionStatus === "submitted"
-                          ? "Submitted (Self-Reported)"
-                          : selectedRelease.distributionStatus === "pending_delivery"
-                            ? "Pending Release Link"
-                            : selectedRelease.preSaveUrl || selectedRelease.preSaveLink
-                              ? "Pre-Save Saved"
-                              : selectedRelease.smartLinkUrl ||
-                                  selectedRelease.streamingLink ||
-                                  Object.values(selectedRelease.dspLinks || {}).some(Boolean) ||
-                                  Object.values(selectedRelease.smartLinks || {}).some(Boolean)
-                                ? "Links Saved"
-                                : "No Links Added"}
-                    </p>
-                  </div>
-                  {!selectedRelease.archived && selectedRelease.status !== "cancelled" && (
-                    <button
-                      type="button"
-                      onClick={openDistributionDrawer}
-                      className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-card)] hover:border-[var(--accent-border)] px-2 py-1 text-[10px] font-bold text-[var(--bento-text)] cursor-pointer shrink-0 whitespace-nowrap"
-                    >
-                      {showDistributionForm ? "Close" : "Update"}
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              {/* 4-Step Guided Launch Room Stepper */}
+              {/* 4-Step Guided Launch Rail */}
               {(() => {
                 const prereqs = evaluateReleaseCampaignPrerequisites(selectedRelease, {
                   resolvedCoverUrl: activeCoverUrl || (hasReleaseCover(selectedRelease) ? "attached" : null),
@@ -2064,7 +1953,7 @@ export function ReleasesView({
                   prereqs.ready && totalDeliverables > 0 && postedCount >= totalDeliverables;
 
                 const step2Meta = prereqs.step2Ready
-                  ? "Complete"
+                  ? selectedFactualReadiness?.distribution?.status || "Complete"
                   : !prereqs.storyDone && !prereqs.linksDone
                   ? "Add Story & Links"
                   : !prereqs.storyDone
@@ -2139,7 +2028,7 @@ export function ReleasesView({
                 return (
                   <nav
                     aria-label="Guided release launch steps"
-                    className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1"
+                    className="grid grid-cols-2 sm:grid-cols-4 gap-2"
                   >
                     {steps.map((step, idx) => {
                       const isCurrent = idx === firstIncompleteIdx;
@@ -2148,7 +2037,7 @@ export function ReleasesView({
                           key={step.num}
                           type="button"
                           onClick={step.onClick}
-                          className={`min-h-[54px] rounded-xl border px-3 py-2 text-left transition-colors cursor-pointer flex items-center justify-between gap-2 ${
+                          className={`rounded-xl border px-3 py-2 text-left transition-colors cursor-pointer flex items-center justify-between gap-2 ${
                             step.done
                               ? "border-emerald-500/35 bg-emerald-500/[0.06] text-[var(--bento-text)]"
                               : isCurrent
@@ -2157,7 +2046,7 @@ export function ReleasesView({
                           }`}
                         >
                           <div className="min-w-0">
-                            <p className="font-mono text-[9.5px] font-bold uppercase tracking-[0.14em] text-[var(--bento-subtle)] tabular-nums">
+                            <p className="font-mono text-[9.5px] font-bold uppercase tracking-[0.12em] text-[var(--bento-subtle)] tabular-nums truncate">
                               {step.num} · {step.label}
                             </p>
                             <p
@@ -2173,7 +2062,7 @@ export function ReleasesView({
                             </p>
                           </div>
                           {step.done ? (
-                            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                           ) : isCurrent ? (
                             <AttentionBeacon tone="amber" size="sm" />
                           ) : (

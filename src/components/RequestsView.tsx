@@ -315,7 +315,7 @@ export function RequestsView({
               Studio Requests
             </h1>
               <p className="mt-1 text-xs text-[var(--bento-muted)]">
-                Commission release artwork, promo visuals, motion loops, and press materials linked directly to your releases and library.
+                Commission artwork, promo visuals, motion, and press kits.
               </p>
               <div className="mt-2.5 flex flex-wrap items-center gap-2 text-[11px] font-mono tabular-nums text-[var(--bento-subtle)]">
                 <span className="rounded-md border border-[var(--bento-border)] bg-[var(--bento-bg)] px-2.5 py-1 text-[var(--bento-text)] font-semibold">
@@ -647,7 +647,7 @@ export function RequestsView({
             <Inbox className="mx-auto w-10 h-10 text-[var(--bento-subtle)]" />
             <h3 className="text-base font-bold text-[var(--bento-text)]">No active creative requests</h3>
             <p className="text-xs text-[var(--bento-muted)] max-w-sm mx-auto">
-              Need custom cover art, motion visualizers, branding, or marketing suites? Dispatch a request directly to KeedoHub.
+              Dispatch a request for cover art, motion, branding, or promo.
             </p>
             <button
               onClick={() => setShowNewModal(true)}
@@ -692,19 +692,18 @@ export function RequestsView({
                       key={rt.id}
                       type="button"
                       onClick={() => setSelectedType(rt.id)}
-                      className={`flex flex-col sm:flex-row items-start gap-2 rounded-2xl p-2.5 sm:p-3 text-left border transition-all cursor-pointer ${
+                      className={`flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-left border transition-all cursor-pointer ${
                         active
                           ? "bg-[var(--accent-light)] border-[var(--accent-border)] shadow-sm"
                           : "bg-[var(--bento-bg)] border-[var(--bento-border)] hover:border-[var(--accent-border)]"
                       }`}
                     >
-                      <div className="rounded-xl bg-[var(--bento-elevated)] p-1.5 sm:p-2 text-[var(--bento-text)] shrink-0">
-                        <Icon className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                      <div className="rounded-lg bg-[var(--bento-elevated)] p-1.5 text-[var(--bento-text)] shrink-0">
+                        <Icon className="w-4 h-4" />
                       </div>
-                      <div className="min-w-0">
-                        <p className="text-[11px] sm:text-xs font-bold text-[var(--bento-text)] leading-tight">{rt.label}</p>
-                        <p className="text-[10px] text-[var(--bento-muted)] line-clamp-2 mt-0.5">{rt.desc}</p>
-                      </div>
+                      <span className="text-xs font-bold text-[var(--bento-text)] leading-tight truncate">
+                        {rt.label}
+                      </span>
                     </button>
                   );
                 })}
@@ -844,7 +843,7 @@ export function RequestsView({
                   <div>
                     <p className="text-xs font-bold text-[var(--bento-text)]">Art Direction & Brief Readiness Preview</p>
                     <p className="text-[11px] text-[var(--bento-muted)]">
-                      Inspect recommended visual framing, preserved workspace identity constants, and brief completeness before submitting.
+                      Check visual framing and brief readiness before submitting.
                     </p>
                   </div>
                   <button

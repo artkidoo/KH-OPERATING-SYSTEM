@@ -319,7 +319,7 @@ export function LibraryView({
               Library
             </h1>
             <p className="mt-1 text-xs text-[var(--bento-muted)]">
-              Delivered non-release studio work and direct workspace uploads. Release covers, promo packs, and campaign kits live exclusively inside their owning release.
+              Non-release studio deliverables and direct uploads.
             </p>
           </div>
 
@@ -443,7 +443,7 @@ export function LibraryView({
             <Layers className="mx-auto w-10 h-10 text-[var(--bento-subtle)]" />
             <h3 className="text-base font-bold text-[var(--bento-text)]">No assets match your criteria</h3>
             <p className="text-xs text-[var(--bento-muted)] max-w-sm mx-auto">
-              Upload files directly or switch your view filter to locate delivered assets.
+              Upload files or switch filters to view assets.
             </p>
           </div>
         )
@@ -519,7 +519,7 @@ export function LibraryView({
           <Layers className="mx-auto w-10 h-10 text-[var(--bento-subtle)]" />
           <h3 className="text-base font-bold text-[var(--bento-text)]">No assets match your criteria</h3>
           <p className="text-xs text-[var(--bento-muted)] max-w-sm mx-auto">
-            Upload files directly or switch your view filter to locate archived deliverables.
+            Upload files or switch filters to view assets.
           </p>
         </div>
       )}

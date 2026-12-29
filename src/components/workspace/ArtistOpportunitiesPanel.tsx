@@ -279,8 +279,8 @@ export function ArtistOpportunitiesPanel({
             <h2 className="font-['Space_Grotesk'] text-xl sm:text-2xl font-bold text-[var(--bento-text)]">
               Artist Opportunities &amp; Submission Readiness
             </h2>
-            <p className="text-xs sm:text-sm text-[var(--bento-muted)] max-w-2xl">
-              Discover verified showcases, grants, sync calls, press windows, and development programs matched to your Artist DNA—without fake promises.
+            <p className="text-xs sm:text-sm text-[var(--bento-muted)]">
+              Verified showcases, grants, sync calls, and press matched to Artist DNA.
             </p>
           </div>
 
@@ -353,8 +353,8 @@ export function ArtistOpportunitiesPanel({
             <p className="text-sm font-bold text-[var(--bento-text)]">
               No verified opportunities available right now
             </p>
-            <p className="text-xs text-[var(--bento-muted)] max-w-md mx-auto">
-              Prepare your evergreen EPK, booking sheet, and press bio in Documents so you are ready when calls open.
+            <p className="text-xs text-[var(--bento-muted)]">
+              Keep your EPK ready in Documents for upcoming calls.
             </p>
           </div>
           <button
@@ -397,13 +397,13 @@ export function ArtistOpportunitiesPanel({
                     )}
                   </div>
 
-                  <h3 className="font-['Space_Grotesk'] text-base font-bold text-[var(--bento-text)]">
+                  <h3 className="font-['Space_Grotesk'] text-base font-bold text-[var(--bento-text)] line-clamp-1">
                     {opp.title}
                   </h3>
-                  <p className="text-xs text-[var(--bento-muted)] leading-relaxed">{opp.summary}</p>
+                  <p className="text-xs text-[var(--bento-muted)] line-clamp-2">{opp.summary}</p>
 
                   {opp.eligibilityNotes && (
-                    <p className="text-[11px] text-[var(--bento-subtle)]">
+                    <p className="text-[11px] text-[var(--bento-subtle)] line-clamp-1">
                       <strong className="text-[var(--bento-text)]">Eligibility:</strong> {opp.eligibilityNotes}
                     </p>
                   )}

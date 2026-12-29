@@ -502,7 +502,7 @@ export const PublicArtistPage: React.FC<{
           </p>
         )}
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+        <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
           {artist.visualMood && (
             <div className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-4 py-3 text-xs text-[var(--bento-muted)]">
               <span className="font-bold text-[var(--bento-text)]">Creative Mood &amp; Direction: </span>
@@ -671,7 +671,7 @@ export const PublicArtistPage: React.FC<{
 
       {/* Upcoming Shows & Announcements */}
       {(shows.length > 0 || announcements.length > 0) && (
-        <section className="grid grid-cols-1 md:grid-cols-2 gap-5">
+        <section className="grid grid-cols-2 gap-2.5 sm:gap-5">
           {shows.length > 0 && (
             <div className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-5 space-y-3">
               <div className="flex items-center gap-2 text-sm font-bold text-[var(--bento-text)]">
@@ -754,7 +754,7 @@ export const PublicArtistPage: React.FC<{
       {/* Verified Highlights & Press Clippings */}
       {((artist.highlights && artist.highlights.length > 0) ||
         (artist.pressCoverage && artist.pressCoverage.length > 0)) && (
-        <section className="grid grid-cols-1 md:grid-cols-2 gap-5">
+        <section className="grid grid-cols-2 gap-2.5 sm:gap-5">
           {artist.highlights && artist.highlights.length > 0 && (
             <div className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-5 space-y-3">
               <div className="flex items-center gap-2 text-sm font-bold text-[var(--bento-text)]">
@@ -844,7 +844,7 @@ export const PublicArtistPage: React.FC<{
             </p>
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+          <div className="grid grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-5">
             {artist.releases.map((rel) => {
               const releasePath = `/r/${encodeURIComponent(rel.slug)}`;
               const relCanonical = resolveCanonicalReleaseLinks(rel);
@@ -965,7 +965,7 @@ export const PublicArtistPage: React.FC<{
             </p>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="grid grid-cols-2 gap-2.5 sm:gap-4">
             {(artist.khSessions || []).map((ep) => {
               const sessionPath = `/sessions/${encodeURIComponent(ep.slug)}`;
               return (

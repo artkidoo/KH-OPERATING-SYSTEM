@@ -35,6 +35,8 @@ export const PlatformActivityTab: React.FC<PlatformActivityTabProps> = ({
   const [auditLogs, setAuditLogs] = useState<AdminAuditLogItem[]>([]);
   const [platformLogs, setPlatformLogs] = useState<ActivityLog[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const activeAbortRef = React.useRef<AbortController | null>(null);
 
   // Filters
   const [targetTypeFilter, setTargetTypeFilter] = useState("all");
@@ -44,18 +46,27 @@ export const PlatformActivityTab: React.FC<PlatformActivityTabProps> = ({
   const [selectedLog, setSelectedLog] = useState<AdminAuditLogItem | null>(null);
 
   const fetchActivity = async () => {
+    activeAbortRef.current?.abort();
+    const controller = new AbortController();
+    activeAbortRef.current = controller;
     setLoading(true);
+    setLoadError(null);
     try {
       if (viewMode === "admin_audit") {
-        const res = await api.admin.getAuditLogs({
-          targetType: targetTypeFilter,
-          action: actionSearch,
-        });
+        const res = await api.admin.getAuditLogs(
+          {
+            targetType: targetTypeFilter,
+            action: actionSearch,
+          },
+          { signal: controller.signal }
+        );
+        if (controller.signal.aborted) return;
         if (res.logs) {
           setAuditLogs(res.logs);
         }
       } else {
-        const res = await api.admin.getActivity();
+        const res = await api.admin.getActivity(undefined, { signal: controller.signal });
+        if (controller.signal.aborted) return;
         if (res.activityLogs) {
           setPlatformLogs(res.activityLogs);
         }
@@ -63,20 +74,35 @@ export const PlatformActivityTab: React.FC<PlatformActivityTabProps> = ({
           setAuditLogs(res.auditLogs);
         }
       }
-    } catch (err) {
-      console.error("Failed to fetch activity", err);
+    } catch (err: any) {
+      if (
+        controller.signal.aborted ||
+        (err instanceof DOMException && err.name === "AbortError")
+      ) {
+        return;
+      }
+      setLoadError(
+        err instanceof TypeError
+          ? "Connection interrupted while loading activity logs. Please retry."
+          : err?.message || "Unable to load activity logs right now."
+      );
     } finally {
-      setLoading(false);
+      if (activeAbortRef.current === controller) {
+        setLoading(false);
+      }
     }
   };
 
   useEffect(() => {
-    fetchActivity();
+    void fetchActivity();
+    return () => {
+      activeAbortRef.current?.abort();
+    };
   }, [viewMode, targetTypeFilter]);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    fetchActivity();
+    void fetchActivity();
   };
 
   const getAuditBadge = (action: string) => {
@@ -195,6 +221,18 @@ export const PlatformActivityTab: React.FC<PlatformActivityTabProps> = ({
       <div className="rounded-2xl border border-border/60 bg-card/60 overflow-hidden shadow-sm">
         {loading ? (
           <AdminTableSkeleton rows={6} />
+        ) : loadError ? (
+          <div className="py-10 px-6 text-center space-y-3">
+            <p className="text-xs font-medium text-rose-400">{loadError}</p>
+            <button
+              type="button"
+              onClick={() => void fetchActivity()}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-border/60 bg-card px-3 py-1.5 text-xs font-semibold text-foreground hover:bg-accent cursor-pointer"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>Retry</span>
+            </button>
+          </div>
         ) : viewMode === "admin_audit" ? (
           auditLogs.length === 0 ? (
             <div className="py-12 text-center text-muted-foreground text-xs">

@@ -1,7 +1,7 @@
 import React, { useState, useMemo } from "react";
 import { ActiveTab } from "../../types";
 import { Search, ChevronDown, ChevronUp } from "lucide-react";
-import { PageVectorHero } from "./PageVectorHero";
+import { PageTitleBar, VectorArtwork } from "./PageVectorHero";
 
 interface PageProps {
   onNavigateTab: (tab: ActiveTab) => void;
@@ -114,12 +114,38 @@ export const FAQPage: React.FC<PageProps> = ({ onNavigateTab }) => {
 
   return (
     <div className="space-y-8 sm:space-y-12 py-3 sm:py-6 animate-fade-in text-left">
-      <PageVectorHero
-        kind="faq"
-        eyebrow="Knowledge Base & FAQs"
+      <PageTitleBar
+        kicker="Knowledge Base & FAQs"
         title="Frequently Asked Questions."
-        description="Answers about KeedoHub, your Artist Workspace, release preparation, ongoing promotion, ownership, and studio work."
+        description="Straightforward answers about how KeedoHub works, your Artist Workspace rooms, 7-pillar release standards, ongoing promotion, and full catalog ownership."
+        actions={
+          <button
+            type="button"
+            onClick={() => onNavigateTab("help")}
+            className="workspace-os-panel min-h-10 px-4 py-2 text-xs font-semibold text-[var(--bento-text)] hover:border-[var(--accent-border)] transition-colors cursor-pointer whitespace-nowrap"
+          >
+            Open Help Center
+          </button>
+        }
       />
+
+      {/* Combined Visual + Quick Orientation */}
+      <section className="workspace-os-glass p-4 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-4 items-center">
+        <div className="lg:col-span-7 space-y-1.5">
+          <div className="text-xs font-mono font-semibold text-[var(--accent-pill-text)]">
+            Artist Answers Index
+          </div>
+          <h2 className="font-['Space_Grotesk'] text-lg sm:text-xl font-bold text-[var(--bento-text)]">
+            Explore how releases, artwork, rights, and studio collaboration fit together.
+          </h2>
+          <p className="text-xs sm:text-sm text-[var(--bento-muted)] leading-relaxed">
+            Filter by topic or search any keyword below to inspect mastering specs, EPK rules, split sheet formatting, and workspace roles.
+          </p>
+        </div>
+        <div className="lg:col-span-5 flex items-center justify-center">
+          <VectorArtwork kind="faq" className="w-full max-w-[230px] h-auto select-none" />
+        </div>
+      </section>
 
       {/* Search & Category Controls */}
       <section className="space-y-4">
@@ -209,8 +235,9 @@ export const FAQPage: React.FC<PageProps> = ({ onNavigateTab }) => {
         </div>
         <div className="flex items-center gap-3">
           <button
+            type="button"
             onClick={() => onNavigateTab("contact")}
-            className="px-4 py-2 rounded-xl bg-theme-accent text-xs font-bold font-['Space_Grotesk'] shadow-sm hover:opacity-95 transition-opacity cursor-pointer whitespace-nowrap"
+            className="px-4 py-2 rounded-xl bg-theme-accent text-white text-xs font-bold font-['Space_Grotesk'] shadow-sm hover:opacity-95 transition-opacity cursor-pointer whitespace-nowrap"
           >
             Contact Team
           </button>

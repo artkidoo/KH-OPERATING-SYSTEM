@@ -2,7 +2,8 @@ import React from "react";
 import { ActiveTab } from "../../types";
 import { usePublicBrandContact } from "../../hooks/usePublicBrandContact";
 import { Lock, Key, EyeOff, CheckCircle2, ArrowRight } from "lucide-react";
-import { PageVectorHero } from "./PageVectorHero";
+import { PageTitleBar } from "./PageVectorHero";
+import { SecurityIsolationVector } from "./CreativeVisualExplainers";
 
 interface PageProps {
   onNavigateTab: (tab: ActiveTab) => void;
@@ -22,7 +23,7 @@ const SECURITY_PILLARS = [
     icon: Key,
     tone: "text-blue-500 border-blue-500/25 bg-blue-500/10",
     title: "Workspace Tenant Isolation",
-    copy: "Workspaces are architecturally segregated so accounts cannot read or query data across workspace boundaries between competing artists, managers, and labels.",
+    copy: "Workspaces are architecturally segregated so accounts cannot read or query data across workspace boundaries between artists, managers, and studio teams.",
   },
   {
     index: "03",
@@ -37,16 +38,16 @@ export const SecurityPage: React.FC<PageProps> = ({ onNavigateTab }) => {
   const publicContact = usePublicBrandContact();
 
   return (
-    <div className="space-y-8 sm:space-y-12 py-3 sm:py-6 animate-fade-in text-left">
-      <PageVectorHero
-        kind="security"
-        eyebrow="Security Architecture & Safeguards"
-        title="Protecting Your Creative Assets."
-        description="How KeedoHub secures unreleased masters, pitch decks, split sheets, and private workspace data."
+    <div className="space-y-7 sm:space-y-10 py-3 sm:py-6 animate-fade-in text-left">
+      <PageTitleBar
+        kicker="Security Architecture & Safeguards"
+        title="Protecting unreleased masters, split sheets, and studio records."
+        description="How KeedoHub isolates artist workspaces, enforces role-based access, and safeguards private release plans from leak or unauthorized model training."
         actions={
           <button
+            type="button"
             onClick={() => onNavigateTab("contact")}
-            className="px-4 py-2 rounded-xl bg-theme-accent font-bold text-xs sm:text-sm font-['Space_Grotesk'] inline-flex items-center gap-2 shadow-sm hover:opacity-95 transition-opacity cursor-pointer whitespace-nowrap"
+            className="px-4 py-2 min-h-10 rounded-xl bg-theme-accent text-white font-bold text-xs sm:text-sm font-['Space_Grotesk'] inline-flex items-center gap-2 shadow-sm hover:opacity-95 transition-opacity cursor-pointer whitespace-nowrap"
           >
             <span>Contact Security Desk</span>
             <ArrowRight className="w-4 h-4" />
@@ -54,12 +55,17 @@ export const SecurityPage: React.FC<PageProps> = ({ onNavigateTab }) => {
         }
       />
 
+      {/* Tenant Isolation & RBAC Vector Schematic */}
+      <SecurityIsolationVector />
+
       {/* Security Pillars */}
       <div className="grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-3">
-        {SECURITY_PILLARS.map(({ index, icon: Icon, tone, title, copy }) => (
+        {SECURITY_PILLARS.map(({ index, icon: Icon, tone, title, copy }, idx) => (
           <div
             key={index}
-            className="workspace-os-glass p-3.5 sm:p-5 flex flex-col justify-between gap-3 sm:gap-4"
+            className={`workspace-os-glass p-3.5 sm:p-5 flex flex-col justify-between gap-3 sm:gap-4 ${
+              idx === SECURITY_PILLARS.length - 1 ? "col-span-2 lg:col-span-1" : ""
+            }`}
           >
             <div className="flex items-center justify-between gap-2">
               <div className={`w-9 h-9 rounded-xl border flex items-center justify-center ${tone}`}>
@@ -84,7 +90,7 @@ export const SecurityPage: React.FC<PageProps> = ({ onNavigateTab }) => {
       {/* Security Operational Practices */}
       <section className="workspace-os-stage bg-bento-grid p-5 sm:p-8 space-y-5">
         <div>
-          <div className="text-[10px] font-mono font-bold uppercase tracking-widest text-emerald-500">
+          <div className="text-xs font-mono font-semibold text-emerald-500">
             Safeguard Controls
           </div>
           <h2 className="font-['Space_Grotesk'] text-xl sm:text-2xl font-bold text-[var(--bento-text)] mt-1">

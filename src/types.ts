@@ -1037,6 +1037,7 @@ export interface ReleasePromoPack {
 }
 
 export type CampaignTemplateSuiteId =
+  | 'vector_blueprint'
   | 'classic_rollout'
   | 'streaming_velocity'
   | 'underground_zine';

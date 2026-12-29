@@ -6375,7 +6375,7 @@ apiRouter.get(
     });
     const expectedSuiteMeta = sanitized
       ? getCampaignTemplateSuiteMeta(sanitized.templateSuiteId)
-      : getCampaignTemplateSuiteMeta("classic_rollout");
+      : getCampaignTemplateSuiteMeta("vector_blueprint");
     const needsVisualUpgrade = Boolean(
       access.unlocked && sanitized && sanitized.templateLibraryVersion !== expectedSuiteMeta.version
     );
@@ -12414,7 +12414,7 @@ apiRouter.post(
         {
           releaseId,
           reused: result.reused,
-          templateSuiteId: result.campaignPackage.templateSuiteId || "classic_rollout",
+          templateSuiteId: result.campaignPackage.templateSuiteId || "vector_blueprint",
           deliverablesCount: result.campaignPackage.deliverables.length,
         }
       );
@@ -18819,10 +18819,17 @@ apiRouter.get(
 
       if (ai) {
         const start = Date.now();
+        let timer: ReturnType<typeof setTimeout> | undefined;
         try {
-          const response = await generateGeminiContent({
-            contents: "Ping check. Reply with PONG.",
+          const timeoutPromise = new Promise<never>((_, reject) => {
+            timer = setTimeout(() => reject(new Error("AI ping timeout")), 4000);
           });
+          const response = await Promise.race([
+            generateGeminiContent({
+              contents: "Ping check. Reply with PONG.",
+            }),
+            timeoutPromise,
+          ]);
           if (response.text) {
             aiLatency = Date.now() - start;
             aiStatus = "healthy";
@@ -18830,6 +18837,8 @@ apiRouter.get(
         } catch {
           aiStatus = "error";
           aiLatency = Date.now() - start;
+        } finally {
+          if (timer) clearTimeout(timer);
         }
       }
 

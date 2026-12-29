@@ -187,11 +187,11 @@ export const ArtistPersonalizedFeedView: React.FC<ArtistPersonalizedFeedViewProp
           </div>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 sm:gap-4">
+        <div className="grid grid-cols-2 gap-2.5 sm:gap-4">
           {items.map((item) => (
             <article
               key={item.id}
-              className={`rounded-2xl border p-4 sm:p-5 flex flex-col justify-between gap-3.5 sm:gap-4 transition-colors ${
+              className={`rounded-2xl border p-3 sm:p-5 flex flex-col justify-between gap-3 sm:gap-4 transition-colors ${
                 item.isDismissed
                   ? "border-[var(--bento-border)] bg-[var(--bento-elevated)] opacity-80"
                   : "border-[var(--bento-border)] bg-[var(--bento-card)] hover:border-[var(--accent-border)]"

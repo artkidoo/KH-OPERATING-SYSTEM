@@ -514,7 +514,7 @@ export function ArtistContentProducerPanel({
               <span>Request Custom Non-Release Content</span>
             </h2>
             <p className="text-xs text-zinc-400">
-              Tell KeedoHub what you want to share in plain words. We build a structured creative brief from your Artist DNA and produce artwork + captions for your approval.
+              Describe what to share — we draft visuals and captions from your Artist DNA.
             </p>
           </div>
           <button
@@ -527,12 +527,10 @@ export function ArtistContentProducerPanel({
           </button>
         </div>
 
-        <div className="rounded-lg border border-white/[0.08] bg-[#0B0B0E] px-3.5 py-2.5 text-xs text-zinc-300 flex flex-wrap items-center justify-between gap-2">
-          <span>
-            {creativeIdentityStatus === "approved"
-              ? `Approved Creative Identity${creativeIdentityVersion ? ` v${creativeIdentityVersion}` : ""} active — your posts follow your verified palette, typography, and layout principles.`
-              : "Creative Identity pending artist approval — KeedoHub styles new posts organically from your Artist DNA and approved photos until you approve an identity."}
-          </span>
+        <div className="rounded-lg border border-white/[0.08] bg-[#0B0B0E] px-3.5 py-2 text-xs text-zinc-300">
+          {creativeIdentityStatus === "approved"
+            ? `Creative Identity${creativeIdentityVersion ? ` v${creativeIdentityVersion}` : ""} active.`
+            : "Styling drafts from Artist DNA until Creative Identity is approved."}
         </div>
 
         {/* Example quick-fills */}
@@ -842,7 +840,7 @@ export function ArtistContentProducerPanel({
                             Score {qg.overallScore}/100 · {qg.blockersCount} blocker(s) · {qg.warningsCount} warning(s)
                           </span>
                         </div>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px]">
+                        <div className="grid grid-cols-2 gap-1.5 text-[11px]">
                           {qg.checks.map((chk) => (
                             <div
                               key={chk.dimension}
@@ -872,7 +870,7 @@ export function ArtistContentProducerPanel({
 
                   {/* Asset gallery */}
                   {item.assets && item.assets.length > 0 && (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                    <div className="grid grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-3">
                       {item.assets.map((asset) => {
                         const previewUrl = assetUrls[asset.id];
                         return (
@@ -1135,7 +1133,7 @@ export function ArtistContentProducerPanel({
 
                   {isOpen && brief && (
                     <div className="px-4 pb-4 pt-2 border-t border-white/[0.06] space-y-3 text-xs">
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
                         <div className="rounded-lg bg-[#0B0B0E] p-3 space-y-1">
                           <div className="text-[10px] font-mono uppercase tracking-wider text-zinc-500">
                             Creative Concept

@@ -460,13 +460,6 @@ export function WorkspaceShell({
                           title="Releases or campaign items need your attention"
                         />
                       )}
-                      {n.key === "my-work" && openRequestsCount > 0 && (
-                        <AttentionBeacon
-                          tone={isSelected ? "emerald" : "red"}
-                          size="xs"
-                          title="Open studio requests or reviews"
-                        />
-                      )}
                       {n.key === "artist-dna" && dnaAttention && (
                         <AttentionBeacon
                           tone={hasPendingIdentityApproval ? "red" : "amber"}
@@ -674,11 +667,6 @@ export function WorkspaceShell({
                   {n.key === "creative-department" && creativeAttentionCount > 0 && (
                     <span className="absolute -top-0.5 -right-1">
                       <AttentionBeacon tone="amber" size="xs" />
-                    </span>
-                  )}
-                  {n.key === "my-work" && openRequestsCount > 0 && (
-                    <span className="absolute -top-0.5 -right-1">
-                      <AttentionBeacon tone="red" size="xs" />
                     </span>
                   )}
                   {n.key === "artist-dna" && dnaAttention && (

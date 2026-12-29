@@ -273,7 +273,102 @@ export async function recordLiveMotionClipBlob(
     };
 
     // 2. Stage-Specific Motion Composition
-    if (params.stageTheme === "vinyl_sleeve") {
+    if (params.stageTheme === "vector_hud") {
+      // Subtle drafting blueprint grid
+      ctx.save();
+      ctx.strokeStyle = "rgba(226,232,240,0.09)";
+      ctx.lineWidth = 1;
+      const gStep = 48;
+      for (let gx = 0; gx <= width; gx += gStep) {
+        ctx.beginPath();
+        ctx.moveTo(gx, 0);
+        ctx.lineTo(gx, height);
+        ctx.stroke();
+      }
+      for (let gy = 0; gy <= height; gy += gStep) {
+        ctx.beginPath();
+        ctx.moveTo(0, gy);
+        ctx.lineTo(width, gy);
+        ctx.stroke();
+      }
+      // Corner registration brackets
+      const bp = 36;
+      const bl = 34;
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 3;
+      const corners = [
+        [bp, bp, 1, 1],
+        [width - bp, bp, -1, 1],
+        [bp, height - bp, 1, -1],
+        [width - bp, height - bp, -1, -1],
+      ];
+      for (const [cx0, cy0, dx, dy] of corners) {
+        ctx.beginPath();
+        ctx.moveTo(cx0, cy0 + dy * bl);
+        ctx.lineTo(cx0, cy0);
+        ctx.lineTo(cx0 + dx * bl, cy0);
+        ctx.stroke();
+      }
+      // Radar sweep wedge
+      const rOuter = sleeveSize * 0.72;
+      ctx.translate(width / 2, centerY);
+      ctx.save();
+      ctx.rotate(t * 1.15);
+      const wedge = ctx.createRadialGradient(0, 0, rOuter * 0.1, 0, 0, rOuter);
+      wedge.addColorStop(0, `${accent}44`);
+      wedge.addColorStop(1, `${accent}08`);
+      ctx.fillStyle = wedge;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.arc(0, 0, rOuter, 0, Math.PI * 0.42);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+      // Outer rotating dashed ring
+      ctx.save();
+      ctx.rotate(t * 0.4);
+      ctx.strokeStyle = "rgba(255,255,255,0.45)";
+      ctx.lineWidth = 2.5;
+      ctx.setLineDash([28, 16, 6, 16]);
+      ctx.beginPath();
+      ctx.arc(0, 0, rOuter, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+      // Inner counter-rotating accent ring
+      ctx.save();
+      ctx.rotate(-t * 0.65);
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 3.5;
+      ctx.setLineDash([58, 34, 18, 34]);
+      ctx.beginPath();
+      ctx.arc(0, 0, rOuter * 0.86, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+      ctx.restore();
+      // Animated scanline beam
+      const scanY = ((t * 0.35) % 1) * height;
+      const scanGrad = ctx.createLinearGradient(0, scanY - 80, 0, scanY + 12);
+      scanGrad.addColorStop(0, "rgba(255,255,255,0)");
+      scanGrad.addColorStop(0.92, `${accent}66`);
+      scanGrad.addColorStop(1, "rgba(255,255,255,0)");
+      ctx.fillStyle = scanGrad;
+      ctx.fillRect(0, scanY - 80, width, 92);
+      // Center pulsing artwork
+      const vScale = sleeveSize * (0.94 + 0.03 * pulse);
+      drawSleeve(Math.round((width - vScale) / 2), Math.round(centerY - vScale / 2), vScale);
+      // Oscilloscope bar strip below artwork
+      const eqCount = 26;
+      const eqW = Math.min(width - 120, sleeveSize * 1.15);
+      const eqX = (width - eqW) / 2;
+      const eqStep = eqW / eqCount;
+      const eqY = Math.round(centerY + sleeveSize * 0.62);
+      for (let i = 0; i < eqCount; i++) {
+        const bh = 6 + Math.abs(Math.sin(t * 6.5 + i * 0.52)) * 28;
+        ctx.fillStyle = i % 4 === 0 ? "#FFFFFF" : accent;
+        drawRoundedRectPath(ctx, eqX + i * eqStep, eqY - bh / 2, Math.max(4, eqStep * 0.54), bh, 2);
+        ctx.fill();
+      }
+    } else if (params.stageTheme === "vinyl_sleeve") {
       // Top spectrum equalizer
       const eqCount = 24;
       const eqW = Math.min(width - 120, 440);

@@ -290,98 +290,98 @@ export function ArtistHome({
     };
   }, [currentRelease, coverStatus, featuredCoverResolution.canonicalUrl, handleNavigateTarget]);
 
+  const activeRolloutStepCount = useMemo(() => {
+    if (!currentRelease?.campaignPackage?.delivered || !Array.isArray(currentRelease.campaignPackage.deliverables)) {
+      return 0;
+    }
+    return currentRelease.campaignPackage.deliverables.filter(
+      (d) => d.artistStatus !== "posted" && d.sequenceState !== "locked"
+    ).length;
+  }, [currentRelease]);
+
   return (
-    <div className="workspace-page max-w-6xl mx-auto space-y-5">
-      {/* 0. SESSION-DISMISSIBLE WELCOME BACK NOTE */}
-      {!welcomeDismissed && (
-        <section
-          aria-label="Welcome back note"
-          className="bento-card border-[var(--accent-border)] bg-[var(--bento-card)] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
-        >
-          <div className="min-w-0 space-y-1.5">
-            <div className="flex items-center gap-2 font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-[#FF1E1E]">
-              <span>Welcome Back</span>
-              <span className="text-[var(--bento-subtle)]">·</span>
-              <span className="text-[var(--bento-muted)]">{workspaceEyebrowName}</span>
-            </div>
-            <h2 className="font-['Space_Grotesk'] text-base sm:text-lg font-bold text-[var(--bento-text)] leading-snug">
-              Good to see you, {displayName}.{" "}
-              <span className="font-normal text-[var(--bento-muted)]">
-                {currentRelease
-                  ? `${currentRelease.title} is your active focus right now.`
-                  : "Set up your Artist DNA and start your first release whenever you're ready."}
+    <div className="workspace-page max-w-6xl mx-auto space-y-4 sm:space-y-5">
+      {/* 1. UNIFIED ARTIST WORKSPACE MASTHEAD (Eliminates double header stacking & name repetition) */}
+      <header className="bento-card p-4 sm:p-6 space-y-3.5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
+          <div className="min-w-0 space-y-1">
+            <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-[var(--accent-pill-text)]">
+              <span>{workspaceEyebrowName || "Artist Workspace"}</span>
+              {genreLabel && (
+                <>
+                  <span className="text-[var(--bento-subtle)]" aria-hidden="true">·</span>
+                  <span className="text-[var(--bento-muted)]">{genreLabel}</span>
+                </>
+              )}
+              <span className="text-[var(--bento-subtle)]" aria-hidden="true">·</span>
+              <span className="text-[var(--bento-muted)] tabular-nums">
+                {activeReleases.length} active release{activeReleases.length === 1 ? "" : "s"}
               </span>
-            </h2>
+            </div>
+            <h1 className="font-['Space_Grotesk'] text-2xl sm:text-3xl font-bold text-[var(--bento-text)] tracking-tight truncate">
+              {displayName}
+            </h1>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => {
-                dismissWelcomeNote();
-                featuredPrimaryAction.onClick();
-              }}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-theme-accent px-3.5 py-2 text-xs font-bold text-white cursor-pointer whitespace-nowrap"
-            >
-              <span>{currentRelease ? "Continue Release" : "Start Release"}</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={dismissWelcomeNote}
-              aria-label="Dismiss welcome note"
-              className="inline-flex items-center gap-1 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-elevated)] hover:text-[var(--bento-text)] px-3 py-2 text-xs font-semibold text-[var(--bento-muted)] cursor-pointer transition-colors"
-            >
-              <span>Dismiss</span>
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        </section>
-      )}
-
-      {/* 1. ARTIST IDENTITY MASTHEAD */}
-      <header className="bento-card p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="min-w-0 space-y-1">
-          <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-[var(--accent-pill-text)]">
-            <span>Artist Workspace</span>
-            {genreLabel && (
-              <>
-                <span className="text-[var(--bento-subtle)]">·</span>
-                <span className="text-[var(--bento-muted)]">{genreLabel}</span>
-              </>
+            {onboardingIncomplete && (
+              <button
+                type="button"
+                onClick={() => handleNavigateTarget("__open_onboarding__")}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 min-h-[40px] text-xs font-bold text-amber-400 cursor-pointer whitespace-nowrap"
+              >
+                <AttentionBeacon tone="amber" size="xs" />
+                <span>Finish Setup</span>
+              </button>
             )}
-          </div>
-          <h1 className="font-['Space_Grotesk'] text-2xl sm:text-3xl font-bold text-[var(--bento-text)] tracking-tight truncate">
-            {displayName}
-          </h1>
-          <p className="text-xs text-[var(--bento-muted)] tabular-nums">
-            {activeReleases.length} active release{activeReleases.length === 1 ? "" : "s"}
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          {onboardingIncomplete && (
             <button
               type="button"
-              onClick={() => handleNavigateTarget("__open_onboarding__")}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs font-bold text-amber-400 cursor-pointer whitespace-nowrap"
+              onClick={() => handleNavigateTarget("profile")}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-theme-accent px-4 py-2 min-h-[40px] text-xs font-bold text-white cursor-pointer whitespace-nowrap"
             >
-              <AttentionBeacon tone="amber" size="xs" />
-              <span>Finish Setup</span>
+              <Fingerprint className="w-3.5 h-3.5 shrink-0" />
+              <span>Artist DNA</span>
             </button>
-          )}
-          <button
-            type="button"
-            onClick={() => handleNavigateTarget("profile")}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-theme-accent px-3.5 py-2 text-xs font-bold text-white cursor-pointer whitespace-nowrap"
-          >
-            <Fingerprint className="w-3.5 h-3.5 shrink-0" />
-            <span>Artist DNA</span>
-          </button>
+          </div>
         </div>
+
+        {!welcomeDismissed && (
+          <div className="pt-2.5 border-t border-[var(--bento-border)] flex items-center justify-between gap-2 text-xs">
+            <div className="min-w-0 flex items-center gap-2 text-[var(--bento-muted)]">
+              <span className="truncate">
+                {currentRelease
+                  ? `Focus: ${currentRelease.title}${activeRolloutStepCount > 0 ? ` · ${activeRolloutStepCount} active rollout step${activeRolloutStepCount === 1 ? "" : "s"}` : ""}`
+                  : "Set up Artist DNA or launch your first release"}
+              </span>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              {currentRelease && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    dismissWelcomeNote();
+                    featuredPrimaryAction.onClick();
+                  }}
+                  className="inline-flex items-center gap-1 font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--accent-pill-text)] hover:underline cursor-pointer whitespace-nowrap"
+                >
+                  <span>Continue</span>
+                  <ArrowRight className="w-3 h-3" />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={dismissWelcomeNote}
+                aria-label="Dismiss welcome note"
+                className="p-1 rounded-md text-[var(--bento-subtle)] hover:text-[var(--bento-text)] cursor-pointer shrink-0"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
       </header>
 
-      {/* 1B. NEEDS YOUR ATTENTION (Compact Action Queue — Zero Stat Bloat) */}
+      {/* 1B. NEEDS YOUR ATTENTION (Live Action Strip — Responsive Grid + Bold Blinking Beacons) */}
       {(() => {
         const attentionItems: Array<{
           key: string;
@@ -395,8 +395,8 @@ export function ArtistHome({
         if (artistDNA?.creativeIdentityStatus === "pending_artist_approval") {
           attentionItems.push({
             key: "visual-identity",
-            label: "Visual Identity proposal ready for your approval",
-            meta: "Waiting on you · Artist DNA",
+            label: "Visual Identity proposal ready for approval",
+            meta: "Artist DNA",
             cta: "Review",
             tone: "red",
             onClick: () => handleNavigateTarget("visual-identity"),
@@ -405,8 +405,8 @@ export function ArtistHome({
         if (currentRelease && coverStatus === "awaiting_review") {
           attentionItems.push({
             key: "cover-review",
-            label: `Cover artwork proof awaiting review for ${currentRelease.title}`,
-            meta: "Waiting on you · Release",
+            label: `Cover artwork proof ready for ${currentRelease.title}`,
+            meta: "Release Proof",
             cta: "Review",
             tone: "red",
             onClick: () => handleNavigateTarget("releases", "creative", currentRelease.id),
@@ -420,7 +420,7 @@ export function ArtistHome({
             attentionItems.push({
               key: `rel-prereq-${rel.id}`,
               label: `Complete ${prereq.missingLabels.join(", ")} for "${rel.title}"`,
-              meta: "Blocks Campaign Kit · Creative → Releases",
+              meta: "Blocks Campaign Kit",
               cta: "Finish Info",
               tone: "amber",
               onClick: () => handleNavigateTarget("releases", "creative", rel.id),
@@ -432,8 +432,8 @@ export function ArtistHome({
             if (unposted.length > 0) {
               attentionItems.push({
                 key: `rel-post-${rel.id}`,
-                label: `"${rel.title}" has ${unposted.length} active rollout step${unposted.length === 1 ? "" : "s"} ready to post`,
-                meta: "Campaign Kit · Ready to share",
+                label: `"${rel.title}" · ${unposted.length} active step${unposted.length === 1 ? "" : "s"} ready to post`,
+                meta: "Campaign Kit · Ready today",
                 cta: "Open Kit",
                 tone: "amber",
                 onClick: () => handleNavigateTarget("releases", "creative", rel.id),
@@ -448,8 +448,8 @@ export function ArtistHome({
         if (clientReviewRequests.length > 0) {
           attentionItems.push({
             key: "requests-review",
-            label: `${clientReviewRequests.length} studio request${clientReviewRequests.length === 1 ? "" : "s"} awaiting your review`,
-            meta: "Waiting on you · My Work",
+            label: `${clientReviewRequests.length} studio request${clientReviewRequests.length === 1 ? "" : "s"} ready for review`,
+            meta: "My Work",
             cta: "Review",
             tone: "red",
             onClick: () => handleNavigateTarget("review"),
@@ -461,8 +461,8 @@ export function ArtistHome({
         if (reviewProjects.length > 0) {
           attentionItems.push({
             key: "projects-review",
-            label: `${reviewProjects.length} active project${reviewProjects.length === 1 ? "" : "s"} ready for your feedback`,
-            meta: "Waiting on you · My Work",
+            label: `${reviewProjects.length} active project${reviewProjects.length === 1 ? "" : "s"} ready for feedback`,
+            meta: "My Work",
             cta: "Open",
             tone: "amber",
             onClick: () => handleNavigateTarget("projects"),
@@ -474,7 +474,7 @@ export function ArtistHome({
           attentionItems.push({
             key: "artist-dna",
             label: "Complete your Artist DNA essentials",
-            meta: "Unlocks EPKs & Visual Identity development",
+            meta: "Unlocks EPKs & Visual Identity",
             cta: "Complete",
             tone: "amber",
             onClick: () => handleNavigateTarget("profile"),
@@ -485,38 +485,39 @@ export function ArtistHome({
         return (
           <section
             aria-label="Needs Your Attention"
-            className="bento-card p-4 space-y-2.5 border-amber-500/30"
+            className="bento-card p-3.5 sm:p-4 space-y-2.5 border-amber-500/35 bg-amber-500/[0.03]"
           >
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-amber-400">
-                <AttentionBeacon tone="amber" size="sm" />
+                <AttentionBeacon tone="amber" size="md" />
                 <span>Needs Your Attention</span>
               </div>
-              <span className="font-mono text-[10px] text-[var(--bento-subtle)] tabular-nums">
-                {attentionItems.length} item{attentionItems.length === 1 ? "" : "s"}
+              <span className="font-mono text-[10px] font-semibold text-[var(--bento-muted)] tabular-nums">
+                {attentionItems.length} live cue{attentionItems.length === 1 ? "" : "s"}
               </span>
             </div>
-            <div className="divide-y divide-[var(--bento-border)]">
-              {attentionItems.map((item) => (
+            <div className={attentionItems.length > 1 ? "grid grid-cols-2 gap-2.5" : "grid grid-cols-1 gap-2"}>
+              {attentionItems.map((item, idx) => (
                 <div
                   key={item.key}
-                  className="py-2.5 first:pt-1 last:pb-0 flex flex-wrap items-center justify-between gap-2 text-xs"
+                  className={`rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)]/70 p-2.5 sm:p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs ${
+                    attentionItems.length > 1 && attentionItems.length % 2 === 1 && idx === attentionItems.length - 1
+                      ? "col-span-2"
+                      : ""
+                  }`}
                 >
-                  <div className="min-w-0 flex items-start gap-2.5">
-                    <span className="mt-1.5 shrink-0">
-                      <AttentionBeacon tone={item.tone || "amber"} size="xs" />
-                    </span>
-                    <div className="min-w-0">
-                      <div className="font-semibold text-[var(--bento-text)] truncate">
-                        {item.label}
-                      </div>
-                      <div className="text-[11px] text-[var(--bento-muted)]">{item.meta}</div>
+                  <div className="min-w-0">
+                    <div className="font-semibold text-[var(--bento-text)] leading-snug line-clamp-2">
+                      {item.label}
+                    </div>
+                    <div className="font-mono text-[10px] text-[var(--bento-muted)] truncate mt-0.5">
+                      {item.meta}
                     </div>
                   </div>
                   <button
                     type="button"
                     onClick={item.onClick}
-                    className="inline-flex items-center gap-1 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-elevated)] hover:border-[var(--accent-border)] px-3 py-1.5 text-[11px] font-bold text-[var(--bento-text)] cursor-pointer shrink-0"
+                    className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-amber-500/45 bg-amber-500/12 hover:bg-amber-500/20 px-3 py-1.5 min-h-[34px] text-[11px] font-bold text-[var(--bento-text)] cursor-pointer shrink-0 whitespace-nowrap transition-colors"
                   >
                     <span>{item.cta}</span>
                     <ArrowRight className="w-3 h-3" />
@@ -528,18 +529,18 @@ export function ArtistHome({
         );
       })()}
 
-      {/* 2. FEATURED RELEASE STAGE (Floating Cover + Rotating Vinyl Lockup) */}
+      {/* 2. FEATURED RELEASE STAGE (Floating Cover + Rotating Vinyl Lockup + Live Pillar Indicators) */}
       <section
         aria-label="Featured Release"
         className="bento-card p-4 sm:p-6 lg:p-7"
       >
         {currentRelease ? (
-          <div className="grid grid-cols-[132px_minmax(0,1fr)] sm:grid-cols-[204px_minmax(0,1fr)] lg:grid-cols-[236px_minmax(0,1fr)] items-center gap-x-4 gap-y-4 sm:gap-x-7 sm:gap-y-3">
-            {/* Left: Cover-and-Vinyl Lockup (Transparent BG, Standout Cover, Rotating Vinyl) */}
+          <div className="grid grid-cols-[128px_minmax(0,1fr)] sm:grid-cols-[204px_minmax(0,1fr)] lg:grid-cols-[236px_minmax(0,1fr)] items-center gap-x-4 gap-y-4 sm:gap-x-7 sm:gap-y-3">
+            {/* Left: Cover-and-Vinyl Lockup */}
             <div className="sm:row-span-2 flex items-center justify-start bg-transparent py-1">
               <div className="relative flex items-center bg-transparent">
                 {/* 1:1 Master Cover Jacket */}
-                <div className="relative z-10 w-[96px] h-[96px] sm:w-[148px] sm:h-[148px] lg:w-[172px] lg:h-[172px] rounded-xl bg-[var(--bento-elevated)] ring-1 ring-white/15 overflow-hidden shadow-[0_14px_34px_rgba(0,0,0,0.48)] shrink-0">
+                <div className="relative z-10 w-[92px] h-[92px] sm:w-[148px] sm:h-[148px] lg:w-[172px] lg:h-[172px] rounded-xl bg-[var(--bento-elevated)] ring-1 ring-white/15 overflow-hidden shadow-[0_14px_34px_rgba(0,0,0,0.48)] shrink-0">
                   {featuredCoverResolution.canonicalUrl && !featuredCoverError ? (
                     <img
                       src={featuredCoverResolution.canonicalUrl}
@@ -566,9 +567,8 @@ export function ArtistHome({
                 {/* Emerging Rotating Vinyl Master Disc */}
                 <div
                   aria-hidden="true"
-                  className="-ml-[52px] sm:-ml-[80px] lg:-ml-[94px] w-[88px] h-[88px] sm:w-[136px] sm:h-[136px] lg:w-[158px] lg:h-[158px] rounded-full bg-[#121216] border border-white/15 shadow-[0_10px_28px_rgba(0,0,0,0.45)] flex items-center justify-center shrink-0 animate-[spin_9s_linear_infinite]"
+                  className="-ml-[48px] sm:-ml-[80px] lg:-ml-[94px] w-[84px] h-[84px] sm:w-[136px] sm:h-[136px] lg:w-[158px] lg:h-[158px] rounded-full bg-[#121216] border border-white/15 shadow-[0_10px_28px_rgba(0,0,0,0.45)] flex items-center justify-center shrink-0 animate-[spin_9s_linear_infinite]"
                 >
-                  {/* Conic sheen + concentric vinyl grooves so spin motion reads clearly */}
                   <div
                     className="absolute inset-0 rounded-full pointer-events-none"
                     style={{
@@ -593,7 +593,7 @@ export function ArtistHome({
               </div>
             </div>
 
-            {/* Right Top: Release Identity & Metadata */}
+            {/* Right Top: Release Identity & Live Stage Indicator */}
             <div className="min-w-0 space-y-1.5 sm:space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[10px] sm:text-[11px] uppercase tracking-[0.14em]">
@@ -601,7 +601,7 @@ export function ArtistHome({
                     {currentRelease.releaseType || "Single"}
                   </span>
                   <span className="text-[var(--bento-subtle)]" aria-hidden="true">·</span>
-                  <span className="text-[var(--bento-muted)]">
+                  <span className="text-[var(--bento-text)] font-semibold">
                     {formatReleaseStageLabel(
                       currentRelease,
                       featuredCoverResolution.canonicalUrl,
@@ -637,19 +637,22 @@ export function ArtistHome({
                   {currentRelease.title}
                 </h2>
                 <p className="text-xs sm:text-sm text-[var(--bento-muted)] truncate">
-                  {currentRelease.artistName || displayName}
-                  {currentRelease.genre ? ` · ${currentRelease.genre}` : ""}
-                </p>
-                <p className="sm:hidden inline-flex items-center gap-1 font-mono text-[10px] text-[var(--bento-subtle)] tabular-nums pt-0.5">
-                  <Calendar className="w-3 h-3 shrink-0" />
-                  <span>{formatShortDate(currentRelease.releaseDate)}</span>
+                  {currentRelease.genre || genreLabel || "Release Focus"}
+                  {" · "}
+                  <span className="sm:hidden tabular-nums">{formatShortDate(currentRelease.releaseDate)}</span>
+                  <span className="hidden sm:inline">
+                    {activeRolloutStepCount > 0
+                      ? `${activeRolloutStepCount} campaign step${activeRolloutStepCount === 1 ? "" : "s"} active`
+                      : currentRelease.campaignPackage?.delivered
+                        ? `${currentRelease.campaignPackage.deliverables?.length || 0} campaign assets ready`
+                        : "Studio pipeline"}
+                  </span>
                 </p>
               </div>
             </div>
 
-            {/* Bottom on Mobile (Full Width), Right Bottom on Desktop: Readiness & Actions */}
-            <div className="col-span-2 sm:col-span-1 sm:col-start-2 space-y-3.5 pt-1 sm:pt-0">
-              {/* Factual 3-Pillar Release Status (No misleading %) */}
+            {/* Bottom on Mobile (Full Width), Right Bottom on Desktop: Live 3-Signal Strip & Actions */}
+            <div className="col-span-2 sm:col-span-1 sm:col-start-2 space-y-3 pt-1 sm:pt-0">
               {featuredFactualReadiness && (
                 <div className="grid grid-cols-3 gap-2">
                   {[
@@ -665,16 +668,16 @@ export function ArtistHome({
                         {pillar.label.replace("Release ", "")}
                       </p>
                       <p
-                        className={`mt-0.5 text-[11px] sm:text-xs font-bold truncate ${
+                        className={`mt-1 text-[11px] sm:text-xs font-bold truncate ${
                           pillar.tone === "success"
                             ? "text-emerald-400"
                             : pillar.tone === "warning"
-                            ? "text-amber-400"
-                            : pillar.tone === "danger"
-                            ? "text-rose-400"
-                            : pillar.tone === "info"
-                            ? "text-sky-400"
-                            : "text-[var(--bento-text)]"
+                              ? "text-amber-400"
+                              : pillar.tone === "danger"
+                                ? "text-rose-400"
+                                : pillar.tone === "info"
+                                  ? "text-sky-400"
+                                  : "text-[var(--bento-text)]"
                         }`}
                       >
                         {pillar.status}
@@ -691,9 +694,6 @@ export function ArtistHome({
                   onClick={featuredPrimaryAction.onClick}
                   className="inline-flex items-center justify-center gap-2 rounded-xl bg-theme-accent px-5 py-2.5 min-h-[44px] text-xs font-bold text-white cursor-pointer whitespace-nowrap flex-1 sm:flex-initial"
                 >
-                  {(coverStatus === "awaiting_review" || !featuredCoverResolution.canonicalUrl) && (
-                    <AttentionBeacon tone="amber" size="xs" />
-                  )}
                   <span>{featuredPrimaryAction.label}</span>
                   <ArrowRight className="w-3.5 h-3.5 shrink-0" />
                 </button>
@@ -733,14 +733,15 @@ export function ArtistHome({
 
             <div className="min-w-0 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="space-y-1">
-                <p className="font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-[var(--accent-pill-text)]">
-                  Featured Release
-                </p>
+                <div className="inline-flex items-center gap-2 font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-[var(--accent-pill-text)]">
+                  <AttentionBeacon tone="amber" size="xs" />
+                  <span>Featured Release</span>
+                </div>
                 <h2 className="font-['Space_Grotesk'] text-lg sm:text-xl font-bold text-[var(--bento-text)]">
                   Prepare Your First Release
                 </h2>
-                <p className="text-xs text-[var(--bento-muted)] max-w-xl leading-relaxed">
-                  Create a single, EP, or album dossier to organize cover artwork, master audio, pre-save links, and distribution readiness.
+                <p className="text-xs text-[var(--bento-muted)]">
+                  Add cover art, master audio, and release info.
                 </p>
               </div>
               <button
@@ -756,43 +757,35 @@ export function ArtistHome({
         )}
       </section>
 
-      {/* 3. FOCUSED COMMAND STRIP (Content Engine, Work Desk & Opportunity Highlight) */}
-      <section aria-label="Workspace Shortcuts" className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
-        {/* Card A: Content Engine (Artist Content Studio — Admin-controlled access) */}
-        <div className="bento-card p-3.5 sm:p-5 flex flex-col justify-between gap-3 sm:gap-4 min-w-0">
-          <div className="space-y-2 min-w-0">
-            <div className="flex items-center gap-2">
-              <span className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-[var(--accent-light)] border border-[var(--accent-border)] text-[var(--accent-pill-text)] flex items-center justify-center shrink-0">
-                <Sparkles className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-              </span>
-              <p className="font-mono text-[9px] sm:text-[10px] font-bold uppercase tracking-[0.14em] text-[var(--accent-pill-text)] truncate">
-                Presence Engine
-              </p>
-            </div>
-            <h2 className="font-['Space_Grotesk'] text-sm sm:text-base font-bold text-[var(--bento-text)] leading-snug">
-              Artist Presence Studio
-            </h2>
-            <p className="text-[11px] sm:text-xs text-[var(--bento-muted)] leading-relaxed line-clamp-3 sm:line-clamp-none">
-              {catalogProducts.length === 0
-                ? "Rolling 30-day presence programme, creative direction, and multi-platform publishing."
-                : (() => {
-                    const unlocked = catalogProducts.filter((p) => (p as any).accessState === "available").length;
-                    const upgrade = catalogProducts.filter((p) => (p as any).accessState === "upgrade_required").length;
-                    if (unlocked > 0) return `Active presence programme · ${unlocked} studio pack${unlocked === 1 ? "" : "s"} unlocked.`;
-                    if (upgrade > 0) return `${upgrade} presence pack${upgrade === 1 ? "" : "s"} available on Artist Pro.`;
-                    return "Rolling 30-day artist presence plans, creative direction, and publishing desk.";
-                  })()}
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => handleNavigateTarget("content-studio")}
-            className="w-full inline-flex items-center justify-between rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] hover:border-[var(--accent-border)] px-3 py-2 text-[11px] sm:text-xs font-bold text-[var(--bento-text)] cursor-pointer transition-colors"
-          >
-            <span className="truncate">Open Presence Studio</span>
-            <ArrowRight className="w-3.5 h-3.5 shrink-0" />
-          </button>
-        </div>
+      {/* 3. FOCUSED COMMAND STRIP (Artist Presence Studio, Work Desk & Opportunity Highlight) */}
+      <section aria-label="Workspace Shortcuts" className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-4">
+        {/* Card A: Content Engine (Artist Presence Studio) */}
+        {(() => {
+          const unlocked = catalogProducts.filter((p) => (p as any).accessState === "available").length;
+          const statusLabel = unlocked > 0 ? `${unlocked} pack${unlocked === 1 ? "" : "s"}` : "30-day plan";
+          return (
+            <button
+              type="button"
+              onClick={() => handleNavigateTarget("content-studio")}
+              className="bento-card p-3.5 sm:p-4 flex flex-col justify-between gap-3 text-left hover:border-[var(--accent-border)] transition-colors cursor-pointer min-w-0 group"
+            >
+              <div className="flex items-center justify-between gap-2 w-full">
+                <span className="w-9 h-9 rounded-xl bg-[var(--accent-light)] border border-[var(--accent-border)] text-[var(--accent-pill-text)] flex items-center justify-center shrink-0">
+                  <Sparkles className="w-4 h-4" />
+                </span>
+                <span className="font-mono text-[10px] font-bold uppercase tracking-[0.12em] text-[var(--accent-pill-text)] truncate">
+                  {statusLabel}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2 w-full min-w-0">
+                <h2 className="font-['Space_Grotesk'] text-sm sm:text-base font-bold text-[var(--bento-text)] truncate">
+                  Artist Presence Studio
+                </h2>
+                <ArrowRight className="w-4 h-4 text-[var(--bento-muted)] group-hover:text-[var(--bento-text)] group-hover:translate-x-0.5 transition-all shrink-0" />
+              </div>
+            </button>
+          );
+        })()}
 
         {/* Card B: Work Desk Shortcut */}
         {(() => {
@@ -809,78 +802,55 @@ export function ArtistHome({
               (p: any) => !p.releaseId && String(p.status || "").toLowerCase() !== "completed"
             ).length;
           return (
-            <div className="bento-card p-3.5 sm:p-5 flex flex-col justify-between gap-3 sm:gap-4 min-w-0">
-              <div className="space-y-2 min-w-0">
-                <div className="flex items-center gap-2">
-                  <span className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-[var(--accent-light)] border border-[var(--accent-border)] text-[var(--accent-pill-text)] flex items-center justify-center shrink-0">
-                    <Disc3 className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-                  </span>
-                  <p className="font-mono text-[9px] sm:text-[10px] font-bold uppercase tracking-[0.14em] text-[var(--accent-pill-text)] truncate">
-                    My Work
-                  </p>
-                </div>
-                <h2 className="font-['Space_Grotesk'] text-sm sm:text-base font-bold text-[var(--bento-text)] leading-snug">
+            <button
+              type="button"
+              onClick={() => handleNavigateTarget("my-work")}
+              className="bento-card p-3.5 sm:p-4 flex flex-col justify-between gap-3 text-left hover:border-[var(--accent-border)] transition-colors cursor-pointer min-w-0 group"
+            >
+              <div className="flex items-center justify-between gap-2 w-full">
+                <span className="w-9 h-9 rounded-xl bg-[var(--accent-light)] border border-[var(--accent-border)] text-[var(--accent-pill-text)] flex items-center justify-center shrink-0">
+                  <Disc3 className="w-4 h-4" />
+                </span>
+                <span className="font-mono text-[10px] font-bold uppercase tracking-[0.12em] text-[var(--accent-pill-text)] tabular-nums truncate">
+                  {openWorkCount > 0 ? `${openWorkCount} active` : "My Work"}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2 w-full min-w-0">
+                <h2 className="font-['Space_Grotesk'] text-sm sm:text-base font-bold text-[var(--bento-text)] truncate">
                   Work Desk
                 </h2>
-                <p className="text-[11px] sm:text-xs text-[var(--bento-muted)] leading-relaxed line-clamp-3 sm:line-clamp-none">
-                  {openWorkCount > 0
-                    ? `${openWorkCount} active studio item${openWorkCount === 1 ? "" : "s"} in progress or awaiting review.`
-                    : "Track active studio requests, reviews, and delivered files in one place."}
-                </p>
+                <ArrowRight className="w-4 h-4 text-[var(--bento-muted)] group-hover:text-[var(--bento-text)] group-hover:translate-x-0.5 transition-all shrink-0" />
               </div>
-              <button
-                type="button"
-                onClick={() => handleNavigateTarget("my-work")}
-                className="w-full inline-flex items-center justify-between rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] hover:border-[var(--accent-border)] px-3 py-2 text-[11px] sm:text-xs font-bold text-[var(--bento-text)] cursor-pointer transition-colors"
-              >
-                <span className="truncate">Open Work Desk</span>
-                <ArrowRight className="w-3.5 h-3.5 shrink-0" />
-              </button>
-            </div>
+            </button>
           );
         })()}
 
         {/* Card C: Single Relevant Opportunity Highlight */}
-        <div className="bento-card p-3.5 sm:p-5 flex flex-col justify-between gap-3 sm:gap-4 min-w-0">
-          <div className="space-y-2 min-w-0">
-            <div className="flex items-center gap-2">
-              <span className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-[var(--accent-light)] border border-[var(--accent-border)] text-[var(--accent-pill-text)] flex items-center justify-center shrink-0">
-                <Compass className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-              </span>
-              <p className="font-mono text-[9px] sm:text-[10px] font-bold uppercase tracking-[0.14em] text-[var(--accent-pill-text)] truncate">
-                Opportunities
-              </p>
-            </div>
-            {opportunities[0] ? (
-              <>
-                <h2 className="font-['Space_Grotesk'] text-sm sm:text-base font-bold text-[var(--bento-text)] line-clamp-2 sm:line-clamp-1">
-                  {opportunities[0].title}
-                </h2>
-                <p className="text-[11px] sm:text-xs text-[var(--bento-muted)] truncate">
-                  {opportunities[0].organizer}
-                  {opportunities[0].deadline ? ` · Due ${formatShortDate(opportunities[0].deadline)}` : ""}
-                </p>
-              </>
-            ) : (
-              <>
-                <h2 className="font-['Space_Grotesk'] text-sm sm:text-base font-bold text-[var(--bento-text)]">
-                  Opportunities
-                </h2>
-                <p className="text-[11px] sm:text-xs text-[var(--bento-muted)] leading-relaxed line-clamp-3 sm:line-clamp-none">
-                  Browse open showcases, sync briefs, and grant calls.
-                </p>
-              </>
-            )}
+        <button
+          type="button"
+          aria-label="Opportunity Highlight"
+          onClick={() => handleNavigateTarget("opportunities")}
+          className="col-span-2 sm:col-span-1 bento-card p-3.5 sm:p-4 flex flex-col justify-between gap-3 text-left hover:border-[var(--accent-border)] transition-colors cursor-pointer min-w-0 group"
+        >
+          <div className="flex items-center justify-between gap-2 w-full">
+            <span className="w-9 h-9 rounded-xl bg-[var(--accent-light)] border border-[var(--accent-border)] text-[var(--accent-pill-text)] flex items-center justify-center shrink-0">
+              <Compass className="w-4 h-4" />
+            </span>
+            <span className="font-mono text-[10px] font-bold uppercase tracking-[0.12em] text-[var(--accent-pill-text)] truncate">
+              {opportunities[0]
+                ? opportunities[0].deadline
+                  ? `Due ${formatShortDate(opportunities[0].deadline)}`
+                  : opportunities[0].organizer
+                : "Opportunities"}
+            </span>
           </div>
-          <button
-            type="button"
-            onClick={() => handleNavigateTarget("opportunities")}
-            className="w-full inline-flex items-center justify-between rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] hover:border-[var(--accent-border)] px-3 py-2 text-[11px] sm:text-xs font-bold text-[var(--bento-text)] cursor-pointer transition-colors"
-          >
-            <span className="truncate">Explore Calls</span>
-            <ArrowRight className="w-3.5 h-3.5 shrink-0" />
-          </button>
-        </div>
+          <div className="flex items-center justify-between gap-2 w-full min-w-0">
+            <h2 className="font-['Space_Grotesk'] text-sm sm:text-base font-bold text-[var(--bento-text)] truncate">
+              {opportunities[0] ? opportunities[0].title : "Open Calls"}
+            </h2>
+            <ArrowRight className="w-4 h-4 text-[var(--bento-muted)] group-hover:text-[var(--bento-text)] group-hover:translate-x-0.5 transition-all shrink-0" />
+          </div>
+        </button>
       </section>
 
       {/* Fast Logo Preloader for Cold Hydrate */}
