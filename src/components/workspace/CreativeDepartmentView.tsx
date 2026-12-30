@@ -73,7 +73,7 @@ export function CreativeDepartmentView({
       (releases || []).some((rel) => {
         if (rel.archived || rel.status === "cancelled") return false;
         if (rel.coverStatus === "awaiting_review") return true;
-        return !evaluateReleaseCampaignPrerequisites(rel).ready;
+        return !evaluateReleaseCampaignPrerequisites(rel).coreReady;
       }),
     [releases]
   );

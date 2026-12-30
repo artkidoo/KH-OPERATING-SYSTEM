@@ -8532,12 +8532,49 @@ export type ContentStudioGoal =
   | 'build_community'
   | 'other';
 
+export type ContentStudioSubmissionType =
+  | 'promotional_design'
+  | 'artist_story_quote'
+  | 'music_song_visual'
+  | 'social_media_content'
+  | 'motion_concept'
+  | 'special_occasion'
+  | 'something_else';
+
 export type ContentStudioRequestStatus =
   | 'submitted'
   | 'in_review'
+  | 'awaiting_information'
   | 'in_production'
+  | 'quality_review'
+  | 'awaiting_artist_approval'
+  | 'revision_requested'
+  | 'approved'
   | 'completed'
+  | 'cancelled'
   | 'archived';
+
+export interface ContentStudioReferenceAttachment {
+  id: string;
+  fileName: string;
+  kind: 'photo' | 'artwork' | 'inspiration' | 'other';
+  mimeType: string;
+  sizeBytes: number;
+  width?: number;
+  height?: number;
+  sha256?: string;
+  storageKey?: string; // Admin/internal only — stripped from artist-facing API responses
+  previewUrl?: string;
+  uploadedAt: string;
+}
+
+export interface ContentStudioRequestHistoryEvent {
+  status: ContentStudioRequestStatus;
+  label: string;
+  actorRole: 'artist' | 'creative_team' | 'system';
+  note?: string;
+  at: string;
+}
 
 export type ContentStudioAssetSource =
   | 'admin_upload'
@@ -8626,6 +8663,17 @@ export interface ArtistContentRequestRecord {
   approvedPhotoAssetIds?: string[];
   artistMaterialsSummary?: string;
   idempotencyKey?: string;
+  // Managed Creative Service extensions (all additive and optional for backward compatibility)
+  referenceCode?: string;
+  submissionType?: ContentStudioSubmissionType;
+  submissionTypeLabel?: string;
+  artistStatusLabel?: string;
+  optionalMusicReference?: string; // Read-only label/track title — never coupled to Release Campaign Kits
+  deadlineDate?: string;
+  additionalInstructions?: string;
+  awaitingInfoPrompt?: string;
+  referenceAttachments?: ContentStudioReferenceAttachment[];
+  statusHistory?: ContentStudioRequestHistoryEvent[];
   // Admin-only internal fields — MUST be stripped from artist-facing API responses
   internalAdminNotes?: string;
   internalProductionRationale?: string;
@@ -9337,6 +9385,9 @@ export interface PresenceWorkspaceOverview {
   rolling30DayProgramme: Rolling30DayProgrammeSummary | null;
   creativeLabItems: ContentStudioEnrichedContentItemDTO[];
   publishingDeskItems: ContentStudioEnrichedContentItemDTO[];
+  approvalRequests?: ContentStudioEnrichedContentItemDTO[];
+  inProductionItems?: ContentStudioEnrichedContentItemDTO[];
+  recentlyDeliveredItems?: ContentStudioEnrichedContentItemDTO[];
   recentRequests: ArtistContentRequestPublicDTO[];
   legacySavedItems: ArtistContentStudioSavedItem[];
   learnedMemory: {
@@ -9367,6 +9418,589 @@ export interface PresenceWorkspaceOverview {
   };
 }
 
+// =============================================================================
+// KEEDOHUB PRODUCT INTELLIGENCE (Internal Admin-Only Strategic Intelligence)
+// =============================================================================
 
+export type ProductIntelligenceDomain =
+  | 'independent_distribution'
+  | 'artist_promotion_marketing'
+  | 'streaming_ecosystems'
+  | 'creator_economy'
+  | 'music_monetisation'
+  | 'ai_music_production'
+  | 'artist_management'
+  | 'publishing_and_rights'
+  | 'fan_engagement'
+  | 'music_discovery'
+  | 'music_education_career'
+  | 'music_technology';
+
+export type ResearchEvidenceType =
+  | 'verified_research'
+  | 'observed_pattern'
+  | 'hypothesis'
+  | 'ai_suggestion';
+
+export interface ProductResearchSourceRef {
+  title: string;
+  url?: string;
+  publisher?: string;
+  publishedDate?: string;
+  notes?: string;
+}
+
+export interface ProductResearchRecord {
+  id: string;
+  domain: ProductIntelligenceDomain;
+  title: string;
+  summary: string;
+  evidenceType: ResearchEvidenceType;
+  sources: ProductResearchSourceRef[];
+  regionFocus?: string;
+  artistSegment?: string;
+  tags: string[];
+  aiAssisted: boolean;
+  aiModelUsed?: string;
+  externalResearchStatus: 'human_cited' | 'ai_synthesis_only' | 'live_search_unavailable';
+  createdByUserId: string;
+  createdByName: string;
+  verifiedByUserId?: string;
+  verifiedAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type OpportunityDecisionStatus =
+  | 'under_consideration'
+  | 'research_required'
+  | 'approved'
+  | 'rejected'
+  | 'deferred'
+  | 'existing_feature_improvement';
+
+export interface OpportunityScoringRubric {
+  artistValue: number; // 1-10 (higher = better)
+  marketDemand: number; // 1-10
+  competitiveDifferentiation: number; // 1-10
+  technicalFeasibility: number; // 1-10
+  implementationCost: number; // 1-10 (higher = costlier; inverted in composite score)
+  operationalComplexity: number; // 1-10 (higher = more complex; inverted in composite score)
+  revenuePotential: number; // 1-10
+  visionFit: number; // 1-10
+}
+
+export interface ProductOpportunityDecisionEvent {
+  status: OpportunityDecisionStatus;
+  actorUserId: string;
+  actorName: string;
+  reason?: string;
+  at: string;
+}
+
+export interface ProductOpportunityRecord {
+  id: string;
+  title: string;
+  domain: ProductIntelligenceDomain;
+  problemStatement: string;
+  targetAudience: string;
+  existingSolutions: string;
+  limitationsOfExisting: string;
+  evidenceSummary: string;
+  evidenceType: ResearchEvidenceType;
+  linkedResearchIds: string[];
+  potentialDemand: 'low' | 'medium' | 'high' | 'unknown';
+  proposedSolution: string;
+  existingFeatureTarget?: string;
+  prefersExistingImprovement: boolean;
+  technicalImplications: string;
+  financialImplications: string;
+  scoring: OpportunityScoringRubric;
+  weightedScore: number; // 0-100 deterministic score
+  rankingReasoning: string;
+  decisionStatus: OpportunityDecisionStatus;
+  decisionReason?: string;
+  approvedByUserId?: string;
+  approvedByName?: string;
+  approvedAt?: string;
+  decisionHistory: ProductOpportunityDecisionEvent[];
+  aiGenerated: boolean;
+  aiModelUsed?: string;
+  createdByUserId: string;
+  createdByName: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type RoadmapHorizon = 'immediate' | 'medium_term' | 'long_term';
+
+export type RoadmapItemStatus =
+  | 'planned'
+  | 'in_progress'
+  | 'on_hold'
+  | 'completed'
+  | 'cancelled';
+
+export interface ProductRoadmapItemRecord {
+  id: string;
+  title: string;
+  description: string;
+  horizon: RoadmapHorizon; // immediate (0-6m), medium_term (6-18m), long_term (18-36m)
+  status: RoadmapItemStatus;
+  linkedOpportunityId?: string;
+  existingAreaTargeted?: string;
+  prefersExistingImprovement: boolean;
+  dependencies: string[];
+  resourceRequirements: string;
+  risks: string[];
+  ownerUserId?: string;
+  ownerName?: string;
+  targetQuarter?: string;
+  approvedByUserId: string;
+  approvedByName: string;
+  approvedAt: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+// =============================================================================
+// KEEDOHUB CHARACTER & VISUAL INTELLIGENCE
+// =============================================================================
+
+export type CharacterRepresentationType =
+  | 'artist_photograph'
+  | 'approved_stylized_representation'
+  | 'fictional_character'
+  | 'ai_visual_interpretation';
+
+export type CharacterVisualStyle =
+  | 'illustrated'
+  | 'cartoon'
+  | 'anime'
+  | 'painterly'
+  | '3d'
+  | 'photorealistic';
+
+export type CharacterTurnaroundViewKey =
+  | 'front_head'
+  | 'left_profile'
+  | 'right_profile'
+  | 'back_head'
+  | 'full_body_front'
+  | 'full_body_side'
+  | 'full_body_rear';
+
+export type CharacterVersionKind =
+  | 'reference_source'
+  | 'turnaround_sheet'
+  | 'outfit_variation'
+  | 'expression_sheet'
+  | 'pose_reference'
+  | 'scene_reference'
+  | 'lighting_reference'
+  | 'storyboard_concept'
+  | 'animated_sequence_plan';
+
+export type CharacterGenerationStatus =
+  | 'uploaded'
+  | 'queued'
+  | 'generating'
+  | 'succeeded'
+  | 'failed'
+  | 'provider_unconfigured';
+
+export type CharacterReviewStatus =
+  | 'draft'
+  | 'pending_review'
+  | 'needs_correction'
+  | 'approved'
+  | 'rejected'
+  | 'superseded';
+
+export interface CharacterVisualAttributes {
+  facialStructure?: string;
+  skinTone?: string;
+  hair?: string;
+  eyes?: string;
+  distinguishingFeatures?: string;
+  clothing?: string;
+  accessories?: string;
+  proportions?: string;
+  renderingTechnique?: string;
+  lightingAndMaterials?: string;
+}
+
+export interface CharacterViewProvenance {
+  view: CharacterTurnaroundViewKey;
+  provenance: 'source_verified' | 'interpreted_needs_approval';
+  note?: string;
+}
+
+export interface CharacterHistoryEntry {
+  id: string;
+  action: string;
+  actorRole: 'admin' | 'artist' | 'system';
+  actorUserId?: string;
+  actorName: string;
+  note?: string;
+  at: string;
+}
+
+export interface CharacterProfileRecord {
+  id: string;
+  workspaceId: string;
+  artistName: string;
+  characterName: string;
+  representationType: CharacterRepresentationType;
+  visualStyle: CharacterVisualStyle;
+  description: string;
+  storytellingUseCases: Array<
+    | 'music_video_storyboard'
+    | 'lyric_visualisation'
+    | 'animated_biography'
+    | 'promotional_storytelling'
+    | 'social_animation_concept'
+    | 'kh_sessions_interview'
+    | 'artist_mascot'
+  >;
+  attributes: CharacterVisualAttributes;
+  uncertainDetails: string[];
+  likenessConsentRequired: boolean;
+  likenessConsentGranted: boolean;
+  likenessConsentScope?: string;
+  likenessConsentGrantedAt?: string;
+  likenessConsentGrantedBy?: string;
+  likenessRevokedAt?: string;
+  approvedMasterVersionId?: string;
+  masterLockEnabled: boolean;
+  linkedKhSessionCharacterId?: string;
+  linkedReleaseContext?: string; // read-only reference label (never mutates release campaign kits)
+  linkedProductionJobId?: string;
+  status: 'intake' | 'analysis' | 'in_production' | 'pending_approval' | 'needs_correction' | 'approved' | 'archived';
+  createdByUserId: string;
+  createdByName: string;
+  history: CharacterHistoryEntry[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CharacterVersionRecord {
+  id: string;
+  characterId: string;
+  workspaceId: string;
+  versionNumber: number;
+  label: string;
+  kind: CharacterVersionKind;
+  parentVersionId?: string;
+  isMasterCandidate: boolean;
+  isApprovedMaster: boolean;
+  isMasterReplacementRequest: boolean;
+  isRenderedVideo: boolean; // ALWAYS false for storyboard_concept / animated_sequence_plan unless real video bytes exist
+  viewsIncluded: CharacterTurnaroundViewKey[];
+  viewProvenance: CharacterViewProvenance[];
+  whiteBackgroundGrid: boolean;
+  visualStyle: CharacterVisualStyle;
+  directionPrompt?: string; // Admin/internal only — stripped from artist-facing API responses
+  artistVisibleNotes?: string;
+  mimeType?: string;
+  width?: number;
+  height?: number;
+  sizeBytes?: number;
+  sha256?: string;
+  storageKey?: string; // Admin/internal only — stripped from artist-facing API responses
+  previewUrl?: string;
+  hasMediaAsset: boolean;
+  idempotencyKey?: string;
+  providerName?: string;
+  providerModel?: string;
+  generationStatus: CharacterGenerationStatus;
+  attempts: number;
+  errorCode?: string;
+  errorMessage?: string;
+  estimatedCostUsd: number;
+  reviewStatus: CharacterReviewStatus;
+  correctionNotes?: string;
+  approvedByUserId?: string;
+  approvedByName?: string;
+  approvedAt?: string;
+  linkedLibraryAssetId?: string;
+  linkedApprovalRequestId?: string;
+  createdByUserId: string;
+  createdByName: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CharacterVersionPublicDTO
+  extends Omit<CharacterVersionRecord, 'directionPrompt' | 'storageKey' | 'estimatedCostUsd'> {}
+
+export interface CharacterProfileWithVersionsDTO extends CharacterProfileRecord {
+  versions: CharacterVersionRecord[];
+  approvedMasterVersion?: CharacterVersionRecord | null;
+}
+
+export interface CharacterProfilePublicDTO extends CharacterProfileRecord {
+  versions: CharacterVersionPublicDTO[];
+  approvedMasterVersion?: CharacterVersionPublicDTO | null;
+}
+
+// ============================================================================
+// KH / MARKETING OPERATING SYSTEM UPGRADE (ADDITIVE, BACKWARD-COMPATIBLE)
+// ============================================================================
+
+export type MarketingTemplateCategory =
+  | 'editorial_cover'
+  | 'typography_poster'
+  | 'product_spotlight'
+  | 'product_screenshot_frame'
+  | 'problem_solution'
+  | 'multi_slide_carousel'
+  | 'artist_spotlight'
+  | 'founder_journal'
+  | 'infographic'
+  | 'verified_testimonial'
+  | 'announcement_poster'
+  | 'campaign_poster'
+  | 'countdown_design'
+  | 'community_question';
+
+export interface MarketingBrandLogoAsset {
+  id: string;
+  label: string;
+  variant: 'primary' | 'monogram' | 'white' | 'obsidian' | 'signal_red';
+  url?: string;
+  notes?: string;
+}
+
+export interface MarketingBrandGovernanceRecord {
+  id: string;
+  brandName: string;
+  tagline: string;
+  officialLogos: MarketingBrandLogoAsset[];
+  brandColors: Array<{ name: string; hex: string; usage: string }>;
+  typography: {
+    displayFont: string;
+    bodyFont: string;
+    monoFont: string;
+    rules: string[];
+  };
+  visualIdentityRules: string[];
+  voiceAndTone: string[];
+  approvedDescriptions: string[];
+  approvedClaims: string[];
+  prohibitedClaims: string[];
+  approvedCtas: string[];
+  productScreenshots: Array<{ id: string; label: string; url: string; route?: string }>;
+  designReferences: Array<{ id: string; label: string; url: string; notes?: string }>;
+  updatedBy?: string;
+  updatedAt: string;
+  createdAt: string;
+}
+
+export interface MarketingTemplateRecord {
+  id: string;
+  name: string;
+  category: MarketingTemplateCategory;
+  familyId: MarketingDesignFamilyId;
+  compositionArchetype: MarketingCompositionArchetype;
+  description: string;
+  defaultHeadline: string;
+  defaultHook: string;
+  defaultSupportingCopy: string;
+  defaultCaption: string;
+  defaultCta: string;
+  defaultHashtags: string[];
+  defaultTheme: 'default' | 'obsidian' | 'paper' | 'red';
+  defaultAccentHex: string;
+  supportedFormats: MarketingPlatformFormat[];
+  layoutNotes?: string;
+  editableFields: string[];
+  isBuiltIn?: boolean;
+  usageCount: number;
+  createdBy: string;
+  updatedBy?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface MarketingCarouselSlide {
+  id: string;
+  order: number;
+  role: 'cover' | 'point' | 'proof' | 'summary' | 'cta';
+  hook: string;
+  headline: string;
+  bodyCopy: string;
+  cta?: string;
+  themeOverride: 'default' | 'obsidian' | 'paper' | 'red';
+  accentOverride?: string;
+  compositionArchetype?: MarketingCompositionArchetype;
+  imageUrl?: string;
+  layoutNotes?: string;
+}
+
+export interface MarketingCarouselRecord {
+  id: string;
+  title: string;
+  campaignId?: string;
+  linkedItemId?: string;
+  familyId: MarketingDesignFamilyId;
+  format: MarketingPlatformFormat;
+  sharedAccentHex: string;
+  sharedTheme: 'default' | 'obsidian' | 'paper' | 'red';
+  caption: string;
+  hashtags: string[];
+  slides: MarketingCarouselSlide[];
+  status: 'draft' | 'in_review' | 'approved' | 'exported';
+  exportedAt?: string;
+  createdBy: string;
+  updatedBy?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type MarketingMotionConceptId =
+  | 'kinetic_typography'
+  | 'logo_reveal'
+  | 'product_walkthrough'
+  | 'feature_explainer'
+  | 'editorial_motion'
+  | 'music_visualiser'
+  | 'campaign_reel'
+  | 'founder_video'
+  | 'behind_the_build'
+  | 'animated_infographic';
+
+export type MarketingMotionAssetStatus =
+  | 'planned'
+  | 'generated'
+  | 'rendered'
+  | 'exported';
+
+export interface MarketingMotionAssetRecord {
+  id: string;
+  title: string;
+  concept: MarketingMotionConceptId;
+  format: MarketingPlatformFormat;
+  durationSec: number;
+  campaignId?: string;
+  linkedItemId?: string;
+  headline: string;
+  hook: string;
+  bodyLines: string[];
+  cta: string;
+  themeOverride: 'default' | 'obsidian' | 'paper' | 'red';
+  accentHex: string;
+  storyboardNotes: string;
+  status: MarketingMotionAssetStatus;
+  hasRenderedVideo: boolean;
+  storageKey?: string;
+  mimeType?: string;
+  sizeBytes?: number;
+  width?: number;
+  height?: number;
+  rendererEngine?: 'ffmpeg' | 'none';
+  renderedAt?: string;
+  exportedAt?: string;
+  renderError?: string;
+  createdBy: string;
+  updatedBy?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type MarketingPublishChannel =
+  | 'facebook_page'
+  | 'instagram_business'
+  | 'whatsapp_status'
+  | 'x'
+  | 'tiktok'
+  | 'youtube';
+
+export type MarketingPublishJobStatus =
+  | 'draft'
+  | 'ready_for_review'
+  | 'approved'
+  | 'scheduled'
+  | 'published'
+  | 'failed'
+  | 'manual_share';
+
+export interface MarketingPublishJobRecord {
+  id: string;
+  contentItemId: string;
+  contentTitle: string;
+  channel: MarketingPublishChannel;
+  format: MarketingPlatformFormat;
+  caption: string;
+  hashtags: string[];
+  destinationUrl: string;
+  scheduledFor?: string;
+  status: MarketingPublishJobStatus;
+  publishMode: 'api_connected' | 'manual_handoff';
+  externalPostId?: string;
+  externalUrl?: string;
+  confirmedAt?: string;
+  errorMessage?: string;
+  approvedBy?: string;
+  approvedAt?: string;
+  notes?: string;
+  createdBy: string;
+  updatedBy?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface MarketingGeneratedMediaRecord {
+  id: string;
+  linkedItemId?: string;
+  campaignId?: string;
+  label: string;
+  source: 'ai_image' | 'uploaded' | 'carousel_export' | 'motion_video';
+  providerName?: string;
+  model?: string;
+  promptSummary?: string;
+  storageKey: string;
+  mimeType: string;
+  sizeBytes: number;
+  width?: number;
+  height?: number;
+  sha256?: string;
+  isBrandVerified: boolean;
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface MarketingQcCheckItem {
+  id: string;
+  label: string;
+  status: 'pass' | 'warning' | 'fail';
+  detail: string;
+}
+
+export interface MarketingQcReport {
+  itemId: string;
+  checkedAt: string;
+  overallStatus: 'pass' | 'needs_attention' | 'blocked';
+  passedCount: number;
+  totalCount: number;
+  checks: MarketingQcCheckItem[];
+}
+
+export type MarketingAiAgentRole =
+  | 'strategist'
+  | 'content_planner'
+  | 'creative_director'
+  | 'copywriter'
+  | 'quality_control';
+
+export interface MarketingIntegrationStatusItem {
+  id: MarketingPublishChannel | 'google_search_console' | 'gemini_text' | 'gemini_image' | 'ffmpeg_motion';
+  label: string;
+  category: 'publishing' | 'seo' | 'ai' | 'media';
+  connected: boolean;
+  mode: 'live_api' | 'manual_handoff' | 'not_configured';
+  capabilityNote: string;
+  requiredConfigHint: string;
+}
 
 

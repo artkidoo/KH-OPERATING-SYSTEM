@@ -416,10 +416,10 @@ export function ArtistHome({
         // Flag active releases missing mandatory info before Campaign Kit unlocks
         for (const rel of activeReleases) {
           const prereq = evaluateReleaseCampaignPrerequisites(rel);
-          if (!prereq.ready) {
+          if (!prereq.coreReady) {
             attentionItems.push({
               key: `rel-prereq-${rel.id}`,
-              label: `Complete ${prereq.missingLabels.join(", ")} for "${rel.title}"`,
+              label: `Complete ${prereq.coreMissingLabels.join(", ")} for "${rel.title}"`,
               meta: "Blocks Campaign Kit",
               cta: "Finish Info",
               tone: "amber",

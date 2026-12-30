@@ -42,17 +42,6 @@ import {
 
 const FALLBACK_TEMPLATE_SUITES: CampaignTemplateSuiteMeta[] = [
   {
-    id: "vector_blueprint",
-    name: "Vector Motion Blueprint Suite",
-    shortName: "Vector Blueprint",
-    version: "6.0.0",
-    tagline: "Bold drafting grids, corner crop brackets, counter-rotating orbital reticles, live HUD players, and oscilloscope streaming motion loops ordered across all 30 days.",
-    visualStyle: "Blueprint · Vector · Live HUD",
-    cadenceWindow: "T-14 to T+21 Days",
-    accentLabel: "Default · Vector & Motion",
-    templateCount: 22,
-  },
-  {
     id: "classic_rollout",
     name: "Editorial Launch Suite",
     shortName: "Editorial Launch",
@@ -60,7 +49,7 @@ const FALLBACK_TEMPLATE_SUITES: CampaignTemplateSuiteMeta[] = [
     tagline: "Archival vinyl pressings, torn polywrap horizons, press broadsheets, and classic 30-day release storytelling.",
     visualStyle: "Vinyl · Torn Paper · Broadsheet",
     cadenceWindow: "T-14 to T+21 Days",
-    accentLabel: "Classic Editorial",
+    accentLabel: "Default · Editorial",
     templateCount: 21,
   },
   {
@@ -84,6 +73,17 @@ const FALLBACK_TEMPLATE_SUITES: CampaignTemplateSuiteMeta[] = [
     cadenceWindow: "T-14 to T+21 Days",
     accentLabel: "Street Poster & Zine",
     templateCount: 14,
+  },
+  {
+    id: "vector_blueprint",
+    name: "Vector Motion Blueprint Suite (Legacy)",
+    shortName: "Vector Blueprint",
+    version: "6.0.0",
+    tagline: "Legacy drafting-grid and HUD reticle suite retained for existing campaigns and historical archives.",
+    visualStyle: "Blueprint · Vector · Live HUD",
+    cadenceWindow: "T-14 to T+21 Days",
+    accentLabel: "Legacy · Archived Default",
+    templateCount: 22,
   },
 ];
 
@@ -193,7 +193,7 @@ export function CampaignPackageApprovalPanel({
   const [selectedReleaseId, setSelectedReleaseId] = useState<string | null>(initialReleaseId || null);
   const [stageFilter, setStageFilter] = useState<"all" | CampaignStageKey>("all");
   const [activeView, setActiveView] = useState<"rollout" | "promo_pack">("rollout");
-  const [selectedSuiteId, setSelectedSuiteId] = useState<CampaignTemplateSuiteId>("vector_blueprint");
+  const [selectedSuiteId, setSelectedSuiteId] = useState<CampaignTemplateSuiteId>("classic_rollout");
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [assemblingId, setAssemblingId] = useState<string | null>(null);
   const [delivering, setDelivering] = useState(false);
@@ -837,7 +837,7 @@ export function CampaignPackageApprovalPanel({
                         selectedEntry.releaseId,
                         true,
                         undefined,
-                        (pkg.templateSuiteId as CampaignTemplateSuiteId) || "vector_blueprint"
+                        (pkg.templateSuiteId as CampaignTemplateSuiteId) || "classic_rollout"
                       )
                     }
                     className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-900 px-3 py-2 text-xs font-bold text-zinc-200 hover:bg-zinc-800 cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
@@ -908,7 +908,7 @@ export function CampaignPackageApprovalPanel({
 
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
                   {templateSuites.map((suite) => {
-                    const isCurrent = (pkg.templateSuiteId || "vector_blueprint") === suite.id;
+                    const isCurrent = (pkg.templateSuiteId || "classic_rollout") === suite.id;
                     const isVector = suite.id === "vector_blueprint";
                     const isStreaming = suite.id === "streaming_velocity";
                     const isZine = suite.id === "underground_zine";

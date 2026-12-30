@@ -210,16 +210,16 @@ export function ArtistPublishingDeskPanel({
           </div>
           <div>
             <div className="flex flex-wrap items-center gap-2 text-xs font-bold text-white">
-              <span>Manual Export &amp; Confirmation Workflow Active</span>
+              <span>Publishing Desk</span>
               <span className="text-zinc-500">·</span>
-              <span className="text-zinc-400 font-normal">
+              <span className="text-zinc-300 font-normal">
                 {readiness?.autoPublishAvailable
-                  ? "Connected direct publishing available"
-                  : "Direct Social Auto-Publish Not Connected"}
+                  ? "Direct publishing connected"
+                  : "Download & post manually, then confirm below"}
               </span>
             </div>
             <p className="text-[11px] text-zinc-400 mt-0.5">
-              Download exports and copy captions below, then confirm once live.
+              Only approved work appears here. Downloading a graphic never marks it as published.
             </p>
           </div>
         </div>
@@ -278,10 +278,12 @@ export function ArtistPublishingDeskPanel({
                         }`}
                       >
                         {item.status === "published"
-                          ? `Logged (${pubCount})`
-                          : item.status === "ready_to_publish"
-                          ? "Ready"
-                          : "Approved"}
+                          ? (item.publications || []).some((p) => p.source === "verified_integration")
+                            ? `Published (${pubCount})`
+                            : `Manually posted (${pubCount})`
+                          : item.scheduledPublishDate && item.status !== "ready_to_publish"
+                          ? "Scheduled"
+                          : "Ready to publish"}
                       </span>
                     </div>
                     <div className="text-[11px] text-zinc-400 mt-1 line-clamp-2">

@@ -353,7 +353,7 @@ export function AuthModal({
               >
                 {headerTitle}
               </h3>
-              <p className="text-xs text-[var(--bento-muted)] truncate">{headerSubtitle}</p>
+              <p className="text-xs text-[var(--bento-muted)] leading-snug">{headerSubtitle}</p>
             </div>
           </div>
         </div>
@@ -649,7 +649,7 @@ export function AuthModal({
             {mode === "login" && showHelpNote && (
               <div className="workspace-os-panel p-3 text-[11px] text-[var(--bento-muted)] leading-relaxed space-y-1.5">
                 <p>
-                  All staff (<code>super_admin</code>, <code>admin</code>, <code>support</code>) and Artist accounts authenticate directly through this sign-in window.
+                  Sign in with your artist credentials or your team admin account.
                 </p>
                 {setupStatus?.allowFirstRunClaim ? (
                   <p className="text-[var(--accent-pill-text)]">

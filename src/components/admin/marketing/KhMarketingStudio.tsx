@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useState } from "react";
-import { Download, RefreshCw, X } from "lucide-react";
+import React, { useEffect, useState } from "react";
+import { Globe, Download, RefreshCw, X } from "lucide-react";
 import { api } from "../../../services/api";
 import type {
   MarketingCampaignRecord,
@@ -12,19 +12,25 @@ import type {
 } from "../../../types";
 import { SeoDiscoverabilityTab } from "../SeoDiscoverabilityTab";
 import { MarketingOverviewView } from "./MarketingOverviewView";
+import { MarketingStrategyView } from "./MarketingStrategyView";
 import { MarketingCalendarView } from "./MarketingCalendarView";
 import { MarketingKitsView } from "./MarketingKitsView";
 import { MarketingWorkshopView } from "./MarketingWorkshopView";
 import { MarketingLibraryView } from "./MarketingLibraryView";
+import { MarketingPublishingDeskView } from "./MarketingPublishingDeskView";
+import { MarketingAnalyticsView } from "./MarketingAnalyticsView";
 import { triggerBlobDownload } from "./marketingHelpers";
 
 export type KhMarketingSection =
   | "overview"
+  | "strategy"
   | "calendar"
-  | "kits"
   | "workshop"
+  | "kits"
   | "library"
-  | "seo";
+  | "publishing"
+  | "seo"
+  | "analytics";
 
 interface KhMarketingStudioProps {
   section: KhMarketingSection;
@@ -56,12 +62,19 @@ export const KhMarketingStudio: React.FC<KhMarketingStudioProps> = ({
   const [contactSheetLoading, setContactSheetLoading] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
+  // Honest Google Search Console status for SEO desk
+  const [gscStatus, setGscStatus] = useState<{
+    connected: boolean;
+    siteUrl: string | null;
+    note: string;
+  } | null>(null);
+
   const flash = (msg: string) => {
     setToast(msg);
-    setTimeout(() => setToast((curr) => (curr === msg ? null : curr)), 3200);
+    setTimeout(() => setToast((curr) => (curr === msg ? null : curr)), 3400);
   };
 
-  const loadAll = useCallback(async () => {
+  const loadAll = async () => {
     setLoading(true);
     setError(null);
     try {
@@ -76,15 +89,29 @@ export const KhMarketingStudio: React.FC<KhMarketingStudioProps> = ({
       setItems(list);
       setActiveItemId((prev) => (prev && list.some((x) => x.id === prev) ? prev : list[0]?.id || ""));
     } catch (err: any) {
-      setError(err?.message || "Failed to load KH / MARKETING");
+      setError(err?.message || "Failed to load KH Marketing");
     } finally {
       setLoading(false);
     }
+  };
+
+  useEffect(() => {
+    void loadAll();
   }, []);
 
   useEffect(() => {
-    loadAll();
-  }, [loadAll]);
+    if (section !== "seo") return;
+    api.khMarketing
+      .getGsc()
+      .then((res) =>
+        setGscStatus({
+          connected: res.connected,
+          siteUrl: res.siteUrl,
+          note: res.note,
+        })
+      )
+      .catch(() => setGscStatus(null));
+  }, [section]);
 
   useEffect(() => {
     if (!contactSheetOpen) {
@@ -126,7 +153,7 @@ export const KhMarketingStudio: React.FC<KhMarketingStudioProps> = ({
         headline: "Built For Artists Who Treat Music Like A Career",
         hook: "KH / EDITORIAL DRAFT",
         supportingCopy: "Replace this draft line with a clear point of view.",
-        caption: "Draft caption ready for founder review before manual posting.",
+        caption: "Draft caption ready for human review before publishing.",
         cta: "Discover KeedoHub",
         suggestedDestination: "/",
         franchise: "monday_wisdom",
@@ -134,7 +161,7 @@ export const KhMarketingStudio: React.FC<KhMarketingStudioProps> = ({
         objective: "awareness",
         preferredFormat: "fb_feed_1x1",
         plannedDate,
-        status: "approved",
+        status: "draft",
       });
       await loadAll();
       setActiveItemId(res.item.id);
@@ -155,7 +182,7 @@ export const KhMarketingStudio: React.FC<KhMarketingStudioProps> = ({
         supportingCopy: idea.mainMessage,
         mainMessage: idea.mainMessage,
         audience: idea.audience,
-        caption: `${idea.hook}\n\n${idea.mainMessage}\n\nDrafted from the KH / MARKETING Idea Bank — review before publishing.`,
+        caption: `${idea.hook}\n\n${idea.mainMessage}\n\nDrafted from the KH Marketing Idea Bank — review before publishing.`,
         cta: idea.suggestedCta || "Explore KeedoHub",
         suggestedDestination: "/",
         franchise: idea.franchise,
@@ -174,7 +201,7 @@ export const KhMarketingStudio: React.FC<KhMarketingStudioProps> = ({
           accentTreatment: "signal_red_block",
           aspectRatio: "1:1",
         },
-        status: "approved",
+        status: "draft",
       });
       await loadAll();
       setActiveItemId(res.item.id);
@@ -191,7 +218,6 @@ export const KhMarketingStudio: React.FC<KhMarketingStudioProps> = ({
   ): Promise<MarketingSimilarityWarning[]> => {
     const res = await api.khMarketing.updateItem(id, patch);
     setItems((prev) => prev.map((it) => (it.id === id ? res.item : it)));
-    // Refresh overview summary silently
     api.khMarketing
       .getOverview()
       .then((ov) => setOverview(ov))
@@ -276,21 +302,29 @@ export const KhMarketingStudio: React.FC<KhMarketingStudioProps> = ({
     return (
       <div className="space-y-4">
         <div className="bg-theme-card border border-theme-main rounded-xl p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
-          <div>
-            <p className="text-[10px] font-mono uppercase tracking-[0.14em] text-[#FF1E1E]">
-              KH / MARKETING · SEO &amp; Discovery
+          <div className="space-y-1">
+            <p className="text-[10px] font-mono uppercase tracking-[0.14em] text-[#FF1E1E] inline-flex items-center gap-1.5">
+              <Globe className="w-3.5 h-3.5" /> Google Search Console Readiness
             </p>
-            <h3 className="text-sm font-bold text-theme-main mt-0.5">
-              Site Metadata, Sitemap &amp; Search Readiness
+            <h3 className="text-sm font-bold text-theme-main">
+              {gscStatus?.connected
+                ? `Connected · ${gscStatus.siteUrl || "Authorized property"}`
+                : "Not Connected — Zero Fabricated Search Data"}
             </h3>
-            <p className="text-xs text-theme-muted mt-0.5">
-              Manage meta tags, robots.txt, and sitemap controls below. Direct Search Console analytics integration is coming in a future update.
+            <p className="text-xs text-theme-muted">
+              {gscStatus?.note ||
+                "Connect Google Search Console credentials on the server to display real search impressions, clicks, and query rankings."}
             </p>
           </div>
-          <span className="text-[11px] font-mono text-theme-muted shrink-0">
-            Live site checks only
+          <span
+            className={`text-[11px] font-mono uppercase shrink-0 ${
+              gscStatus?.connected ? "text-emerald-500" : "text-theme-muted"
+            }`}
+          >
+            {gscStatus?.connected ? "Connected" : "Not Connected"}
           </span>
         </div>
+
         <SeoDiscoverabilityTab
           currentUserRole={currentUserRole}
           onRefreshStats={onRefreshStats}
@@ -299,11 +333,15 @@ export const KhMarketingStudio: React.FC<KhMarketingStudioProps> = ({
     );
   }
 
+  if (section === "analytics") {
+    return <MarketingAnalyticsView />;
+  }
+
   if (loading && !overview) {
     return (
       <div className="py-16 flex flex-col items-center justify-center gap-3 text-theme-muted text-xs">
         <RefreshCw className="w-5 h-5 animate-spin text-[#FF1E1E]" />
-        <span>Loading Marketing Studio…</span>
+        <span>Loading KH Marketing…</span>
       </div>
     );
   }
@@ -311,7 +349,7 @@ export const KhMarketingStudio: React.FC<KhMarketingStudioProps> = ({
   if (error || !overview) {
     return (
       <div className="border border-[#FF1E1E]/40 bg-[#FF1E1E]/5 rounded-xl p-6 text-center space-y-3">
-        <p className="text-sm font-bold text-theme-main">Could not load KH / MARKETING</p>
+        <p className="text-sm font-bold text-theme-main">Could not load KH Marketing</p>
         <p className="text-xs text-theme-muted">{error}</p>
         <button
           type="button"
@@ -340,7 +378,7 @@ export const KhMarketingStudio: React.FC<KhMarketingStudioProps> = ({
 
       {!canMutate && (
         <div className="px-4 py-2.5 rounded-lg border border-amber-500/40 bg-amber-500/10 text-xs text-amber-800 dark:text-amber-200">
-          Read-only view: your <strong>{currentUserRole}</strong> role can inspect drafts, calendars, and previews, while creating, editing, approving, and scheduling require Admin or Super Admin access.
+          Read-only view: your <strong>{currentUserRole}</strong> role can inspect drafts, calendars, and previews, while creating, editing, approving, and publishing require Admin or Super Admin access.
         </div>
       )}
 
@@ -359,6 +397,17 @@ export const KhMarketingStudio: React.FC<KhMarketingStudioProps> = ({
           onCreateNewPost={() => handleCreateNewPost()}
           onRestoreStarter={handleRestoreStarter}
           seeding={seeding}
+        />
+      )}
+
+      {section === "strategy" && (
+        <MarketingStrategyView
+          campaigns={campaigns}
+          items={items}
+          canMutate={canMutate}
+          onRefreshAll={loadAll}
+          onOpenWorkshop={handleOpenWorkshop}
+          onFlash={flash}
         />
       )}
 
@@ -398,6 +447,11 @@ export const KhMarketingStudio: React.FC<KhMarketingStudioProps> = ({
             flash("Duplicated marketing kit.");
           }}
           onOpenWorkshop={handleOpenWorkshop}
+          onAppliedTemplate={async (itemId) => {
+            await loadAll();
+            handleOpenWorkshop(itemId);
+            flash("Applied template to a new draft.");
+          }}
         />
       )}
 
@@ -424,6 +478,7 @@ export const KhMarketingStudio: React.FC<KhMarketingStudioProps> = ({
       {section === "library" && (
         <MarketingLibraryView
           items={items}
+          campaigns={campaigns}
           ideaBank={overview.taxonomy.ideaBank}
           canMutate={canMutate}
           onOpenWorkshop={handleOpenWorkshop}
@@ -432,14 +487,23 @@ export const KhMarketingStudio: React.FC<KhMarketingStudioProps> = ({
         />
       )}
 
-      {/* 5x4 Contact Sheet Modal */}
+      {section === "publishing" && (
+        <MarketingPublishingDeskView
+          items={items}
+          canMutate={canMutate}
+          onOpenWorkshop={handleOpenWorkshop}
+          onFlash={flash}
+        />
+      )}
+
+      {/* Contact Sheet Modal */}
       {contactSheetOpen && (
         <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
           <div className="bg-theme-card border border-theme-main rounded-xl w-full max-w-5xl max-h-[92vh] flex flex-col overflow-hidden">
             <div className="px-4 py-3 border-b border-theme-main flex items-center justify-between gap-3">
               <div>
                 <h3 className="text-sm font-bold text-theme-main">
-                  KH / MARKETING — Visual Contact Sheet
+                  KH Marketing — Visual Contact Sheet
                 </h3>
                 <p className="text-[11px] text-theme-muted">
                   Inspect layout variety, typography, and brand cohesion across campaign visuals side by side.
@@ -467,12 +531,12 @@ export const KhMarketingStudio: React.FC<KhMarketingStudioProps> = ({
               {contactSheetLoading || !contactSheetUrl ? (
                 <div className="py-20 text-xs text-neutral-300 flex items-center gap-2">
                   <RefreshCw className="w-4 h-4 animate-spin text-[#FF1E1E]" />
-                  <span>Rendering 20-post contact sheet…</span>
+                  <span>Rendering contact sheet…</span>
                 </div>
               ) : (
                 <img
                   src={contactSheetUrl}
-                  alt="KH Marketing 20-Post Contact Sheet"
+                  alt="KH Marketing Contact Sheet"
                   className="w-full h-auto max-w-full rounded"
                 />
               )}

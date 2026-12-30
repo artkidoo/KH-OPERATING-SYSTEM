@@ -37,9 +37,10 @@ import {
 import { AdminOverviewStats, SystemAdminRole } from "../../types";
 import { hasFullAdminAccess } from "../../utils/adminAccess";
 
-// Canonical 8 Operational Destinations for KeedoHub Admin HQ.
+// Canonical Operational Destinations for KeedoHub Admin HQ.
 export type AdminDomainId =
   | "overview"
+  | "kh-marketing"
   | "artists"
   | "releases"
   | "creative-department"
@@ -56,39 +57,45 @@ export type ProductionPrimarySection =
 export type AdminSubTab =
   // 1. Command Centre
   | "overview"
-  // 2. Artist Management
+  | "product-intelligence"
+  // 2. KH Marketing (9 Working Desks)
+  | "marketing-overview"
+  | "marketing-strategy"
+  | "marketing-calendar"
+  | "marketing-workshop"
+  | "marketing-kits"
+  | "marketing-library"
+  | "marketing-publishing"
+  | "marketing-seo"
+  | "marketing-analytics"
+  // 3. Artist Management
   | "ws-mgmt"
   | "users"
   | "lifecycle-command"
   | "support"
-  // 3. Releases & Distribution
+  // 4. Releases & Distribution
   | "release-registry"
   | "release-campaigns"
-  // 4. Creative Department
+  // 5. Creative Department
   | "creative-identity"
   | "artist-artwork"
   | "content-engine"
   | "lyrics-studio"
   | "kh-sessions"
+  | "character-studio"
   | "audio"
   | "document-studio"
   | "production-config"
-  // 5. Production & Delivery (EXACTLY 3 primary sections)
+  // 6. Production & Delivery (EXACTLY 3 primary sections)
   | ProductionPrimarySection
-  // 6. Culture & Opportunities
+  // 7. Culture & Opportunities
   | "cms"
   | "growth-discovery"
   | "culture-community"
   | "culture-promotions"
-  | "marketing-overview"
-  | "marketing-calendar"
-  | "marketing-kits"
-  | "marketing-workshop"
-  | "marketing-library"
-  | "marketing-seo"
-  // 7. Membership & Finance
+  // 8. Membership & Finance
   | "billing"
-  // 8. Platform & Security
+  // 9. Platform & Security
   | "comms-integrations"
   | "public-site"
   | "homepage"
@@ -103,6 +110,7 @@ export type AdminSubTab =
 // Canonical URL slugs for active destinations
 export const SUB_TAB_PATH: Record<AdminSubTab, string> = {
   overview: "pulse",
+  "product-intelligence": "product-intelligence",
   "ws-mgmt": "artists",
   users: "account",
   "lifecycle-command": "lifecycle",
@@ -114,6 +122,7 @@ export const SUB_TAB_PATH: Record<AdminSubTab, string> = {
   "content-engine": "content-studio",
   "lyrics-studio": "lyrics-studio",
   "kh-sessions": "kh-sessions",
+  "character-studio": "character-studio",
   audio: "audio",
   "document-studio": "documents",
   "production-config": "services",
@@ -125,11 +134,14 @@ export const SUB_TAB_PATH: Record<AdminSubTab, string> = {
   "culture-community": "community",
   "culture-promotions": "promotions",
   "marketing-overview": "marketing",
+  "marketing-strategy": "marketing-strategy",
   "marketing-calendar": "marketing-calendar",
-  "marketing-kits": "marketing-kits",
   "marketing-workshop": "marketing-workshop",
+  "marketing-kits": "marketing-kits",
   "marketing-library": "marketing-library",
+  "marketing-publishing": "marketing-publishing",
   "marketing-seo": "marketing-seo",
+  "marketing-analytics": "marketing-analytics",
   billing: "billing",
   "comms-integrations": "integrations",
   "public-site": "public-site",
@@ -195,6 +207,8 @@ const PATH_TO_SUB_TAB: Record<string, AdminSubTab> = Object.fromEntries(
 
 // Operations tabs that require full admin (super_admin or admin), hidden from support role.
 export const FULL_ADMIN_ONLY_TABS = new Set<AdminSubTab>([
+  "product-intelligence",
+  "character-studio",
   "production-queue",
   "content-delivery",
   "performance-usage",
@@ -288,6 +302,87 @@ export function buildAdminDomains(
           shortLabel: "Overview",
           icon: React.createElement(Activity, { className: "w-3.5 h-3.5" }),
           description: "Live operational overview powered by real workspace, production, billing, and delivery records",
+        },
+        {
+          id: "product-intelligence",
+          label: "Product Intelligence",
+          shortLabel: "Strategy",
+          icon: React.createElement(Compass, { className: "w-3.5 h-3.5" }),
+          fullAdminOnly: true,
+          description: "Internal market research, gap analysis, weighted opportunity ranking, decisions, and 1–3 year roadmap",
+        },
+      ],
+    },
+    {
+      id: "kh-marketing",
+      label: "KH Marketing",
+      shortLabel: "Marketing",
+      icon: React.createElement(Megaphone, { className: "w-4 h-4" }),
+      summary: "Internal KeedoHub creative marketing operating system: strategy, campaigns, workshop, carousels, motion, publishing, SEO, and analytics",
+      defaultTab: "marketing-overview",
+      items: [
+        {
+          id: "marketing-overview",
+          label: "Overview",
+          shortLabel: "Overview",
+          icon: React.createElement(Sparkles, { className: "w-3.5 h-3.5" }),
+          description: "Live marketing command overview, approval queues, variety checks, and quick launch across all 9 desks",
+        },
+        {
+          id: "marketing-strategy",
+          label: "Strategy & Campaigns",
+          shortLabel: "Strategy",
+          icon: React.createElement(Compass, { className: "w-3.5 h-3.5" }),
+          description: "Campaign planner, coordinated AI Marketing Team, and KeedoHub Brand Governance",
+        },
+        {
+          id: "marketing-calendar",
+          label: "Content Calendar",
+          shortLabel: "Calendar",
+          icon: React.createElement(ClipboardList, { className: "w-3.5 h-3.5" }),
+          description: "Weekly and monthly editorial schedule with franchise cadence and quick rescheduling",
+        },
+        {
+          id: "marketing-workshop",
+          label: "Creative Workshop",
+          shortLabel: "Workshop",
+          icon: React.createElement(Wand2, { className: "w-3.5 h-3.5" }),
+          description: "All 4 formats unlocked, safe zones, AI visuals, QC checks, Carousel Studio, and Motion MP4 Studio",
+        },
+        {
+          id: "marketing-kits",
+          label: "Templates & Kits",
+          shortLabel: "Templates",
+          icon: React.createElement(Layers, { className: "w-3.5 h-3.5" }),
+          description: "Editable 14-category template library across 5 visual families plus reusable campaign kits",
+        },
+        {
+          id: "marketing-library",
+          label: "Marketing Library",
+          shortLabel: "Library",
+          icon: React.createElement(HardDrive, { className: "w-3.5 h-3.5" }),
+          description: "Central home for posts, carousels, motion videos, generated media, ideas, and approved campaigns",
+        },
+        {
+          id: "marketing-publishing",
+          label: "Publishing Desk",
+          shortLabel: "Publishing",
+          icon: React.createElement(MailCheck, { className: "w-3.5 h-3.5" }),
+          description: "Approval-gated publishing workflow, honest channel connector posture, and manual share handoff",
+        },
+        {
+          id: "marketing-seo",
+          label: "SEO & Growth",
+          shortLabel: "SEO",
+          icon: React.createElement(Globe, { className: "w-3.5 h-3.5" }),
+          description: "Site metadata, sitemap, robots.txt, and Google Search Console readiness",
+        },
+        {
+          id: "marketing-analytics",
+          label: "Analytics",
+          shortLabel: "Analytics",
+          icon: React.createElement(BarChart3, { className: "w-3.5 h-3.5" }),
+          description: "Real database activity metrics with source timestamps and honest external metric availability",
         },
       ],
     },
@@ -409,6 +504,14 @@ export function buildAdminDomains(
           description: "Session episodes, host identity, assets, and likeness consent safeguards",
         },
         {
+          id: "character-studio",
+          label: "Character & Visual Studio",
+          shortLabel: "Characters",
+          icon: React.createElement(Layers, { className: "w-3.5 h-3.5" }),
+          fullAdminOnly: true,
+          description: "Character turnaround sheets, locked masters, visual consistency, outfits, poses, and storyboards",
+        },
+        {
           id: "audio",
           label: "Audio QA",
           shortLabel: "Audio QA",
@@ -475,7 +578,7 @@ export function buildAdminDomains(
       label: "Culture & Opportunities",
       shortLabel: "Culture",
       icon: React.createElement(Megaphone, { className: "w-4 h-4" }),
-      summary: "Journal & editorial CMS, verified opportunities, community submissions, promotions, and KH Marketing",
+      summary: "Journal & editorial CMS, verified opportunities, community submissions, and native promotions",
       defaultTab: "cms",
       items: [
         {
@@ -505,13 +608,6 @@ export function buildAdminDomains(
           shortLabel: "Promotions",
           icon: React.createElement(Megaphone, { className: "w-3.5 h-3.5" }),
           description: "First-party native promotions and deduplicated reach tracking",
-        },
-        {
-          id: "marketing-overview",
-          label: "KH Marketing",
-          shortLabel: "Marketing",
-          icon: React.createElement(Sparkles, { className: "w-3.5 h-3.5" }),
-          description: "Marketing calendar, campaign kits, creative workshop, library, and SEO controls",
         },
       ],
     },
@@ -596,7 +692,7 @@ export function buildAdminDomains(
 
 export function findDomainForTab(domains: AdminDomainConfig[], tab: AdminSubTab): AdminDomainConfig {
   if (tab.startsWith("marketing-")) {
-    return domains.find((d) => d.id === "culture") || domains[0];
+    return domains.find((d) => d.id === "kh-marketing") || domains[0];
   }
   if (tab === "homepage" || tab === "portfolio") {
     return domains.find((d) => d.id === "platform") || domains[0];

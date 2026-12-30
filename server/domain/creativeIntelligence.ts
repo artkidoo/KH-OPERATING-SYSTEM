@@ -1254,3 +1254,759 @@ export function evaluateCreativeQualityRubric(params: {
     humanOverride: override,
   };
 }
+
+// ============================================================================
+// CROSS-SURFACE CAPTION INTELLIGENCE & ANTI-REPETITION ENGINE
+// Shared by Release Campaign Kits, Promo Pack (10), and Artist Presence Studio
+// ============================================================================
+
+export interface CaptionFeedbackDirectives {
+  approvedNotes: string[];
+  revisionLessons: string[];
+  rejectedReasons: string[];
+  avoidedOpeners: string[];
+  preferConcise: boolean;
+  preferStorytelling: boolean;
+  avoidHypePunctuation: boolean;
+}
+
+export interface ArtistCaptionIntelligenceContext {
+  workspaceId: string;
+  artistName: string;
+  primaryGenre: string;
+  subgenres: string[];
+  location: string;
+  bioExcerpt: string;
+  soundDescription: string;
+  moodKeywords: string[];
+  voiceTraits: string[];
+  avoidRules: string[];
+  approvedIdentityDirection?: string;
+  approvedIdentityMood?: string;
+  feedbackDirectives: CaptionFeedbackDirectives;
+  recentCaptions: string[];
+}
+
+export interface CaptionSimilarityResult {
+  maxSimilarity: number;
+  openerCollision: boolean;
+  ctaCollision: boolean;
+  matchedSnippet: string | null;
+  reason: string | null;
+}
+
+export interface CaptionCandidateOption {
+  structureId: string;
+  caption: string;
+  cta: string;
+  hashtags?: string[];
+  styleTags?: Array<"concise" | "story" | "question" | "direct" | "craft" | "identity">;
+}
+
+function normalizeWordsForCaptionSimilarity(text: string): string[] {
+  return String(text || "")
+    .toLowerCase()
+    .replace(/https?:\/\/\S+/g, " ")
+    .replace(/#[a-z0-9_]+/g, " ")
+    .replace(/[^a-z0-9\s]/g, " ")
+    .split(/\s+/)
+    .filter((w) => w.length > 2);
+}
+
+function extractOpenerKey(text: string): string {
+  const words = normalizeWordsForCaptionSimilarity(text);
+  return words.slice(0, 4).join(" ");
+}
+
+function extractTailLine(text: string): string {
+  const lines = String(text || "")
+    .split(/\n+/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  return (lines[lines.length - 1] || "").toLowerCase().replace(/[^a-z0-9\s]/g, "").trim();
+}
+
+export function computeCaptionSimilarity(
+  candidate: string,
+  previousCaptions: string[]
+): CaptionSimilarityResult {
+  const cleanCandidate = String(candidate || "").trim();
+  if (!cleanCandidate || !Array.isArray(previousCaptions) || previousCaptions.length === 0) {
+    return {
+      maxSimilarity: 0,
+      openerCollision: false,
+      ctaCollision: false,
+      matchedSnippet: null,
+      reason: null,
+    };
+  }
+
+  const candWords = normalizeWordsForCaptionSimilarity(cleanCandidate);
+  const candTrigrams = new Set<string>();
+  for (let i = 0; i <= candWords.length - 3; i++) {
+    candTrigrams.add(`${candWords[i]} ${candWords[i + 1]} ${candWords[i + 2]}`);
+  }
+  const candOpener = extractOpenerKey(cleanCandidate);
+  const candTail = extractTailLine(cleanCandidate);
+
+  let maxSimilarity = 0;
+  let openerCollision = false;
+  let ctaCollision = false;
+  let matchedSnippet: string | null = null;
+  let reason: string | null = null;
+
+  for (const prev of previousCaptions) {
+    const cleanPrev = String(prev || "").trim();
+    if (!cleanPrev) continue;
+    const prevWords = normalizeWordsForCaptionSimilarity(cleanPrev);
+    const prevOpener = extractOpenerKey(cleanPrev);
+    const prevTail = extractTailLine(cleanPrev);
+
+    if (candOpener && prevOpener && candOpener === prevOpener) {
+      openerCollision = true;
+      matchedSnippet = cleanPrev.slice(0, 90);
+      reason = `Repeated opening phrase ("${candOpener}")`;
+      maxSimilarity = Math.max(maxSimilarity, 0.78);
+    }
+
+    if (candTail && prevTail && candTail.length >= 10 && candTail === prevTail) {
+      ctaCollision = true;
+      maxSimilarity = Math.max(maxSimilarity, 0.55);
+    }
+
+    if (candTrigrams.size > 0 && prevWords.length >= 3) {
+      const prevSet = new Set<string>();
+      for (let i = 0; i <= prevWords.length - 3; i++) {
+        prevSet.add(`${prevWords[i]} ${prevWords[i + 1]} ${prevWords[i + 2]}`);
+      }
+      let inter = 0;
+      candTrigrams.forEach((tg) => {
+        if (prevSet.has(tg)) inter += 1;
+      });
+      const union = candTrigrams.size + prevSet.size - inter;
+      const jaccard = union > 0 ? inter / union : 0;
+      if (jaccard > maxSimilarity) {
+        maxSimilarity = jaccard;
+        if (!matchedSnippet && jaccard >= 0.3) {
+          matchedSnippet = cleanPrev.slice(0, 90);
+          reason = `High wording overlap (${Math.round(jaccard * 100)}%) with prior caption`;
+        }
+      }
+    }
+  }
+
+  return {
+    maxSimilarity: Number(maxSimilarity.toFixed(3)),
+    openerCollision,
+    ctaCollision,
+    matchedSnippet,
+    reason,
+  };
+}
+
+export function scrubCaptionAvoidTerms(text: string, avoidTerms: string[]): string {
+  let out = String(text || "").trim();
+  for (const rawTerm of avoidTerms || []) {
+    const clean = String(rawTerm || "").trim();
+    if (clean.length < 3) continue;
+    const escaped = clean.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const re = new RegExp(`\\b${escaped}\\b`, "gi");
+    out = out.replace(re, "");
+  }
+  return out.replace(/\s{2,}/g, " ").replace(/\s+([,.!?])/g, "$1").trim();
+}
+
+export function extractArtistCaptionIntelligenceContext(
+  dbLike: {
+    getWorkspaceById?: (id: string) => any;
+    getArtistDNA?: (id: string) => any;
+    getCreativeMemoryItems?: (id?: string) => CreativeMemoryItemRecord[];
+    getArtistContentItems?: (id?: string) => any[];
+    getArtistContentRevisions?: (id?: string, itemId?: string) => any[];
+    getArtistContentApprovals?: (id?: string, itemId?: string) => any[];
+    getReleases?: (id?: string, opts?: any) => any[];
+  },
+  workspaceId: string
+): ArtistCaptionIntelligenceContext {
+  const ws = dbLike.getWorkspaceById ? dbLike.getWorkspaceById(workspaceId) : null;
+  const dna = (dbLike.getArtistDNA ? dbLike.getArtistDNA(workspaceId) : null) as
+    | (ArtistDNARecord & Record<string, any>)
+    | null;
+  const approvedIdentity = getApprovedCreativeIdentity(dna);
+
+  const artistName = String(
+    dna?.stageName || dna?.artistName || dna?.artistIdentity || ws?.name || "Artist"
+  ).trim();
+  const primaryGenre = String(
+    dna?.primaryGenre || dna?.genre || ws?.genreOrNiche || "Contemporary"
+  ).trim();
+  const subgenres: string[] = Array.isArray(dna?.subgenres)
+    ? dna.subgenres.map((s: any) => String(s || "").trim()).filter(Boolean)
+    : [];
+  const location = String(dna?.location || "").trim();
+  const bioExcerpt = String(dna?.bio || dna?.story || "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 220);
+  const soundDescription = String(dna?.soundDescription || dna?.creativeDirection || "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 160);
+
+  const moodKeywords: string[] = Array.isArray(dna?.moodKeywords)
+    ? dna.moodKeywords.map((m: any) => String(m || "").trim()).filter(Boolean)
+    : [];
+
+  const voiceTraits: string[] = Array.from(
+    new Set(
+      [
+        ...(Array.isArray(dna?.contentTone?.traits) ? dna.contentTone.traits : []),
+        ...(Array.isArray(dna?.voiceTone?.traits) ? dna.voiceTone.traits : []),
+        ...(typeof dna?.tone === "string" ? [dna.tone] : []),
+      ]
+        .map((t: any) => String(t || "").trim())
+        .filter((t) => t.length >= 2)
+    )
+  ).slice(0, 10);
+
+  const avoidRules: string[] = Array.from(
+    new Set(
+      [
+        ...(Array.isArray(dna?.contentTone?.donts) ? dna.contentTone.donts : []),
+        ...(Array.isArray(dna?.thingsToAvoid) ? dna.thingsToAvoid : []),
+        ...(Array.isArray(approvedIdentity?.avoidRules) ? approvedIdentity.avoidRules : []),
+      ]
+        .map((t: any) => String(t || "").trim())
+        .filter((t) => t.length >= 3)
+    )
+  ).slice(0, 18);
+
+  const memoryItems = dbLike.getCreativeMemoryItems
+    ? dbLike.getCreativeMemoryItems(workspaceId)
+    : [];
+  const contentItems = dbLike.getArtistContentItems
+    ? dbLike.getArtistContentItems(workspaceId)
+    : [];
+  const revisions = dbLike.getArtistContentRevisions
+    ? dbLike.getArtistContentRevisions(workspaceId)
+    : [];
+  const approvals = dbLike.getArtistContentApprovals
+    ? dbLike.getArtistContentApprovals(workspaceId)
+    : [];
+  const releases = dbLike.getReleases ? dbLike.getReleases(workspaceId, { includeArchived: true }) : [];
+
+  const approvedNotes: string[] = [];
+  const revisionLessons: string[] = [];
+  const rejectedReasons: string[] = [];
+  const avoidedOpeners: string[] = [];
+  const recentCaptions: string[] = [];
+
+  for (const m of memoryItems) {
+    if (m.status !== "active") continue;
+    const memCategory = String(m.category || "");
+    if (memCategory === "guardrail" || memCategory === "brand_rule") {
+      if (m.content) avoidRules.push(String(m.content).slice(0, 80));
+    }
+    if (memCategory === "voice_tone" || memCategory === "presence_preference" || memCategory === "feedback_lesson") {
+      if (String(m.title || "").toLowerCase().includes("avoid") || String(m.content || "").toLowerCase().includes("disliked")) {
+        revisionLessons.push(String(m.content || "").slice(0, 140));
+      } else if (m.content) {
+        approvedNotes.push(String(m.content).slice(0, 140));
+      }
+    }
+  }
+
+  for (const rev of revisions.slice(-15)) {
+    if (rev?.message) revisionLessons.push(String(rev.message).slice(0, 140));
+  }
+  for (const app of approvals.slice(-20)) {
+    if (app?.decision === "approved" && app?.note) {
+      approvedNotes.push(String(app.note).slice(0, 120));
+    } else if (app?.decision === "revision_requested" && app?.note) {
+      revisionLessons.push(String(app.note).slice(0, 140));
+    } else if (app?.decision === "rejected" && app?.note) {
+      rejectedReasons.push(String(app.note).slice(0, 140));
+    }
+  }
+
+  const orderedContent = [...contentItems].sort((a, b) =>
+    String(b.updatedAt || b.createdAt || "").localeCompare(String(a.updatedAt || a.createdAt || ""))
+  );
+  for (const item of orderedContent.slice(0, 24)) {
+    if (item.artistDecision === "rejected" || item.rejectionReason) {
+      if (item.rejectionReason) rejectedReasons.push(String(item.rejectionReason).slice(0, 140));
+      if (item.captionDraft) {
+        const op = extractOpenerKey(item.captionDraft);
+        if (op) avoidedOpeners.push(op);
+      }
+    } else if (item.artistDecision === "revision_requested") {
+      if (item.captionDraft) {
+        const op = extractOpenerKey(item.captionDraft);
+        if (op) avoidedOpeners.push(op);
+      }
+    }
+    if (item.captionDraft && String(item.captionDraft).trim().length > 10) {
+      recentCaptions.push(String(item.captionDraft).trim());
+    }
+  }
+
+  for (const rel of releases.slice(0, 6)) {
+    const pkg = rel?.campaignPackage;
+    if (!pkg) continue;
+    for (const deliv of pkg.deliverables || []) {
+      if (deliv.adjustmentReason) {
+        revisionLessons.push(String(deliv.adjustmentReason).slice(0, 140));
+      }
+      if (deliv.approvalStatus === "adjustment_requested" && deliv.caption) {
+        const op = extractOpenerKey(deliv.caption);
+        if (op) avoidedOpeners.push(op);
+      }
+      if (deliv.caption && recentCaptions.length < 40) {
+        recentCaptions.push(String(deliv.caption).trim());
+      }
+    }
+    for (const post of pkg.promoPack?.posts || []) {
+      if (post.adjustmentReason) {
+        revisionLessons.push(String(post.adjustmentReason).slice(0, 140));
+      }
+      if (post.caption && recentCaptions.length < 50) {
+        recentCaptions.push(String(post.caption).trim());
+      }
+    }
+  }
+
+  const combinedLessons = [...revisionLessons, ...rejectedReasons, ...voiceTraits].join(" ").toLowerCase();
+  const preferConcise =
+    /\b(short|shorter|concise|brief|less text|too long|punchy|minimal)\b/.test(combinedLessons);
+  const preferStorytelling =
+    /\b(story|personal|deeper|context|human|vulnerable|behind|narrative|meaning)\b/.test(combinedLessons);
+  const avoidHypePunctuation =
+    /\b(no hype|less hype|not salesy|corny|cringe|too promo|exclamation|clickbait)\b/.test(combinedLessons);
+
+  return {
+    workspaceId,
+    artistName,
+    primaryGenre,
+    subgenres,
+    location,
+    bioExcerpt,
+    soundDescription,
+    moodKeywords,
+    voiceTraits,
+    avoidRules: Array.from(new Set(avoidRules)),
+    approvedIdentityDirection: approvedIdentity?.directionName || undefined,
+    approvedIdentityMood: approvedIdentity?.visualMood || undefined,
+    feedbackDirectives: {
+      approvedNotes: Array.from(new Set(approvedNotes)).slice(0, 6),
+      revisionLessons: Array.from(new Set(revisionLessons)).slice(0, 6),
+      rejectedReasons: Array.from(new Set(rejectedReasons)).slice(0, 6),
+      avoidedOpeners: Array.from(new Set(avoidedOpeners)).slice(0, 8),
+      preferConcise,
+      preferStorytelling,
+      avoidHypePunctuation,
+    },
+    recentCaptions: Array.from(new Set(recentCaptions)).slice(0, 40),
+  };
+}
+
+export function selectBestNonRepetitiveCaption(params: {
+  candidates: CaptionCandidateOption[];
+  previousCaptions: string[];
+  avoidTerms?: string[];
+  feedbackDirectives?: CaptionFeedbackDirectives;
+  preferredStartIndex?: number;
+  maxChars?: number;
+}): {
+  selected: CaptionCandidateOption;
+  similarity: CaptionSimilarityResult;
+  score: number;
+} {
+  const { candidates, previousCaptions, avoidTerms = [], feedbackDirectives } = params;
+  const startIdx = Math.abs(params.preferredStartIndex ?? 0) % Math.max(1, candidates.length);
+  const maxChars = params.maxChars ?? 360;
+
+  let best = candidates[startIdx] || candidates[0];
+  let bestScore = -Infinity;
+  let bestSimilarity: CaptionSimilarityResult = {
+    maxSimilarity: 0,
+    openerCollision: false,
+    ctaCollision: false,
+    matchedSnippet: null,
+    reason: null,
+  };
+
+  for (let offset = 0; offset < candidates.length; offset++) {
+    const cand = candidates[(startIdx + offset) % candidates.length];
+    let cleanedCaption = scrubCaptionAvoidTerms(cand.caption, avoidTerms);
+    if (feedbackDirectives?.avoidHypePunctuation) {
+      cleanedCaption = cleanedCaption.replace(/!+/g, ".").replace(/\.{2,}/g, ".");
+    }
+    if (cleanedCaption.length > maxChars) {
+      cleanedCaption = cleanedCaption.slice(0, Math.max(48, maxChars - 1)).trimEnd() + "…";
+    }
+    const sim = computeCaptionSimilarity(cleanedCaption, previousCaptions);
+    const openerKey = extractOpenerKey(cleanedCaption);
+    const rejectedOpenerHit = Boolean(
+      feedbackDirectives?.avoidedOpeners?.some((ao) => ao === openerKey)
+    );
+
+    let score = 100 - sim.maxSimilarity * 120;
+    if (sim.openerCollision) score -= 55;
+    if (sim.ctaCollision) score -= 22;
+    if (rejectedOpenerHit) score -= 70;
+
+    if (feedbackDirectives?.preferConcise) {
+      if (cleanedCaption.length <= 165) score += 16;
+      if (cand.styleTags?.includes("concise") || cand.styleTags?.includes("direct")) score += 12;
+    }
+    if (feedbackDirectives?.preferStorytelling) {
+      if (cand.styleTags?.includes("story") || cand.styleTags?.includes("identity")) score += 18;
+    }
+    // Slight deterministic diversity tie-breaker honoring startIdx
+    score -= offset * 0.4;
+
+    if (score > bestScore) {
+      bestScore = score;
+      bestSimilarity = sim;
+      best = {
+        ...cand,
+        caption: cleanedCaption,
+        cta: scrubCaptionAvoidTerms(cand.cta, avoidTerms) || cand.cta,
+      };
+    }
+  }
+
+  return {
+    selected: best,
+    similarity: bestSimilarity,
+    score: Number(bestScore.toFixed(2)),
+  };
+}
+
+export function buildIntelligentPromoPostCopy(params: {
+  postKey: string;
+  postTitle: string;
+  creativePurpose: string;
+  index: number;
+  artistContext: ArtistCaptionIntelligenceContext;
+  releaseTitle: string;
+  releaseType: string;
+  releaseDate?: string;
+  songStory?: string;
+  smartLinkUrl?: string;
+  details: Record<string, string | undefined>;
+  previousCaptionsInPack: string[];
+}): {
+  caption: string;
+  cta: string;
+  hashtags: string[];
+  platformCaptions: Record<string, string>;
+} {
+  const { artistContext, releaseTitle, details, previousCaptionsInPack } = params;
+  const artist = artistContext.artistName;
+  const genre = artistContext.primaryGenre;
+  const city = artistContext.location;
+  const story = String(params.songStory || "").replace(/\s+/g, " ").trim().slice(0, 130);
+  const sound = artistContext.soundDescription;
+  const cleanTitle = String(releaseTitle || "New Release").trim();
+  const handleNote = details.socialHandle ? ` Follow ${details.socialHandle}.` : "";
+  const linkUrl =
+    details.downloadUrl && /^https?:\/\//i.test(details.downloadUrl)
+      ? details.downloadUrl
+      : params.smartLinkUrl && /^https?:\/\//i.test(params.smartLinkUrl)
+      ? params.smartLinkUrl
+      : "";
+
+  const candidates: CaptionCandidateOption[] = [];
+  switch (params.postKey) {
+    case "promo_01_next_gig":
+    case "promo_01_single_cover":
+      candidates.push(
+        {
+          structureId: "promo_gig_details",
+          styleTags: ["direct"],
+          caption:
+            details.gigVenue || details.gigCity
+              ? `${artist} takes "${cleanTitle}" live${details.gigVenue ? ` at ${details.gigVenue}` : ""}${
+                  details.gigCity ? ` (${details.gigCity})` : ""
+                }${details.gigDate ? ` on ${details.gigDate}` : ""}.${
+                  details.gigDoorsTime ? ` ${details.gigDoorsTime}.` : ""
+                }${details.ticketUrl ? ` Tickets: ${details.ticketUrl}` : ""}`
+              : `Live show framing ready for ${artist}'s "${cleanTitle}" set — confirm your venue, city, and doors time before posting so listeners know where to pull up.`,
+          cta: details.ticketUrl ? "Grab live tickets" : "Confirm venue & share",
+        },
+        {
+          structureId: "promo_gig_story",
+          styleTags: ["story"],
+          caption:
+            details.gigTitle || details.gigVenue
+              ? `Hearing "${cleanTitle}" live in the room hits differently. Catch ${artist}${
+                  details.gigTitle ? ` for ${details.gigTitle}` : ""
+                }${details.gigCity ? ` in ${details.gigCity}` : ""}${
+                  details.gigDate ? ` · ${details.gigDate}` : ""
+                }.`
+              : `Stage announcement poster prepared for "${cleanTitle}" by ${artist} — add your verified room, city, and set time before sharing.`,
+          cta: "See live dates",
+        }
+      );
+      break;
+    case "promo_02_night_club":
+    case "promo_02_gig_promo":
+      candidates.push(
+        {
+          structureId: "promo_club_set",
+          styleTags: ["direct"],
+          caption:
+            details.clubName || details.clubCity
+              ? `Midnight floor check: ${artist} brings "${cleanTitle}"${
+                  details.clubName ? ` to ${details.clubName}` : ""
+                }${details.clubCity ? `, ${details.clubCity}` : ""}${
+                  details.clubDate ? ` · ${details.clubDate}` : ""
+                }${details.clubTime ? ` (${details.clubTime})` : ""}.`
+              : `Nocturnal club performance card framed around "${cleanTitle}" by ${artist} — built for late-night sound systems and room announcements.`,
+          cta: "Pull up to the night set",
+        },
+        {
+          structureId: "promo_club_concise",
+          styleTags: ["concise"],
+          caption: `Low-end tuned for late rooms: "${cleanTitle}" (${artist})${
+            details.clubName ? ` live @ ${details.clubName}` : ""
+          }.${handleNote}`,
+          cta: "Tag your night crew",
+        }
+      );
+      break;
+    case "promo_03_weekend_tour":
+    case "promo_03_club_night":
+      candidates.push(
+        {
+          structureId: "promo_tour_routing",
+          styleTags: ["direct"],
+          caption:
+            details.tourTitle || details.tourCities
+              ? `${details.tourTitle || `"${cleanTitle}" Weekend Run`} with ${artist}${
+                  details.tourDatesSummary ? ` (${details.tourDatesSummary})` : ""
+                }${details.tourCities ? ` — stops in ${details.tourCities}` : ""}.`
+              : `Multi-stop weekend routing poster prepared for ${artist}'s "${cleanTitle}" run — fill in your confirmed cities and weekend dates to lock the schedule.`,
+          cta: details.ticketUrl ? "Lock your city date" : "Add tour stops & share",
+        },
+        {
+          structureId: "promo_tour_story",
+          styleTags: ["story", "concise"],
+          caption: `Three nights, full live arrangement around "${cleanTitle}" (${genre}) by ${artist}${
+            details.tourCities ? ` across ${details.tourCities}` : city ? ` departing from ${city}` : ""
+          }.`,
+          cta: "Check the weekend route",
+        }
+      );
+      break;
+    case "promo_04_artist_poster":
+      candidates.push(
+        {
+          structureId: "promo_poster_identity",
+          styleTags: ["identity", "story"],
+          caption: `${artist}${city ? ` — ${city}` : ""}. ${
+            artistContext.bioExcerpt || sound || `Building a distinct ${genre} world brick by brick.`
+          }${artistContext.approvedIdentityDirection ? ` Visual direction: ${artistContext.approvedIdentityDirection}.` : ""}`,
+          cta: "Step into the catalog",
+        },
+        {
+          structureId: "promo_poster_concise",
+          styleTags: ["concise"],
+          caption: `For listeners discovering ${artist} for the first time: start with "${cleanTitle}" and the visual world behind it.`,
+          cta: "Follow the journey",
+        }
+      );
+      break;
+    case "promo_05_out_now":
+      candidates.push(
+        {
+          structureId: "promo_outnow_direct",
+          styleTags: ["direct"],
+          caption: `"${cleanTitle}" by ${artist} is officially out everywhere.${
+            story ? ` ${story}` : ` ${genre} crafted for repeat listens.`
+          }${linkUrl ? ` Stream: ${linkUrl}` : ""}`,
+          cta: linkUrl ? "Stream everywhere" : "Press play today",
+        },
+        {
+          structureId: "promo_outnow_question",
+          styleTags: ["question", "concise"],
+          caption: `Day-one rotation check: "${cleanTitle}" (${artist}) is live now. Which bar or pocket stood out on your first listen?`,
+          cta: "Drop your first reaction",
+        }
+      );
+      break;
+    case "promo_06_booking_promo":
+    case "promo_06_music_booking":
+      candidates.push(
+        {
+          structureId: "promo_booking_pro",
+          styleTags: ["direct", "concise"],
+          caption:
+            details.bookingEmail || details.bookingAgent
+              ? `Live bookings, festivals & press inquiries for ${artist} ("${cleanTitle}" / ${genre}):${
+                  details.bookingAgent ? ` Rep: ${details.bookingAgent}.` : ""
+                }${details.bookingEmail ? ` Email: ${details.bookingEmail}` : ""}${
+                  details.bookingPhone ? ` · ${details.bookingPhone}` : ""
+                }`
+              : `Official booking & promoter press flyer for ${artist} (${genre}${city ? ` · ${city}` : ""}). Add your confirmed booking contact details before publishing.`,
+          cta: details.bookingEmail ? "Send booking inquiry" : "Add booking contact",
+        },
+        {
+          structureId: "promo_booking_curators",
+          styleTags: ["identity"],
+          caption: `Booking calendar open for ${artist} in ${genre} following "${cleanTitle}" — festival slots, live bands, and acoustic showcases.`,
+          cta: "Request promoter info",
+        }
+      );
+      break;
+    case "promo_07_mixtape_download":
+      candidates.push(
+        {
+          structureId: "promo_dl_direct",
+          styleTags: ["direct"],
+          caption: `Save or grab "${cleanTitle}" by ${artist} for offline listening and DJ crates.${
+            details.downloadUrl ? ` Direct hub: ${details.downloadUrl}` : ""
+          }`,
+          cta: details.downloadUrl ? "Get the track" : "Add to your library",
+        },
+        {
+          structureId: "promo_dl_crate",
+          styleTags: ["concise"],
+          caption: `DJ & playlist curator pass for "${cleanTitle}" (${genre}) — clean master and cover ready for rotation.`,
+          cta: "Add to your crate",
+        }
+      );
+      break;
+    case "promo_08_listening_party":
+      candidates.push(
+        {
+          structureId: "promo_party_invite",
+          styleTags: ["story", "direct"],
+          caption:
+            details.listeningPartyVenue || details.listeningPartyDate
+              ? `First full playback of "${cleanTitle}" with ${artist}${
+                  details.listeningPartyVenue ? ` at ${details.listeningPartyVenue}` : ""
+                }${details.listeningPartyDate ? ` · ${details.listeningPartyDate}` : ""}${
+                  details.listeningPartyTime ? ` (${details.listeningPartyTime})` : ""
+                }.${details.listeningPartyRsvp ? ` ${details.listeningPartyRsvp}` : ""}`
+              : `Hosting a first-listen session for "${cleanTitle}" by ${artist} — add your listening room or livestream RSVP details before sharing.`,
+          cta: details.listeningPartyRsvp ? "RSVP for playback" : "Save the session",
+        },
+        {
+          structureId: "promo_party_concise",
+          styleTags: ["concise"],
+          caption: `Full speakers-up playback for "${cleanTitle}" (${artist}) — bringing listeners inside the room before release week.`,
+          cta: "Reserve your spot",
+        }
+      );
+      break;
+    case "promo_09_social_media":
+    case "promo_09_follow_socials":
+      candidates.push(
+        {
+          structureId: "promo_socials_connect",
+          styleTags: ["question", "identity"],
+          caption: `Stay close between studio sessions with ${artist}${
+            details.socialHandle ? ` (${details.socialHandle})` : ""
+          }. Unfiltered studio notes, voice memos, and upcoming visuals around "${cleanTitle}" land here first.`,
+          cta: details.socialHandle ? `Follow ${details.socialHandle}` : "Connect on socials",
+        },
+        {
+          structureId: "promo_socials_concise",
+          styleTags: ["concise"],
+          caption: `If "${cleanTitle}" resonated with you, join ${artist} directly for live clips and studio check-ins.${handleNote}`,
+          cta: "Join the community",
+        }
+      );
+      break;
+    case "promo_10_event_recap":
+    case "promo_10_track_milestone":
+    default:
+      candidates.push(
+        {
+          structureId: "promo_recap_milestone",
+          styleTags: ["story"],
+          caption:
+            details.recapHeadline || details.recapSubline
+              ? `${details.recapHeadline || `"${cleanTitle}" chapter milestone`}${
+                  details.recapVenueOrCity ? ` · ${details.recapVenueOrCity}` : ""
+                }. ${details.recapSubline || `Thank you to everyone carrying "${cleanTitle}" forward.`}`
+              : `Gratitude card for listeners supporting "${cleanTitle}" by ${artist}${
+                  city ? ` from ${city} and beyond` : ""
+                }. Drop the moment from this track that stuck with you.`,
+          cta: "Share your favorite moment",
+        },
+        {
+          structureId: "promo_recap_concise",
+          styleTags: ["concise", "question"],
+          caption: `Real appreciation for every listener keeping "${cleanTitle}" in rotation. Where were you the first time you heard it?`,
+          cta: "Reply with your story",
+        }
+      );
+      break;
+  }
+
+  const allPrior = [...artistContext.recentCaptions, ...previousCaptionsInPack];
+  const { selected } = selectBestNonRepetitiveCaption({
+    candidates,
+    previousCaptions: allPrior,
+    avoidTerms: artistContext.avoidRules,
+    feedbackDirectives: artistContext.feedbackDirectives,
+    preferredStartIndex: params.index,
+    maxChars: 320,
+  });
+
+  const cleanTag = (raw: string) => {
+    const s = String(raw || "").replace(/[^a-zA-Z0-9]/g, "");
+    return s.length > 1 ? `#${s}` : "";
+  };
+  const slotTagByKey: Record<string, string[]> = {
+    promo_01_next_gig: ["#LiveMusic", "#NextGig"],
+    promo_01_single_cover: ["#CoverArt", "#NewMusic"],
+    promo_02_night_club: ["#ClubSet", "#LateNightSound"],
+    promo_02_gig_promo: ["#LiveMusic", "#OnStage"],
+    promo_03_weekend_tour: ["#WeekendTour", "#LiveDates"],
+    promo_03_club_night: ["#ClubSet", "#LateNightSound"],
+    promo_04_artist_poster: ["#ArtistIdentity", "#IndependentMusic"],
+    promo_05_out_now: ["#OutNow", "#NowStreaming"],
+    promo_06_booking_promo: ["#LiveBookings", "#ArtistRoster"],
+    promo_06_music_booking: ["#LiveBookings", "#ArtistRoster"],
+    promo_07_mixtape_download: ["#DJCrate", "#OnRepeat"],
+    promo_08_listening_party: ["#ListeningSession", "#FirstListen"],
+    promo_09_social_media: ["#ArtistCommunity", "#StudioLife"],
+    promo_09_follow_socials: ["#ArtistCommunity", "#StudioLife"],
+    promo_10_event_recap: ["#ThankYouListeners", "#EventRecap"],
+    promo_10_track_milestone: ["#ThankYouListeners", "#MusicJourney"],
+  };
+  const hashtags = Array.from(
+    new Set(
+      [
+        cleanTag(artist),
+        cleanTag(cleanTitle.slice(0, 22)),
+        cleanTag(genre),
+        ...(city ? [cleanTag(city.split(",")[0])] : []),
+        ...(slotTagByKey[params.postKey] || ["#IndieArtist", "#MusicRelease"]),
+      ].filter((t) => t.length > 2)
+    )
+  ).slice(0, 6);
+
+  const igCaption = `${selected.caption}\n\n${selected.cta}${linkUrl && !selected.caption.includes(linkUrl) ? ` -> ${linkUrl}` : ""}\n\n${hashtags.join(" ")}`.trim();
+  const tiktokCaption = `${selected.caption}\n\n${hashtags.slice(0, 5).join(" ")}`.trim();
+  const xBase = selected.caption.length > 210 ? `${selected.caption.slice(0, 207).trimEnd()}…` : selected.caption;
+  const xCaption = `${xBase}\n\n${hashtags.slice(0, 3).join(" ")}`.trim().slice(0, 258);
+  const threadsCaption = `${selected.caption}\n\n${selected.cta}`.trim();
+
+  return {
+    caption: selected.caption,
+    cta: selected.cta,
+    hashtags,
+    platformCaptions: {
+      instagram: igCaption,
+      tiktok: tiktokCaption,
+      x: xCaption,
+      threads: threadsCaption,
+    },
+  };
+}
+

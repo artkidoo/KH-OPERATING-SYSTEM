@@ -38,6 +38,12 @@ export function ArtistContentStudioView({
   const [refreshing, setRefreshing] = useState(false);
   const [overview, setOverview] = useState<PresenceWorkspaceOverview | null>(null);
   const [selectedPublishingItemId, setSelectedPublishingItemId] = useState<string | null>(null);
+  const [openSubmissionSignal, setOpenSubmissionSignal] = useState(0);
+
+  const openShareIdea = useCallback(() => {
+    setOpenSubmissionSignal((n) => n + 1);
+    setActiveTab("creative-lab");
+  }, []);
 
   const loadPresenceOverview = useCallback(
     async (silent = false, autoPrepare = false) => {
@@ -154,19 +160,27 @@ export function ArtistContentStudioView({
             <h1 className="text-xl sm:text-2xl font-black tracking-tight text-white">
               Your creative world. Always moving.
             </h1>
-            <p className="text-xs text-zinc-400">
-              Always-on presence grounded in Artist DNA · Separate from Release Kits.
+            <p className="text-xs text-zinc-400 max-w-2xl leading-relaxed">
+              KeedoHub keeps your artist presence active with professionally prepared creative content, promotional designs and visual storytelling. Review your work, share ideas and let our Creative Department bring them to life.
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={openShareIdea}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#FF1E1E] hover:bg-[#e01919] px-4 py-2 text-xs font-bold text-white cursor-pointer whitespace-nowrap"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>Share a creative idea</span>
+            </button>
             {attn.awaitingApprovalCount > 0 && (
               <button
                 type="button"
                 onClick={() => setActiveTab("creative-lab")}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[#FF1E1E] hover:bg-[#e01919] px-3.5 py-2 text-xs font-bold text-white cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/40 bg-amber-400/10 hover:bg-amber-400/20 px-3.5 py-2 text-xs font-bold text-amber-200 cursor-pointer whitespace-nowrap"
               >
-                <span>Review {attn.awaitingApprovalCount} Prepared</span>
+                <span>Review {attn.awaitingApprovalCount} Ready</span>
                 <ArrowRight className="w-3.5 h-3.5" />
               </button>
             )}
@@ -177,7 +191,7 @@ export function ArtistContentStudioView({
                 className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 hover:bg-emerald-500/20 px-3.5 py-2 text-xs font-bold text-emerald-300 cursor-pointer whitespace-nowrap"
               >
                 <CheckCircle2 className="w-3.5 h-3.5" />
-                <span>{attn.readyToPublishCount} Ready to Post</span>
+                <span>{attn.readyToPublishCount} Ready to Publish</span>
               </button>
             )}
             <button
@@ -200,12 +214,12 @@ export function ArtistContentStudioView({
         <div className="grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-[#1A1A22] bg-[#0B0B0E]">
           <button
             type="button"
-            onClick={() => setActiveTab("creative-lab")}
+            onClick={() => setActiveTab("my-plan")}
             className="text-left px-4 py-3 hover:bg-white/[0.02] transition-colors cursor-pointer flex items-center justify-between gap-2"
           >
             <div>
               <div className="text-[10px] font-mono uppercase tracking-[0.14em] text-zinc-400">
-                Prepared
+                Needs Approval
               </div>
               <div className="text-lg font-black text-white tabular-nums">{attn.preparedForReviewCount}</div>
             </div>
@@ -219,9 +233,9 @@ export function ArtistContentStudioView({
           >
             <div>
               <div className="text-[10px] font-mono uppercase tracking-[0.14em] text-zinc-400">
-                In Studio
+                Being Prepared
               </div>
-              <div className="text-lg font-black text-white tabular-nums">{attn.inProductionCount}</div>
+              <div className="text-lg font-black text-white tabular-nums">{attn.inProductionCount + attn.openRequestsCount}</div>
             </div>
             <FolderKanban className="w-4 h-4 text-zinc-400 shrink-0" />
           </button>
@@ -233,7 +247,7 @@ export function ArtistContentStudioView({
           >
             <div>
               <div className="text-[10px] font-mono uppercase tracking-[0.14em] text-zinc-400">
-                Weekly Slots
+                Planned Content
               </div>
               <div className="text-lg font-black text-white tabular-nums">{attn.upcomingPlannedCount}</div>
             </div>
@@ -247,7 +261,7 @@ export function ArtistContentStudioView({
           >
             <div>
               <div className="text-[10px] font-mono uppercase tracking-[0.14em] text-zinc-400">
-                Ready to Post
+                Ready to Publish
               </div>
               <div className="text-lg font-black text-emerald-400 tabular-nums">{attn.readyToPublishCount}</div>
             </div>
@@ -342,6 +356,10 @@ export function ArtistContentStudioView({
           onNavigateSection={onNavigateSection}
           presenceOverview={overview}
           onRefreshPresence={() => void loadPresenceOverview(true, false)}
+          onShareIdea={openShareIdea}
+          onOpenCreativeLab={() => setActiveTab("creative-lab")}
+          onOpenMyContent={() => setActiveTab("my-content")}
+          onOpenPublishingDesk={openPublishingDeskForItem}
         />
       )}
 
@@ -350,13 +368,14 @@ export function ArtistContentStudioView({
           onNotify={onNotify}
           onOpenPublishingDesk={openPublishingDeskForItem}
           onRefreshOverview={() => void loadPresenceOverview(true, false)}
+          openSubmissionSignal={openSubmissionSignal}
         />
       )}
 
       {activeTab === "my-content" && (
         <ArtistMyContentLibraryPanel
           onNotify={onNotify}
-          onGoToProducer={() => setActiveTab("creative-lab")}
+          onGoToProducer={openShareIdea}
           onOpenPublishingDesk={openPublishingDeskForItem}
         />
       )}

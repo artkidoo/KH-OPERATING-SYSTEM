@@ -1955,7 +1955,7 @@ export const ArtistArtworkAdminPanel: React.FC<{
                         className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-2.5 text-xs text-amber-200"
                       >
                         <p className="font-bold">{g.title}</p>
-                        <p className="text-[11px] opacity-85">{g.description}</p>
+                        <p className="text-[11px] opacity-85">{g.whatIsMissing || g.description}</p>
                       </div>
                     ))}
                   </div>

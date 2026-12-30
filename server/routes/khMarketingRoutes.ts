@@ -25,6 +25,7 @@ import {
   renderMarketingContactSheetPng,
   renderMarketingItemPng,
 } from "../domain/khMarketingRenderer";
+import { registerKhMarketingOSRoutes } from "./khMarketingOSRoutes";
 import type {
   MarketingAssetReference,
   MarketingAuditEntry,
@@ -1008,5 +1009,13 @@ export function registerKhMarketingRoutes(apiRouter: Router, deps: KhMarketingRo
     } catch (err: any) {
       res.status(500).json({ error: err?.message || "Failed to load SEO summary" });
     }
+  });
+
+  // Register complete KH Marketing OS upgrade routes (brand governance, templates,
+  // campaign planner, AI team, QC, AI visuals, carousels, motion MP4, publishing desk, GSC, analytics)
+  registerKhMarketingOSRoutes(apiRouter, {
+    requireAuth,
+    requireAdmin,
+    isFullSystemAdmin,
   });
 }

@@ -8799,6 +8799,437 @@ export const api = {
         };
       }>("/api/admin/marketing/seo-summary");
     },
+
+    getToday: async () => {
+      return request<{
+        success: boolean;
+        todayIso: string;
+        metrics: {
+          awaitingApproval: number;
+          upcomingCampaigns: number;
+          scheduledToday: number;
+          recentlyCompleted: number;
+          attentionCount: number;
+          failedPublishJobs: number;
+          draftBacklog: number;
+          carouselsCount: number;
+          motionAssetsCount: number;
+          renderedVideosCount: number;
+        };
+        lists: {
+          awaitingApproval: Array<{ id: string; title: string; plannedDate?: string; status: string }>;
+          upcomingCampaigns: Array<{ id: string; name: string; startDate: string; endDate: string; status: string }>;
+          scheduledToday: Array<{ id: string; title: string; suggestedPublishTime?: string; status: string }>;
+          recentlyCompleted: Array<{ id: string; title: string; status: string; updatedAt?: string }>;
+          attentionItems: Array<{ id: string; kind: string; title: string; detail: string }>;
+        };
+      }>("/api/admin/marketing/today");
+    },
+
+    getBrandGovernance: async () => {
+      return request<{
+        success: boolean;
+        governance: import("../types").MarketingBrandGovernanceRecord;
+      }>("/api/admin/marketing/brand-governance");
+    },
+
+    saveBrandGovernance: async (payload: Partial<import("../types").MarketingBrandGovernanceRecord>) => {
+      return request<{
+        success: boolean;
+        governance: import("../types").MarketingBrandGovernanceRecord;
+      }>("/api/admin/marketing/brand-governance", {
+        method: "PUT",
+        body: JSON.stringify(payload),
+      });
+    },
+
+    listTemplates: async (params?: { category?: string; family?: string }) => {
+      const qs = new URLSearchParams();
+      if (params?.category && params.category !== "all") qs.set("category", params.category);
+      if (params?.family && params.family !== "all") qs.set("family", params.family);
+      const q = qs.toString() ? `?${qs.toString()}` : "";
+      return request<{
+        success: boolean;
+        templates: import("../types").MarketingTemplateRecord[];
+        categories: Array<{ id: import("../types").MarketingTemplateCategory; label: string; description: string }>;
+      }>(`/api/admin/marketing/templates${q}`);
+    },
+
+    createTemplate: async (payload: Partial<import("../types").MarketingTemplateRecord>) => {
+      return request<{
+        success: boolean;
+        template: import("../types").MarketingTemplateRecord;
+      }>("/api/admin/marketing/templates", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+    },
+
+    updateTemplate: async (id: string, payload: Partial<import("../types").MarketingTemplateRecord>) => {
+      return request<{
+        success: boolean;
+        template: import("../types").MarketingTemplateRecord;
+      }>(`/api/admin/marketing/templates/${encodeURIComponent(id)}`, {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+      });
+    },
+
+    deleteTemplate: async (id: string) => {
+      return request<{ success: boolean }>(
+        `/api/admin/marketing/templates/${encodeURIComponent(id)}`,
+        { method: "DELETE" }
+      );
+    },
+
+    applyTemplate: async (id: string, overrides?: { plannedDate?: string; campaignId?: string; preferredFormat?: string }) => {
+      return request<{
+        success: boolean;
+        item: import("../types").MarketingContentItemRecord;
+      }>(`/api/admin/marketing/templates/${encodeURIComponent(id)}/apply`, {
+        method: "POST",
+        body: JSON.stringify(overrides || {}),
+      });
+    },
+
+    planCampaign: async (payload: {
+      brief: string;
+      startDate?: string;
+      weeks?: number;
+      postsPerWeek?: number;
+      persist?: boolean;
+    }) => {
+      return request<{
+        success: boolean;
+        persisted?: boolean;
+        source?: "ai" | "deterministic_fallback";
+        plan: {
+          source?: "ai" | "deterministic_fallback";
+          campaign?: {
+            name: string;
+            theme: string;
+            objective: string;
+            audience: string;
+            keyMessage: string;
+            description: string;
+            startDate: string;
+            endDate: string;
+            weeks?: number;
+            creativeDirection?: string;
+          };
+          name?: string;
+          theme?: string;
+          objective?: string;
+          audience?: string;
+          keyMessage?: string;
+          description?: string;
+          startDate?: string;
+          endDate?: string;
+          postsPerWeek?: number;
+          posts: Array<{
+            title: string;
+            headline: string;
+            hook: string;
+            supportingCopy: string;
+            caption: string;
+            cta: string;
+            suggestedDestination?: string;
+            plannedDate: string;
+            franchise: string;
+            pillar: string;
+            designFamily: string;
+            compositionArchetype: string;
+            preferredFormat: string;
+          }>;
+        };
+        campaign?: import("../types").MarketingCampaignRecord;
+        items?: import("../types").MarketingContentItemRecord[];
+      }>("/api/admin/marketing/campaigns/plan", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+    },
+
+    runAiTeam: async (payload: {
+      role: import("../types").MarketingAiAgentRole;
+      brief: string;
+      itemId?: string;
+      contentItemId?: string;
+    }) => {
+      return request<{
+        success: boolean;
+        role: import("../types").MarketingAiAgentRole;
+        source: "ai" | "deterministic_fallback";
+        output: Record<string, any>;
+      }>("/api/admin/marketing/ai-team/run", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+    },
+
+    runQc: async (id: string) => {
+      return request<{
+        success: boolean;
+        report: import("../types").MarketingQcReport;
+      }>(`/api/admin/marketing/items/${encodeURIComponent(id)}/qc`, { method: "POST" });
+    },
+
+    generateVisual: async (id: string, prompt?: string, aspectRatio?: string) => {
+      return request<{
+        success: boolean;
+        media: import("../types").MarketingGeneratedMediaRecord;
+        item?: import("../types").MarketingContentItemRecord;
+        note?: string;
+      }>(`/api/admin/marketing/items/${encodeURIComponent(id)}/generate-visual`, {
+        method: "POST",
+        body: JSON.stringify({ prompt, aspectRatio }),
+      });
+    },
+
+    listMedia: async () => {
+      return request<{
+        success: boolean;
+        media: Array<import("../types").MarketingGeneratedMediaRecord & { fileUrl: string }>;
+      }>("/api/admin/marketing/media");
+    },
+
+    fetchMediaBlob: async (id: string): Promise<Blob> => {
+      const token = getStoredToken();
+      const res = await fetch(`/api/admin/marketing/media/${encodeURIComponent(id)}/file`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+        credentials: "same-origin",
+      });
+      if (!res.ok) throw new Error(`Media fetch failed (${res.status})`);
+      return res.blob();
+    },
+
+    listCarousels: async () => {
+      return request<{
+        success: boolean;
+        carousels: import("../types").MarketingCarouselRecord[];
+      }>("/api/admin/marketing/carousels");
+    },
+
+    createCarousel: async (payload: Partial<import("../types").MarketingCarouselRecord>) => {
+      return request<{
+        success: boolean;
+        carousel: import("../types").MarketingCarouselRecord;
+      }>("/api/admin/marketing/carousels", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+    },
+
+    updateCarousel: async (id: string, payload: Partial<import("../types").MarketingCarouselRecord>) => {
+      return request<{
+        success: boolean;
+        carousel: import("../types").MarketingCarouselRecord;
+      }>(`/api/admin/marketing/carousels/${encodeURIComponent(id)}`, {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+      });
+    },
+
+    deleteCarousel: async (id: string) => {
+      return request<{ success: boolean }>(
+        `/api/admin/marketing/carousels/${encodeURIComponent(id)}`,
+        { method: "DELETE" }
+      );
+    },
+
+    fetchCarouselSlideBlob: async (id: string, slideIndex: number): Promise<Blob> => {
+      const token = getStoredToken();
+      const res = await fetch(
+        `/api/admin/marketing/carousels/${encodeURIComponent(id)}/slides/${slideIndex}/render`,
+        {
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
+          credentials: "same-origin",
+        }
+      );
+      if (!res.ok) throw new Error(`Slide render failed (${res.status})`);
+      return res.blob();
+    },
+
+    fetchCarouselZipBlob: async (id: string): Promise<Blob> => {
+      const token = getStoredToken();
+      const res = await fetch(
+        `/api/admin/marketing/carousels/${encodeURIComponent(id)}/export-zip`,
+        {
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
+          credentials: "same-origin",
+        }
+      );
+      if (!res.ok) throw new Error(`ZIP export failed (${res.status})`);
+      return res.blob();
+    },
+
+    listMotionAssets: async () => {
+      return request<{
+        success: boolean;
+        ffmpegAvailable: boolean;
+        concepts: Array<{
+          id: import("../types").MarketingMotionConceptId;
+          label: string;
+          defaultDurationSec: number;
+          recommendedFormat: import("../types").MarketingPlatformFormat;
+          description: string;
+        }>;
+        assets: Array<import("../types").MarketingMotionAssetRecord & { fileUrl?: string | null }>;
+      }>("/api/admin/marketing/motion");
+    },
+
+    createMotionAsset: async (payload: Partial<import("../types").MarketingMotionAssetRecord>) => {
+      return request<{
+        success: boolean;
+        asset: import("../types").MarketingMotionAssetRecord;
+      }>("/api/admin/marketing/motion", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+    },
+
+    renderMotionAsset: async (id: string) => {
+      return request<{
+        success: boolean;
+        asset: import("../types").MarketingMotionAssetRecord & { fileUrl?: string | null };
+      }>(`/api/admin/marketing/motion/${encodeURIComponent(id)}/render`, {
+        method: "POST",
+      });
+    },
+
+    deleteMotionAsset: async (id: string) => {
+      return request<{ success: boolean }>(
+        `/api/admin/marketing/motion/${encodeURIComponent(id)}`,
+        { method: "DELETE" }
+      );
+    },
+
+    fetchMotionVideoBlob: async (id: string, download = false): Promise<Blob> => {
+      const token = getStoredToken();
+      const res = await fetch(
+        `/api/admin/marketing/motion/${encodeURIComponent(id)}/file${download ? "?download=1" : ""}`,
+        {
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
+          credentials: "same-origin",
+        }
+      );
+      if (!res.ok) throw new Error(`Video stream failed (${res.status})`);
+      return res.blob();
+    },
+
+    getIntegrationsStatus: async () => {
+      return request<{
+        success: boolean;
+        integrations: import("../types").MarketingIntegrationStatusItem[];
+      }>("/api/admin/marketing/integrations/status");
+    },
+
+    getPublishing: async () => {
+      return request<{
+        success: boolean;
+        jobs: import("../types").MarketingPublishJobRecord[];
+        integrations: import("../types").MarketingIntegrationStatusItem[];
+      }>("/api/admin/marketing/publishing");
+    },
+
+    createPublishJob: async (payload: {
+      contentItemId: string;
+      channel: import("../types").MarketingPublishChannel;
+      format?: import("../types").MarketingPlatformFormat;
+      caption?: string;
+      hashtags?: string[];
+      destinationUrl?: string;
+      scheduledFor?: string;
+      status?: import("../types").MarketingPublishJobStatus;
+      notes?: string;
+    }) => {
+      return request<{
+        success: boolean;
+        job: import("../types").MarketingPublishJobRecord;
+      }>("/api/admin/marketing/publishing/jobs", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+    },
+
+    updatePublishJob: async (
+      id: string,
+      payload: {
+        caption?: string;
+        scheduledFor?: string;
+        notes?: string;
+        status?: import("../types").MarketingPublishJobStatus;
+        confirmedManuallyPublished?: boolean;
+      }
+    ) => {
+      return request<{
+        success: boolean;
+        job: import("../types").MarketingPublishJobRecord;
+      }>(`/api/admin/marketing/publishing/jobs/${encodeURIComponent(id)}`, {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+      });
+    },
+
+    publishJob: async (id: string) => {
+      return request<{
+        success: boolean;
+        job: import("../types").MarketingPublishJobRecord;
+      }>(`/api/admin/marketing/publishing/jobs/${encodeURIComponent(id)}/publish`, {
+        method: "POST",
+      });
+    },
+
+    deletePublishJob: async (id: string) => {
+      return request<{ success: boolean }>(
+        `/api/admin/marketing/publishing/jobs/${encodeURIComponent(id)}`,
+        { method: "DELETE" }
+      );
+    },
+
+    getGsc: async () => {
+      return request<{
+        success: boolean;
+        connected: boolean;
+        siteUrl: string | null;
+        note: string;
+        metrics: null | Record<string, any>;
+        queries: Array<Record<string, any>>;
+      }>("/api/admin/marketing/gsc");
+    },
+
+    getAnalytics: async () => {
+      return request<{
+        success: boolean;
+        reportingSource: string;
+        lastRefreshedAt: string;
+        internalMetrics: {
+          totalCampaigns: number;
+          activeCampaigns: number;
+          totalPosts: number;
+          approvedPosts: number;
+          publishedPosts: number;
+          kitsCount: number;
+          carouselsCount: number;
+          exportedCarouselsCount: number;
+          motionAssetsCount: number;
+          renderedVideosCount: number;
+          aiGeneratedImagesCount: number;
+          publishJobsCount: number;
+          byStatus: Record<string, number>;
+          byFamily: Record<string, number>;
+          byCampaign: Array<{ id: string; name: string; status: string; posts: number; approved: number; published: number }>;
+          byChannel: Record<string, { total: number; published: number; manual: number; failed: number }>;
+        };
+        externalMetricsAvailable: {
+          platformEngagement: boolean;
+          audienceReach: boolean;
+          websiteTraffic: boolean;
+          searchPerformance: boolean;
+          note: string;
+        };
+      }>("/api/admin/marketing/analytics");
+    },
   },
 
   contentStudio: {
@@ -8919,6 +9350,16 @@ export const api = {
           visualFamilies: import("../types").ContentStudioVisualFamilyMeta[];
           platforms: import("../types").ContentStudioPlatformMeta[];
           goals: Array<{ id: import("../types").ContentStudioGoal; label: string }>;
+          submissionTypes?: Array<{
+            id: import("../types").ContentStudioSubmissionType;
+            label: string;
+            shortLabel: string;
+            description: string;
+            examples: string[];
+            defaultPillarId: import("../types").ContentStudioPillarId;
+            defaultGoal: import("../types").ContentStudioGoal;
+            defaultAspectRatios: import("../types").ArtistContentStudioAspectRatio[];
+          }>;
           approvedPhotos?: Array<{ id: string; title: string; category: string; source: string }>;
           readiness?: {
             aiCapabilities?: {
@@ -9030,6 +9471,15 @@ export const api = {
         payload: {
           title?: string;
           artistPrompt: string;
+          submissionType?: import("../types").ContentStudioSubmissionType;
+          optionalMusicReference?: string;
+          deadlineDate?: string;
+          additionalInstructions?: string;
+          referenceAttachments?: Array<{
+            fileName: string;
+            kind: "photo" | "artwork" | "inspiration" | "other";
+            dataUri: string;
+          }>;
           goal?: import("../types").ContentStudioGoal;
           pillarId?: import("../types").ContentStudioPillarId;
           visualFamilyPreference?: import("../types").ContentStudioVisualFamily;
@@ -9046,11 +9496,29 @@ export const api = {
         return request<{
           success: boolean;
           reused?: boolean;
+          confirmationMessage?: string;
           request: import("../types").ArtistContentRequestPublicDTO;
         }>(`/api/workspaces/${encodeURIComponent(workspaceId)}/content-studio/v2/requests`, {
           method: "POST",
           body: JSON.stringify(payload),
         });
+      },
+
+      fetchRequestAttachmentBlob: async (
+        workspaceId: string,
+        requestId: string,
+        attachmentId: string
+      ): Promise<Blob> => {
+        const token = getStoredToken();
+        const res = await fetch(
+          `/api/workspaces/${encodeURIComponent(workspaceId)}/content-studio/v2/requests/${encodeURIComponent(requestId)}/attachments/${encodeURIComponent(attachmentId)}/file`,
+          {
+            headers: token ? { Authorization: `Bearer ${token}` } : {},
+            credentials: "same-origin",
+          }
+        );
+        if (!res.ok) throw new Error(`Attachment unavailable (${res.status})`);
+        return res.blob();
       },
 
       regenerateBrief: async (
@@ -9440,6 +9908,27 @@ export const api = {
               blockersCount: number;
               criticalFailures: string[];
             }>;
+            failedJobsQueue?: Array<{
+              workspaceId: string;
+              artistName: string;
+              itemId: string;
+              title: string;
+              jobId: string;
+              errorCode?: string;
+              errorMessage?: string;
+              occurredAt: string;
+            }>;
+            failedGenerationJobsCount?: number;
+            incomingRequestsCount?: number;
+            awaitingReviewRequestsCount?: number;
+            awaitingInfoRequestsCount?: number;
+            activeProductionCount?: number;
+            qualityReviewCount?: number;
+            pendingArtistApprovalsCount?: number;
+            revisionsRequestedCount?: number;
+            deliveredCount?: number;
+            cancelledRequestsCount?: number;
+            activeQueueLoad?: number;
             workspaceMemorySummaries: Array<{
               workspaceId: string;
               artistName: string;
@@ -9767,6 +10256,42 @@ export const api = {
           `/api/admin/content-studio/v2/workspaces/${encodeURIComponent(workspaceId)}/requests/${encodeURIComponent(requestId)}/start-production`,
           { method: "POST", body: JSON.stringify(payload || {}) }
         );
+      },
+
+      updateRequestStatus: async (
+        workspaceId: string,
+        requestId: string,
+        payload: {
+          status: import("../types").ContentStudioRequestStatus;
+          note?: string;
+          awaitingInfoPrompt?: string;
+          internalAdminNotes?: string;
+        }
+      ) => {
+        return request<{
+          success: boolean;
+          request: import("../types").ArtistContentRequestRecord;
+        }>(
+          `/api/admin/content-studio/v2/workspaces/${encodeURIComponent(workspaceId)}/requests/${encodeURIComponent(requestId)}/status`,
+          { method: "PATCH", body: JSON.stringify(payload) }
+        );
+      },
+
+      fetchRequestAttachmentBlob: async (
+        workspaceId: string,
+        requestId: string,
+        attachmentId: string
+      ): Promise<Blob> => {
+        const token = getStoredToken();
+        const res = await fetch(
+          `/api/admin/content-studio/v2/workspaces/${encodeURIComponent(workspaceId)}/requests/${encodeURIComponent(requestId)}/attachments/${encodeURIComponent(attachmentId)}/file`,
+          {
+            headers: token ? { Authorization: `Bearer ${token}` } : {},
+            credentials: "same-origin",
+          }
+        );
+        if (!res.ok) throw new Error(`Attachment unavailable (${res.status})`);
+        return res.blob();
       },
 
       updateItem: async (
@@ -10446,7 +10971,308 @@ export const api = {
       );
     },
   },
+
+  productIntelligence: {
+    getSummary: async () =>
+      request<{
+        success: boolean;
+        summary: {
+          totalResearchRecords: number;
+          verifiedResearchCount: number;
+          observedPatternCount: number;
+          hypothesisCount: number;
+          aiSuggestionCount: number;
+          totalOpportunities: number;
+          opportunitiesByDecision: Record<import("../types").OpportunityDecisionStatus, number>;
+          roadmapCount: number;
+          roadmapByHorizon: Record<import("../types").RoadmapHorizon, number>;
+          prefersExistingImprovementsCount: number;
+          providerSummary: {
+            configured: boolean;
+            activeTextModel: string;
+            activeReasoningModel: string;
+            activeImageModel: string;
+          };
+          externalResearchCapability: {
+            liveWebSearchConfigured: false;
+            status: string;
+            note: string;
+          };
+        };
+        domains: Array<{ id: import("../types").ProductIntelligenceDomain; label: string; description: string }>;
+        evidenceTypeLabels: Record<import("../types").ResearchEvidenceType, string>;
+        decisionStatusLabels: Record<import("../types").OpportunityDecisionStatus, string>;
+      }>("/api/admin/product-intelligence/summary"),
+    listResearch: async (params?: { domain?: string; evidenceType?: string }) => {
+      const qs = new URLSearchParams();
+      if (params?.domain) qs.set("domain", params.domain);
+      if (params?.evidenceType) qs.set("evidenceType", params.evidenceType);
+      const q = qs.toString();
+      return request<{ success: boolean; records: import("../types").ProductResearchRecord[] }>(
+        `/api/admin/product-intelligence/research${q ? `?${q}` : ""}`
+      );
+    },
+    createResearch: async (payload: {
+      domain: import("../types").ProductIntelligenceDomain;
+      title: string;
+      summary: string;
+      evidenceType: import("../types").ResearchEvidenceType;
+      sources?: import("../types").ProductResearchSourceRef[];
+      regionFocus?: string;
+      artistSegment?: string;
+      tags?: string[];
+    }) =>
+      request<{ success: boolean; record: import("../types").ProductResearchRecord }>(
+        "/api/admin/product-intelligence/research",
+        { method: "POST", body: JSON.stringify(payload) }
+      ),
+    updateResearch: async (
+      id: string,
+      payload: Partial<{
+        title: string;
+        summary: string;
+        evidenceType: import("../types").ResearchEvidenceType;
+        sources: import("../types").ProductResearchSourceRef[];
+      }>
+    ) =>
+      request<{ success: boolean; record: import("../types").ProductResearchRecord }>(
+        `/api/admin/product-intelligence/research/${encodeURIComponent(id)}`,
+        { method: "PATCH", body: JSON.stringify(payload) }
+      ),
+    listOpportunities: async (params?: { domain?: string; decisionStatus?: string }) => {
+      const qs = new URLSearchParams();
+      if (params?.domain) qs.set("domain", params.domain);
+      if (params?.decisionStatus) qs.set("decisionStatus", params.decisionStatus);
+      const q = qs.toString();
+      return request<{ success: boolean; opportunities: import("../types").ProductOpportunityRecord[] }>(
+        `/api/admin/product-intelligence/opportunities${q ? `?${q}` : ""}`
+      );
+    },
+    synthesizeOpportunity: async (payload: {
+      domain: import("../types").ProductIntelligenceDomain;
+      question: string;
+      linkedResearchIds?: string[];
+    }) =>
+      request<{
+        success: boolean;
+        configured?: boolean;
+        code?: string;
+        error?: string;
+        model?: string;
+        evidenceType?: "ai_suggestion";
+        externalResearchStatus?: string;
+        draft?: any;
+      }>("/api/admin/product-intelligence/opportunities/synthesize", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }),
+    createOpportunity: async (payload: {
+      title: string;
+      domain: import("../types").ProductIntelligenceDomain;
+      problemStatement: string;
+      targetAudience?: string;
+      existingSolutions?: string;
+      limitationsOfExisting?: string;
+      evidenceSummary?: string;
+      evidenceType: import("../types").ResearchEvidenceType;
+      linkedResearchIds?: string[];
+      potentialDemand?: "low" | "medium" | "high" | "unknown";
+      proposedSolution?: string;
+      existingFeatureTarget?: string;
+      prefersExistingImprovement?: boolean;
+      technicalImplications?: string;
+      financialImplications?: string;
+      scoring?: Partial<import("../types").OpportunityScoringRubric>;
+      aiGenerated?: boolean;
+      aiModelUsed?: string;
+    }) =>
+      request<{ success: boolean; opportunity: import("../types").ProductOpportunityRecord }>(
+        "/api/admin/product-intelligence/opportunities",
+        { method: "POST", body: JSON.stringify(payload) }
+      ),
+    updateOpportunityDecision: async (
+      id: string,
+      payload: {
+        decisionStatus: import("../types").OpportunityDecisionStatus;
+        reason?: string;
+        scoring?: Partial<import("../types").OpportunityScoringRubric>;
+      }
+    ) =>
+      request<{ success: boolean; opportunity: import("../types").ProductOpportunityRecord }>(
+        `/api/admin/product-intelligence/opportunities/${encodeURIComponent(id)}/decision`,
+        { method: "PATCH", body: JSON.stringify(payload) }
+      ),
+    listRoadmap: async () =>
+      request<{
+        success: boolean;
+        items: import("../types").ProductRoadmapItemRecord[];
+        byHorizon: Record<import("../types").RoadmapHorizon, import("../types").ProductRoadmapItemRecord[]>;
+      }>("/api/admin/product-intelligence/roadmap"),
+    createRoadmapItem: async (payload: {
+      title: string;
+      description: string;
+      horizon: import("../types").RoadmapHorizon;
+      linkedOpportunityId?: string;
+      existingAreaTargeted?: string;
+      prefersExistingImprovement?: boolean;
+      dependencies?: string[];
+      resourceRequirements?: string;
+      risks?: string[];
+      targetQuarter?: string;
+    }) =>
+      request<{ success: boolean; item: import("../types").ProductRoadmapItemRecord }>(
+        "/api/admin/product-intelligence/roadmap",
+        { method: "POST", body: JSON.stringify(payload) }
+      ),
+    updateRoadmapItem: async (
+      id: string,
+      payload: Partial<{
+        status: import("../types").RoadmapItemStatus;
+        horizon: import("../types").RoadmapHorizon;
+        targetQuarter: string;
+      }>
+    ) =>
+      request<{ success: boolean; item: import("../types").ProductRoadmapItemRecord }>(
+        `/api/admin/product-intelligence/roadmap/${encodeURIComponent(id)}`,
+        { method: "PATCH", body: JSON.stringify(payload) }
+      ),
+  },
+
+  characterIntelligence: {
+    getMeta: async () =>
+      request<{
+        success: boolean;
+        views: Array<{ key: import("../types").CharacterTurnaroundViewKey; label: string; defaultProvenanceFromFrontPortrait: string }>;
+        styles: Array<{ id: import("../types").CharacterVisualStyle; label: string }>;
+        representationTypes: Array<{
+          id: import("../types").CharacterRepresentationType;
+          label: string;
+          description: string;
+          requiresLikenessConsent: boolean;
+        }>;
+        providers: Array<{ id: string; label: string; configured: boolean; active: boolean }>;
+      }>("/api/admin/character-intelligence/meta"),
+    adminListCharacters: async (workspaceId?: string) => {
+      const q = workspaceId ? `?workspaceId=${encodeURIComponent(workspaceId)}` : "";
+      return request<{ success: boolean; characters: import("../types").CharacterProfileWithVersionsDTO[] }>(
+        `/api/admin/character-intelligence/characters${q}`
+      );
+    },
+    adminCreateCharacter: async (payload: {
+      workspaceId: string;
+      characterName: string;
+      representationType: import("../types").CharacterRepresentationType;
+      visualStyle: import("../types").CharacterVisualStyle;
+      description?: string;
+      storytellingUseCases?: string[];
+      attributes?: import("../types").CharacterVisualAttributes;
+      uncertainDetails?: string[];
+      likenessConsentGranted?: boolean;
+      likenessConsentScope?: string;
+      linkedKhSessionCharacterId?: string;
+      linkedReleaseContext?: string;
+      referenceImageDataUri?: string;
+    }) =>
+      request<{ success: boolean; character: import("../types").CharacterProfileWithVersionsDTO }>(
+        "/api/admin/character-intelligence/characters",
+        { method: "POST", body: JSON.stringify(payload) }
+      ),
+    adminUpdateCharacter: async (
+      characterId: string,
+      payload: Partial<{
+        characterName: string;
+        description: string;
+        visualStyle: import("../types").CharacterVisualStyle;
+        attributes: import("../types").CharacterVisualAttributes;
+        uncertainDetails: string[];
+        linkedReleaseContext: string;
+      }>
+    ) =>
+      request<{ success: boolean; character: import("../types").CharacterProfileWithVersionsDTO }>(
+        `/api/admin/character-intelligence/characters/${encodeURIComponent(characterId)}`,
+        { method: "PATCH", body: JSON.stringify(payload) }
+      ),
+    adminCreateVersion: async (
+      characterId: string,
+      payload: {
+        mode?: "ai_generate" | "manual_upload";
+        kind: import("../types").CharacterVersionKind;
+        label?: string;
+        viewsIncluded?: import("../types").CharacterTurnaroundViewKey[];
+        whiteBackgroundGrid?: boolean;
+        aspectRatio?: "1:1" | "4:5" | "16:9" | "9:16";
+        notes?: string;
+        isMasterReplacementRequest?: boolean;
+        idempotencyKey?: string;
+        imageDataUri?: string;
+      }
+    ) =>
+      request<{
+        success: boolean;
+        reused?: boolean;
+        version: import("../types").CharacterVersionRecord;
+      }>(`/api/admin/character-intelligence/characters/${encodeURIComponent(characterId)}/versions`, {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }),
+    adminReviewVersion: async (
+      characterId: string,
+      versionId: string,
+      payload: {
+        decision: "approved" | "needs_correction" | "rejected";
+        note?: string;
+        promoteAsMaster?: boolean;
+        confirmMasterReplacement?: boolean;
+      }
+    ) =>
+      request<{
+        success: boolean;
+        libraryAssetId?: string;
+        character: import("../types").CharacterProfileWithVersionsDTO;
+      }>(
+        `/api/admin/character-intelligence/characters/${encodeURIComponent(characterId)}/versions/${encodeURIComponent(versionId)}/review`,
+        { method: "POST", body: JSON.stringify(payload) }
+      ),
+    adminFetchVersionBlob: async (characterId: string, versionId: string): Promise<Blob> => {
+      const token = getStoredToken();
+      const res = await fetch(
+        `/api/admin/character-intelligence/characters/${encodeURIComponent(characterId)}/versions/${encodeURIComponent(versionId)}/file`,
+        {
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
+          credentials: "same-origin",
+        }
+      );
+      if (!res.ok) throw new Error(`Character asset unavailable (${res.status})`);
+      return res.blob();
+    },
+    workspaceListApprovedCharacters: async (workspaceId: string) =>
+      request<{ success: boolean; characters: import("../types").CharacterProfilePublicDTO[] }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/characters/approved`
+      ),
+    workspaceSetLikenessConsent: async (
+      workspaceId: string,
+      characterId: string,
+      payload: { granted: boolean; scope?: string }
+    ) =>
+      request<{ success: boolean; character: import("../types").CharacterProfilePublicDTO }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/characters/${encodeURIComponent(characterId)}/likeness-consent`,
+        { method: "POST", body: JSON.stringify(payload) }
+      ),
+    workspaceFetchVersionBlob: async (
+      workspaceId: string,
+      characterId: string,
+      versionId: string
+    ): Promise<Blob> => {
+      const token = getStoredToken();
+      const res = await fetch(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/characters/${encodeURIComponent(characterId)}/versions/${encodeURIComponent(versionId)}/file`,
+        {
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
+          credentials: "same-origin",
+        }
+      );
+      if (!res.ok) throw new Error(`Character asset unavailable (${res.status})`);
+      return res.blob();
+    },
+  },
 };
-
-
-

@@ -53,6 +53,8 @@ import { LifecycleCommandTab } from "./LifecycleCommandTab";
 import { AdminGrowthDiscoveryTab } from "./AdminGrowthDiscoveryTab";
 import { CultureGrowthStudio } from "./CultureGrowthStudio";
 import { AdminKhSessionsPanel } from "./AdminKhSessionsPanel";
+import { ProductIntelligencePanel } from "./ProductIntelligencePanel";
+import { CharacterVisualStudioPanel } from "./CharacterVisualStudioPanel";
 import { CreativeIdentityHub } from "./CreativeIdentityHub";
 import { LyricsStudioWorkbench } from "../studio/LyricsStudioWorkbench";
 import { KhMarketingStudio, type KhMarketingSection } from "./marketing/KhMarketingStudio";
@@ -730,16 +732,37 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
             {/* 1. COMMAND CENTRE */}
             {activeDomain.id === "overview" && (
-              <AdminOverviewTab
-                stats={stats}
-                loading={loading}
+              safeSubTab === "product-intelligence" ? (
+                <ProductIntelligencePanel
+                  currentUserRole={effectiveRole}
+                  onNotify={notify}
+                />
+              ) : (
+                <AdminOverviewTab
+                  stats={stats}
+                  loading={loading}
+                  currentUserRole={effectiveRole}
+                  onRefresh={() => void fetchOverviewStats(true)}
+                  onNavigateTab={(tabId, opts) => navigateAdmin(tabId, opts)}
+                />
+              )
+            )}
+
+            {/* 2. KH MARKETING */}
+            {activeDomain.id === "kh-marketing" && (
+              <KhMarketingStudio
+                section={
+                  (safeSubTab.startsWith("marketing-")
+                    ? safeSubTab.replace("marketing-", "")
+                    : "overview") as KhMarketingSection
+                }
+                onChangeSection={(nextSection) => navigateAdmin(`marketing-${nextSection}`)}
                 currentUserRole={effectiveRole}
-                onRefresh={() => void fetchOverviewStats(true)}
-                onNavigateTab={(tabId, opts) => navigateAdmin(tabId, opts)}
+                onRefreshStats={fetchOverviewStats}
               />
             )}
 
-            {/* 2. ARTIST MANAGEMENT */}
+            {/* 3. ARTIST MANAGEMENT */}
             {activeDomain.id === "artists" && (
               <div className="space-y-4">
                 {artistContext && (
@@ -910,6 +933,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 {safeSubTab === "kh-sessions" && (
                   <AdminKhSessionsPanel currentUserRole={effectiveRole} />
                 )}
+                {safeSubTab === "character-studio" && (
+                  <CharacterVisualStudioPanel
+                    currentUserRole={effectiveRole}
+                    initialWorkspaceId={contextWorkspaceId}
+                    onNotify={notify}
+                  />
+                )}
                 {safeSubTab === "audio" && (
                   <OpsConsole
                     section="audio"
@@ -1005,14 +1035,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     onRefreshStats={fetchOverviewStats}
                     initialTab="promotions"
                     hideTabStrip={true}
-                  />
-                )}
-                {safeSubTab.startsWith("marketing-") && (
-                  <KhMarketingStudio
-                    section={safeSubTab.replace("marketing-", "") as KhMarketingSection}
-                    onChangeSection={(nextSection) => navigateAdmin(`marketing-${nextSection}`)}
-                    currentUserRole={effectiveRole}
-                    onRefreshStats={fetchOverviewStats}
                   />
                 )}
               </div>

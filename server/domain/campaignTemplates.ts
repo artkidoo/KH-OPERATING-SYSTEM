@@ -2796,6 +2796,15 @@ export const VECTOR_BLUEPRINT_TEMPLATES: CampaignDeliverableTemplate[] = [
     },
     exportSpecs: { formats: ["png", "txt", "json"], colorSpace: "sRGB", minWidth: 1080, minHeight: 1080 },
     qcChecklist: ["Live Vector HUD animation active", "Seamless start/end loop"],
+    storyboardTemplate: {
+      durationSeconds: 8,
+      hookWindow: "0:00–0:02",
+      shots: [
+        { timecode: "0:00–0:02", visualAction: "Cover sleeve locks into drafting reticle with slow orbital rotation.", textOverlay: "{{releaseTitle}}", audioCue: "Opening ambience / intro transient" },
+        { timecode: "0:02–0:06", visualAction: "Radar sweep crosses artwork while mirrored oscilloscope pulses with bass.", textOverlay: "", audioCue: "Main chorus hook drop" },
+        { timecode: "0:06–0:08", visualAction: "Reticle aligns back to frame 01 position for seamless loop reset.", textOverlay: "{{artistName}}", audioCue: "Tail reverb loops cleanly" },
+      ],
+    },
     executionMode: "ai_image_or_copy",
     deliveryNature: "storyboard_and_visual_frame",
   },
@@ -2868,6 +2877,15 @@ export const VECTOR_BLUEPRINT_TEMPLATES: CampaignDeliverableTemplate[] = [
     },
     exportSpecs: { formats: ["png", "txt", "json"], colorSpace: "sRGB", minWidth: 1080, minHeight: 1080 },
     qcChecklist: ["Orbit motion smooth", "Cover centered"],
+    storyboardTemplate: {
+      durationSeconds: 10,
+      hookWindow: "0:00–0:02",
+      shots: [
+        { timecode: "0:00–0:03", visualAction: "Slow tilt reveal of release cover framed inside counter-rotating dashed rings.", textOverlay: "{{releaseTitle}}", audioCue: "First bar atmospheric swell" },
+        { timecode: "0:03–0:07", visualAction: "Subtle polywrap specular sheen glides diagonally across sleeve.", textOverlay: "", audioCue: "Vocal hook entrance" },
+        { timecode: "0:07–0:10", visualAction: "Schematic ring eases back to home angle for clean living-cover loop.", textOverlay: "Spatial Motion Preview", audioCue: "Percussion decay" },
+      ],
+    },
     executionMode: "ai_image_or_copy",
     deliveryNature: "storyboard_and_visual_frame",
   },
@@ -2904,6 +2922,15 @@ export const VECTOR_BLUEPRINT_TEMPLATES: CampaignDeliverableTemplate[] = [
     },
     exportSpecs: { formats: ["png", "txt", "json"], colorSpace: "sRGB", minWidth: 1080, minHeight: 1080 },
     qcChecklist: ["High-FPS compositor animation", "Zero fake play counts"],
+    storyboardTemplate: {
+      durationSeconds: 15,
+      hookWindow: "0:00–0:03",
+      shots: [
+        { timecode: "0:00–0:04", visualAction: "Center artwork holds steady while side EQ bars calibrate to silence-to-beat lift.", textOverlay: "{{releaseTitle}}", audioCue: "Drum pickup into chorus" },
+        { timecode: "0:04–0:11", visualAction: "Full oscilloscope waveform reacts smoothly alongside rotating timecode arc.", textOverlay: "{{artistName}} · Out Now", audioCue: "Primary chorus hook" },
+        { timecode: "0:11–0:15", visualAction: "Waveform softens into end-slate with listening prompt.", textOverlay: "Save to Your Playlist", audioCue: "Chorus resolve" },
+      ],
+    },
     executionMode: "ai_image_or_copy",
     deliveryNature: "storyboard_and_visual_frame",
   },
@@ -2977,6 +3004,15 @@ export const VECTOR_BLUEPRINT_TEMPLATES: CampaignDeliverableTemplate[] = [
     },
     exportSpecs: { formats: ["png", "txt", "json"], colorSpace: "sRGB", minWidth: 1080, minHeight: 1080 },
     qcChecklist: ["Beat pulse synchronized", "Zero text clutter"],
+    storyboardTemplate: {
+      durationSeconds: 12,
+      hookWindow: "0:00–0:02",
+      shots: [
+        { timecode: "0:00–0:02", visualAction: "Corner reticles snap onto frame as scanline beam reveals artwork.", textOverlay: "WAIT FOR THE HOOK", audioCue: "Pre-chorus riser" },
+        { timecode: "0:02–0:09", visualAction: "Subtle 2% scale beat-pulse on artwork synced to kick transients.", textOverlay: "{{releaseTitle}}", audioCue: "Hook drop (loudest 7s)" },
+        { timecode: "0:09–0:12", visualAction: "Clean lockup holds artist name and comment question.", textOverlay: "Which line hit hardest?", audioCue: "Clean beat cut" },
+      ],
+    },
     executionMode: "ai_image_or_copy",
     deliveryNature: "storyboard_and_visual_frame",
   },
@@ -3013,6 +3049,15 @@ export const VECTOR_BLUEPRINT_TEMPLATES: CampaignDeliverableTemplate[] = [
     },
     exportSpecs: { formats: ["png", "txt", "json"], colorSpace: "sRGB", minWidth: 1080, minHeight: 1080 },
     qcChecklist: ["Widescreen balanced", "Waveform legible"],
+    storyboardTemplate: {
+      durationSeconds: 20,
+      hookWindow: "0:00–0:04",
+      shots: [
+        { timecode: "0:00–0:04", visualAction: "16:9 drafting layout fades in with left orbital cover and right title lockup.", textOverlay: "{{releaseTitle}} — Official Visualizer", audioCue: "Song intro" },
+        { timecode: "0:04–0:16", visualAction: "Continuous horizontal waveform rail animates beneath metadata strip.", textOverlay: "{{artistName}}", audioCue: "Verse into chorus lift" },
+        { timecode: "0:16–0:20", visualAction: "End-screen safe region opens for YouTube Subscribe / Next Track card.", textOverlay: "Watch Full Visualizer", audioCue: "Outro fade" },
+      ],
+    },
     executionMode: "ai_image_or_copy",
     deliveryNature: "storyboard_and_visual_frame",
   },
@@ -3146,17 +3191,6 @@ for (const tpl of [
 
 export const CAMPAIGN_TEMPLATE_SUITES: CampaignTemplateSuiteMeta[] = [
   {
-    id: "vector_blueprint",
-    name: "Vector Motion Blueprint Suite",
-    shortName: "Vector Blueprint",
-    version: VECTOR_BLUEPRINT_VERSION,
-    tagline: "Bold drafting grids, corner crop brackets, counter-rotating orbital reticles, live HUD players, and oscilloscope streaming motion loops ordered across all 30 days.",
-    visualStyle: "Blueprint · Vector · Live HUD",
-    cadenceWindow: "T-14 to T+21 Days",
-    accentLabel: "Default · Vector & Motion",
-    templateCount: VECTOR_BLUEPRINT_TEMPLATES.length,
-  },
-  {
     id: "classic_rollout",
     name: "Editorial Launch Suite",
     shortName: "Editorial Launch",
@@ -3164,7 +3198,7 @@ export const CAMPAIGN_TEMPLATE_SUITES: CampaignTemplateSuiteMeta[] = [
     tagline: "Archival vinyl pressings, torn polywrap horizons, press broadsheets, and classic 30-day release storytelling.",
     visualStyle: "Vinyl · Torn Paper · Broadsheet",
     cadenceWindow: "T-14 to T+21 Days",
-    accentLabel: "Classic Editorial",
+    accentLabel: "Default · Editorial",
     templateCount: CAMPAIGN_TEMPLATES.length,
   },
   {
@@ -3189,13 +3223,24 @@ export const CAMPAIGN_TEMPLATE_SUITES: CampaignTemplateSuiteMeta[] = [
     accentLabel: "Street Poster & Zine",
     templateCount: UNDERGROUND_ZINE_TEMPLATES.length,
   },
+  {
+    id: "vector_blueprint",
+    name: "Vector Motion Blueprint Suite (Legacy)",
+    shortName: "Vector Blueprint",
+    version: VECTOR_BLUEPRINT_VERSION,
+    tagline: "Legacy drafting-grid and HUD reticle suite retained for existing campaigns and historical archives.",
+    visualStyle: "Blueprint · Vector · Live HUD",
+    cadenceWindow: "T-14 to T+21 Days",
+    accentLabel: "Legacy · Archived Default",
+    templateCount: VECTOR_BLUEPRINT_TEMPLATES.length,
+  },
 ];
 
 export function normalizeCampaignTemplateSuiteId(raw?: unknown): CampaignTemplateSuiteId {
-  if (raw === "classic_rollout") return "classic_rollout";
+  if (raw === "vector_blueprint") return "vector_blueprint";
   if (raw === "streaming_velocity") return "streaming_velocity";
   if (raw === "underground_zine") return "underground_zine";
-  return "vector_blueprint";
+  return "classic_rollout";
 }
 
 export function getCampaignTemplateSuiteMeta(suiteId?: unknown): CampaignTemplateSuiteMeta {

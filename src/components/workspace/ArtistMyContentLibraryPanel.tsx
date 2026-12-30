@@ -506,12 +506,45 @@ export function ArtistMyContentLibraryPanel({
         </section>
       )}
 
-      {/* 2. SIX-DIMENSION ARCHIVE FILTERS & QUICK IDEA CAPTURE */}
+      {/* 2. PRIMARY CONTENT CATEGORIES & ARCHIVE FILTERS */}
       <section className="rounded-xl border border-white/[0.08] bg-[#111115] p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="text-xs font-bold text-white">
-            Permanent Archive ({totalItemsCount} deliverables · {legacySavedItems.length} preserved V1 creations)
-          </span>
+          <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Content library categories">
+            {(
+              [
+                { id: "all", label: "All Content", prod: "", appr: "all" as const },
+                { id: "approved", label: "Approved", prod: "approved", appr: "approved" as const },
+                { id: "awaiting", label: "Awaiting Approval", prod: "awaiting_artist_review", appr: "awaiting_approval" as const },
+                { id: "production", label: "In Production", prod: "in_production", appr: "all" as const },
+                { id: "revisions", label: "Revisions", prod: "revision_requested", appr: "revision_requested" as const },
+                { id: "archived", label: "Archived", prod: "archived", appr: "all" as const },
+              ]
+            ).map((cat) => {
+              const active =
+                cat.id === "all"
+                  ? !filterProductionStatus && filterApprovalStatus === "all"
+                  : filterProductionStatus === cat.prod;
+              return (
+                <button
+                  key={cat.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => {
+                    setFilterProductionStatus(cat.prod);
+                    setFilterApprovalStatus(cat.appr);
+                  }}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-bold border transition-colors cursor-pointer whitespace-nowrap ${
+                    active
+                      ? "bg-[#FF1E1E] border-[#FF1E1E] text-white"
+                      : "bg-[#0B0B0E] border-white/[0.08] text-zinc-300 hover:border-white/25 hover:text-white"
+                  }`}
+                >
+                  {cat.label}
+                </button>
+              );
+            })}
+          </div>
           <div className="flex items-center gap-2">
             <button
               type="button"
@@ -527,7 +560,7 @@ export function ArtistMyContentLibraryPanel({
               }}
               className="rounded-lg border border-white/[0.1] px-2.5 py-1.5 text-[11px] font-bold text-zinc-400 hover:text-white cursor-pointer"
             >
-              Reset Filters
+              Reset
             </button>
             <button
               type="button"
@@ -540,7 +573,7 @@ export function ArtistMyContentLibraryPanel({
           </div>
         </div>
 
-        {/* 6 Required Archive Filters: Content Type, Date, Platform, Approval Status, Production Status, Context */}
+        {/* Secondary Archive Filters: Content Type, Platform, Approval, Stage, Context, Date */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2 pt-2 border-t border-white/[0.06]">
           <select
             aria-label="Filter by Content Type"

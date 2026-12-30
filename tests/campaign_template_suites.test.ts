@@ -105,12 +105,12 @@ describe("Campaign Template Suites (Editorial Launch + Streaming Velocity)", () 
   it("registers all four distinct suites with zero key collisions and standard 1:1 / 4:5 / 9:16 variants", async () => {
     const mod = await import("../server/domain/campaignTemplates");
     assert.equal(mod.CAMPAIGN_TEMPLATE_SUITES.length, 4);
-    assert.equal(mod.CAMPAIGN_TEMPLATE_SUITES[0].id, "vector_blueprint");
+    assert.equal(mod.CAMPAIGN_TEMPLATE_SUITES[0].id, "classic_rollout");
     assert.equal(mod.VECTOR_BLUEPRINT_TEMPLATES.length, 22);
     assert.equal(mod.CAMPAIGN_TEMPLATES.length, 21);
     assert.equal(mod.STREAMING_VELOCITY_TEMPLATES.length, 18);
     assert.equal(mod.UNDERGROUND_ZINE_TEMPLATES.length, 14);
-    assert.equal(mod.normalizeCampaignTemplateSuiteId(undefined), "vector_blueprint");
+    assert.equal(mod.normalizeCampaignTemplateSuiteId(undefined), "classic_rollout");
 
     const seenKeys = new Set(mod.CAMPAIGN_TEMPLATES.map((t) => t.key));
     for (const tpl of [
@@ -132,14 +132,14 @@ describe("Campaign Template Suites (Editorial Launch + Streaming Velocity)", () 
     assert.equal(mod.getCampaignTemplateSuiteMeta("classic_rollout").version, "3.1.0");
   });
 
-  it("exposes all four template suites in Admin campaigns summary, defaults to vector_blueprint, and switches cleanly without leaking stale approvals", async () => {
+  it("exposes all four template suites in Admin campaigns summary, defaults to classic_rollout, passes 22/22 QC on legacy vector_blueprint, and switches cleanly without leaking stale approvals", async () => {
     const listRes = await apiFetch("/api/admin/production/campaigns", { token: adminToken });
     assert.equal(listRes.status, 200);
     assert.ok(Array.isArray(listRes.json.summary?.templateSuites));
     assert.equal(listRes.json.summary.templateSuites.length, 4);
-    assert.equal(listRes.json.summary.templateSuites[0].id, "vector_blueprint");
+    assert.equal(listRes.json.summary.templateSuites[0].id, "classic_rollout");
 
-    // Default assemble (no templateSuiteId passed) must pick Vector Motion Blueprint Suite
+    // Default assemble (no templateSuiteId passed) must pick Editorial Launch Suite
     const defaultAsm = await apiFetch(
       `/api/admin/production/releases/${releaseId}/assemble-campaign`,
       {
@@ -149,9 +149,28 @@ describe("Campaign Template Suites (Editorial Launch + Streaming Velocity)", () 
       }
     );
     assert.equal(defaultAsm.status, 200);
-    assert.equal(defaultAsm.json.campaignPackage.templateSuiteId, "vector_blueprint");
-    assert.equal(defaultAsm.json.campaignPackage.templateLibraryVersion, "6.0.0");
-    assert.equal(defaultAsm.json.campaignPackage.deliverables.length, 22);
+    assert.equal(defaultAsm.json.campaignPackage.templateSuiteId, "classic_rollout");
+    assert.equal(defaultAsm.json.campaignPackage.templateLibraryVersion, "3.1.0");
+    assert.equal(defaultAsm.json.campaignPackage.deliverables.length, 23);
+
+    // Explicit legacy Vector Blueprint assemble must STILL work and pass 22/22 deterministic QC
+    const legacyVbAsm = await apiFetch(
+      `/api/admin/production/releases/${releaseId}/assemble-campaign`,
+      {
+        method: "POST",
+        token: adminToken,
+        body: { templateSuiteId: "vector_blueprint", runAiCopyEnrichment: false },
+      }
+    );
+    assert.equal(legacyVbAsm.status, 200);
+    assert.equal(legacyVbAsm.json.campaignPackage.templateSuiteId, "vector_blueprint");
+    assert.equal(legacyVbAsm.json.campaignPackage.templateLibraryVersion, "6.0.0");
+    assert.equal(legacyVbAsm.json.campaignPackage.deliverables.length, 22);
+    assert.equal(
+      legacyVbAsm.json.campaignPackage.qcSummary.qcPassedCount,
+      22,
+      "All 22 vector_blueprint deliverables (including 5 motion storyboards) must pass deterministic QC"
+    );
 
     const classicAsm = await apiFetch(
       `/api/admin/production/releases/${releaseId}/assemble-campaign`,

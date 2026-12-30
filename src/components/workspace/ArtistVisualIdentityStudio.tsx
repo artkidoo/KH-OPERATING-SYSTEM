@@ -22,6 +22,7 @@ import {
   CreativeIdentityStatus,
 } from "../../types";
 import {
+  DirectionArtworkPreview,
   ILLUSTRATED_IDENTITY_DIRECTIONS,
   type VisualIdentityDirectionCatalogItem,
   type VisualIdentityPalette,
@@ -645,34 +646,67 @@ export function ArtistVisualIdentityStudio({
             {/* ================================================================= */}
             {visibleSpec && (
               <div className="border-t border-white/[0.1] pt-5 space-y-4">
-                {/* Visual Direction Banner Plate */}
-                <div className="relative overflow-hidden rounded-xl border border-white/15 bg-gradient-to-r from-[#121216] via-[#0C0C0E] to-[#121216] p-4 sm:p-5">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div className="space-y-1 min-w-0">
-                      <div className="flex items-center gap-2">
+                {/* Visual Direction Editorial Plate with Bespoke Illustrated Artwork */}
+                <div className="relative overflow-hidden rounded-2xl border border-white/15 bg-[#0B0B0D] grid grid-cols-1 md:grid-cols-12">
+                  {/* Illustrated Identity World Preview */}
+                  <div className="md:col-span-4 relative border-b md:border-b-0 md:border-r border-white/10 bg-[#08080A] overflow-hidden min-h-[168px]">
+                    <DirectionArtworkPreview
+                      directionId={
+                        matchedDirection?.id ||
+                        (visibleSpec as any)?.illustratedDirectionId ||
+                        "editorial-panorama-line-art"
+                      }
+                      swatches={
+                        paletteSwatches.length >= 3
+                          ? paletteSwatches.map((s) => s.hex)
+                          : matchedDirection?.swatchHexes || ["#0B0B0D", "#FF1E1E", "#F1EEE7", "#94A3B8"]
+                      }
+                      title={directionName || matchedDirection?.name || "Studio Identity"}
+                      artistName={displayName}
+                      releaseTitle={displayName}
+                      square={false}
+                      catalogCode={matchedDirection?.familyLabel?.slice(0, 12) || "KH-ID"}
+                    />
+                  </div>
+
+                  {/* Curated Editorial Direction Summary */}
+                  <div className="md:col-span-8 p-4 sm:p-5 flex flex-col justify-between gap-4">
+                    <div className="space-y-1.5 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
                         <span className="font-mono text-[9px] uppercase tracking-[0.2em] text-[#FF1E1E] font-bold">
-                          {matchedDirection?.familyLabel || "ILLUSTRATED VECTOR DIRECTION"}
+                          {matchedDirection?.familyLabel || "EDITORIAL IDENTITY DIRECTION"}
                         </span>
                         <span aria-hidden="true" className="text-zinc-600">·</span>
                         <span className="font-mono text-[10px] uppercase text-zinc-400">
-                          {archetype.replace("_", " ")}
+                          {isOfficial ? "Approved for Release Work" : "Pending Artist Sign-Off"}
                         </span>
                       </div>
-                      <h2 className="font-['Space_Grotesk'] text-lg sm:text-2xl font-bold text-white tracking-tight truncate">
+                      <h2 className="font-['Space_Grotesk'] text-lg sm:text-2xl font-bold text-white tracking-tight">
                         {directionName || matchedDirection?.name || "Studio Visual Identity"}
                       </h2>
-                      <p className="text-xs text-zinc-300 max-w-2xl line-clamp-2">
+                      <p className="text-xs sm:text-sm text-zinc-300 max-w-2xl leading-relaxed">
                         {visualLanguage ||
                           matchedDirection?.visualLanguage ||
-                          "Grounded visual world crafted for your releases and merchandise."}
+                          "Curated visual world guiding covers, campaigns, press kits, and ongoing artist content."}
                       </p>
                     </div>
 
-                    {/* Vector Linework Badge */}
-                    <div className="rounded-lg border border-white/15 bg-black/60 px-3 py-2 shrink-0 sm:text-right space-y-0.5">
-                      <div className="font-mono text-[9px] uppercase text-zinc-400">Linework Craft</div>
-                      <div className="font-['Space_Grotesk'] text-xs font-bold text-[#FF1E1E] truncate max-w-[200px]">
-                        {matchedDirection?.lineworkAndShading?.split(",")[0] || "Weighted Ink Contours"}
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-3">
+                      <div className="space-y-0.5">
+                        <span className="font-mono text-[9px] uppercase tracking-wider text-zinc-500 block">
+                          Illustrated Craft
+                        </span>
+                        <span className="font-['Space_Grotesk'] text-xs font-semibold text-zinc-100">
+                          {matchedDirection?.lineworkAndShading?.split(",")[0] || "Weighted Ink Contours"}
+                        </span>
+                      </div>
+                      <div className="space-y-0.5 sm:text-right">
+                        <span className="font-mono text-[9px] uppercase tracking-wider text-zinc-500 block">
+                          Edition Seal
+                        </span>
+                        <span className="font-mono text-[11px] font-bold text-[#FF1E1E] tabular-nums">
+                          {versionLabel || "DRAFT"} · {serialId}
+                        </span>
                       </div>
                     </div>
                   </div>

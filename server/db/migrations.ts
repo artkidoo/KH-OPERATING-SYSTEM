@@ -2107,8 +2107,57 @@ export function runDomainMigrations(data: DatabaseSchema): MigrationReport {
     appliedSteps.push("migrate_v36_artist_content_studio_v2_foundation");
   }
 
+  // ---- v37: Product Intelligence & Character Visual Intelligence (additive, idempotent) ----
+  let v37Touched = false;
+  const v37Collections = [
+    "product_research_records",
+    "product_opportunities",
+    "product_roadmap_items",
+    "character_profiles",
+    "character_versions",
+  ] as const;
+  for (const col of v37Collections) {
+    if (!Array.isArray((data as any)[col])) {
+      (data as any)[col] = [];
+      v37Touched = true;
+    }
+  }
+  if (data.platform_settings && !(data.platform_settings as any).strategicAndCharacterIntelligence_v37) {
+    (data.platform_settings as any).strategicAndCharacterIntelligence_v37 = true;
+    v37Touched = true;
+  }
+  if (v37Touched) {
+    changed = true;
+    appliedSteps.push("migrate_v37_strategic_and_character_intelligence");
+  }
+
+  // ---- v38: KH Marketing OS Upgrade (additive, idempotent) ----
+  let v38Touched = false;
+  const v38Collections = [
+    "marketing_brand_governance",
+    "marketing_templates",
+    "marketing_carousels",
+    "marketing_motion_assets",
+    "marketing_publish_jobs",
+    "marketing_generated_media",
+  ] as const;
+  for (const col of v38Collections) {
+    if (!Array.isArray((data as any)[col])) {
+      (data as any)[col] = [];
+      v38Touched = true;
+    }
+  }
+  if (data.platform_settings && !(data.platform_settings as any).khMarketingOsUpgrade_v38) {
+    (data.platform_settings as any).khMarketingOsUpgrade_v38 = true;
+    v38Touched = true;
+  }
+  if (v38Touched) {
+    changed = true;
+    appliedSteps.push("migrate_v38_kh_marketing_os");
+  }
+
   return {
-    version: 36,
+    version: 38,
     appliedSteps,
     changed,
     stats,

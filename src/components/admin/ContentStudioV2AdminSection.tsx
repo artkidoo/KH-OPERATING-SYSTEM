@@ -98,20 +98,24 @@ const PRODUCTION_METHODS: Array<{ id: ContentStudioProductionMethod; label: stri
 const ASPECT_OPTIONS: ArtistContentStudioAspectRatio[] = ["4:5", "1:1", "9:16"];
 
 const STATUS_LABELS: Record<string, string> = {
-  submitted: "New Request",
-  in_review: "In Review",
+  submitted: "Received",
+  in_review: "Under Review",
+  awaiting_information: "Awaiting Info",
   pending_brief: "Pending Brief",
   accepted: "Accepted",
   idea: "Pending Brief",
   in_production: "In Production",
+  quality_review: "Quality Review",
+  awaiting_artist_approval: "Awaiting Artist Approval",
   awaiting_artist_review: "Awaiting Review",
   revision_requested: "Revision Requested",
   approved: "Approved",
   ready_to_publish: "Ready to Publish",
   published: "Published",
   archived: "Archived",
-  completed: "Completed",
+  completed: "Delivered",
   rejected: "Rejected",
+  cancelled: "Cancelled",
   delivered: "Delivered",
 };
 
@@ -150,18 +154,22 @@ function formatTurnaround(hours: number | null): string {
 function statusToneClass(status: string): string {
   switch (status) {
     case "revision_requested":
+    case "awaiting_information":
       return "text-amber-300";
     case "submitted":
       return "text-[#FF6B6B]";
     case "in_production":
+    case "quality_review":
       return "text-sky-300";
     case "awaiting_artist_review":
+    case "awaiting_artist_approval":
     case "in_review":
       return "text-indigo-300";
     case "approved":
     case "ready_to_publish":
     case "published":
     case "delivered":
+    case "completed":
       return "text-emerald-400";
     case "rejected":
     case "cancelled":
@@ -330,6 +338,27 @@ export function ContentStudioV2AdminSection({
       blockersCount: number;
       criticalFailures: string[];
     }>;
+    failedJobsQueue?: Array<{
+      workspaceId: string;
+      artistName: string;
+      itemId: string;
+      title: string;
+      jobId: string;
+      errorCode?: string;
+      errorMessage?: string;
+      occurredAt: string;
+    }>;
+    failedGenerationJobsCount?: number;
+    incomingRequestsCount?: number;
+    awaitingReviewRequestsCount?: number;
+    awaitingInfoRequestsCount?: number;
+    activeProductionCount?: number;
+    qualityReviewCount?: number;
+    pendingArtistApprovalsCount?: number;
+    revisionsRequestedCount?: number;
+    deliveredCount?: number;
+    cancelledRequestsCount?: number;
+    activeQueueLoad?: number;
     workspaceMemorySummaries: Array<{
       workspaceId: string;
       artistName: string;
@@ -438,10 +467,21 @@ export function ContentStudioV2AdminSection({
   const adminAssetUrlsRef = useRef<Record<string, string>>({});
   const adminAssetReqRef = useRef<Set<string>>(new Set());
 
+  // Request triage & reference attachment preview state
+  const [triageSaving, setTriageSaving] = useState(false);
+  const [showAwaitingInfoForm, setShowAwaitingInfoForm] = useState(false);
+  const [awaitingInfoDraft, setAwaitingInfoDraft] = useState("");
+  const [triageNoteDraft, setTriageNoteDraft] = useState("");
+  const [requestAttachmentUrls, setRequestAttachmentUrls] = useState<Record<string, string>>({});
+  const requestAttachmentUrlsRef = useRef<Record<string, string>>({});
+  const requestAttachmentReqRef = useRef<Set<string>>(new Set());
+
   useEffect(() => {
     return () => {
       Object.values(adminAssetUrlsRef.current).forEach((u) => URL.revokeObjectURL(u));
       adminAssetUrlsRef.current = {};
+      Object.values(requestAttachmentUrlsRef.current).forEach((u) => URL.revokeObjectURL(u));
+      requestAttachmentUrlsRef.current = {};
     };
   }, []);
 
@@ -865,6 +905,67 @@ export function ContentStudioV2AdminSection({
       setStartingReqId(null);
     }
   };
+
+  const handleUpdateRequestStatus = async (
+    requestId: string,
+    status: ArtistContentRequestRecord["status"],
+    extra?: { awaitingInfoPrompt?: string; note?: string }
+  ) => {
+    if (!selectedWorkspaceId) return;
+    setTriageSaving(true);
+    try {
+      const res = await api.contentStudio.adminV2.updateRequestStatus(selectedWorkspaceId, requestId, {
+        status,
+        note: extra?.note?.trim() || undefined,
+        awaitingInfoPrompt: extra?.awaitingInfoPrompt?.trim() || undefined,
+      });
+      setRequests((prev) => prev.map((r) => (r.id === res.request.id ? res.request : r)));
+      setShowAwaitingInfoForm(false);
+      setAwaitingInfoDraft("");
+      setTriageNoteDraft("");
+      void loadOverview();
+      onNotice?.({
+        type: "success",
+        text: `Request updated to ${formatStatus(res.request.status)}.`,
+      });
+    } catch (err: any) {
+      onNotice?.({ type: "error", text: err?.message || "Failed to update request status." });
+    } finally {
+      setTriageSaving(false);
+    }
+  };
+
+  useEffect(() => {
+    setShowAwaitingInfoForm(false);
+    setAwaitingInfoDraft("");
+    setTriageNoteDraft("");
+    if (!selectedWorkspaceId || !selectedRequest?.referenceAttachments?.length) return;
+    let cancelled = false;
+    selectedRequest.referenceAttachments.forEach((att) => {
+      const cacheKey = `${selectedRequest.id}:${att.id}`;
+      if (requestAttachmentUrlsRef.current[cacheKey] || requestAttachmentReqRef.current.has(cacheKey)) {
+        return;
+      }
+      requestAttachmentReqRef.current.add(cacheKey);
+      api.contentStudio.adminV2
+        .fetchRequestAttachmentBlob(selectedWorkspaceId, selectedRequest.id, att.id)
+        .then((blob) => {
+          if (cancelled) {
+            requestAttachmentReqRef.current.delete(cacheKey);
+            return;
+          }
+          const url = URL.createObjectURL(blob);
+          requestAttachmentUrlsRef.current[cacheKey] = url;
+          setRequestAttachmentUrls((prev) => ({ ...prev, [cacheKey]: url }));
+        })
+        .catch(() => {
+          requestAttachmentReqRef.current.delete(cacheKey);
+        });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedWorkspaceId, selectedRequest]);
 
   const handleSaveItemEdits = async () => {
     if (!selectedWorkspaceId || !selectedItem) return;
@@ -1585,12 +1686,44 @@ export function ContentStudioV2AdminSection({
                           <p className="text-xs text-white/45 mt-0.5">
                             {presenceOverview.artistsWithActiveProgrammeCount} active 30-day programmes ·{" "}
                             {presenceOverview.artistsWithoutActiveProgrammeCount} without active programme ·{" "}
+                            {presenceOverview.activeQueueLoad ?? 0} active queue items ·{" "}
                             {presenceOverview.qcBlockersQueue.length} quality gate blocker(s)
+                            {(presenceOverview.failedGenerationJobsCount ?? 0) > 0
+                              ? ` · ${presenceOverview.failedGenerationJobsCount} failed job(s)`
+                              : ""}
                           </p>
                         </div>
                         <span className="text-[11px] font-mono text-white/40">
-                          Proactive workspace bootstrap active
+                          {presenceOverview.schedulerStatus.backgroundCronActive
+                            ? "Background scheduler active"
+                            : "Manual / workspace bootstrap"}
                         </span>
+                      </div>
+
+                      {/* Full Pipeline Breakdown */}
+                      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+                        {[
+                          { label: "Incoming", value: presenceOverview.incomingRequestsCount ?? 0, tone: "text-[#FF6B6B]" },
+                          { label: "Under Review", value: presenceOverview.awaitingReviewRequestsCount ?? 0, tone: "text-indigo-300" },
+                          { label: "Awaiting Info", value: presenceOverview.awaitingInfoRequestsCount ?? 0, tone: "text-amber-300" },
+                          { label: "In Production", value: presenceOverview.activeProductionCount ?? 0, tone: "text-sky-300" },
+                          { label: "Quality Review", value: presenceOverview.qualityReviewCount ?? 0, tone: "text-sky-200" },
+                          { label: "Awaiting Approval", value: presenceOverview.pendingArtistApprovalsCount ?? 0, tone: "text-indigo-200" },
+                          { label: "Revisions", value: presenceOverview.revisionsRequestedCount ?? 0, tone: "text-amber-300" },
+                          { label: "Delivered", value: presenceOverview.deliveredCount ?? 0, tone: "text-emerald-400" },
+                          { label: "Cancelled", value: presenceOverview.cancelledRequestsCount ?? 0, tone: "text-red-400" },
+                          { label: "Failed Jobs", value: presenceOverview.failedGenerationJobsCount ?? 0, tone: (presenceOverview.failedGenerationJobsCount ?? 0) > 0 ? "text-red-400" : "text-white/60" },
+                        ].map((m) => (
+                          <div
+                            key={m.label}
+                            className="rounded-lg border border-white/[0.08] bg-[#111115] px-3 py-2.5"
+                          >
+                            <div className="text-[11px] text-white/45 truncate">{m.label}</div>
+                            <div className={`text-lg font-semibold tabular-nums mt-0.5 ${m.tone}`}>
+                              {m.value}
+                            </div>
+                          </div>
+                        ))}
                       </div>
 
                       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -1665,6 +1798,43 @@ export function ContentStudioV2AdminSection({
                             </div>
                           )}
                         </div>
+                      </div>
+
+                      {/* Failed Generation Jobs Queue */}
+                      <div className="rounded-lg border border-white/[0.08] bg-[#111115] p-4 space-y-3">
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-semibold text-white flex items-center gap-1.5">
+                            <AlertCircle className="w-3.5 h-3.5 text-red-400" />
+                            Failed Generation Jobs ({presenceOverview.failedJobsQueue?.length ?? 0})
+                          </span>
+                          <span className="text-[11px] text-white/40">
+                            Select the artist workspace above to inspect &amp; retry
+                          </span>
+                        </div>
+                        {!presenceOverview.failedJobsQueue || presenceOverview.failedJobsQueue.length === 0 ? (
+                          <p className="text-xs text-white/45">
+                            No failed generation jobs recorded across active artist workspaces.
+                          </p>
+                        ) : (
+                          <div className="divide-y divide-white/[0.06] max-h-56 overflow-y-auto">
+                            {presenceOverview.failedJobsQueue.map((job) => (
+                              <div key={job.jobId} className="py-2.5 flex flex-wrap items-start justify-between gap-2 text-xs">
+                                <div className="min-w-0 space-y-0.5">
+                                  <div className="font-medium text-red-300 truncate">
+                                    {job.artistName} — {job.title}
+                                  </div>
+                                  <div className="text-[11px] text-white/55">
+                                    {job.errorCode ? <span className="font-mono text-white/70 mr-1.5">{job.errorCode}</span> : null}
+                                    {job.errorMessage || "Generation failed during production render."}
+                                  </div>
+                                </div>
+                                <div className="text-[11px] text-white/40 font-mono shrink-0">
+                                  {formatDateTime(job.occurredAt)}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
                       </div>
 
                       {/* Active Rolling 30-Day Programmes */}
@@ -1758,14 +1928,24 @@ export function ContentStudioV2AdminSection({
                                       {formatDateShort(req.updatedAt)}
                                     </span>
                                   </div>
-                                  <div className="mt-1 flex items-center gap-2 text-xs text-white/45">
+                                  <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-white/45">
                                     <span className={statusToneClass(req.status)}>
-                                      {req.linkedContentItemId ? "Started" : formatStatus(req.status)}
+                                      {req.linkedContentItemId && req.status === "in_production"
+                                        ? "In Production"
+                                        : req.artistStatusLabel || formatStatus(req.status)}
                                     </span>
-                                    <span>·</span>
-                                    <span className="truncate">
-                                      {req.likenessConsentGranted ? "Photo consent" : "No photo"}
-                                    </span>
+                                    {req.referenceCode && (
+                                      <>
+                                        <span>·</span>
+                                        <span className="font-mono text-[10px] text-white/50">{req.referenceCode}</span>
+                                      </>
+                                    )}
+                                    {req.submissionTypeLabel && (
+                                      <>
+                                        <span>·</span>
+                                        <span className="truncate">{req.submissionTypeLabel}</span>
+                                      </>
+                                    )}
                                   </div>
                                 </button>
                               );
@@ -1818,16 +1998,30 @@ export function ContentStudioV2AdminSection({
                         <div className="space-y-5">
                           <div className="flex flex-wrap items-start justify-between gap-4 pb-4 border-b border-white/[0.08]">
                             <div className="space-y-1 min-w-0">
-                              <div className={`text-xs font-medium ${statusToneClass(selectedRequest.status)}`}>
-                                {formatStatus(selectedRequest.status)}
+                              <div className="flex flex-wrap items-center gap-2 text-xs">
+                                <span className={`font-medium ${statusToneClass(selectedRequest.status)}`}>
+                                  {selectedRequest.artistStatusLabel || formatStatus(selectedRequest.status)}
+                                </span>
+                                {selectedRequest.referenceCode && (
+                                  <span className="font-mono text-[11px] text-white/60 bg-white/[0.06] px-1.5 py-0.5 rounded">
+                                    {selectedRequest.referenceCode}
+                                  </span>
+                                )}
+                                {selectedRequest.submissionTypeLabel && (
+                                  <span className="text-white/55">· {selectedRequest.submissionTypeLabel}</span>
+                                )}
                                 <span className="text-white/40 font-normal">
-                                  {" "}· {selectedRequest.likenessConsentGranted ? "Photo consent granted" : "Typographic / No photo"}
+                                  · {selectedRequest.likenessConsentGranted ? "Photo consent granted" : "Typographic / No photo"}
                                 </span>
                               </div>
                               <h4 className="text-base font-semibold text-white">{selectedRequest.title}</h4>
                               <div className="text-xs text-white/45 tabular-nums">
                                 Submitted {formatDateTime(selectedRequest.createdAt)}
-                                {selectedRequest.desiredPublishDate ? ` · Target ${selectedRequest.desiredPublishDate}` : ""}
+                                {selectedRequest.deadlineDate
+                                  ? ` · Deadline ${selectedRequest.deadlineDate}`
+                                  : selectedRequest.desiredPublishDate
+                                  ? ` · Target ${selectedRequest.desiredPublishDate}`
+                                  : ""}
                               </div>
                             </div>
                             <button
@@ -1847,12 +2041,188 @@ export function ContentStudioV2AdminSection({
                             </button>
                           </div>
 
+                          {/* Request Triage Controls */}
+                          <div className="space-y-2.5 rounded-lg border border-white/[0.08] bg-white/[0.02] p-3.5">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="text-[11px] font-medium text-white/60 uppercase tracking-wide">
+                                Request Triage
+                              </span>
+                              <div className="flex flex-wrap items-center gap-2">
+                                {selectedRequest.status !== "in_review" && selectedRequest.status !== "cancelled" && (
+                                  <button
+                                    type="button"
+                                    disabled={triageSaving}
+                                    onClick={() => void handleUpdateRequestStatus(selectedRequest.id, "in_review")}
+                                    className={secondaryBtnClass}
+                                  >
+                                    Under Review
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  disabled={triageSaving}
+                                  onClick={() => setShowAwaitingInfoForm((v) => !v)}
+                                  className={secondaryBtnClass}
+                                >
+                                  Request Info
+                                </button>
+                                {selectedRequest.status !== "quality_review" && selectedRequest.status !== "cancelled" && (
+                                  <button
+                                    type="button"
+                                    disabled={triageSaving}
+                                    onClick={() => void handleUpdateRequestStatus(selectedRequest.id, "quality_review")}
+                                    className={secondaryBtnClass}
+                                  >
+                                    Quality Review
+                                  </button>
+                                )}
+                                {selectedRequest.status !== "cancelled" && (
+                                  <button
+                                    type="button"
+                                    disabled={triageSaving}
+                                    onClick={() =>
+                                      void handleUpdateRequestStatus(selectedRequest.id, "cancelled", {
+                                        note: "Cancelled by Creative Department.",
+                                      })
+                                    }
+                                    className="px-2.5 py-1.5 rounded-md border border-red-500/30 text-xs font-medium text-red-300 hover:bg-red-500/10 transition-colors cursor-pointer disabled:opacity-50"
+                                  >
+                                    Cancel
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+
+                            {showAwaitingInfoForm && (
+                              <div className="pt-2 space-y-2 border-t border-white/[0.06]">
+                                <label className="block text-xs text-white/70">
+                                  What information do you need from the artist?
+                                </label>
+                                <textarea
+                                  rows={2}
+                                  value={awaitingInfoDraft}
+                                  onChange={(e) => setAwaitingInfoDraft(e.target.value)}
+                                  placeholder="e.g., Please upload a clear portrait photo or share the exact event date."
+                                  className="w-full rounded-md bg-black/40 border border-white/15 px-3 py-2 text-xs text-white placeholder:text-white/30 focus:outline-none focus:border-white/35"
+                                />
+                                <input
+                                  type="text"
+                                  value={triageNoteDraft}
+                                  onChange={(e) => setTriageNoteDraft(e.target.value)}
+                                  placeholder="Optional internal status note"
+                                  className="w-full rounded-md bg-black/40 border border-white/15 px-3 py-1.5 text-xs text-white placeholder:text-white/30 focus:outline-none focus:border-white/35"
+                                />
+                                <div className="flex items-center gap-2">
+                                  <button
+                                    type="button"
+                                    disabled={triageSaving || !awaitingInfoDraft.trim()}
+                                    onClick={() =>
+                                      void handleUpdateRequestStatus(selectedRequest.id, "awaiting_information", {
+                                        awaitingInfoPrompt: awaitingInfoDraft,
+                                        note: triageNoteDraft || awaitingInfoDraft,
+                                      })
+                                    }
+                                    className={primaryBtnClass}
+                                  >
+                                    Send Info Request
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setShowAwaitingInfoForm(false)}
+                                    className={secondaryBtnClass}
+                                  >
+                                    Close
+                                  </button>
+                                </div>
+                              </div>
+                            )}
+
+                            {selectedRequest.awaitingInfoPrompt && (
+                              <div className="rounded-md border border-amber-400/25 bg-amber-400/10 px-3 py-2 text-xs text-amber-200">
+                                <span className="font-semibold">Awaiting from artist:</span>{" "}
+                                {selectedRequest.awaitingInfoPrompt}
+                              </div>
+                            )}
+                          </div>
+
                           <div className="space-y-1.5">
-                            <div className="text-xs font-medium text-white/55">Artist Prompt</div>
+                            <div className="text-xs font-medium text-white/55">Artist Brief</div>
                             <p className="text-sm text-white/90 leading-relaxed whitespace-pre-wrap">
                               {selectedRequest.artistPrompt}
                             </p>
                           </div>
+
+                          {(selectedRequest.optionalMusicReference ||
+                            selectedRequest.deadlineDate ||
+                            selectedRequest.additionalInstructions) && (
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-3 border-t border-white/[0.08] text-xs">
+                              {selectedRequest.optionalMusicReference && (
+                                <div>
+                                  <div className="text-white/45 mb-0.5">Song / Music Reference</div>
+                                  <div className="text-white/90">{selectedRequest.optionalMusicReference}</div>
+                                </div>
+                              )}
+                              {selectedRequest.deadlineDate && (
+                                <div>
+                                  <div className="text-white/45 mb-0.5">Requested Deadline</div>
+                                  <div className="text-white/90 tabular-nums">{selectedRequest.deadlineDate}</div>
+                                </div>
+                              )}
+                              {selectedRequest.additionalInstructions && (
+                                <div className="sm:col-span-2">
+                                  <div className="text-white/45 mb-0.5">Additional Instructions</div>
+                                  <p className="text-white/80 leading-relaxed whitespace-pre-wrap">
+                                    {selectedRequest.additionalInstructions}
+                                  </p>
+                                </div>
+                              )}
+                            </div>
+                          )}
+
+                          {selectedRequest.referenceAttachments && selectedRequest.referenceAttachments.length > 0 && (
+                            <div className="space-y-2 pt-3 border-t border-white/[0.08]">
+                              <div className="text-xs font-medium text-white/55 flex items-center gap-1.5">
+                                <ImageIcon className="w-3.5 h-3.5" />
+                                Reference Photos ({selectedRequest.referenceAttachments.length})
+                              </div>
+                              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                                {selectedRequest.referenceAttachments.map((att) => {
+                                  const url = requestAttachmentUrls[`${selectedRequest.id}:${att.id}`];
+                                  return (
+                                    <div
+                                      key={att.id}
+                                      className="rounded-md border border-white/[0.08] bg-black/30 overflow-hidden"
+                                    >
+                                      <div className="aspect-square bg-white/[0.03] flex items-center justify-center overflow-hidden">
+                                        {url ? (
+                                          <img
+                                            src={url}
+                                            alt={att.fileName}
+                                            className="w-full h-full object-cover"
+                                          />
+                                        ) : (
+                                          <span className="text-[11px] text-white/35">Loading…</span>
+                                        )}
+                                      </div>
+                                      <div className="px-2 py-1.5 flex items-center justify-between gap-1 text-[10px] text-white/60">
+                                        <span className="truncate">{att.fileName}</span>
+                                        {url && (
+                                          <a
+                                            href={url}
+                                            download={att.fileName}
+                                            className="text-white/80 hover:text-white shrink-0"
+                                            title="Download reference photo"
+                                          >
+                                            <ExternalLink className="w-3 h-3" />
+                                          </a>
+                                        )}
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          )}
 
                           {selectedRequest.structuredBrief && (
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-3 border-t border-white/[0.08] text-xs">
@@ -1891,6 +2261,30 @@ export function ContentStudioV2AdminSection({
                                   </p>
                                 </div>
                               )}
+                            </div>
+                          )}
+
+                          {selectedRequest.statusHistory && selectedRequest.statusHistory.length > 0 && (
+                            <div className="space-y-2 pt-3 border-t border-white/[0.08]">
+                              <div className="text-xs font-medium text-white/55">Status History</div>
+                              <div className="space-y-1.5">
+                                {[...selectedRequest.statusHistory].reverse().map((ev, idx) => (
+                                  <div
+                                    key={`${ev.at}-${idx}`}
+                                    className="flex flex-wrap items-baseline justify-between gap-2 text-xs py-1 border-b border-white/[0.04] last:border-b-0"
+                                  >
+                                    <div className="min-w-0">
+                                      <span className={`font-medium ${statusToneClass(ev.status)}`}>
+                                        {ev.label || formatStatus(ev.status)}
+                                      </span>
+                                      {ev.note && <span className="text-white/60"> — {ev.note}</span>}
+                                    </div>
+                                    <span className="text-[11px] font-mono text-white/40 shrink-0">
+                                      {formatDateTime(ev.at)}
+                                    </span>
+                                  </div>
+                                ))}
+                              </div>
                             </div>
                           )}
                         </div>

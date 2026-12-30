@@ -348,7 +348,7 @@ export function WorkspaceShell({
       (releases || []).filter((r) => {
         if (r.archived || r.status === "cancelled") return false;
         if (r.coverStatus === "awaiting_review") return true;
-        if (!evaluateReleaseCampaignPrerequisites(r).ready) return true;
+        if (!evaluateReleaseCampaignPrerequisites(r).coreReady) return true;
         if (r.campaignPackage?.delivered && Array.isArray(r.campaignPackage?.deliverables)) {
           return r.campaignPackage.deliverables.some(
             (d) => d.artistStatus !== "posted" && d.sequenceState !== "locked"
@@ -499,7 +499,7 @@ export function WorkspaceShell({
         </aside>
 
         {/* Main Workspace Stage */}
-        <main className="workspace-main min-w-0 space-y-4">
+        <main className="workspace-main min-w-0 space-y-4 pb-20 lg:pb-0">
           {/* OS Command & Breadcrumb Bar */}
           <div className="workspace-toolbar">
             <div className="flex items-center gap-2 min-w-0 flex-1">

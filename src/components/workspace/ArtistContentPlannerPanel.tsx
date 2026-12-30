@@ -63,13 +63,13 @@ function formatShortDate(iso?: string): string {
 }
 
 function decisionLabel(slot: ArtistContentPlanSlot): string {
-  if (slot.linkedRequestId || slot.status === "requested") return "Sent to Studio";
+  if (slot.linkedRequestId || slot.status === "requested") return "With Creative Team";
   if (slot.decision === "accepted") return "Accepted";
   if (slot.decision === "rejected" || slot.status === "skipped") return "Skipped";
   if (slot.status === "in_production") return "In Production";
   if (slot.status === "ready") return "Ready";
   if (slot.status === "published") return "Published";
-  return "Suggested";
+  return "Planned";
 }
 
 function decisionColorClass(slot: ArtistContentPlanSlot): string {
@@ -91,12 +91,20 @@ export function ArtistContentPlannerPanel({
   onActiveSlotCountChange,
   presenceOverview,
   onRefreshPresence,
+  onShareIdea,
+  onOpenCreativeLab,
+  onOpenMyContent,
+  onOpenPublishingDesk,
 }: {
   onNotify: (m: string, t?: "success" | "info" | "error") => void;
   onNavigateSection?: (sec: string) => void;
   onActiveSlotCountChange?: (count: number) => void;
   presenceOverview?: PresenceWorkspaceOverview | null;
   onRefreshPresence?: () => void;
+  onShareIdea?: () => void;
+  onOpenCreativeLab?: () => void;
+  onOpenMyContent?: () => void;
+  onOpenPublishingDesk?: (itemId?: string) => void;
 }) {
   const { activeWorkspace } = useAuth();
   const workspaceId = activeWorkspace?.id;
@@ -124,6 +132,81 @@ export function ArtistContentPlannerPanel({
   const [editingSlotId, setEditingSlotId] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState<SlotEditDraft | null>(null);
   const [savingEdit, setSavingEdit] = useState(false);
+
+  // Inline approval request handling for My Plan
+  const [reviewingItemId, setReviewingItemId] = useState<string | null>(null);
+  const [reviewAction, setReviewAction] = useState<"revision_requested" | "rejected" | null>(null);
+  const [reviewNote, setReviewNote] = useState("");
+  const [submittingReview, setSubmittingReview] = useState(false);
+  const [previewUrls, setPreviewUrls] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    if (!workspaceId) return;
+    const items = [
+      ...(presenceOverview?.approvalRequests || []),
+      ...(presenceOverview?.recentlyDeliveredItems || []),
+    ];
+    let cancelled = false;
+    const created: string[] = [];
+    (async () => {
+      const next: Record<string, string> = {};
+      for (const item of items) {
+        const lead = item.assets?.[0];
+        if (!lead || previewUrls[lead.id]) continue;
+        try {
+          const blob = await api.contentStudio.producer.fetchPrivateAssetBlob(workspaceId, lead.id, false);
+          const url = URL.createObjectURL(blob);
+          created.push(url);
+          next[lead.id] = url;
+        } catch {
+          // ignore unavailable preview
+        }
+      }
+      if (!cancelled && Object.keys(next).length > 0) {
+        setPreviewUrls((prev) => ({ ...prev, ...next }));
+      }
+    })();
+    return () => {
+      cancelled = true;
+      for (const u of created) URL.revokeObjectURL(u);
+    };
+  }, [workspaceId, presenceOverview?.approvalRequests, presenceOverview?.recentlyDeliveredItems]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const handleInlineReview = async (
+    itemId: string,
+    decision: "approved" | "revision_requested" | "rejected",
+    note?: string
+  ) => {
+    if (!workspaceId) return;
+    if ((decision === "revision_requested" || decision === "rejected") && (!note || note.trim().length < 3)) {
+      onNotify("Please add a brief note so our Creative Department knows what to update.", "error");
+      return;
+    }
+    setSubmittingReview(true);
+    try {
+      await api.contentStudio.producer.reviewItem(workspaceId, itemId, {
+        decision,
+        note: note?.trim() || undefined,
+        readyToPublish: decision === "approved",
+      });
+      setReviewingItemId(null);
+      setReviewAction(null);
+      setReviewNote("");
+      onNotify(
+        decision === "approved"
+          ? "Approved and moved to My Content & Publishing Desk."
+          : decision === "revision_requested"
+          ? "Change request sent to our Creative Department."
+          : "Item declined and archived.",
+        "success"
+      );
+      onRefreshPresence?.();
+    } catch (err: any) {
+      onNotify(err?.message || "Could not submit your decision.", "error");
+    } finally {
+      setSubmittingReview(false);
+    }
+  };
 
   const loadPlanner = useCallback(async () => {
     if (!workspaceId) return;
@@ -290,9 +373,9 @@ export function ArtistContentPlannerPanel({
       });
       replacePlanInState(res.plan);
       onRefreshPresence?.();
-      onNotify("Sent to Creative Lab production queue.", "success");
+      onNotify("Shared with our Creative Department for production.", "success");
     } catch (err: any) {
-      onNotify(err?.message || "Could not send this idea to Creative Lab.", "error");
+      onNotify(err?.message || "Could not share this idea with the team.", "error");
     } finally {
       setBusySlotId(null);
     }
@@ -524,48 +607,270 @@ export function ArtistContentPlannerPanel({
           </div>
         </div>
 
-        {/* Creative Memory & Read-Only Catalog Signals Strip */}
-        {(presenceOverview?.learnedMemory?.activePreferences?.length ||
-          presenceOverview?.readOnlyCatalogContext?.approvedLyricTracks?.length ||
-          presenceOverview?.readOnlyCatalogContext?.upcomingOpportunities?.length) ? (
-          <div className="grid grid-cols-2 gap-2.5 sm:gap-3 pt-2 border-t border-white/[0.06] text-xs">
-            <div className="rounded-lg border border-white/[0.07] bg-[#111115] p-3 space-y-1">
-              <div className="text-[10px] font-mono uppercase tracking-wider text-zinc-400">
-                Creative Memory &amp; Learned Preferences
-              </div>
-              {presenceOverview?.learnedMemory?.activePreferences?.length ? (
-                <ul className="space-y-1 text-zinc-300 text-[11px]">
-                  {presenceOverview.learnedMemory.activePreferences.slice(0, 3).map((mem) => (
-                    <li key={mem.id}>
-                      <span className="font-semibold text-white">{mem.title}:</span> {mem.content}
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="text-[11px] text-zinc-400">
-                  Collecting preference signals ({presenceOverview?.learnedMemory?.pendingSignalsCount || 0} recorded; activates after {presenceOverview?.learnedMemory?.minimumEvidenceThreshold || 2} consistent approvals or notes).
-                </p>
+        {/* Managed Service Action Hub: Answers all 5 questions immediately */}
+        {(() => {
+          const approvalItems = presenceOverview?.approvalRequests || [];
+          const inProdItems = presenceOverview?.inProductionItems || [];
+          const deliveredItems = presenceOverview?.recentlyDeliveredItems || [];
+          const activeRequests = (presenceOverview?.recentRequests || []).filter(
+            (r) => !["completed", "archived", "cancelled"].includes(r.status)
+          );
+          return (
+            <div className="space-y-4 pt-2 border-t border-white/[0.06]">
+              {/* 1. Needs Your Approval (inline Preview, Approve, Request Changes, Reject) */}
+              {approvalItems.length > 0 && (
+                <div className="rounded-xl border border-amber-500/30 bg-[#14110B] p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 className="text-sm font-black text-white">
+                        Needs Your Approval ({approvalItems.length})
+                      </h3>
+                      <p className="text-[11px] text-amber-200/80">
+                        Our Creative Department has finished these designs and is waiting for your sign-off.
+                      </p>
+                    </div>
+                    {onOpenCreativeLab && (
+                      <button
+                        type="button"
+                        onClick={onOpenCreativeLab}
+                        className="text-xs font-bold text-amber-200 hover:text-white underline cursor-pointer"
+                      >
+                        Open Creative Lab
+                      </button>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    {approvalItems.map((item) => {
+                      const lead = item.assets?.[0];
+                      const imgUrl = lead ? previewUrls[lead.id] : undefined;
+                      const isCommenting = reviewingItemId === item.id && reviewAction !== null;
+                      return (
+                        <div
+                          key={item.id}
+                          className="rounded-xl border border-white/[0.08] bg-[#0B0B0E] p-3.5 flex flex-col gap-3"
+                        >
+                          <div className="flex gap-3">
+                            <div className="w-20 h-20 rounded-lg bg-[#15151C] border border-white/[0.08] shrink-0 overflow-hidden flex items-center justify-center">
+                              {imgUrl ? (
+                                <img src={imgUrl} alt={item.title} className="w-full h-full object-cover" />
+                              ) : (
+                                <Sparkles className="w-5 h-5 text-zinc-600" />
+                              )}
+                            </div>
+                            <div className="min-w-0 flex-1 space-y-1">
+                              <div className="text-[10px] font-mono uppercase tracking-wider text-amber-300">
+                                Ready for your decision
+                              </div>
+                              <h4 className="text-sm font-bold text-white line-clamp-1">{item.title}</h4>
+                              {item.captionDraft && (
+                                <p className="text-xs text-zinc-400 line-clamp-2">{item.captionDraft}</p>
+                              )}
+                            </div>
+                          </div>
+
+                          {isCommenting ? (
+                            <div className="space-y-2 pt-1 border-t border-white/[0.06]">
+                              <textarea
+                                rows={2}
+                                value={reviewNote}
+                                onChange={(e) => setReviewNote(e.target.value)}
+                                placeholder={
+                                  reviewAction === "revision_requested"
+                                    ? "Tell our team what you'd like changed…"
+                                    : "Briefly share why you're declining this design…"
+                                }
+                                className="w-full rounded-lg border border-white/[0.12] bg-[#111115] px-3 py-2 text-xs text-white focus:outline-none focus:border-[#FF1E1E]"
+                              />
+                              <div className="flex items-center justify-end gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setReviewingItemId(null);
+                                    setReviewAction(null);
+                                    setReviewNote("");
+                                  }}
+                                  className="px-2.5 py-1 text-[11px] font-semibold text-zinc-400 hover:text-white cursor-pointer"
+                                >
+                                  Cancel
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={submittingReview}
+                                  onClick={() => void handleInlineReview(item.id, reviewAction!, reviewNote)}
+                                  className="rounded-md bg-[#FF1E1E] hover:bg-[#e01919] px-3 py-1 text-[11px] font-bold text-white cursor-pointer disabled:opacity-60"
+                                >
+                                  {submittingReview ? "Sending…" : reviewAction === "revision_requested" ? "Send Request" : "Confirm Decline"}
+                                </button>
+                              </div>
+                            </div>
+                          ) : (
+                            <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-white/[0.06]">
+                              <button
+                                type="button"
+                                disabled={submittingReview}
+                                onClick={() => void handleInlineReview(item.id, "approved")}
+                                className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 px-3 py-1.5 text-[11px] font-bold text-white cursor-pointer"
+                              >
+                                <Check className="w-3.5 h-3.5" />
+                                <span>Approve</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setReviewingItemId(item.id);
+                                  setReviewAction("revision_requested");
+                                  setReviewNote("");
+                                }}
+                                className="rounded-lg border border-white/[0.14] bg-white/[0.04] hover:bg-white/[0.09] px-3 py-1.5 text-[11px] font-bold text-white cursor-pointer"
+                              >
+                                Request changes
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setReviewingItemId(item.id);
+                                  setReviewAction("rejected");
+                                  setReviewNote("");
+                                }}
+                                className="rounded-lg px-2.5 py-1.5 text-[11px] font-semibold text-zinc-400 hover:text-red-300 cursor-pointer"
+                              >
+                                Decline
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
               )}
-            </div>
-            <div className="rounded-lg border border-white/[0.07] bg-[#111115] p-3 space-y-1">
-              <div className="text-[10px] font-mono uppercase tracking-wider text-zinc-400">
-                Verified Catalog, Approved Lyrics &amp; Opportunities (Read-Only)
+
+              {/* 2. Snapshot Grid: Being Prepared | Recently Ready | Need Something Special */}
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 text-xs">
+                {/* In Production / Active Requests */}
+                <div className="rounded-xl border border-white/[0.07] bg-[#111115] p-4 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <h4 className="text-[11px] font-mono font-bold uppercase tracking-wider text-zinc-300">
+                      Being Prepared for You
+                    </h4>
+                    <span className="text-[11px] font-mono text-sky-300 tabular-nums">
+                      {inProdItems.length + activeRequests.length}
+                    </span>
+                  </div>
+                  {inProdItems.length === 0 && activeRequests.length === 0 ? (
+                    <p className="text-[11px] text-zinc-500 leading-relaxed">
+                      Nothing is actively in production right now. Share an idea or send a planned post to our team to get started.
+                    </p>
+                  ) : (
+                    <ul className="space-y-1.5">
+                      {inProdItems.slice(0, 3).map((item) => (
+                        <li key={item.id} className="flex items-center justify-between gap-2 text-[11px]">
+                          <span className="text-zinc-200 truncate">{item.title}</span>
+                          <span className="text-sky-300 shrink-0 font-semibold">
+                            {item.status === "revision_requested" ? "Updating" : "In Production"}
+                          </span>
+                        </li>
+                      ))}
+                      {activeRequests
+                        .filter((r) => !inProdItems.some((i) => i.id === r.linkedContentItemId))
+                        .slice(0, 3)
+                        .map((req) => (
+                          <li key={req.id} className="flex items-center justify-between gap-2 text-[11px]">
+                            <span className="text-zinc-200 truncate">
+                              {req.title}
+                              {req.referenceCode ? (
+                                <span className="text-zinc-500 font-mono ml-1.5">{req.referenceCode}</span>
+                              ) : null}
+                            </span>
+                            <span className="text-zinc-300 shrink-0 font-semibold">
+                              {req.artistStatusLabel || "Received"}
+                            </span>
+                          </li>
+                        ))}
+                    </ul>
+                  )}
+                </div>
+
+                {/* Ready / Delivered Work */}
+                <div className="rounded-xl border border-white/[0.07] bg-[#111115] p-4 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <h4 className="text-[11px] font-mono font-bold uppercase tracking-wider text-zinc-300">
+                      Recently Delivered
+                    </h4>
+                    {onOpenMyContent && (
+                      <button
+                        type="button"
+                        onClick={onOpenMyContent}
+                        className="text-[11px] font-bold text-zinc-400 hover:text-white cursor-pointer"
+                      >
+                        View all
+                      </button>
+                    )}
+                  </div>
+                  {deliveredItems.length === 0 ? (
+                    <p className="text-[11px] text-zinc-500 leading-relaxed">
+                      Approved designs and captions appear here and in My Content, ready for you to publish anytime.
+                    </p>
+                  ) : (
+                    <ul className="space-y-1.5">
+                      {deliveredItems.slice(0, 3).map((item) => (
+                        <li key={item.id} className="flex items-center justify-between gap-2 text-[11px]">
+                          <span className="text-zinc-200 truncate">{item.title}</span>
+                          <button
+                            type="button"
+                            onClick={() => onOpenPublishingDesk?.(item.id)}
+                            className="text-emerald-400 hover:text-emerald-300 font-bold shrink-0 cursor-pointer"
+                          >
+                            {item.status === "published" ? "Published" : "Publish"}
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+
+                {/* Request Something Special */}
+                <div className="rounded-xl border border-[#FF1E1E]/25 bg-[#160D0D] p-4 flex flex-col justify-between gap-3">
+                  <div className="space-y-1">
+                    <h4 className="text-[11px] font-mono font-bold uppercase tracking-wider text-white">
+                      Need Something Special?
+                    </h4>
+                    <p className="text-[11px] text-zinc-300 leading-relaxed">
+                      Share an idea, photo, gig announcement, or quote. Our Creative Department handles the design and sends it back for your approval.
+                    </p>
+                  </div>
+                  {onShareIdea && (
+                    <button
+                      type="button"
+                      onClick={onShareIdea}
+                      className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#FF1E1E] hover:bg-[#e01919] px-3.5 py-2 text-xs font-bold text-white cursor-pointer whitespace-nowrap"
+                    >
+                      <Sparkles className="w-3.5 h-3.5" />
+                      <span>Share a creative idea</span>
+                    </button>
+                  )}
+                </div>
               </div>
-              <p className="text-[11px] text-zinc-300">
-                {presenceOverview?.readOnlyCatalogContext?.approvedLyricTracks?.length
-                  ? `${presenceOverview.readOnlyCatalogContext.approvedLyricTracks.length} approved lyric excerpt(s) ready for music-led spotlights`
-                  : "No released lyric sheets attached yet"}
-                {" · "}
-                {presenceOverview?.readOnlyCatalogContext?.upcomingOpportunities?.length
-                  ? `${presenceOverview.readOnlyCatalogContext.upcomingOpportunities.length} active opportunity milestone(s)`
-                  : "0 active opportunities matched"}
-              </p>
-              <p className="text-[10px] text-zinc-500">
-                {presenceOverview?.schedulerStatus?.note}
-              </p>
+
+              {/* Clean, plain-English Identity & Preference note (no developer jargon) */}
+              {(presenceOverview?.learnedMemory?.activePreferences?.length ||
+                presenceOverview?.readOnlyCatalogContext?.approvedLyricTracks?.length) ? (
+                <div className="rounded-lg border border-white/[0.06] bg-[#0F0F14] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-400">
+                  <span>
+                    {presenceOverview?.learnedMemory?.activePreferences?.length
+                      ? `Tailored to your style: ${presenceOverview.learnedMemory.activePreferences.slice(0, 2).map((m) => m.title).join(", ")}.`
+                      : "Your future creative plans adapt automatically as you approve or give feedback on designs."}
+                  </span>
+                  {presenceOverview?.readOnlyCatalogContext?.approvedLyricTracks?.length ? (
+                    <span className="text-zinc-300">
+                      {presenceOverview.readOnlyCatalogContext.approvedLyricTracks.length} released song lyric reference(s) available
+                    </span>
+                  ) : null}
+                </div>
+              ) : null}
             </div>
-          </div>
-        ) : null}
+          );
+        })()}
 
         {/* Missing Context Callout */}
         {context && context.missingFields.length > 0 && (
@@ -1065,7 +1370,7 @@ export function ArtistContentPlannerPanel({
                               <span className="text-zinc-600">·</span>
                               <span>
                                 {slot.motionArtifactKind === "concept_storyboard"
-                                  ? "Motion Storyboard Concept (Not Rendered Video)"
+                                  ? "Motion Concept Storyboard"
                                   : formatText}
                               </span>
                               <span className="text-zinc-600">·</span>
@@ -1147,12 +1452,12 @@ export function ArtistContentPlannerPanel({
                                   className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.14] bg-white/[0.04] px-3 py-1.5 text-[11px] font-bold text-white hover:bg-white/[0.09] transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap"
                                 >
                                   <Send className="w-3 h-3" />
-                                  <span>Send to Studio</span>
+                                  <span>Have team create this</span>
                                 </button>
                               ) : (
                                 <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-sky-300 px-1 py-1.5 whitespace-nowrap">
                                   <Check className="w-3.5 h-3.5" />
-                                  <span>Sent to Studio</span>
+                                  <span>Shared with Creative Dept</span>
                                 </span>
                               )}
 

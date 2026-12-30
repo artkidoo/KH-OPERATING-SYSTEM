@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Archive,
   CheckCircle2,
@@ -6,16 +6,22 @@ import {
   Edit3,
   Film,
   Layers,
+  LayoutTemplate,
   Plus,
   Search,
+  Sparkles,
   X,
 } from "lucide-react";
+import { api } from "../../../services/api";
 import type {
   MarketingContentItemRecord,
   MarketingContentObjective,
+  MarketingDesignFamilyId,
   MarketingKitRecord,
+  MarketingTemplateCategory,
+  MarketingTemplateRecord,
 } from "../../../types";
-import { OBJECTIVE_LABEL } from "./marketingHelpers";
+import { FAMILY_CODE, OBJECTIVE_LABEL } from "./marketingHelpers";
 
 interface MarketingKitsViewProps {
   kits: MarketingKitRecord[];
@@ -25,6 +31,7 @@ interface MarketingKitsViewProps {
   onUpdateKit: (id: string, payload: Partial<MarketingKitRecord>) => Promise<void>;
   onDuplicateKit: (id: string) => Promise<void>;
   onOpenWorkshop: (itemId: string) => void;
+  onAppliedTemplate?: (itemId: string) => Promise<void> | void;
 }
 
 const KIT_CATEGORIES = [
@@ -45,7 +52,9 @@ export const MarketingKitsView: React.FC<MarketingKitsViewProps> = ({
   onUpdateKit,
   onDuplicateKit,
   onOpenWorkshop,
+  onAppliedTemplate,
 }) => {
+  const [deskTab, setDeskTab] = useState<"kits" | "templates">("kits");
   const [selectedKitId, setSelectedKitId] = useState<string>(kits[0]?.id || "");
   const [search, setSearch] = useState("");
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
@@ -53,6 +62,76 @@ export const MarketingKitsView: React.FC<MarketingKitsViewProps> = ({
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [editingKit, setEditingKit] = useState<Partial<MarketingKitRecord> | null>(null);
   const [saving, setSaving] = useState(false);
+
+  // Template Library state (14 categories x 5 creative families)
+  const [templates, setTemplates] = useState<MarketingTemplateRecord[]>([]);
+  const [templateCats, setTemplateCats] = useState<
+    Array<{ id: MarketingTemplateCategory; label: string; description: string }>
+  >([]);
+  const [tplCatFilter, setTplCatFilter] = useState("all");
+  const [tplFamFilter, setTplFamFilter] = useState("all");
+  const [tplLoading, setTplLoading] = useState(false);
+  const [applyingId, setApplyingId] = useState<string | null>(null);
+  const [editingTpl, setEditingTpl] = useState<Partial<MarketingTemplateRecord> | null>(null);
+
+  const loadTemplates = useCallback(async () => {
+    setTplLoading(true);
+    try {
+      const res = await api.khMarketing.listTemplates();
+      setTemplates(res.templates || []);
+      setTemplateCats(res.categories || []);
+    } finally {
+      setTplLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (deskTab === "templates" && templates.length === 0) {
+      void loadTemplates();
+    }
+  }, [deskTab, templates.length, loadTemplates]);
+
+  const filteredTemplates = useMemo(
+    () =>
+      templates.filter((t) => {
+        if (tplCatFilter !== "all" && t.category !== tplCatFilter) return false;
+        if (tplFamFilter !== "all" && t.familyId !== tplFamFilter) return false;
+        return true;
+      }),
+    [templates, tplCatFilter, tplFamFilter]
+  );
+
+  const handleApplyTemplate = async (tplId: string) => {
+    if (!canMutate) return;
+    setApplyingId(tplId);
+    try {
+      const res = await api.khMarketing.applyTemplate(tplId);
+      if (onAppliedTemplate) {
+        await onAppliedTemplate(res.item.id);
+      } else {
+        onOpenWorkshop(res.item.id);
+      }
+    } finally {
+      setApplyingId(null);
+    }
+  };
+
+  const handleSaveTemplate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingTpl || !editingTpl.name?.trim()) return;
+    setSaving(true);
+    try {
+      if (editingTpl.id) {
+        await api.khMarketing.updateTemplate(editingTpl.id, editingTpl);
+      } else {
+        await api.khMarketing.createTemplate(editingTpl);
+      }
+      await loadTemplates();
+      setEditingTpl(null);
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const categoryCounts = useMemo(() => {
     const map: Record<string, number> = {};
@@ -135,6 +214,182 @@ export const MarketingKitsView: React.FC<MarketingKitsViewProps> = ({
 
   return (
     <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-theme-main pb-3">
+        <div className="inline-flex rounded-lg border border-theme-main overflow-hidden">
+          <button
+            type="button"
+            onClick={() => setDeskTab("kits")}
+            className={`px-3.5 py-2 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ${
+              deskTab === "kits" ? "bg-[#FF1E1E] text-white" : "bg-theme-card text-theme-muted hover:text-theme-main"
+            }`}
+          >
+            <Layers className="w-3.5 h-3.5" />
+            <span>Marketing Kits ({kits.length})</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setDeskTab("templates")}
+            className={`px-3.5 py-2 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ${
+              deskTab === "templates" ? "bg-[#FF1E1E] text-white" : "bg-theme-card text-theme-muted hover:text-theme-main"
+            }`}
+          >
+            <LayoutTemplate className="w-3.5 h-3.5" />
+            <span>Template Library ({templates.length || 14})</span>
+          </button>
+        </div>
+
+        {canMutate && deskTab === "templates" && (
+          <button
+            type="button"
+            onClick={() =>
+              setEditingTpl({
+                name: "",
+                category: "announcement_poster",
+                familyId: "culture_editorial",
+                defaultHeadline: "",
+                defaultHook: "",
+                defaultSupportingCopy: "",
+                defaultCta: "Discover KeedoHub",
+                defaultTheme: "default",
+                defaultAccentHex: "#FF1E1E",
+              })
+            }
+            className="px-3.5 py-2 text-xs font-bold rounded-lg bg-[#FF1E1E] text-white inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>New Template</span>
+          </button>
+        )}
+      </div>
+
+      {deskTab === "templates" ? (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center gap-2 bg-theme-card border border-theme-main rounded-xl p-3 text-xs">
+            <select
+              value={tplCatFilter}
+              onChange={(e) => setTplCatFilter(e.target.value)}
+              className="bg-theme-elevated border border-theme-main rounded-lg px-2.5 py-1.5 text-theme-main"
+            >
+              <option value="all">All 14 Categories</option>
+              {templateCats.map((c) => (
+                <option key={c.id} value={c.id}>{c.label}</option>
+              ))}
+            </select>
+            <select
+              value={tplFamFilter}
+              onChange={(e) => setTplFamFilter(e.target.value)}
+              className="bg-theme-elevated border border-theme-main rounded-lg px-2.5 py-1.5 text-theme-main"
+            >
+              <option value="all">All 5 Visual Families</option>
+              {(Object.keys(FAMILY_CODE) as MarketingDesignFamilyId[]).map((f) => (
+                <option key={f} value={f}>{FAMILY_CODE[f]}</option>
+              ))}
+            </select>
+            <span className="text-[11px] font-mono text-theme-muted ml-auto tabular-nums">
+              {filteredTemplates.length} templates shown
+            </span>
+          </div>
+
+          {tplLoading ? (
+            <div className="py-12 text-center text-xs text-theme-muted">Loading Template Library…</div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+              {filteredTemplates.map((tpl) => (
+                <div
+                  key={tpl.id}
+                  className="bg-theme-card border border-theme-main rounded-xl p-4 flex flex-col justify-between gap-3"
+                >
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2 text-[10px] font-mono uppercase text-theme-muted">
+                      <span className="text-[#FF1E1E]">{tpl.category.replace(/_/g, " ")}</span>
+                      <span>{FAMILY_CODE[tpl.familyId]}</span>
+                    </div>
+                    <h4 className="text-sm font-bold text-theme-main">{tpl.name}</h4>
+                    <p className="text-xs font-semibold text-theme-main/90">{tpl.defaultHeadline}</p>
+                    <p className="text-[11px] text-theme-muted line-clamp-2">{tpl.defaultSupportingCopy}</p>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 pt-3 border-t border-theme-main/60">
+                    <span className="text-[10px] font-mono text-theme-muted">{tpl.defaultCta}</span>
+                    {canMutate && (
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setEditingTpl({ ...tpl })}
+                          className="text-[11px] text-theme-muted hover:text-theme-main inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Edit3 className="w-3 h-3" /> Edit
+                        </button>
+                        <button
+                          type="button"
+                          disabled={applyingId === tpl.id}
+                          onClick={() => handleApplyTemplate(tpl.id)}
+                          className="px-2.5 py-1 text-[11px] font-bold rounded-lg bg-[#FF1E1E] text-white inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                        >
+                          <Sparkles className="w-3 h-3" />
+                          <span>{applyingId === tpl.id ? "Applying…" : "Use Template"}</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {editingTpl && (
+            <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
+              <form
+                onSubmit={handleSaveTemplate}
+                className="bg-theme-card border border-theme-main rounded-xl w-full max-w-lg max-h-[90vh] overflow-y-auto p-5 space-y-4 text-xs"
+              >
+                <div className="flex items-center justify-between border-b border-theme-main pb-3">
+                  <h3 className="text-sm font-bold text-theme-main">
+                    {editingTpl.id ? "Edit Template" : "New Editable Template"}
+                  </h3>
+                  <button type="button" onClick={() => setEditingTpl(null)} className="text-theme-muted hover:text-theme-main cursor-pointer">
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+                <label className="block space-y-1">
+                  <span className="font-semibold text-theme-main">Name</span>
+                  <input required value={editingTpl.name || ""} onChange={(e) => setEditingTpl({ ...editingTpl, name: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-theme-main bg-theme-elevated text-theme-main" />
+                </label>
+                <div className="grid grid-cols-2 gap-3">
+                  <label className="space-y-1">
+                    <span className="font-semibold text-theme-main">Category</span>
+                    <select value={editingTpl.category || "announcement_poster"} onChange={(e) => setEditingTpl({ ...editingTpl, category: e.target.value as MarketingTemplateCategory })} className="w-full px-3 py-2 rounded-lg border border-theme-main bg-theme-elevated text-theme-main">
+                      {templateCats.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
+                    </select>
+                  </label>
+                  <label className="space-y-1">
+                    <span className="font-semibold text-theme-main">Visual Family</span>
+                    <select value={editingTpl.familyId || "culture_editorial"} onChange={(e) => setEditingTpl({ ...editingTpl, familyId: e.target.value as MarketingDesignFamilyId })} className="w-full px-3 py-2 rounded-lg border border-theme-main bg-theme-elevated text-theme-main">
+                      {(Object.keys(FAMILY_CODE) as MarketingDesignFamilyId[]).map((f) => <option key={f} value={f}>{FAMILY_CODE[f]}</option>)}
+                    </select>
+                  </label>
+                </div>
+                <label className="block space-y-1">
+                  <span className="font-semibold text-theme-main">Headline Template</span>
+                  <input value={editingTpl.defaultHeadline || ""} onChange={(e) => setEditingTpl({ ...editingTpl, defaultHeadline: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-theme-main bg-theme-elevated text-theme-main" />
+                </label>
+                <label className="block space-y-1">
+                  <span className="font-semibold text-theme-main">Supporting Line Template</span>
+                  <textarea rows={2} value={editingTpl.defaultSupportingCopy || ""} onChange={(e) => setEditingTpl({ ...editingTpl, defaultSupportingCopy: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-theme-main bg-theme-elevated text-theme-main" />
+                </label>
+                <label className="block space-y-1">
+                  <span className="font-semibold text-theme-main">Default CTA</span>
+                  <input value={editingTpl.defaultCta || ""} onChange={(e) => setEditingTpl({ ...editingTpl, defaultCta: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-theme-main bg-theme-elevated text-theme-main" />
+                </label>
+                <div className="flex justify-end gap-2 pt-3 border-t border-theme-main">
+                  <button type="button" onClick={() => setEditingTpl(null)} className="px-3.5 py-2 rounded-lg border border-theme-main text-theme-main cursor-pointer">Cancel</button>
+                  <button type="submit" disabled={saving} className="px-4 py-2 rounded-lg bg-[#FF1E1E] text-white font-bold cursor-pointer disabled:opacity-50">{saving ? "Saving…" : "Save Template"}</button>
+                </div>
+              </form>
+            </div>
+          )}
+        </div>
+      ) : (
+        <>
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h3 className="text-lg font-extrabold tracking-tight text-theme-main">
@@ -643,6 +898,8 @@ export const MarketingKitsView: React.FC<MarketingKitsViewProps> = ({
             </div>
           </form>
         </div>
+      )}
+        </>
       )}
     </div>
   );

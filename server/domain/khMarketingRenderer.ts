@@ -33,10 +33,22 @@ function resolveSafeLocalAttachedImage(item: MarketingContentItemRecord): string
     (a) =>
       a &&
       typeof a.url === "string" &&
-      a.url.startsWith("/uploads/") &&
-      /\.(png|jpe?g|webp)$/i.test(a.url)
+      ((a.url.startsWith("/uploads/") && /\.(png|jpe?g|webp)$/i.test(a.url)) ||
+        /^\/api\/admin\/marketing\/media\/[a-zA-Z0-9_-]+\/file$/.test(a.url))
   );
   if (!firstImg) return null;
+  if (firstImg.url.startsWith("/api/admin/marketing/media/")) {
+    const m = firstImg.url.match(/^\/api\/admin\/marketing\/media\/([a-zA-Z0-9_-]+)\/file$/);
+    if (!m) return null;
+    try {
+      // Dynamic require-free lookup via global cached path pattern is avoided;
+      // route handlers attach local storageKey via mimeType or url `/uploads/kh-marketing/...`.
+      // Fall through cleanly if only API url was stored.
+      return null;
+    } catch {
+      return null;
+    }
+  }
   const rel = firstImg.url.replace(/^\/uploads\/+/, "");
   const resolved = path.resolve(ALLOWED_LOCAL_MEDIA_ROOT, rel);
   if (!resolved.startsWith(ALLOWED_LOCAL_MEDIA_ROOT + path.sep)) return null;
@@ -1196,12 +1208,21 @@ function buildMagickPosterArgs(
   const domain = dest && dest !== "/" ? `keedohub.com.ng${dest}` : "keedohub.com.ng";
   ctx.rightText(contentX, btnY + 14, `${domain}  ·  ${spec.shortLabel.toUpperCase()}`, FONT_MONO, 12, pal.dim);
 
-  // Optional WhatsApp / IG Story safe-zone guide overlay for QA previews
-  if (showSafeZones && (isWhatsapp || isStory)) {
-    ctx.rect(0, 0, w, safeTop, "rgba(255,30,30,0.22)", "#FF1E1E", 2);
-    ctx.text(contentX, Math.round(safeTop / 2) - 10, `UI SAFE ZONE TOP (${safeTop}PX)`, FONT_MONO, 18, "#FFFFFF");
-    ctx.rect(0, h - safeBottom, w, h, "rgba(255,30,30,0.22)", "#FF1E1E", 2);
-    ctx.text(contentX, h - Math.round(safeBottom / 2) - 10, `UI SAFE ZONE BOTTOM (${safeBottom}PX)`, FONT_MONO, 18, "#FFFFFF");
+  // Optional safe-zone guide overlay for QA previews across all formats
+  if (showSafeZones) {
+    if (isWhatsapp || isStory) {
+      ctx.rect(0, 0, w, safeTop, "rgba(255,30,30,0.22)", "#FF1E1E", 2);
+      ctx.text(contentX, Math.round(safeTop / 2) - 10, `UI SAFE ZONE TOP (${safeTop}PX)`, FONT_MONO, 18, "#FFFFFF");
+      ctx.rect(0, h - safeBottom, w, h, "rgba(255,30,30,0.22)", "#FF1E1E", 2);
+      ctx.text(contentX, h - Math.round(safeBottom / 2) - 10, `UI SAFE ZONE BOTTOM (${safeBottom}PX)`, FONT_MONO, 18, "#FFFFFF");
+    } else {
+      const szL = Math.max(24, outerPad + 18);
+      const szR = Math.max(24, outerPad + 18);
+      const szT = Math.max(24, outerPad + 18);
+      const szB = Math.max(24, outerPad + 18);
+      ctx.rect(szL, szT, w - szR, h - szB, "none", "#FF1E1E", 2);
+      ctx.text(szL + 12, szT + 10, `SAFE MARGIN ${szL}x${szT}PX · ${w}x${h}`, FONT_MONO, 12, "#FF1E1E");
+    }
   }
 
   args.push("-strip", "png:-");

@@ -5,6 +5,14 @@ import { db } from "../db";
 import { getApprovedCreativeIdentity, buildCreativeIdentityGuidanceSummary } from "./creativeIdentityGovernance";
 import { resolveCreativeBrainContext } from "./creativeBrainEngine";
 import {
+  computeCaptionSimilarity,
+  extractArtistCaptionIntelligenceContext,
+  scrubCaptionAvoidTerms,
+  selectBestNonRepetitiveCaption,
+  type ArtistCaptionIntelligenceContext,
+  type CaptionCandidateOption,
+} from "./creativeIntelligence";
+import {
   generateGeminiCoverArtwork,
   generateGeminiStructuredJson,
   getGeminiImageModel,
@@ -439,12 +447,16 @@ function buildDeterministicBrief(params: {
   approvedPhotos: ApprovedNonReleasePhoto[];
   likenessConsentGranted?: boolean;
   toneNotes?: string;
+  captionContext?: ArtistCaptionIntelligenceContext;
 }): ArtistContentStructuredBrief {
   const { goal, pillarId } = inferGoalAndPillarFromPrompt(
     `${params.title} ${params.artistPrompt}`,
     params.goal,
     params.pillarId
   );
+
+  const captionContext =
+    params.captionContext || extractArtistCaptionIntelligenceContext(db, params.context.workspaceId);
 
   const visualFamily = chooseVisualFamilyAntiRepetition({
     workspaceId: params.context.workspaceId,
@@ -478,42 +490,181 @@ function buildDeterministicBrief(params: {
   }
 
   let creativeConcept = "";
-  let captionDraft = "";
-  let ctaText = "Reply with your thoughts";
+  const origin = params.context.location ? ` from ${params.context.location}` : "";
+  const soundNote = captionContext.soundDescription
+    ? cleanText(captionContext.soundDescription, 110)
+    : "";
+  const bioSnippet = captionContext.bioExcerpt ? cleanText(captionContext.bioExcerpt, 115) : "";
+  const promptClean = cleanText(params.artistPrompt, 140);
+  const existingItemCount = db.getArtistContentItems(params.context.workspaceId).length;
+  const seed = existingItemCount + proposedHeadline.length;
+
+  const candidateOptions: CaptionCandidateOption[] = [];
 
   if (pillarId === "catalog_discovery") {
     const songNote = catalogTitle
       ? `Center the story around "${catalogTitle}" — why it still reflects your ${params.context.primaryGenre} roots.`
       : "Highlight one previously released song by title once confirmed, sharing the feeling behind writing it.";
     creativeConcept = `${songNote} Present it through a ${visualMeta.label} composition framed for new and returning listeners without treating it as a new release rollout.`;
-    captionDraft = catalogTitle
-      ? `Before what comes next, spend two minutes with "${catalogTitle}". Some songs change meaning the longer you live with them. Which line still hits you first?`
-      : `Revisiting an earlier chapter of my catalog as ${params.context.artistName}. Every song leaves a timestamp on where I was creatively—tell me which track introduced you to my sound.`;
-    ctaText = "Drop the track that found you first";
+    if (catalogTitle) {
+      candidateOptions.push(
+        {
+          structureId: "cat_revisit_story",
+          styleTags: ["story", "identity"],
+          caption: `Before what comes next, spend two minutes with "${catalogTitle}". Some songs shift meaning as life changes — which verse still hits closest for you?`,
+          cta: "Drop the line that found you first",
+        },
+        {
+          structureId: "cat_concise_callback",
+          styleTags: ["concise", "direct"],
+          caption: `"${catalogTitle}" remains a cornerstone in ${params.context.artistName}'s ${params.context.primaryGenre} catalog.${
+            soundNote ? ` Built around ${soundNote}.` : ""
+          }`,
+          cta: "Queue up an older favorite",
+        },
+        {
+          structureId: "cat_question_hook",
+          styleTags: ["question"],
+          caption: `Was "${catalogTitle}" your entry point into ${params.context.artistName}'s music, or did another record bring you here?`,
+          cta: "Tell us where your listen started",
+        }
+      );
+    } else {
+      candidateOptions.push(
+        {
+          structureId: "cat_open_story",
+          styleTags: ["story"],
+          caption: `Opening the archive for ${params.context.artistName}: every earlier ${params.context.primaryGenre} record carries the memory of the room where it began.`,
+          cta: "Name the song that introduced you",
+        },
+        {
+          structureId: "cat_open_concise",
+          styleTags: ["concise", "direct"],
+          caption: `Catalog spotlight from ${params.context.artistName}${origin}. Revisit an earlier record while new sessions take shape.`,
+          cta: "Comment your top catalog pick",
+        }
+      );
+    }
   } else if (pillarId === "identity_story") {
-    const origin = params.context.location ? ` from ${params.context.location}` : "";
-    creativeConcept = `Establish a unmistakable visual signature for ${params.context.artistName}${origin} in ${params.context.primaryGenre}. Use disciplined ${visualMeta.label} hierarchy rather than noisy promotional clutter.`;
-    captionDraft = params.context.hasBio
-      ? `I make ${params.context.primaryGenre} music built to stay with you after the room goes quiet. If you are new to ${params.context.artistName}, start here and tell me where you are listening from.`
-      : `New listeners ask where ${params.context.artistName} starts: honest ${params.context.primaryGenre} records shaped by real life${origin}. Glad you found your way here.`;
-    ctaText = "Say hello & share your city";
+    creativeConcept = `Establish an unmistakable visual signature for ${params.context.artistName}${origin} in ${params.context.primaryGenre}. Use disciplined ${visualMeta.label} hierarchy rather than noisy promotional clutter.`;
+    candidateOptions.push(
+      {
+        structureId: "id_origin_narrative",
+        styleTags: ["story", "identity"],
+        caption: `${params.context.artistName}${origin}: ${
+          bioSnippet || soundNote || `${params.context.primaryGenre} music shaped to linger long after the room goes quiet.`
+        }`,
+        cta: "Say hello & share your city",
+      },
+      {
+        structureId: "id_direct_listener",
+        styleTags: ["concise", "direct"],
+        caption: `If ${params.context.artistName} just crossed your feed, here is the compass: ${
+          soundNote || `unhurried ${params.context.primaryGenre} storytelling${origin}`
+        }.`,
+        cta: "Follow for the full creative chapter",
+      },
+      {
+        structureId: "id_visual_world",
+        styleTags: ["question", "identity"],
+        caption: `What emotion comes to mind first when you step into ${params.context.artistName}'s ${
+          captionContext.approvedIdentityDirection || params.context.primaryGenre
+        } world? ${promptClean}.`,
+        cta: "Describe the sound in three words",
+      }
+    );
   } else if (pillarId === "behind_the_music") {
     creativeConcept = `Document real songwriting and production craft notes from ${params.context.artistName} using a ${visualMeta.label} layout. Keep every detail strictly grounded in verified studio workflow.`;
-    captionDraft = `Working through chords, voice notes, and the small decisions that never make the credits. This week I wanted to open the notebook for listeners who care how ${params.context.primaryGenre} records actually get built.`;
-    ctaText = "Ask a studio craft question";
+    candidateOptions.push(
+      {
+        structureId: "btm_notebook_story",
+        styleTags: ["story", "craft"],
+        caption: `Opening the studio notebook on "${proposedHeadline}": ${
+          soundNote || promptClean || `the quiet chord edits and vocal takes that shape ${params.context.primaryGenre} records.`
+        }`,
+        cta: "Ask a studio craft question",
+      },
+      {
+        structureId: "btm_process_concise",
+        styleTags: ["concise", "craft"],
+        caption: `Rough voice memos vs. final pocket — how ${params.context.artistName} pieces together ${params.context.primaryGenre} arrangements from scratch.`,
+        cta: "Which stage of writing fascinates you most?",
+      },
+      {
+        structureId: "btm_dialogue",
+        styleTags: ["question"],
+        caption: `When you listen closely to ${params.context.artistName}, do you notice the lyric phrasing first or the low-end texture underneath it?`,
+        cta: "Vote lyrics or production below",
+      }
+    );
   } else if (pillarId === "fan_engagement") {
     creativeConcept = `Turn "${cleanText(params.artistPrompt, 120)}" into a sharp, conversational prompt card using ${visualMeta.label} contrast so listeners pause and reply directly.`;
-    captionDraft = `Honest check-in with everyone listening to ${params.context.artistName} right now: what mood are you carrying into this week, and what kind of record do you need most right now?`;
-    ctaText = "Reply in the comments";
+    candidateOptions.push(
+      {
+        structureId: "fan_checkin_direct",
+        styleTags: ["question", "direct"],
+        caption: `Honest listener check-in from ${params.context.artistName}: what mood are you carrying through this week, and what kind of track hits right?`,
+        cta: "Reply in the comments",
+      },
+      {
+        structureId: "fan_context_prompt",
+        styleTags: ["story", "question"],
+        caption: `Thinking through "${promptClean}" before heading back into studio sessions${origin}. Where does music meet your day right now?`,
+        cta: "Drop your listening setting below",
+      },
+      {
+        structureId: "fan_concise_prompt",
+        styleTags: ["concise", "question"],
+        caption: `Late-night headphones or morning drive speakers? Tell ${params.context.artistName} how you play ${params.context.primaryGenre} most.`,
+        cta: "Pick your listening lane",
+      }
+    );
   } else {
-    creativeConcept = `Translate "${cleanText(params.artistPrompt, 140)}" into a focused ${visualMeta.label} post series rooted in ${params.context.artistName}'s ${params.context.primaryGenre} identity.`;
-    captionDraft = `${params.context.artistName} · ${cleanText(params.artistPrompt, 160)}. Staying present between drops means sharing the real creative path, not waiting only for release week.`;
-    ctaText = "Stay connected";
+    creativeConcept = `Translate "${promptClean}" into a focused ${visualMeta.label} post series rooted in ${params.context.artistName}'s ${params.context.primaryGenre} identity.`;
+    candidateOptions.push(
+      {
+        structureId: "gen_presence_identity",
+        styleTags: ["story", "identity"],
+        caption: `${params.context.artistName} — ${promptClean}. Showing the craft between drops so the music carries real context when it lands.`,
+        cta: "Stay connected with the journal",
+      },
+      {
+        structureId: "gen_presence_concise",
+        styleTags: ["concise", "direct"],
+        caption: `Between studio takes${origin}: ${promptClean}.${soundNote ? ` ${soundNote}.` : ""}`,
+        cta: "Bookmark this note",
+      },
+      {
+        structureId: "gen_presence_question",
+        styleTags: ["question"],
+        caption: `Exploring "${proposedHeadline}" this week in ${params.context.primaryGenre}. What part of an artist's journey keeps you tuned in between releases?`,
+        cta: "Share your perspective",
+      }
+    );
   }
 
   if (params.toneNotes) {
     creativeConcept = `${creativeConcept} Tone preference: ${cleanText(params.toneNotes, 120)}.`;
   }
+
+  const selection = selectBestNonRepetitiveCaption({
+    candidates: candidateOptions,
+    previousCaptions: captionContext.recentCaptions,
+    avoidTerms: captionContext.avoidRules,
+    feedbackDirectives: captionContext.feedbackDirectives,
+    preferredStartIndex: seed,
+    maxChars: 340,
+  });
+
+  const captionDraft = selection.selected.caption;
+  const ctaText = selection.selected.cta;
+  const captionAlternatives = candidateOptions
+    .filter((c) => c.structureId !== selection.selected.structureId)
+    .map((c) => {
+      const cleaned = scrubCaptionAvoidTerms(c.caption, captionContext.avoidRules);
+      return `${cleaned} — ${c.cta}`.trim();
+    })
+    .slice(0, 2);
 
   const requiredArtistMaterials: string[] = [];
   const missingPrompts: string[] = [];
@@ -551,6 +702,31 @@ function buildDeterministicBrief(params: {
 
   const hashGenre = params.context.primaryGenre.toLowerCase().replace(/[^a-z0-9]/g, "") || "independentmusic";
   const hashName = params.context.artistName.toLowerCase().replace(/[^a-z0-9]/g, "") || "artist";
+  const hashCity = params.context.location
+    ? `#${params.context.location.split(",")[0].toLowerCase().replace(/[^a-z0-9]/g, "")}`
+    : "";
+  const pillarHashtagPool: Record<string, string[]> = {
+    catalog_discovery: ["#CatalogSpotlight", "#StoryBehindTheSong", "#DeepCuts"],
+    identity_story: ["#ArtistWorld", "#SonicIdentity", "#SoundAndVision"],
+    behind_the_music: ["#StudioNotebook", "#SongwritingCraft", "#InSession"],
+    fan_engagement: ["#ListenerCheckIn", "#CommunityThread", "#NowSpinning"],
+    evergreen_storytelling: ["#CreativeJournal", "#BetweenDrops", "#StudioNotes"],
+  };
+  const pool = pillarHashtagPool[pillarId] || ["#IndependentArtist", "#StudioJournal"];
+  const pickedPillarTags = [
+    pool[seed % pool.length],
+    pool[(seed + 1) % pool.length],
+  ];
+  const hashtags = Array.from(
+    new Set(
+      [
+        `#${hashName}`,
+        `#${hashGenre}`,
+        ...(hashCity.length > 2 ? [hashCity] : []),
+        ...pickedPillarTags,
+      ].filter((h) => h.length > 2)
+    )
+  ).slice(0, 5);
 
   return {
     objective: goal,
@@ -560,12 +736,9 @@ function buildDeterministicBrief(params: {
     creativeConcept,
     proposedHeadline,
     captionDraft,
-    captionAlternatives: [
-      `${proposedHeadline} — ${ctaText}.`,
-      `${params.context.artistName} (${params.context.primaryGenre}): ${cleanText(params.artistPrompt, 120)}`,
-    ],
+    captionAlternatives,
     ctaText,
-    hashtags: [`#${hashName}`, `#${hashGenre}`, "#ArtistStudio", "#NewMusicCommunity"],
+    hashtags,
     visualDirection: `${visualMeta.label}: ${visualMeta.description}`,
     visualFamily,
     recommendedFormat,
@@ -664,6 +837,7 @@ export async function generateStructuredContentBrief(params: {
   requestId?: string;
 }): Promise<BriefGenerationOutcome | BriefGenerationFailure> {
   const context = collectArtistPlannerContext(params.workspaceId);
+  const captionContext = extractArtistCaptionIntelligenceContext(db, params.workspaceId);
   const brainContext = resolveCreativeBrainContext({ workspaceId: params.workspaceId });
   const approvedPhotos = getWorkspaceApprovedNonReleasePhotos(params.workspaceId);
   const effectiveVisualFamilyPreference =
@@ -683,6 +857,7 @@ export async function generateStructuredContentBrief(params: {
     approvedPhotos,
     likenessConsentGranted: params.likenessConsentGranted,
     toneNotes: params.toneNotes,
+    captionContext,
   });
 
   const quota = checkWorkspaceAiQuota(params.workspaceId, "text");
@@ -779,6 +954,13 @@ export async function generateStructuredContentBrief(params: {
     },
     antiRepetitionRecentPillars: context.recentPillarCounts,
     suggestedVisualFamily: fallbackBrief.visualFamily,
+    captionIntelligence: {
+      voiceTraits: captionContext.voiceTraits,
+      soundDescription: captionContext.soundDescription || null,
+      avoidRules: captionContext.avoidRules,
+      feedbackDirectives: captionContext.feedbackDirectives,
+      recentCaptionsToAvoidRepeating: captionContext.recentCaptions.slice(0, 8),
+    },
   });
 
   const aiRes = textGenHookForTesting
@@ -862,6 +1044,14 @@ export async function generateStructuredContentBrief(params: {
     }
   }
 
+  const aiDraftScrubbed = scrubCaptionAvoidTerms(
+    cleanText(d.captionDraft, 1200) || fallbackBrief.captionDraft,
+    captionContext.avoidRules
+  );
+  const aiSim = computeCaptionSimilarity(aiDraftScrubbed, captionContext.recentCaptions);
+  const finalCaptionDraft =
+    aiSim.openerCollision || aiSim.maxSimilarity >= 0.72 ? fallbackBrief.captionDraft : aiDraftScrubbed;
+
   const mergedBrief: ArtistContentStructuredBrief = {
     objective,
     objectiveLabel: getGoalLabel(objective),
@@ -869,11 +1059,14 @@ export async function generateStructuredContentBrief(params: {
     pillarLabel: getPillarLabel(pillarId),
     creativeConcept: cleanText(d.creativeConcept, 700) || fallbackBrief.creativeConcept,
     proposedHeadline: cleanText(d.proposedHeadline, 90) || fallbackBrief.proposedHeadline,
-    captionDraft: cleanText(d.captionDraft, 1200) || fallbackBrief.captionDraft,
+    captionDraft: finalCaptionDraft,
     captionAlternatives: Array.isArray(d.captionAlternatives)
-      ? d.captionAlternatives.map((x: unknown) => cleanText(x, 600)).filter(Boolean).slice(0, 3)
+      ? d.captionAlternatives
+          .map((x: unknown) => scrubCaptionAvoidTerms(cleanText(x, 600), captionContext.avoidRules))
+          .filter(Boolean)
+          .slice(0, 3)
       : fallbackBrief.captionAlternatives,
-    ctaText: cleanText(d.ctaText, 90) || fallbackBrief.ctaText,
+    ctaText: scrubCaptionAvoidTerms(cleanText(d.ctaText, 90), captionContext.avoidRules) || fallbackBrief.ctaText,
     hashtags: Array.isArray(d.hashtags)
       ? d.hashtags.map((h: unknown) => cleanText(h, 40)).filter(Boolean).slice(0, 8)
       : fallbackBrief.hashtags,
@@ -957,6 +1150,7 @@ export async function generateAiCopyForItem(params: {
   }
 
   const context = collectArtistPlannerContext(params.workspaceId);
+  const captionContext = extractArtistCaptionIntelligenceContext(db, params.workspaceId);
   const schema = {
     type: "object",
     additionalProperties: false,
@@ -983,7 +1177,7 @@ export async function generateAiCopyForItem(params: {
   const systemInstruction = [
     "You are KeedoHub's Artist Content Producer refining a non-release artist post.",
     "ZERO FABRICATION: never invent tour dates, streaming stats, awards, press quotes, or fake memories.",
-    "Write concise, human artist captions that encourage genuine audience dialogue.",
+    "Write concise, human artist captions aligned with the artist's voice traits, approved identity, avoid rules, and feedback history without repeating prior openers or CTAs.",
   ].join("\n");
 
   const input = JSON.stringify({
@@ -991,6 +1185,12 @@ export async function generateAiCopyForItem(params: {
     primaryGenre: context.primaryGenre,
     location: context.location || null,
     bioPreview: context.bioPreview || null,
+    soundDescription: captionContext.soundDescription || null,
+    approvedIdentityDirection: captionContext.approvedIdentityDirection || null,
+    voiceTraits: captionContext.voiceTraits,
+    avoidRules: captionContext.avoidRules,
+    feedbackDirectives: captionContext.feedbackDirectives,
+    recentCaptionsToAvoidRepeating: captionContext.recentCaptions.slice(0, 8),
     catalogTitlesReadOnly: context.catalogTitles,
     item: {
       title: params.title,
@@ -1039,11 +1239,16 @@ export async function generateAiCopyForItem(params: {
     ok: true,
     headline: cleanText(d.headline, 90) || params.title,
     conceptSummary: cleanText(d.conceptSummary, 700) || params.conceptSummary,
-    captionDraft: cleanText(d.captionDraft, 1200) || params.conceptSummary,
+    captionDraft:
+      scrubCaptionAvoidTerms(cleanText(d.captionDraft, 1200) || params.conceptSummary, captionContext.avoidRules) ||
+      params.conceptSummary,
     captionAlternatives: Array.isArray(d.captionAlternatives)
-      ? d.captionAlternatives.map((x: unknown) => cleanText(x, 600)).filter(Boolean).slice(0, 3)
+      ? d.captionAlternatives
+          .map((x: unknown) => scrubCaptionAvoidTerms(cleanText(x, 600), captionContext.avoidRules))
+          .filter(Boolean)
+          .slice(0, 3)
       : [],
-    ctaText: cleanText(d.ctaText, 90) || "Reply below",
+    ctaText: scrubCaptionAvoidTerms(cleanText(d.ctaText, 90), captionContext.avoidRules) || "Reply below",
     hashtags: Array.isArray(d.hashtags)
       ? d.hashtags.map((h: unknown) => cleanText(h, 40)).filter(Boolean).slice(0, 8)
       : [],

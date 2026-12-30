@@ -95,6 +95,14 @@ import {
 import type { DesignMasterFamilyId } from "./designMasterRegistry.js";
 import { getApprovedCreativeIdentity } from "./creativeIdentityGovernance.js";
 import { resolveArtworkDirections, type IllustratedVisualDirection } from "../ai/illustratedArtworkEngine.js";
+import {
+  buildIntelligentPromoPostCopy,
+  extractArtistCaptionIntelligenceContext,
+  scrubCaptionAvoidTerms,
+  selectBestNonRepetitiveCaption,
+  type ArtistCaptionIntelligenceContext,
+  type CaptionCandidateOption,
+} from "./creativeIntelligence.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -275,6 +283,10 @@ export interface PromoPackPostRecord {
   audioStartSeconds?: number;
   motionPreset?: MotionPreset;
   imageCropMode?: ImageCropMode;
+  caption?: string;
+  cta?: string;
+  hashtags?: string[];
+  platformCaptions?: Record<string, string>;
   updatedAt: string;
 }
 
@@ -1885,138 +1897,301 @@ function buildDeterministicCaptionAndHashtags(input: {
   lyricExcerpt?: string;
   sonicDirection?: string;
   directionOverride?: string;
+  captionContext?: ArtistCaptionIntelligenceContext;
+  recentCaptionsInRun?: string[];
+  variationSeed?: number;
 }): {
   caption: string;
   hashtags: string[];
   cta: string;
 } {
-  const { template, release, artistName, genre, smartLinkUrl, directionOverride } = input;
+  const { template, release, artistName, genre, smartLinkUrl, directionOverride, captionContext } = input;
   const tagGenre = `#${genre.replace(/[^a-zA-Z0-9]/g, "") || "Music"}`;
   const tagArtist = `#${artistName.replace(/[^a-zA-Z0-9]/g, "") || "IndependentArtist"}`;
   const cleanTitle = cleanGraphicText(release.title, 80);
   const tagTitle = `#${cleanTitle.replace(/[^a-zA-Z0-9]/g, "").slice(0, 26)}`;
-  const releaseType = release.releaseType || "Single";
   const stageTags: Record<string, string[]> = {
     foundation: ["#NewEra", "#MusicRelease", "#InTheStudio"],
     pre_release: ["#PreSave", "#ComingSoon", "#NewMusicAlert"],
     release_day: ["#OutNow", "#NowStreaming", "#NewMusicFriday"],
     post_release: ["#NowPlaying", "#MusicCommunity", "#LiveSession"],
   };
+  const baseStageTags = stageTags[template.stage] || [];
+  const seed = Math.abs(input.variationSeed ?? 0);
+  const rotatedStageTag = baseStageTags[seed % Math.max(1, baseStageTags.length)] || "#IndependentMusic";
+  const cityTag = captionContext?.location
+    ? `#${captionContext.location.split(",")[0].replace(/[^a-zA-Z0-9]/g, "")}`
+    : "";
   const hashtags = Array.from(
     new Set([
       tagArtist,
       tagTitle.length > 2 ? tagTitle : "",
       tagGenre,
-      ...template.copyStructure.hashtagFocus,
-      ...(stageTags[template.stage] || []),
-      "#IndependentMusic",
+      ...(cityTag.length > 2 ? [cityTag] : []),
+      ...template.copyStructure.hashtagFocus.slice(seed % 2, (seed % 2) + 2),
+      rotatedStageTag,
     ].filter((h) => h && h.length > 1))
-  ).slice(0, 7);
+  ).slice(0, 6);
 
   const extraNote = directionOverride ? ` (${directionOverride.trim()})` : "";
   const storySnippet = release.songStory ? cleanGraphicText(release.songStory, 130) : "";
-  const sonicSnippet = input.sonicDirection ? cleanGraphicText(input.sonicDirection, 110) : "";
+  const sonicSnippet = input.sonicDirection
+    ? cleanGraphicText(input.sonicDirection, 110)
+    : captionContext?.soundDescription
+    ? cleanGraphicText(captionContext.soundDescription, 110)
+    : "";
   const lyricSnippet = input.lyricExcerpt ? cleanGraphicText(input.lyricExcerpt, 110) : "";
+  const bioSnippet = captionContext?.bioExcerpt ? cleanGraphicText(captionContext.bioExcerpt, 110) : "";
+  const locationLabel = captionContext?.location ? cleanGraphicText(captionContext.location, 50) : "";
+  const identityVisualNote = captionContext?.approvedIdentityDirection
+    ? cleanGraphicText(captionContext.approvedIdentityDirection, 60)
+    : "";
+  const releaseType = release.releaseType || "Single";
+  const hideDate = isAfterReleaseDayDeliverable(template);
+  const safeDateNote = !hideDate && release.releaseDate ? release.releaseDate : "";
 
-  let body = "";
+  let leadPrimary = "";
+  let ctaAlt1 = template.copyStructure.ctaLabel;
+  let ctaAlt2 = template.copyStructure.ctaLabel;
+
   switch (template.key) {
     case "cover_art_direction":
-      body = `Every era starts with one frame you can't unsee. Step inside "${cleanTitle}" by ${artistName} — ${
-        storySnippet || `a bold new ${genre} ${releaseType.toLowerCase()} landing ${release.releaseDate}.`
-      } Save this look before the rollout accelerates.`;
+      leadPrimary = `${artistName}${locationLabel ? ` (${locationLabel})` : ""} unveils the visual frame for "${cleanTitle}" (${genre} ${releaseType.toLowerCase()}) — ${
+        storySnippet || sonicSnippet || bioSnippet || `crafted${safeDateNote ? ` ahead of ${safeDateNote}` : " for this chapter"}.`
+      }`;
+      ctaAlt1 = "Bookmark the cover reveal";
+      ctaAlt2 = "Tell us what mood this frame signals";
       break;
     case "press_onesheet_bio":
-      body = `Meet the next chapter: ${artistName} unveils "${cleanTitle}" (${genre} ${releaseType}), out ${release.releaseDate}.${
-        storySnippet ? ` ${storySnippet}` : ""
-      }${release.producer ? ` Produced by ${cleanGraphicText(release.producer, 50)}.` : ""}`;
+      leadPrimary = `Meet the next chapter: ${artistName}${locationLabel ? ` (${locationLabel})` : ""} unveils "${cleanTitle}" (${genre} ${releaseType})${
+        safeDateNote ? `, out ${safeDateNote}` : ""
+      }.${storySnippet ? ` ${storySnippet}` : bioSnippet ? ` ${bioSnippet}` : ""}${
+        release.producer ? ` Produced by ${cleanGraphicText(release.producer, 50)}.` : ""
+      }`;
+      ctaAlt1 = "Read the release background";
+      ctaAlt2 = "Share with music press & tastemakers";
       break;
     case "presave_smartlink_hero":
-      body = `Don't wait for Friday to find out. "${cleanTitle}" drops ${release.releaseDate} — lock in your pre-save now so it lands in your library the second midnight hits.`;
+      leadPrimary = `No scrambling when midnight hits — "${cleanTitle}"${safeDateNote ? ` drops ${safeDateNote}` : " is up next"}. Lock your pre-save once and it lands straight in your rotation.`;
+      ctaAlt1 = "Lock your pre-save link";
+      ctaAlt2 = "Queue it early for day one";
       break;
     case "sound_dna_story_carousel":
-      body = `Inside the sound world of "${cleanTitle}": ${
-        sonicSnippet || storySnippet || `${genre} textures built for midnight headphones and loud trunks.`
-      } Swipe all 3 frames & tell me which mood fits you best.`;
+      leadPrimary = `Inside the sound world of "${cleanTitle}": ${
+        sonicSnippet || storySnippet || `${genre} textures built for midnight headphones and open highways.`
+      } Swipe every frame and match the mood.`;
+      ctaAlt1 = "Swipe the 3-part sound story";
+      ctaAlt2 = "Vote which chapter resonates most";
       break;
     case "release_date_announcement":
-      body = `Mark your calendar — ${release.releaseDate}. "${cleanTitle}" (${releaseType}) is officially locked in. Drop a comment if you're ready for first listen.`;
+      leadPrimary = `${safeDateNote ? `Calendar locked for ${safeDateNote}. ` : ""}"${cleanTitle}" (${releaseType}) by ${artistName} steps into view${
+        storySnippet ? ` — ${storySnippet}` : "."
+      }`;
+      ctaAlt1 = "Save the drop date";
+      ctaAlt2 = "Tag someone who needs this first";
       break;
     case "dsp_curator_pitch_pack":
-      body = `Curator lane unlocked — "${cleanTitle}" by ${artistName} (${genre}, ${release.releaseDate}): ${
-        sonicSnippet || "razor-sharp vocal presence over heavy, replay-built low end."
+      leadPrimary = `Editorial spotlight for "${cleanTitle}" by ${artistName} (${genre}${safeDateNote ? `, ${safeDateNote}` : ""}): ${
+        sonicSnippet || storySnippet || "sharp vocal focus grounded in replayable percussion."
       }`;
+      ctaAlt1 = "Preview the curator pitch angle";
+      ctaAlt2 = "Explore the sonic breakdown";
       break;
     case "teaser_reel_storyboard_1":
-      body = `Close your eyes and catch the hook on "${cleanTitle}". Wait until the beat opens up — full ${releaseType.toLowerCase()} lands ${release.releaseDate}.`;
+      leadPrimary = `Wait until the beat opens up on "${cleanTitle}". ${
+        lyricSnippet ? `"${lyricSnippet}" — ` : ""
+      }Full ${releaseType.toLowerCase()} arrives ${safeDateNote || "soon"}.`;
+      ctaAlt1 = "Turn on sound for the preview";
+      ctaAlt2 = "Replay the chorus tease";
       break;
     case "countdown_7day_story":
-      body = `Final countdown: "${cleanTitle}" arrives ${release.releaseDate}. Turn post notifications on so you're the first in the room at midnight.`;
+      leadPrimary = `Seven-day marker: "${cleanTitle}" arrives ${safeDateNote || "shortly"}. ${
+        storySnippet || `Built by ${artistName} for listeners who live inside the details.`
+      }`;
+      ctaAlt1 = "Set your countdown alert";
+      ctaAlt2 = "Pre-save ahead of midnight";
       break;
     case "pre_save_24h_reminder":
-      body = `Less than 24 hours until "${cleanTitle}" takes over your speakers. Pre-save right now and send this to who you're playing it with tonight.`;
+      leadPrimary = `Final 24-hour window before "${cleanTitle}" by ${artistName} lands everywhere. Queue the pre-save now so you hear track one cleanly at midnight.`;
+      ctaAlt1 = "Finish your pre-save now";
+      ctaAlt2 = "Send to your late-night listening circle";
       break;
     case "out_now_hero_poster":
-      body = `"${cleanTitle}" is OFFICIALLY OUT NOW.${
-        storySnippet ? ` ${storySnippet}` : ""
-      } Press play loud, add it to your rotation, and tell me your first reaction.`;
+      leadPrimary = `"${cleanTitle}" by ${artistName} is officially out now.${
+        storySnippet ? ` ${storySnippet}` : sonicSnippet ? ` ${sonicSnippet}` : ""
+      } Press play from top to bottom and share what landed first.`;
+      ctaAlt1 = "Stream it from the top";
+      ctaAlt2 = "Add to your daily rotation";
       break;
     case "streaming_canvas_banners":
-      body = `Welcome to the "${cleanTitle}" era — new profile visuals and looping canvases are live everywhere. Run it from start to finish.`;
+      leadPrimary = `New profile visuals and looping motion frames for "${cleanTitle}" are live across platforms. Built to echo ${
+        identityVisualNote || `${artistName}'s ${genre} world`
+      }.`;
+      ctaAlt1 = "Watch the canvas loop live";
+      ctaAlt2 = "Screenshot your favorite frame";
       break;
     case "youtube_visualizer_thumb":
-      body = `Headphones strongly recommended. The Official Visualizer for "${cleanTitle}" by ${artistName} (${genre}) is live now.${
+      leadPrimary = `Headphones strongly recommended — the official visualizer for "${cleanTitle}" by ${artistName} (${genre}) is playing now.${
         release.producer ? ` Prod. ${cleanGraphicText(release.producer, 45)}.` : ""
       }`;
+      ctaAlt1 = "Watch the full visualizer";
+      ctaAlt2 = "Drop your timestamp in comments";
       break;
     case "spotify_canvas_vertical_loop":
-      body = `Press play and watch "${cleanTitle}" come alive. Screenshot your favorite frame on your story and tag me — reposting all day.`;
+      leadPrimary = `Press play and watch "${cleanTitle}" move in real time. Share the frame that hits hardest and tag ${artistName}.`;
+      ctaAlt1 = "Catch the looping visual";
+      ctaAlt2 = "Share your favorite moment";
       break;
     case "apple_music_motion_artwork":
-      body = `The sleeve moves with the sound. Experience "${cleanTitle}" in motion and sink into ${artistName}'s new ${genre} world.`;
+      leadPrimary = `Motion sleeve activated: experience "${cleanTitle}" in depth across ${artistName}'s ${genre} universe.`;
+      ctaAlt1 = "Open motion sleeve view";
+      ctaAlt2 = "Listen in full detail";
       break;
     case "visualizer_short_loop":
-      body = `That chorus hits different at full volume. Run the "${cleanTitle}" loop back and drop the timestamp that got you hooked.`;
+      leadPrimary = `That pocket on "${cleanTitle}" hits harder every replay. Run the short loop back and drop the second that grabbed your ear.`;
+      ctaAlt1 = "Loop it back loud";
+      ctaAlt2 = "Drop your favorite timestamp";
       break;
     case "fan_thank_you_card":
-      body = `Nothing compares to watching you live with "${cleanTitle}" since day one. Drop your favorite line below — reading every single message.`;
+      leadPrimary = `Nothing compares to watching listeners live inside "${cleanTitle}" from day one. Thank you for keeping ${artistName} in rotation.`;
+      ctaAlt1 = "Tell us where you're tuning in from";
+      ctaAlt2 = "Drop your favorite lyric line";
       break;
     case "lyric_spotlight_quote":
-      body = `${lyricSnippet ? `"${lyricSnippet}" — ` : ""}Straight from "${cleanTitle}". ${
-        storySnippet || "Written in one honest moment and meant to stay with you."
-      } Save this card if you felt it.`;
+      leadPrimary = `${lyricSnippet ? `"${lyricSnippet}" — ` : ""}Straight from "${cleanTitle}" by ${artistName}. ${
+        storySnippet || "Written in one honest moment and built to linger."
+      }`;
+      ctaAlt1 = "Save the lyric card";
+      ctaAlt2 = "Quote the bar you felt most";
       break;
     case "performance_session_storyboard":
-      body = `No filters, no shortcuts — just raw vocal presence and pocket on the live cut of "${cleanTitle}".`;
+      leadPrimary = `No distractions, just vocal focus and pocket on the live session framing for "${cleanTitle}".`;
+      ctaAlt1 = "Watch the live performance angle";
+      ctaAlt2 = "Tell us which arrangement hits deeper";
       break;
     case "storytelling_track_breakdown":
-      body = `How "${cleanTitle}" went from late-night spark to finished master: ${
-        storySnippet || sonicSnippet || `pure instinct, grit, and ${genre} obsession.`
-      } Which layer stands out most to you?`;
+      leadPrimary = `How "${cleanTitle}" moved from studio memo to final mix: ${
+        storySnippet || sonicSnippet || `instinct, patience, and ${genre} detail by ${artistName}.`
+      }`;
+      ctaAlt1 = "Read the production breakdown";
+      ctaAlt2 = "Ask about the studio build";
       break;
     case "listener_milestone_reaction":
-      body = `Watching "${cleanTitle}" soundtrack your night drives, gym runs, and studio sessions keeps us locked in. Keep sharing & tagging me.`;
+      leadPrimary = `Seeing "${cleanTitle}" carry through night drives and studio routines keeps the craft moving. Keep sharing what it means to you.`;
+      ctaAlt1 = "Share how the track fits your week";
+      ctaAlt2 = "Tag a friend who plays it loud";
       break;
     case "month_one_recap_bridge":
-      body = `One chapter unforgettable, next sound already loading. Thank you for living inside "${cleanTitle}" — stay close before the next reveal.`;
+      leadPrimary = `Chapter one of "${cleanTitle}" is stamped. Thank you for sitting with the record — next chapter signals are already taking shape.`;
+      ctaAlt1 = "Revisit chapter one";
+      ctaAlt2 = "Stay close for what's next";
       break;
-    default:
-      body = `Turn it up — "${cleanTitle}" by ${artistName}${
-        !isAfterReleaseDayDeliverable(template) && release.releaseDate ? ` (${release.releaseDate})` : ""
-      }. ${storySnippet || `A fresh ${genre} record built for repeat listening.`}`;
+    default: {
+      const purposeClean = cleanGraphicText(template.purpose || "", 120).replace(/\.$/, "");
+      const preRelease = !hideDate;
+      const dateNote = preRelease && safeDateNote ? ` Arrives ${safeDateNote}.` : "";
+      leadPrimary = preRelease
+        ? `Early focus on "${cleanTitle}" (${releaseType}) by ${artistName}: ${
+            storySnippet || sonicSnippet || purposeClean || `${genre} chapter taking shape.`
+          }${dateNote}`
+        : `"${cleanTitle}" by ${artistName} is moving cleanly — ${
+            lyricSnippet ? `"${lyricSnippet}" · ` : ""
+          }${storySnippet || sonicSnippet || purposeClean || `crafted for repeat ${genre} rotation.`}`;
+    }
   }
 
-  const footer = `${template.copyStructure.ctaLabel}: ${smartLinkUrl}${extraNote}`.replace(/\s+/g, " ").trim();
+  // Synthesize 3 genuinely distinct syntactic candidates so consecutive deliverables and repeated generations diverge
+  const cand2 = (() => {
+    const contextFact = sonicSnippet || storySnippet || bioSnippet || `${genre} craft from ${artistName}`;
+    if (hideDate) {
+      return `From ${artistName}${locationLabel ? ` in ${locationLabel}` : ""}: "${cleanTitle}" leans into ${contextFact}. ${
+        lyricSnippet ? `"${lyricSnippet}" — ` : ""
+      }Which detail stands out most on replay?`;
+    }
+    return `${identityVisualNote ? `[${identityVisualNote}] ` : ""}${artistName}${
+      locationLabel ? ` · ${locationLabel}` : ""
+    } frames "${cleanTitle}" (${releaseType}${safeDateNote ? ` · ${safeDateNote}` : ""}). ${contextFact}.`;
+  })();
+
+  const cand3 = (() => {
+    const detail = lyricSnippet
+      ? `"${lyricSnippet}"`
+      : storySnippet || sonicSnippet || cleanGraphicText(template.purpose || "", 95);
+    if (hideDate) {
+      return `Question for listeners spinning "${cleanTitle}": after living with ${
+        detail || `${artistName}'s ${genre} world`
+      }, where does this record sit in your rotation?`;
+    }
+    return `${safeDateNote ? `Countdown to ${safeDateNote}: ` : `Inside "${cleanTitle}": `}${
+      detail || `${artistName} sets a focused ${genre} standard.`
+    }`;
+  })();
+
+  const candidates: CaptionCandidateOption[] = [
+    {
+      structureId: `${template.key}_primary`,
+      styleTags: ["story", "identity"],
+      caption: leadPrimary,
+      cta: template.copyStructure.ctaLabel,
+    },
+    {
+      structureId: `${template.key}_craft_note`,
+      styleTags: ["concise", "direct"],
+      caption: cand2,
+      cta: ctaAlt1,
+    },
+    {
+      structureId: `${template.key}_dialogue`,
+      styleTags: ["question", "craft"],
+      caption: cand3,
+      cta: ctaAlt2,
+    },
+  ];
+
+  const previousCaptions = [
+    ...(captionContext?.recentCaptions || []),
+    ...(input.recentCaptionsInRun || []),
+  ];
+
+  const identitySeedHash = Array.from(`${artistName}|${genre}|${locationLabel}|${template.key}`).reduce(
+    (acc, ch) => (acc * 31 + ch.charCodeAt(0)) & 0x7fffffff,
+    0
+  );
+
+  const { selected } = selectBestNonRepetitiveCaption({
+    candidates,
+    previousCaptions,
+    avoidTerms: captionContext?.avoidRules || [],
+    feedbackDirectives: captionContext?.feedbackDirectives,
+    preferredStartIndex: seed + identitySeedHash,
+    maxChars: Math.max(120, template.copyStructure.maxCaptionChars - 58),
+  });
+
+  const hasVerifiedLink = Boolean(
+    smartLinkUrl &&
+      /^https?:\/\//i.test(smartLinkUrl.trim()) &&
+      !/placeholder|example\.com/i.test(smartLinkUrl)
+  );
+  const chosenCta = selected.cta || template.copyStructure.ctaLabel;
+  const footer = hasVerifiedLink
+    ? `${chosenCta}: ${smartLinkUrl.trim()}${extraNote}`.replace(/\s+/g, " ").trim()
+    : `${chosenCta}${extraNote}`.replace(/\s+/g, " ").trim();
   const maxBodyLen = Math.max(72, template.copyStructure.maxCaptionChars - footer.length - 1);
-  let cleanBody = body.replace(/\s+/g, " ").trim();
+  let cleanBody = scrubCaptionAvoidTerms(selected.caption, captionContext?.avoidRules || [])
+    .replace(/\s+/g, " ")
+    .trim();
   if (cleanBody.length > maxBodyLen) {
     cleanBody = cleanBody.slice(0, Math.max(36, maxBodyLen - 1)).trimEnd() + "…";
   }
 
   const caption = `${cleanBody} ${footer}`.replace(/\s+/g, " ").trim();
+  if (input.recentCaptionsInRun) {
+    input.recentCaptionsInRun.push(caption);
+  }
   return {
     caption,
     hashtags,
-    cta: template.copyStructure.ctaLabel,
+    cta: chosenCta,
   };
 }
 
@@ -2211,6 +2386,7 @@ function resolveDefaultMotionConfig(
         requiresAudioForAutoAssemble: true,
       };
     case "spotify_canvas_vertical_loop":
+    case "vb_spotify_canvas_hud":
       return {
         audioSection: "chorus",
         motionPreset: "slow_push",
@@ -2220,6 +2396,7 @@ function resolveDefaultMotionConfig(
         requiresAudioForAutoAssemble: false, // Spotify Canvas plays silent on DSP loop
       };
     case "apple_music_motion_artwork":
+    case "vb_apple_spatial_vector":
       return {
         audioSection: "intro",
         motionPreset: "slow_push",
@@ -2229,10 +2406,20 @@ function resolveDefaultMotionConfig(
         requiresAudioForAutoAssemble: false,
       };
     case "visualizer_short_loop":
+    case "vb_visualizer_oscilloscope":
       return {
         audioSection: "drop",
         motionPreset: "detail_macro_pan",
         imageCropMode: "detail_center",
+        durationSeconds: 8,
+        showWaveform: true,
+        requiresAudioForAutoAssemble: false,
+      };
+    case "vb_tiktok_kinetic_loop":
+      return {
+        audioSection: "chorus",
+        motionPreset: "beat_pulse_cut",
+        imageCropMode: "detail_upper",
         durationSeconds: 8,
         showWaveform: true,
         requiresAudioForAutoAssemble: false,
@@ -2256,9 +2443,10 @@ function resolveDefaultMotionConfig(
         requiresAudioForAutoAssemble: false,
       };
     case "youtube_visualizer_thumb":
+    case "vb_youtube_waveform_banner":
       return {
         audioSection: "chorus",
-        motionPreset: "beat_pulse_cut",
+        motionPreset: deliverableOrPromoKey === "vb_youtube_waveform_banner" ? "widescreen_glide" : "beat_pulse_cut",
         imageCropMode: "full_frame",
         durationSeconds: 8,
         showWaveform: true,
@@ -2439,7 +2627,10 @@ async function buildPromoPackForReleaseAsync(params: {
   details: PromoPackDetails;
   existingPromoPack?: ReleasePromoPackRecord;
   actor?: { id: string; name: string; role: string };
+  captionContext?: ArtistCaptionIntelligenceContext;
 }): Promise<ReleasePromoPackRecord> {
+  const captionContext =
+    params.captionContext || extractArtistCaptionIntelligenceContext(db, params.release.workspaceId);
   const now = new Date().toISOString();
   const lyricExcerpt = extractRealLyricExcerpt(params.release);
   const smartLink = resolveSmartLink(params.release, "release_day");
@@ -2591,9 +2782,29 @@ async function buildPromoPackForReleaseAsync(params: {
   }
 
   const posts: PromoPackPostRecord[] = [];
+  const previousCaptionsInPack: string[] = [];
   for (const r of promoResults) {
     for (const fKey of r.localMissing) missingFieldSet.add(fKey);
     renderedPostTiles.push(r.tile);
+    const intelligentCopy = buildIntelligentPromoPostCopy({
+      postKey: r.post.key,
+      postTitle: r.post.title,
+      creativePurpose: r.post.creativePurpose,
+      index: r.post.index,
+      artistContext: captionContext,
+      releaseTitle: params.release.title,
+      releaseType: params.release.releaseType || "Single",
+      releaseDate: params.release.releaseDate,
+      songStory: params.release.songStory,
+      smartLinkUrl: smartLink,
+      details: params.details as Record<string, string | undefined>,
+      previousCaptionsInPack,
+    });
+    r.post.caption = intelligentCopy.caption;
+    r.post.cta = intelligentCopy.cta;
+    r.post.hashtags = intelligentCopy.hashtags;
+    r.post.platformCaptions = intelligentCopy.platformCaptions;
+    previousCaptionsInPack.push(intelligentCopy.caption);
     posts.push(r.post);
   }
 
@@ -2676,6 +2887,7 @@ async function maybeEnrichCopyWithGemini(params: {
   sonicDirection: string;
   visualMood: string;
   templates?: CampaignDeliverableTemplate[];
+  captionContext?: ArtistCaptionIntelligenceContext;
 }): Promise<{
   aiUsed: boolean;
   fallbackUsed: boolean;
@@ -2694,18 +2906,32 @@ async function maybeEnrichCopyWithGemini(params: {
   try {
     const activeTemplates = params.templates && params.templates.length > 0 ? params.templates : CAMPAIGN_TEMPLATES;
     const templateKeys = activeTemplates.map((t) => `${t.key}: ${t.purpose}`).join("\n");
+    const ctx = params.captionContext;
+    const promptLines = [
+      `You are KeedoHub's Production Brain. Draft genuinely distinct 1-sentence campaign hooks (JSON object keyed by template key) for artist "${params.artistName}", release "${params.release.title}" (${params.release.releaseType}, genre: ${params.release.genre}, drop date: ${params.release.releaseDate}).`,
+      `Sonic direction: ${params.sonicDirection}. Visual mood: ${params.visualMood}.`,
+      ctx?.voiceTraits?.length ? `Voice traits: ${ctx.voiceTraits.join(", ")}.` : "",
+      ctx?.approvedIdentityDirection ? `Approved Creative Identity: ${ctx.approvedIdentityDirection}.` : "",
+      ctx?.avoidRules?.length ? `STRICT AVOID TERMS/TOPICS: ${ctx.avoidRules.join(", ")}.` : "",
+      ctx?.feedbackDirectives?.revisionLessons?.length
+        ? `Respect recent artist revision feedback: ${ctx.feedbackDirectives.revisionLessons.slice(0, 3).join(" | ")}.`
+        : "",
+      ctx?.feedbackDirectives?.approvedNotes?.length
+        ? `Match approved tone notes: ${ctx.feedbackDirectives.approvedNotes.slice(0, 3).join(" | ")}.`
+        : "",
+      ctx?.recentCaptions?.length
+        ? `Do NOT repeat these recent opening lines/structures: ${ctx.recentCaptions.slice(0, 6).map((c) => `"${c.slice(0, 75)}"`).join("; ")}.`
+        : "",
+      `Vary your sentence openers across keys (never repeat the same opening 3 words). Never invent stream counts, awards, playlist placements, or unprovided lyrics. Keep each hook under 120 chars.`,
+      `Keys:\n${templateKeys}`,
+    ].filter(Boolean);
     const response = await generateGeminiContent({
       contents: [
         {
           role: "user",
           parts: [
             {
-              text: [
-                `You are KeedoHub's Production Brain. Draft brief 1-sentence campaign hooks (JSON object keyed by template key) for artist "${params.artistName}", release "${params.release.title}" (${params.release.releaseType}, genre: ${params.release.genre}, drop date: ${params.release.releaseDate}).`,
-                `Sonic direction: ${params.sonicDirection}. Visual mood: ${params.visualMood}.`,
-                `Never invent stream counts, awards, playlist placements, or unprovided lyrics. Keep each hook under 120 chars.`,
-                `Keys:\n${templateKeys}`,
-              ].join("\n"),
+              text: promptLines.join("\n"),
             },
           ],
         },
@@ -2916,6 +3142,9 @@ export async function assembleReleaseCampaignPackage(params: {
         ? 80
         : 95;
 
+    const captionContext = extractArtistCaptionIntelligenceContext(db, release.workspaceId);
+    const recentCaptionsInRun: string[] = [];
+
     const aiCopyPromise: Promise<{
       aiUsed: boolean;
       fallbackUsed: boolean;
@@ -2936,6 +3165,7 @@ export async function assembleReleaseCampaignPackage(params: {
               sonicDirection: artistDNA?.soundDescription || genre,
               visualMood: artistDNA?.visualDirection || recommendedCompositionName,
               templates: activeTemplates,
+              captionContext,
             }),
             new Promise<{
               aiUsed: boolean;
@@ -3078,6 +3308,9 @@ export async function assembleReleaseCampaignPackage(params: {
                 subline: slideSubline,
                 lyricExcerpt,
                 sonicDirection: artistDNA?.soundDescription,
+                captionContext,
+                recentCaptionsInRun,
+                variationSeed: (params.remixSeed || 0) + sd.slideNum,
               });
 
               const qc = runDeliverableQc({
@@ -3194,6 +3427,9 @@ export async function assembleReleaseCampaignPackage(params: {
           subline,
           lyricExcerpt,
           sonicDirection: artistDNA?.soundDescription,
+          captionContext,
+          recentCaptionsInRun,
+          variationSeed: (params.remixSeed || 0) + activeTemplates.findIndex((x) => x.key === tpl.key),
         });
 
         const qc = runDeliverableQc({
@@ -3246,7 +3482,10 @@ export async function assembleReleaseCampaignPackage(params: {
               ? resolveStoredCoverPath(rendered.url.slice("/uploads/covers/".length))
               : null;
             const audioForRender =
-              tpl.key === "spotify_canvas_vertical_loop" || tpl.key === "apple_music_motion_artwork"
+              tpl.key === "spotify_canvas_vertical_loop" ||
+              tpl.key === "apple_music_motion_artwork" ||
+              tpl.key === "vb_spotify_canvas_hud" ||
+              tpl.key === "vb_apple_spatial_vector"
                 ? null
                 : videoEligibility.audioPath;
             const vidRes = await renderVideoDeliverableMp4Async({
@@ -3378,28 +3617,34 @@ export async function assembleReleaseCampaignPackage(params: {
       details: initialPromoDetails,
       existingPromoPack: existingPkg?.promoPack,
       actor: params.actor,
+      captionContext,
     });
     const aiCopy = await aiCopyPromise;
 
     const deliverables: CampaignDeliverableRecord[] = renderedGroups.flat();
 
     // Apply Gemini-enriched headline hooks & provenance once parallel copy completes
-    for (const deliv of deliverables) {
+    for (let dIdx = 0; dIdx < deliverables.length; dIdx++) {
+      const deliv = deliverables[dIdx];
       if (deliv.carouselSlide) continue;
       const aiHookOverride = aiCopy.headlineHooks?.[deliv.key];
       if (aiHookOverride) {
         const tpl = getCampaignTemplateByKey(deliv.key);
         if (tpl) {
+          const safeAiHook = scrubCaptionAvoidTerms(String(aiHookOverride).slice(0, 72), captionContext.avoidRules);
           const enriched = buildDeterministicCaptionAndHashtags({
             template: tpl,
             release,
             artistName,
             genre,
             smartLinkUrl: deliv.smartLinkUrl,
-            headline: `${deliv.headline} (${String(aiHookOverride).slice(0, 72)})`,
+            headline: safeAiHook ? `${deliv.headline} (${safeAiHook})` : deliv.headline,
             subline: deliv.subline,
             lyricExcerpt,
             sonicDirection: artistDNA?.soundDescription,
+            captionContext,
+            recentCaptionsInRun,
+            variationSeed: (params.remixSeed || 0) + dIdx,
           });
           deliv.caption = enriched.caption;
           deliv.hashtags = enriched.hashtags;
@@ -3440,7 +3685,9 @@ export async function assembleReleaseCampaignPackage(params: {
       (artistDNA as any)?.timezone
     );
     const scheduleMap = new Map(scheduleSuggestions.map((s) => [s.key, s]));
-    for (const deliv of deliverables) {
+    const runningPlatformCaptions: string[] = [...captionContext.recentCaptions.slice(0, 12)];
+    for (let dIdx = 0; dIdx < deliverables.length; dIdx++) {
+      const deliv = deliverables[dIdx];
       const slot = scheduleMap.get(deliv.key);
       if (slot) {
         deliv.scheduledDate = slot.scheduledDate;
@@ -3449,8 +3696,10 @@ export async function assembleReleaseCampaignPackage(params: {
         deliv.timezone = slot.timezone;
       }
       const captionPack = formatPlatformCaptionPack({
+        deliverableKey: deliv.key,
         deliverableTitle: deliv.title,
         stage: deliv.stage,
+        purpose: deliv.purpose,
         baseCaption: deliv.caption,
         baseHashtags: deliv.hashtags,
         baseCta: deliv.cta,
@@ -3459,10 +3708,23 @@ export async function assembleReleaseCampaignPackage(params: {
         genre,
         releaseDate: isAfterReleaseDayDeliverable(deliv) ? undefined : release.releaseDate,
         songStory: release.songStory,
-        artistLocation: (artistDNA as any)?.location,
+        artistLocation: (artistDNA as any)?.location || captionContext.location,
+        approvedIdentityDirection: captionContext.approvedIdentityDirection,
+        visualMood: captionContext.approvedIdentityMood || artistDNA?.visualDirection,
+        soundDescription: captionContext.soundDescription,
+        voiceTraits: captionContext.voiceTraits,
+        avoidRules: captionContext.avoidRules,
+        recentCaptions: runningPlatformCaptions,
+        variationSeed: (params.remixSeed || 0) + dIdx,
         canonicalLinks: resolveCanonicalReleaseLinks(release, deliv.stage),
       });
       deliv.platformCaptions = captionPack.platformCaptions;
+      if (captionPack.platformCaptions.instagram) {
+        runningPlatformCaptions.push(captionPack.platformCaptions.instagram);
+      }
+      if (captionPack.platformCaptions.tiktok) {
+        runningPlatformCaptions.push(captionPack.platformCaptions.tiktok);
+      }
       if (deliv.hashtags.length === 0) deliv.hashtags = captionPack.hashtags;
     }
 
@@ -3699,8 +3961,19 @@ export async function assembleReleaseCampaignPackage(params: {
         },
       ],
     });
-    const outErr: any = new Error(`Campaign assembly failed safely (${message}); retryable after storage recovery.`);
+    const isGateBlock =
+      err?.code === "QC_BLOCKED" ||
+      err?.code === "FOUNDER_APPROVAL_REQUIRED" ||
+      err?.code === "PROMO_PACK_APPROVAL_REQUIRED" ||
+      err?.statusCode === 409;
+    const outErr: any = new Error(
+      isGateBlock
+        ? message
+        : `Campaign assembly failed safely (${message}); retryable after storage recovery.`
+    );
     outErr.statusCode = err?.statusCode || 503;
+    if (err?.code) outErr.code = err.code;
+    if (err?.blockingKeys) outErr.blockingKeys = err.blockingKeys;
     outErr.runId = run.id;
     throw outErr;
   }
@@ -3848,6 +4121,12 @@ export async function reviewCampaignDeliverable(params: {
       styleSignature: dnaReadiness.styleSignature,
     });
 
+    const regenCaptionContext = extractArtistCaptionIntelligenceContext(db, release.workspaceId);
+    const siblingCaptions = pkg.deliverables
+      .filter((d) => d.key !== target.key && d.caption)
+      .map((d) => d.caption);
+    if (target.caption) siblingCaptions.push(target.caption);
+
     const copyResult = buildDeterministicCaptionAndHashtags({
       template: tpl,
       release,
@@ -3859,6 +4138,9 @@ export async function reviewCampaignDeliverable(params: {
       lyricExcerpt,
       sonicDirection: artistDNA?.soundDescription,
       directionOverride: guidance,
+      captionContext: regenCaptionContext,
+      recentCaptionsInRun: siblingCaptions,
+      variationSeed: nextVersion,
     });
 
     const qc = runDeliverableQc({
@@ -3887,7 +4169,10 @@ export async function reviewCampaignDeliverable(params: {
           ? resolveStoredCoverPath(rendered.url.slice("/uploads/covers/".length))
           : null;
         const audioForRender =
-          target.key === "spotify_canvas_vertical_loop" || target.key === "apple_music_motion_artwork"
+          target.key === "spotify_canvas_vertical_loop" ||
+          target.key === "apple_music_motion_artwork" ||
+          target.key === "vb_spotify_canvas_hud" ||
+          target.key === "vb_apple_spatial_vector"
             ? null
             : videoEligibility.audioPath;
         const vidRes = await renderVideoDeliverableMp4Async({
@@ -3940,8 +4225,10 @@ export async function reviewCampaignDeliverable(params: {
     target.hashtags = copyResult.hashtags;
     target.smartLinkUrl = stageSmartLinkUrl;
     target.platformCaptions = formatPlatformCaptionPack({
+      deliverableKey: target.key,
       deliverableTitle: target.title,
       stage: target.stage,
+      purpose: target.purpose,
       baseCaption: copyResult.caption,
       baseHashtags: copyResult.hashtags,
       baseCta: copyResult.cta,
@@ -3950,7 +4237,14 @@ export async function reviewCampaignDeliverable(params: {
       genre: tokens.genre,
       releaseDate: hideDate ? undefined : release.releaseDate,
       songStory: release.songStory,
-      artistLocation: (artistDNA as any)?.location,
+      artistLocation: (artistDNA as any)?.location || regenCaptionContext.location,
+      approvedIdentityDirection: regenCaptionContext.approvedIdentityDirection,
+      visualMood: regenCaptionContext.approvedIdentityMood,
+      soundDescription: regenCaptionContext.soundDescription,
+      voiceTraits: regenCaptionContext.voiceTraits,
+      avoidRules: regenCaptionContext.avoidRules,
+      recentCaptions: siblingCaptions,
+      variationSeed: nextVersion,
       canonicalLinks: resolveCanonicalReleaseLinks(release, target.stage),
     }).platformCaptions;
     target.visualPreviewUrl = rendered.url;
@@ -4097,11 +4391,17 @@ export function deliverCampaignPackageToArtist(params: {
   const pkg = release.campaignPackage as ReleaseCampaignPackageRecord;
   const qcFailed = pkg.deliverables.filter((d) => d.qcPassed === false);
   if (qcFailed.length > 0) {
+    const detailedList = qcFailed
+      .map((d) => {
+        const failedLabels = (d.qcChecks || [])
+          .filter((c) => !c.passed)
+          .map((c) => c.label)
+          .join(" / ");
+        return failedLabels ? `${d.title} [${failedLabels}]` : d.title;
+      })
+      .join(", ");
     const err: any = new Error(
-      `Deterministic QC must pass before delivery: ${qcFailed.length} deliverable(s) currently fail QC (${qcFailed
-        .slice(0, 4)
-        .map((d) => d.title)
-        .join(", ")}).`
+      `Deterministic QC must pass before delivery: ${qcFailed.length} deliverable(s) currently fail QC (${detailedList}).`
     );
     err.statusCode = 409;
     err.code = "QC_BLOCKED";
@@ -4473,6 +4773,10 @@ function projectPromoPostForArtist(p: PromoPackPostRecord) {
     audioStartSeconds: p.audioStartSeconds,
     motionPreset: p.motionPreset,
     imageCropMode: p.imageCropMode,
+    caption: p.caption,
+    cta: p.cta,
+    hashtags: p.hashtags,
+    platformCaptions: p.platformCaptions,
     updatedAt: p.updatedAt,
   };
 }
@@ -5423,6 +5727,27 @@ export async function reviewPromoPackPost(params: {
       buffer: renderRes.buffer,
     });
 
+    const promoCaptionContext = extractArtistCaptionIntelligenceContext(db, release.workspaceId);
+    const otherPromoCaptions = (pkg.promoPack.posts || [])
+      .filter((p) => p.key !== target.key && p.caption)
+      .map((p) => p.caption as string);
+    if (target.caption) otherPromoCaptions.push(target.caption);
+    const promoSmartLink = resolveSmartLink(release, "release_day");
+    const refreshedPromoCopy = buildIntelligentPromoPostCopy({
+      postKey: target.key,
+      postTitle: target.title,
+      creativePurpose: target.creativePurpose,
+      index: target.index + nextVersion,
+      artistContext: promoCaptionContext,
+      releaseTitle: release.title,
+      releaseType: release.releaseType || "Single",
+      releaseDate: release.releaseDate,
+      songStory: guidance ? `${guidance} — ${release.songStory || ""}` : release.songStory,
+      smartLinkUrl: promoSmartLink,
+      details: mergedDetails as Record<string, string | undefined>,
+      previousCaptionsInPack: otherPromoCaptions,
+    });
+
     target.versionNumber = nextVersion;
     target.visualPreviewUrl = stored.publicPath;
     target.visualPreviewSha256 = stored.sha256;
@@ -5432,6 +5757,10 @@ export async function reviewPromoPackPost(params: {
     target.usedArtistPhoto = renderRes.usedArtistPhoto;
     target.hasPlaceholders = renderRes.missingPlaceholders.length > 0;
     target.missingPlaceholders = renderRes.missingPlaceholders;
+    target.caption = refreshedPromoCopy.caption;
+    target.cta = refreshedPromoCopy.cta;
+    target.hashtags = refreshedPromoCopy.hashtags;
+    target.platformCaptions = refreshedPromoCopy.platformCaptions;
     target.approvalStatus = "pending_approval";
     target.adjustmentReason = undefined;
     target.reviewedAt = now;
@@ -5693,12 +6022,18 @@ export function buildPromoPackZipArchive(pkg: ReleaseCampaignPackageRecord): Buf
     `Release: ${pkg.releaseTitle} (${pkg.releaseDate})`,
     `Library Version: ${pkg.promoPack.libraryVersion}`,
     ``,
-    `INCLUDED DESIGNS:`,
-    ...pkg.promoPack.posts.map(
-      (p) =>
+    `INCLUDED DESIGNS & COPY:`,
+    ...pkg.promoPack.posts.map((p) =>
+      [
         `${String(p.index).padStart(2, "0")}. ${p.title} (${p.width}x${p.height}) — ${p.compositionDirection}${
           p.hasPlaceholders ? ` | Placeholders: ${p.missingPlaceholders.join(", ")}` : ""
-        }`
+        }`,
+        p.caption ? `    Caption: ${p.caption}` : "",
+        p.cta ? `    CTA: ${p.cta}` : "",
+        p.hashtags?.length ? `    Hashtags: ${p.hashtags.join(" ")}` : "",
+      ]
+        .filter(Boolean)
+        .join("\n")
     ),
     ``,
     `HONEST READINESS & MISSING PLACEHOLDERS:`,

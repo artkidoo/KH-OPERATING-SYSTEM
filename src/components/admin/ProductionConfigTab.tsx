@@ -299,14 +299,14 @@ export function ProductionConfigTab({
               Self-Serve Artist Kits: Auto-Approve &amp; Deliver Immediately
             </p>
             <p className="text-[11px] text-[var(--bento-muted)]">
-              When enabled (default in live mode), artists creating a release receive their 30-day Rollout Kit and 10-Post Promo Pack unlocked immediately without waiting for manual admin sign-off.
+              Off by default so deterministic QC never bypasses human Creative Department review. Enable only if you intentionally want eligible self-serve releases unlocked immediately after passing all prerequisites and QC checks.
             </p>
           </div>
           <label className="inline-flex items-center gap-2 shrink-0 cursor-pointer pt-0.5">
             <input
               type="checkbox"
               disabled={!canEdit}
-              checked={productionConfig?.autoApproveSelfServeCampaigns ?? true}
+              checked={productionConfig?.autoApproveSelfServeCampaigns ?? false}
               onChange={(e) =>
                 setProductionConfig({
                   ...(productionConfig || {}),
@@ -316,7 +316,7 @@ export function ProductionConfigTab({
               className="rounded border-[var(--bento-border)]"
             />
             <span className="text-xs font-semibold text-[var(--bento-text)]">
-              {(productionConfig?.autoApproveSelfServeCampaigns ?? true) ? "Enabled" : "Manual Review"}
+              {(productionConfig?.autoApproveSelfServeCampaigns ?? false) ? "Auto-Deliver" : "Manual Review"}
             </span>
           </label>
         </div>

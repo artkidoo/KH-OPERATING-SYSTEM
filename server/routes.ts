@@ -91,6 +91,8 @@ import { registerCreativeProductionRoutes } from "./routes/creativeProductionRou
 import { registerAudienceDiscoveryRoutes } from "./routes/audienceDiscoveryRoutes";
 import { registerCareerNetworkRoutes } from "./routes/careerNetworkRoutes";
 import { registerArtistExperienceRoutes } from "./routes/artistExperienceRoutes";
+import { registerProductIntelligenceRoutes } from "./routes/productIntelligenceRoutes";
+import { registerCharacterVisualRoutes } from "./routes/characterVisualRoutes";
 import { registerConnectedMusicRoutes } from "./music/musicRoutes";
 import { musicConnectionManager } from "./music/musicConnectionManager";
 import { resolveArtworkDirections } from "./ai/illustratedArtworkEngine";
@@ -6205,11 +6207,13 @@ function projectCampaignPackageForAccess(
             format: d.format,
             aspectRatio: d.aspectRatio,
             approvalStatus: d.approvalStatus,
-            summary: d.summary || d.copy?.headline || "",
-            captionExcerpt:
-              typeof d.copy?.caption === "string"
-                ? `${d.copy.caption.slice(0, 90)}${d.copy.caption.length > 90 ? "…" : ""}`
-                : undefined,
+            summary: d.summary || d.headline || d.purpose || d.copy?.headline || "",
+            captionExcerpt: (() => {
+              const rawCap = typeof d.caption === "string" ? d.caption : d.copy?.caption;
+              return typeof rawCap === "string"
+                ? `${rawCap.slice(0, 90)}${rawCap.length > 90 ? "…" : ""}`
+                : undefined;
+            })(),
             locked: true,
             previewOnly: true,
           }))
@@ -6267,6 +6271,17 @@ function projectReleaseCampaignPackage(release: any, userId?: string) {
   });
 }
 
+const SERVER_LINK_DEPENDENT_DELIVERABLES = [
+  "presave_smartlink_hero",
+  "pre_save_24h_reminder",
+  "release_date_announcement",
+  "out_now_hero_poster",
+  "dsp_curator_pitch_pack",
+  "streaming_canvas_banners",
+  "dsp_vector_banner",
+  "presave_schematic",
+] as const;
+
 function evaluateReleaseCampaignPrerequisitesServer(release: any) {
   const coverDone = Boolean(
     (typeof release?.coverUrl === "string" && release.coverUrl.trim().length > 0) ||
@@ -6297,27 +6312,33 @@ function evaluateReleaseCampaignPrerequisitesServer(release: any) {
       )
   );
 
-  const missingFields: string[] = [];
-  const missingLabels: string[] = [];
+  const coreMissingFields: string[] = [];
+  const coreMissingLabels: string[] = [];
   if (!coverDone) {
-    missingFields.push("cover_artwork");
-    missingLabels.push("Cover Artwork");
+    coreMissingFields.push("cover_artwork");
+    coreMissingLabels.push("Cover Artwork");
   }
   if (!audioDone) {
-    missingFields.push("master_audio");
-    missingLabels.push("Master Audio");
+    coreMissingFields.push("master_audio");
+    coreMissingLabels.push("Master Audio");
   }
   if (!storyDone) {
-    missingFields.push("story_narrative");
-    missingLabels.push("Release Story");
+    coreMissingFields.push("story_narrative");
+    coreMissingLabels.push("Release Story");
   }
+
+  const missingFields = [...coreMissingFields];
+  const missingLabels = [...coreMissingLabels];
   if (!linksDone) {
     missingFields.push("release_links");
     missingLabels.push("Pre-Save / Streaming Link");
   }
+  const coreReady = coreMissingFields.length === 0;
   const ready = missingFields.length === 0;
   return {
     ready,
+    coreReady,
+    canPrepareCampaign: coreReady,
     coverDone,
     audioDone,
     storyDone,
@@ -6326,9 +6347,14 @@ function evaluateReleaseCampaignPrerequisitesServer(release: any) {
     step2Ready: storyDone && linksDone,
     missingFields,
     missingLabels,
+    coreMissingFields,
+    coreMissingLabels,
+    linkDependentDeliverables: [...SERVER_LINK_DEPENDENT_DELIVERABLES],
     summaryText: ready
       ? "All required release info complete."
-      : `Complete ${missingLabels.join(", ")} before campaign delivery unlocks.`,
+      : coreReady
+      ? "Cover, Master Audio, and Release Story complete. Add a Pre-Save / Streaming URL before posting link-dependent deliverables."
+      : `Complete ${coreMissingLabels.join(", ")} before campaign production begins.`,
   };
 }
 
@@ -6375,7 +6401,7 @@ apiRouter.get(
     });
     const expectedSuiteMeta = sanitized
       ? getCampaignTemplateSuiteMeta(sanitized.templateSuiteId)
-      : getCampaignTemplateSuiteMeta("vector_blueprint");
+      : getCampaignTemplateSuiteMeta("classic_rollout");
     const needsVisualUpgrade = Boolean(
       access.unlocked && sanitized && sanitized.templateLibraryVersion !== expectedSuiteMeta.version
     );
@@ -6410,7 +6436,7 @@ apiRouter.post(
     if (!release) return res.status(404).json({ error: "Release not found" });
 
     const prerequisites = evaluateReleaseCampaignPrerequisitesServer(release);
-    if (req.body?.requireComplete === true && !prerequisites.ready) {
+    if (req.body?.requireComplete === true && !prerequisites.coreReady) {
       return res.status(409).json({
         code: "RELEASE_PREREQUISITES_INCOMPLETE",
         error: prerequisites.summaryText,
@@ -6428,9 +6454,9 @@ apiRouter.post(
       const baseAutoApprove =
         typeof ps?.productionConfig?.autoApproveSelfServeCampaigns === "boolean"
           ? ps.productionConfig.autoApproveSelfServeCampaigns
-          : process.env.NODE_ENV !== "test";
-      // Never auto-deliver a campaign kit if mandatory release prerequisites (Cover, Audio, Story, Links) are incomplete
-      const autoApprove = prerequisites.ready ? baseAutoApprove : false;
+          : false;
+      // Cover + Audio + Story allow preparing campaign assets; link-dependent posts remain flagged until DSP/Pre-Save link is saved
+      const autoApprove = prerequisites.coreReady ? baseAutoApprove : false;
 
       const result = await assembleReleaseCampaignPackage({
         releaseId,
@@ -6476,6 +6502,23 @@ apiRouter.post(
     const validStatuses = new Set(["not_started", "in_progress", "posted"]);
     if (!validStatuses.has(artistStatus)) {
       return res.status(400).json({ error: "Invalid artistStatus; expected not_started, in_progress, or posted" });
+    }
+    const release = db.getReleases(workspaceId, { includeArchived: true }).find((r) => r.id === releaseId);
+    if (!release) {
+      return res.status(404).json({ error: "Release not found" });
+    }
+    const access = evaluateReleaseCampaignAccess({ workspaceId, release });
+    if (!access.unlocked) {
+      return res.status(402).json({
+        error:
+          access.reason === "refunded"
+            ? "Campaign activation was refunded. Reactivate this release to track or post campaign steps."
+            : access.reason === "revoked"
+            ? "Campaign access has been revoked by an administrator."
+            : "Activate this release campaign before posting or tracking campaign execution.",
+        code: "RELEASE_ACTIVATION_REQUIRED",
+        activationAccess: access,
+      });
     }
     try {
       const updated = updateArtistDeliverableProgress({
@@ -6586,7 +6629,12 @@ apiRouter.get(
             k === "apple_music_motion_artwork" ||
             k === "visualizer_short_loop" ||
             k === "streaming_canvas_banners" ||
-            k === "youtube_visualizer_thumb"
+            k === "youtube_visualizer_thumb" ||
+            k === "vb_spotify_canvas_hud" ||
+            k === "vb_apple_spatial_vector" ||
+            k === "vb_visualizer_oscilloscope" ||
+            k === "vb_tiktok_kinetic_loop" ||
+            k === "vb_youtube_waveform_banner"
           );
         }
         return true;
@@ -6810,6 +6858,18 @@ apiRouter.post(
       return res.status(403).json({ error: "Forbidden: Insufficient permissions to render motion reels" });
     }
     const { workspaceId, releaseId, deliverableKey } = req.params;
+    const targetRelease = db.getReleases(workspaceId, { includeArchived: true }).find((r) => r.id === releaseId);
+    if (!targetRelease) {
+      return res.status(404).json({ error: "Release not found" });
+    }
+    const motionAccess = evaluateReleaseCampaignAccess({ workspaceId, release: targetRelease });
+    if (!motionAccess.unlocked) {
+      return res.status(402).json({
+        error: "Activate this release campaign to render custom Motion MP4 reels.",
+        code: "RELEASE_ACTIVATION_REQUIRED",
+        activationAccess: motionAccess,
+      });
+    }
     const body = req.body || {};
 
     const audioSection =
@@ -6902,6 +6962,14 @@ apiRouter.put(
     const release = db.getReleases(workspaceId, { includeArchived: true }).find((r) => r.id === releaseId);
     if (!release || !release.campaignPackage) {
       return res.status(404).json({ error: "Campaign kit not found for this release" });
+    }
+    const promoAccess = evaluateReleaseCampaignAccess({ workspaceId, release });
+    if (!promoAccess.unlocked) {
+      return res.status(402).json({
+        error: "Activate this release campaign to customize or update Promo Pack details.",
+        code: "RELEASE_ACTIVATION_REQUIRED",
+        activationAccess: promoAccess,
+      });
     }
     const pkg = release.campaignPackage as any;
     const hasApprovedPromo = Array.isArray(pkg.promoPack?.posts) && pkg.promoPack.posts.some((p: any) => p.approvalStatus === "approved");
@@ -6998,6 +7066,18 @@ apiRouter.post(
       return res.status(403).json({ error: "Forbidden: Insufficient permissions to render promo motion" });
     }
     const { workspaceId, releaseId, postKey } = req.params;
+    const promoMotionRel = db.getReleases(workspaceId, { includeArchived: true }).find((r) => r.id === releaseId);
+    if (!promoMotionRel) {
+      return res.status(404).json({ error: "Release not found" });
+    }
+    const promoMotionAccess = evaluateReleaseCampaignAccess({ workspaceId, release: promoMotionRel });
+    if (!promoMotionAccess.unlocked) {
+      return res.status(402).json({
+        error: "Activate this release campaign to render Promo Pack Motion MP4 reels.",
+        code: "RELEASE_ACTIVATION_REQUIRED",
+        activationAccess: promoMotionAccess,
+      });
+    }
     const body = req.body || {};
 
     const audioSection =
@@ -8914,29 +8994,49 @@ function computeWorkspaceContentGaps(workspaceId: string) {
   const pillars = db.getContentPillars(workspaceId);
   const brandCore = ws?.identityType === "brand" ? db.getBrandCore(workspaceId) : undefined;
 
+  const studioItems = isArtist ? db.getArtistContentItems(workspaceId) : [];
+
   const gaps: any[] = [];
   const qualityIssues: any[] = [];
 
   // 1. Release Gaps Check
   releases.forEach((rel) => {
     const relItems = contentItems.filter((c) => c.releaseId === rel.id);
+    const relStudioItems = studioItems.filter((si: any) => si.releaseId === rel.id);
     const relDate = rel.releaseDate ? new Date(rel.releaseDate) : null;
     const now = new Date();
+    const relAccess = evaluateReleaseCampaignAccess({ workspaceId, release: rel });
+    const kitDeliverables = Array.isArray((rel as any).campaignPackage?.deliverables)
+      ? (rel as any).campaignPackage.deliverables
+      : [];
+    const hasActivatedKit = relAccess.unlocked || kitDeliverables.length > 0;
+    const kitHasPhase = (matcher: (phase: string, dayOffset: number | null) => boolean) =>
+      kitDeliverables.some((d: any) => {
+        const phase = String(d?.phase || d?.stage || d?.category || "").toLowerCase();
+        const dayOffset = typeof d?.dayOffset === "number" ? d.dayOffset : null;
+        return matcher(phase, dayOffset);
+      });
 
     // Check Pre-Release
-    const hasPreRelease = relItems.some((c) => {
-      if (!c.scheduledDate || !relDate) return false;
-      return new Date(c.scheduledDate) < relDate;
-    });
+    const hasPreRelease =
+      hasActivatedKit ||
+      relStudioItems.length > 0 ||
+      kitHasPhase((phase, dayOffset) => phase.includes("pre") || phase.includes("teaser") || (dayOffset !== null && dayOffset < 0)) ||
+      relItems.some((c) => {
+        if (!c.scheduledDate || !relDate) return false;
+        return new Date(c.scheduledDate) < relDate;
+      });
     if (!hasPreRelease && relDate && relDate > now) {
+      const whatIsMissing = `Zero teaser, studio memo, or artwork reveal content scheduled before ${rel.releaseDate}.`;
       gaps.push({
         id: `gap_pre_${rel.id}`,
         type: 'release_content',
         title: `No Pre-Release Teaser for "${rel.title}"`,
+        description: whatIsMissing,
         entityType: 'release',
         entityId: rel.id,
         entityTitle: rel.title,
-        whatIsMissing: `Zero teaser, studio memo, or artwork reveal content scheduled before ${rel.releaseDate}.`,
+        whatIsMissing,
         whyItMatters: `Pre-save and DSP editorial momentum require early creator sound waves and community anticipation at least 7-14 days prior to drop.`,
         whatToDoNext: `Schedule 2 teaser posts (Behind-The-Scenes studio clip and Cover Artwork reveal) to build momentum.`,
         priority: 'critical',
@@ -8951,19 +9051,25 @@ function computeWorkspaceContentGaps(workspaceId: string) {
     }
 
     // Check Launch Day
-    const hasLaunchDay = relItems.some((c) => {
-      if (!c.scheduledDate || !relDate) return false;
-      return c.scheduledDate === rel.releaseDate;
-    });
+    const hasLaunchDay =
+      hasActivatedKit ||
+      kitHasPhase((phase, dayOffset) => phase.includes("release_day") || phase.includes("launch") || phase.includes("drop") || dayOffset === 0) ||
+      relItems.some((c) => {
+        if (!c.scheduledDate || !relDate) return false;
+        return c.scheduledDate === rel.releaseDate;
+      }) ||
+      relStudioItems.some((si: any) => si.scheduledDate === rel.releaseDate || si.plannedDate === rel.releaseDate);
     if (!hasLaunchDay && relDate) {
+      const whatIsMissing = `No official launch post scheduled on release date (${rel.releaseDate}).`;
       gaps.push({
         id: `gap_launch_${rel.id}`,
         type: 'release_content',
         title: `Missing Launch-Day Velocity Blast for "${rel.title}"`,
+        description: whatIsMissing,
         entityType: 'release',
         entityId: rel.id,
         entityTitle: rel.title,
-        whatIsMissing: `No official launch post scheduled on release date (${rel.releaseDate}).`,
+        whatIsMissing,
         whyItMatters: `Streaming algorithms heavily weight Day-1 first-listen velocity and playlist saves within the first 24 hours of dropping.`,
         whatToDoNext: `Schedule an "Out Now Worldwide" multi-platform announcement with direct streaming links.`,
         priority: 'critical',
@@ -8971,26 +9077,35 @@ function computeWorkspaceContentGaps(workspaceId: string) {
         suggestedContentType: 'Out Now Announcement',
         suggestedPillar: 'Music & Drops',
         suggestedDate: rel.releaseDate,
-        suggestedHook: `OUT NOW EVERYWHERE 🌍 Stream '${rel.title}' on all DSPs!`,
+        suggestedHook: `OUT NOW EVERYWHERE Stream '${rel.title}' on all DSPs!`,
         suggestedConcept: `High-impact visual blast with kinetic typography snippet and direct streaming links.`,
         suggestedCta: `Stream now on Spotify, Apple Music & Audiomack`,
       });
     }
 
     // Check Post-Release
-    const hasPostRelease = relItems.some((c) => {
-      if (!c.scheduledDate || !relDate) return false;
-      return new Date(c.scheduledDate) > relDate;
-    });
+    const hasPostRelease =
+      hasActivatedKit ||
+      kitHasPhase((phase, dayOffset) => phase.includes("post") || phase.includes("momentum") || phase.includes("streaming") || (dayOffset !== null && dayOffset > 0)) ||
+      relItems.some((c) => {
+        if (!c.scheduledDate || !relDate) return false;
+        return new Date(c.scheduledDate) > relDate;
+      }) ||
+      relStudioItems.some((si: any) => {
+        const dStr = si.scheduledDate || si.plannedDate;
+        return Boolean(dStr && relDate && new Date(dStr) > relDate);
+      });
     if (!hasPostRelease) {
+      const whatIsMissing = `No follow-up content scheduled after drop week (acoustic take, fan reaction, producer breakdown).`;
       gaps.push({
         id: `gap_post_${rel.id}`,
         type: 'release_content',
         title: `Post-Release Momentum Coverage for "${rel.title}"`,
+        description: whatIsMissing,
         entityType: 'release',
         entityId: rel.id,
         entityTitle: rel.title,
-        whatIsMissing: `No follow-up content scheduled after drop week (acoustic take, fan reaction, producer breakdown).`,
+        whatIsMissing,
         whyItMatters: `70% of long-tail streaming traction happens between Day 7 and Day 30 through lifestyle clips and creator audio adoption.`,
         whatToDoNext: `Plan a lyric breakdown or POV lifestyle clip for week 2.`,
         priority: 'high',
@@ -9005,24 +9120,62 @@ function computeWorkspaceContentGaps(workspaceId: string) {
     }
   });
 
-  // 2. Unused Vault Assets Check
+  // 2. Unused Vault Assets Check (honors content items, Studio items, and active release attachments)
   const attachedAssetIds = new Set<string>();
   contentItems.forEach((c) => {
     if (c.assetId) attachedAssetIds.add(c.assetId);
     if (Array.isArray(c.assetIds)) c.assetIds.forEach((id) => attachedAssetIds.add(id));
   });
+  studioItems.forEach((si: any) => {
+    if (si?.assetId) attachedAssetIds.add(si.assetId);
+    if (Array.isArray(si?.linkedAssetIds)) si.linkedAssetIds.forEach((id: string) => attachedAssetIds.add(id));
+  });
+  releases.forEach((rel: any) => {
+    if (rel.coverAssetId) attachedAssetIds.add(rel.coverAssetId);
+    if (rel.artworkAssetId) attachedAssetIds.add(rel.artworkAssetId);
+    if (rel.audioAssetId) attachedAssetIds.add(rel.audioAssetId);
+    if (rel.masterAudioAssetId) attachedAssetIds.add(rel.masterAudioAssetId);
+    if (Array.isArray(rel.tracks)) {
+      rel.tracks.forEach((t: any) => {
+        if (t?.audioAssetId) attachedAssetIds.add(t.audioAssetId);
+      });
+    }
+  });
 
-  const unusedHighValueAssets = assets.filter((a) => !attachedAssetIds.has(a.id) && (a.category === 'cover' || a.category === 'audio' || a.category === 'epk'));
+  const isAssetActiveOnRelease = (asset: any) => {
+    const relId = asset.releaseId;
+    if (relId && releases.some((r) => r.id === relId)) return true;
+    const assetUrl = typeof asset.url === "string" ? asset.url : "";
+    if (assetUrl && releases.some((r: any) => r.coverUrl === assetUrl)) return true;
+    const lowerName = String(asset.name || "").toLowerCase();
+    if (asset.category === "cover" || asset.assetKind === "cover") {
+      return releases.some((r: any) => {
+        const titleLower = String(r.title || "").trim().toLowerCase();
+        const relHasCover = Boolean(r.coverUrl || r.coverStatus === "approved");
+        return relHasCover && (Boolean(asset.metadata?.approved) || (titleLower.length >= 3 && lowerName.includes(titleLower)));
+      });
+    }
+    return false;
+  };
+
+  const unusedHighValueAssets = assets.filter(
+    (a) =>
+      !attachedAssetIds.has(a.id) &&
+      !isAssetActiveOnRelease(a) &&
+      (a.category === 'cover' || a.category === 'audio' || a.category === 'epk')
+  );
   if (unusedHighValueAssets.length > 0) {
     const topUnused = unusedHighValueAssets[0];
+    const whatIsMissing = `High-fidelity ${topUnused.category} asset in Resource Vault has 0 connected releases or content pieces.`;
     gaps.push({
       id: `gap_asset_${topUnused.id}`,
       type: 'unused_asset',
       title: `Unactivated Vault Asset: "${topUnused.name}"`,
+      description: whatIsMissing,
       entityType: 'asset',
       entityId: topUnused.id,
       entityTitle: topUnused.name,
-      whatIsMissing: `High-fidelity ${topUnused.category} asset in Resource Vault has 0 connected content pieces.`,
+      whatIsMissing,
       whyItMatters: `Every polished master asset created should be leveraged across visual reveals, teasers, or editorial pitches.`,
       whatToDoNext: `Instantiate a carousel or video spotlight utilizing this asset.`,
       priority: 'medium',
@@ -12414,7 +12567,7 @@ apiRouter.post(
         {
           releaseId,
           reused: result.reused,
-          templateSuiteId: result.campaignPackage.templateSuiteId || "vector_blueprint",
+          templateSuiteId: result.campaignPackage.templateSuiteId || "classic_rollout",
           deliverablesCount: result.campaignPackage.deliverables.length,
         }
       );
@@ -23929,4 +24082,18 @@ registerCreativeProductionRoutes(apiRouter, {
   canEditWorkspaceContent,
 });
 
+registerProductIntelligenceRoutes(apiRouter, {
+  requireAuth,
+  requireAdmin,
+  aiRateLimit,
+});
+
+registerCharacterVisualRoutes(apiRouter, {
+  requireAuth,
+  requireAdmin,
+  requireWorkspaceAccess,
+  requireWorkspaceIdentity,
+  aiRateLimit,
+  canEditWorkspaceContent,
+});
 

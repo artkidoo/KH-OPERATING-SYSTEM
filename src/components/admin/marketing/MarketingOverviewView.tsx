@@ -61,7 +61,7 @@ interface MarketingOverviewViewProps {
   };
   canMutate: boolean;
   onOpenWorkshop: (itemId: string) => void;
-  onNavigateTab: (tab: "calendar" | "kits" | "workshop" | "library" | "seo") => void;
+  onNavigateTab: (tab: "strategy" | "calendar" | "kits" | "workshop" | "library" | "publishing" | "seo" | "analytics") => void;
   onOpenContactSheet: () => void;
   onCreateNewPost: () => void;
   onRestoreStarter: () => void;
@@ -69,10 +69,10 @@ interface MarketingOverviewViewProps {
 }
 
 const STUDIO_INCLUDED_ITEMS = [
-  "Campaign planner, monthly content calendar & marketing kits",
-  "Creative Workshop with instant artwork preview & safe-zone checks",
-  "Anti-repetition variety monitor & topic idea bank",
-  "Site SEO health checks & manual export downloads",
+  "Campaign planner, AI Marketing Team & KeedoHub Brand Governance",
+  "Creative Workshop with all 4 formats, safe zones, AI visuals & 10-check QC",
+  "Multi-slide Carousel Studio (ZIP export) & Motion Studio (FFmpeg MP4)",
+  "14-category editable Template Library, Publishing Desk & real DB Analytics",
 ];
 
 export const MarketingOverviewView: React.FC<MarketingOverviewViewProps> = ({
@@ -145,24 +145,24 @@ export const MarketingOverviewView: React.FC<MarketingOverviewViewProps> = ({
           </div>
           <div>
             <p className="text-[11px] font-mono uppercase tracking-[0.14em] text-theme-muted">
-              Ready to Share
+              Active Queue
             </p>
             <p className="text-2xl font-bold tabular-nums text-emerald-600 dark:text-emerald-400 mt-1">
               {approvedCount}
             </p>
             <p className="text-[11px] text-theme-muted mt-0.5 tabular-nums">
-              FB 1:1 (1080×1080) default
+              4 formats unlocked
             </p>
           </div>
           <div>
             <p className="text-[11px] font-mono uppercase tracking-[0.14em] text-theme-muted">
-              Marked Posted
+              Confirmed Published
             </p>
             <p className="text-2xl font-bold tabular-nums text-sky-600 dark:text-sky-400 mt-1">
               {postedCount}
             </p>
             <p className="text-[11px] text-theme-muted mt-0.5 tabular-nums">
-              Shared to socials manually
+              API or manual confirmation
             </p>
           </div>
           <div>
@@ -526,22 +526,29 @@ export const MarketingOverviewView: React.FC<MarketingOverviewViewProps> = ({
               </div>
             </div>
 
-            <div className="pt-3 border-t border-theme-main/60 flex flex-wrap gap-2">
+            <div className="pt-3 border-t border-theme-main/60 flex flex-wrap gap-3">
               <button
                 type="button"
-                onClick={() => onNavigateTab("seo")}
+                onClick={() => onNavigateTab("strategy")}
                 className="text-xs font-semibold text-theme-main hover:text-[#FF1E1E] inline-flex items-center gap-1 cursor-pointer"
               >
-                <span>Open Site SEO Audit</span>
+                <span>Strategy &amp; AI Team</span>
                 <ArrowRight className="w-3.5 h-3.5" />
               </button>
-              <span className="text-theme-muted">·</span>
               <button
                 type="button"
-                onClick={() => onNavigateTab("library")}
+                onClick={() => onNavigateTab("publishing")}
                 className="text-xs font-semibold text-theme-main hover:text-[#FF1E1E] inline-flex items-center gap-1 cursor-pointer"
               >
-                <span>Browse Idea Bank</span>
+                <span>Publishing Desk</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigateTab("analytics")}
+                className="text-xs font-semibold text-theme-main hover:text-[#FF1E1E] inline-flex items-center gap-1 cursor-pointer"
+              >
+                <span>Analytics</span>
                 <ArrowRight className="w-3.5 h-3.5" />
               </button>
             </div>

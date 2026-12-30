@@ -1439,7 +1439,7 @@ export function ReleasesView({
               </button>
             </div>
           ) : (
-            <div className="grid grid-cols-2 gap-3 sm:gap-4 items-stretch">
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3 sm:gap-4 items-stretch">
               {filteredReleases.map((release) => {
                 const lifecycle = getLifecycleInfo(release);
                 const cardCoverUrl = resolveCanonicalReleaseCover({ release, assets }).canonicalUrl;
@@ -1940,25 +1940,23 @@ export function ReleasesView({
                       : 0,
                 });
                 const kitPkg = selectedRelease.campaignPackage;
-                const kitDelivered = prereqs.ready && Boolean(kitPkg?.delivered);
+                const kitDelivered = prereqs.coreReady && Boolean(kitPkg?.delivered);
                 const totalDeliverables =
-                  prereqs.ready && Array.isArray(kitPkg?.deliverables)
+                  prereqs.coreReady && Array.isArray(kitPkg?.deliverables)
                     ? kitPkg!.deliverables.length
                     : 0;
                 const postedCount =
-                  prereqs.ready && Array.isArray(kitPkg?.deliverables)
+                  prereqs.coreReady && Array.isArray(kitPkg?.deliverables)
                     ? kitPkg!.deliverables.filter((d) => d.artistStatus === "posted").length
                     : 0;
                 const postingDone =
-                  prereqs.ready && totalDeliverables > 0 && postedCount >= totalDeliverables;
+                  prereqs.coreReady && totalDeliverables > 0 && postedCount >= totalDeliverables;
 
                 const step2Meta = prereqs.step2Ready
                   ? selectedFactualReadiness?.distribution?.status || "Complete"
-                  : !prereqs.storyDone && !prereqs.linksDone
-                  ? "Add Story & Links"
                   : !prereqs.storyDone
                   ? "Add Story"
-                  : "Add Links";
+                  : "Story Saved · Links Optional";
 
                 const steps = [
                   {
@@ -1985,7 +1983,7 @@ export function ReleasesView({
                     num: "02",
                     label: "Story & Links",
                     meta: step2Meta,
-                    done: prereqs.step2Ready,
+                    done: prereqs.storyDone,
                     onClick: () => {
                       if (!showDistributionForm) openDistributionDrawer();
                     },
@@ -1993,8 +1991,8 @@ export function ReleasesView({
                   {
                     num: "03",
                     label: "Campaign Kit",
-                    meta: !prereqs.ready
-                      ? "Complete 01 & 02"
+                    meta: !prereqs.coreReady
+                      ? "Complete Cover, Audio & Story"
                       : kitDelivered
                       ? `${totalDeliverables} Ready`
                       : kitPkg

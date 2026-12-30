@@ -1256,14 +1256,24 @@ export function buildPresenceWorkspaceOverview(params: {
   const allSlots = activeWeeklyPlan?.slots || [];
   const upcomingPlannedCount = allSlots.filter((s) => s.status === "planned" && s.decision !== "rejected").length;
 
+  const approvalRequests = enrichedItems.filter(
+    (i) => i.status === "awaiting_artist_review"
+  );
+  const inProductionItems = enrichedItems.filter(
+    (i) => i.status === "in_production" || i.status === "revision_requested"
+  );
+  const recentlyDeliveredItems = enrichedItems
+    .filter((i) => ["approved", "ready_to_publish", "published"].includes(i.status))
+    .slice(0, 6);
+
   return {
     artistName: facts.artistName,
     primaryGenre: facts.primaryGenre,
     location: facts.location,
     onboardingReadiness: facts.readiness,
     immediateAttention: {
-      preparedForReviewCount: enrichedItems.filter((i) => i.status === "awaiting_artist_review").length,
-      inProductionCount: enrichedItems.filter((i) => i.status === "in_production").length,
+      preparedForReviewCount: approvalRequests.length,
+      inProductionCount: inProductionItems.length,
       awaitingApprovalCount: enrichedItems.filter(
         (i) => i.status === "awaiting_artist_review" || i.status === "revision_requested"
       ).length,
@@ -1271,12 +1281,17 @@ export function buildPresenceWorkspaceOverview(params: {
       readyToPublishCount: enrichedItems.filter(
         (i) => i.status === "approved" || i.status === "ready_to_publish"
       ).length,
-      openRequestsCount: requests.filter((r) => r.status !== "completed" && r.status !== "archived").length,
+      openRequestsCount: requests.filter(
+        (r) => !["completed", "archived", "cancelled"].includes(r.status)
+      ).length,
     },
     activeWeeklyPlan,
     rolling30DayProgramme: rolling,
     creativeLabItems,
     publishingDeskItems,
+    approvalRequests,
+    inProductionItems,
+    recentlyDeliveredItems,
     recentRequests: requests,
     legacySavedItems,
     learnedMemory: {
@@ -1343,16 +1358,67 @@ export function buildAdminPresenceOverview() {
     pendingSignalsCount: number;
   }> = [];
 
+  const failedJobsQueue: Array<{
+    workspaceId: string;
+    artistName: string;
+    itemId: string;
+    title: string;
+    jobId: string;
+    errorCode?: string;
+    errorMessage?: string;
+    occurredAt: string;
+  }> = [];
+
+  let incomingRequestsCount = 0;
+  let awaitingReviewRequestsCount = 0;
+  let awaitingInfoRequestsCount = 0;
+  let activeProductionCount = 0;
+  let qualityReviewCount = 0;
+  let pendingArtistApprovalsCount = 0;
+  let revisionsRequestedCount = 0;
+  let deliveredCount = 0;
+  let cancelledRequestsCount = 0;
+
   for (const ws of workspaces) {
     const facts = collectGroundedPresenceFacts(ws.id);
     const rolling = buildRolling30DaySummary(ws.id, currentMonday);
+    const wsRequests = db.getArtistContentRequests(ws.id);
     const items = db.getArtistContentItems(ws.id);
     const learned = getLearnedPresencePreferences(ws.id);
 
+    incomingRequestsCount += wsRequests.filter((r) => r.status === "submitted").length;
+    awaitingReviewRequestsCount += wsRequests.filter((r) => r.status === "in_review").length;
+    awaitingInfoRequestsCount += wsRequests.filter((r) => r.status === "awaiting_information").length;
+    cancelledRequestsCount += wsRequests.filter((r) => r.status === "cancelled").length;
+
     let wsQcBlockers = 0;
     for (const item of items) {
+      if (item.status === "in_production") activeProductionCount += 1;
+      if (item.status === "awaiting_artist_review") pendingArtistApprovalsCount += 1;
+      if (item.status === "revision_requested") revisionsRequestedCount += 1;
+      if (["approved", "ready_to_publish", "published"].includes(item.status)) deliveredCount += 1;
+
+      if (item.status !== "archived") {
+        const latestFailed = (item.productionJobs || []).find((j) => j.stage === "failed");
+        if (latestFailed && (item.productionJobs || [])[0]?.id === latestFailed.id) {
+          failedJobsQueue.push({
+            workspaceId: ws.id,
+            artistName: facts.artistName,
+            itemId: item.id,
+            title: item.title,
+            jobId: latestFailed.id,
+            errorCode: latestFailed.errorCode,
+            errorMessage: latestFailed.errorMessage,
+            occurredAt: latestFailed.completedAt || latestFailed.updatedAt,
+          });
+        }
+      }
+
       if (item.status === "archived") continue;
       const gate = item.presenceQualityGate || evaluatePresenceQualityGate({ workspaceId: ws.id, item });
+      if (item.status === "in_production" && (item.currentAssetIds || []).length > 0) {
+        qualityReviewCount += 1;
+      }
       if (!gate.passed && ["in_production", "revision_requested", "awaiting_artist_review"].includes(item.status)) {
         wsQcBlockers += 1;
         qcBlockersQueue.push({
@@ -1404,6 +1470,18 @@ export function buildAdminPresenceOverview() {
     artistsWithoutActiveProgramme: artistsWithoutActiveProgramme.slice(0, 50),
     activeProgrammesSummary: activeProgrammesSummary.slice(0, 50),
     qcBlockersQueue: qcBlockersQueue.slice(0, 40),
+    failedJobsQueue: failedJobsQueue.slice(0, 30),
+    failedGenerationJobsCount: failedJobsQueue.length,
+    incomingRequestsCount,
+    awaitingReviewRequestsCount,
+    awaitingInfoRequestsCount,
+    activeProductionCount,
+    qualityReviewCount,
+    pendingArtistApprovalsCount,
+    revisionsRequestedCount,
+    deliveredCount,
+    cancelledRequestsCount,
+    activeQueueLoad: incomingRequestsCount + awaitingReviewRequestsCount + activeProductionCount + revisionsRequestedCount,
     workspaceMemorySummaries: workspaceMemorySummaries.slice(0, 40),
     schedulerStatus: {
       proactiveWorkspaceBootstrap: true,

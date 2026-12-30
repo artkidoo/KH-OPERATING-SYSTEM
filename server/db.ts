@@ -76,6 +76,12 @@ import type {
   MarketingCampaignRecord,
   MarketingContentItemRecord,
   MarketingKitRecord,
+  MarketingBrandGovernanceRecord,
+  MarketingTemplateRecord,
+  MarketingCarouselRecord,
+  MarketingMotionAssetRecord,
+  MarketingPublishJobRecord,
+  MarketingGeneratedMediaRecord,
   ArtistContentStudioSavedItem,
   ArtistContentRequestRecord,
   ArtistContentPlanRecord,
@@ -86,6 +92,11 @@ import type {
   ArtistContentPublicationRecord,
   ArtistContentGenerationUsageRecord,
   ContentStudioAiGovernanceConfig,
+  ProductResearchRecord,
+  ProductOpportunityRecord,
+  ProductRoadmapItemRecord,
+  CharacterProfileRecord,
+  CharacterVersionRecord,
   KhSessionHostConfig,
   HomepageExperienceState,
   HomepageVariantConfig,
@@ -285,7 +296,7 @@ export interface AdminAuditLogRecord {
   adminName: string;
   adminRole: SystemAdminRole;
   action: string;
-  targetType: 'user' | 'workspace' | 'feature_flag' | 'system' | 'support' | 'security' | 'brand_room' | 'brand_creative_catalog' | 'cms' | 'homepage' | 'creative_request' | 'production_job' | 'asset' | 'billing' | 'document_template' | 'document_request' | 'generated_document' | 'culture_radar' | 'culture_submission' | 'culture_drop' | 'culture_challenge' | 'native_promotion' | 'newsletter' | 'artist_artwork_studio' | 'artist_artwork_direction' | 'artist_artwork_revision' | 'growth_engine' | 'curator_profile' | 'discovery_playlist' | 'playlist_submission' | 'artist_opportunity' | 'moderation_report' | 'collaboration' | 'release' | 'release_campaign' | 'kh_sessions_host' | 'kh_session_episode';
+  targetType: 'user' | 'workspace' | 'feature_flag' | 'system' | 'support' | 'security' | 'brand_room' | 'brand_creative_catalog' | 'cms' | 'homepage' | 'creative_request' | 'production_job' | 'asset' | 'billing' | 'document_template' | 'document_request' | 'generated_document' | 'culture_radar' | 'culture_submission' | 'culture_drop' | 'culture_challenge' | 'native_promotion' | 'newsletter' | 'artist_artwork_studio' | 'artist_artwork_direction' | 'artist_artwork_revision' | 'growth_engine' | 'curator_profile' | 'discovery_playlist' | 'playlist_submission' | 'artist_opportunity' | 'moderation_report' | 'collaboration' | 'release' | 'release_campaign' | 'kh_sessions_host' | 'kh_session_episode' | 'product_research' | 'product_intelligence' | 'product_opportunity' | 'product_roadmap_item' | 'character_profile' | 'character_version' | 'marketing_brand_governance' | 'marketing_template' | 'marketing_carousel' | 'marketing_motion_asset' | 'marketing_publish_job' | 'marketing_generated_media' | 'marketing_campaign';
   targetId: string;
   targetName?: string;
   details: string | Record<string, any>;
@@ -3189,6 +3200,12 @@ export interface DatabaseSchema {
   marketing_campaigns: MarketingCampaignRecord[];
   marketing_kits: MarketingKitRecord[];
   marketing_content_items: MarketingContentItemRecord[];
+  marketing_brand_governance: MarketingBrandGovernanceRecord[];
+  marketing_templates: MarketingTemplateRecord[];
+  marketing_carousels: MarketingCarouselRecord[];
+  marketing_motion_assets: MarketingMotionAssetRecord[];
+  marketing_publish_jobs: MarketingPublishJobRecord[];
+  marketing_generated_media: MarketingGeneratedMediaRecord[];
   artist_content_studio_items: ArtistContentStudioSavedItem[];
   artist_content_requests: ArtistContentRequestRecord[];
   artist_content_plans: ArtistContentPlanRecord[];
@@ -3198,6 +3215,11 @@ export interface DatabaseSchema {
   artist_content_approvals: ArtistContentApprovalRecord[];
   artist_content_publications: ArtistContentPublicationRecord[];
   artist_content_generation_usage: ArtistContentGenerationUsageRecord[];
+  product_research_records: ProductResearchRecord[];
+  product_opportunities: ProductOpportunityRecord[];
+  product_roadmap_items: ProductRoadmapItemRecord[];
+  character_profiles: CharacterProfileRecord[];
+  character_versions: CharacterVersionRecord[];
   pending_audio_uploads: PendingAudioUploadRecord[];
   storage_delete_queue: StorageDeleteQueueRecord[];
   platform_settings: PlatformSettingsRecord;
@@ -14499,6 +14521,269 @@ export class Database {
     return { addedCampaigns, addedKits, addedItems };
   }
 
+  // ---- KH / MARKETING OS UPGRADE (Brand Governance, Templates, Carousels, Motion, Publishing, Media) ----
+
+  public getMarketingBrandGovernance(): MarketingBrandGovernanceRecord | undefined {
+    if (!Array.isArray(this.data.marketing_brand_governance)) return undefined;
+    return this.data.marketing_brand_governance[0];
+  }
+
+  public upsertMarketingBrandGovernance(
+    record: Omit<MarketingBrandGovernanceRecord, "id" | "createdAt" | "updatedAt">
+  ): MarketingBrandGovernanceRecord {
+    if (!Array.isArray(this.data.marketing_brand_governance)) {
+      this.data.marketing_brand_governance = [];
+    }
+    const now = new Date().toISOString();
+    const existing = this.data.marketing_brand_governance[0];
+    if (existing) {
+      Object.assign(existing, record, { updatedAt: now });
+      this.persist();
+      return existing;
+    }
+    const created: MarketingBrandGovernanceRecord = {
+      id: "mkt_brand_gov_primary",
+      ...record,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.data.marketing_brand_governance = [created];
+    this.persist();
+    return created;
+  }
+
+  public getMarketingTemplates(): MarketingTemplateRecord[] {
+    return Array.isArray(this.data.marketing_templates)
+      ? [...this.data.marketing_templates].sort((a, b) =>
+          (b.updatedAt || b.createdAt).localeCompare(a.updatedAt || a.createdAt)
+        )
+      : [];
+  }
+
+  public getMarketingTemplateById(id: string): MarketingTemplateRecord | undefined {
+    return (this.data.marketing_templates || []).find((t) => t.id === id);
+  }
+
+  public createMarketingTemplate(
+    input: Omit<MarketingTemplateRecord, "id" | "createdAt" | "updatedAt"> & { id?: string }
+  ): MarketingTemplateRecord {
+    if (!Array.isArray(this.data.marketing_templates)) this.data.marketing_templates = [];
+    const now = new Date().toISOString();
+    const record: MarketingTemplateRecord = {
+      id: input.id || "mkt_tpl_" + crypto.randomUUID().replace(/-/g, "").slice(0, 10),
+      ...input,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.data.marketing_templates.unshift(record);
+    this.persist();
+    return record;
+  }
+
+  public updateMarketingTemplate(
+    id: string,
+    updates: Partial<Omit<MarketingTemplateRecord, "id" | "createdAt">>
+  ): MarketingTemplateRecord | undefined {
+    const rec = (this.data.marketing_templates || []).find((t) => t.id === id);
+    if (!rec) return undefined;
+    Object.assign(rec, updates, { updatedAt: new Date().toISOString() });
+    this.persist();
+    return rec;
+  }
+
+  public deleteMarketingTemplate(id: string): boolean {
+    if (!Array.isArray(this.data.marketing_templates)) return false;
+    const before = this.data.marketing_templates.length;
+    this.data.marketing_templates = this.data.marketing_templates.filter((t) => t.id !== id);
+    if (this.data.marketing_templates.length === before) return false;
+    this.persist();
+    return true;
+  }
+
+  public seedMissingMarketingTemplates(templates: MarketingTemplateRecord[]): number {
+    if (!Array.isArray(this.data.marketing_templates)) this.data.marketing_templates = [];
+    const ids = new Set(this.data.marketing_templates.map((t) => t.id));
+    let added = 0;
+    for (const tpl of templates) {
+      if (!ids.has(tpl.id)) {
+        this.data.marketing_templates.push(tpl);
+        added++;
+      }
+    }
+    if (added > 0) this.persist();
+    return added;
+  }
+
+  public getMarketingCarousels(): MarketingCarouselRecord[] {
+    return Array.isArray(this.data.marketing_carousels)
+      ? [...this.data.marketing_carousels].sort((a, b) =>
+          (b.updatedAt || b.createdAt).localeCompare(a.updatedAt || a.createdAt)
+        )
+      : [];
+  }
+
+  public getMarketingCarouselById(id: string): MarketingCarouselRecord | undefined {
+    return (this.data.marketing_carousels || []).find((c) => c.id === id);
+  }
+
+  public createMarketingCarousel(
+    input: Omit<MarketingCarouselRecord, "id" | "createdAt" | "updatedAt">
+  ): MarketingCarouselRecord {
+    if (!Array.isArray(this.data.marketing_carousels)) this.data.marketing_carousels = [];
+    const now = new Date().toISOString();
+    const record: MarketingCarouselRecord = {
+      id: "mkt_car_" + crypto.randomUUID().replace(/-/g, "").slice(0, 10),
+      ...input,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.data.marketing_carousels.unshift(record);
+    this.persist();
+    return record;
+  }
+
+  public updateMarketingCarousel(
+    id: string,
+    updates: Partial<Omit<MarketingCarouselRecord, "id" | "createdAt">>
+  ): MarketingCarouselRecord | undefined {
+    const rec = (this.data.marketing_carousels || []).find((c) => c.id === id);
+    if (!rec) return undefined;
+    Object.assign(rec, updates, { updatedAt: new Date().toISOString() });
+    this.persist();
+    return rec;
+  }
+
+  public deleteMarketingCarousel(id: string): boolean {
+    if (!Array.isArray(this.data.marketing_carousels)) return false;
+    const before = this.data.marketing_carousels.length;
+    this.data.marketing_carousels = this.data.marketing_carousels.filter((c) => c.id !== id);
+    if (this.data.marketing_carousels.length === before) return false;
+    this.persist();
+    return true;
+  }
+
+  public getMarketingMotionAssets(): MarketingMotionAssetRecord[] {
+    return Array.isArray(this.data.marketing_motion_assets)
+      ? [...this.data.marketing_motion_assets].sort((a, b) =>
+          (b.updatedAt || b.createdAt).localeCompare(a.updatedAt || a.createdAt)
+        )
+      : [];
+  }
+
+  public getMarketingMotionAssetById(id: string): MarketingMotionAssetRecord | undefined {
+    return (this.data.marketing_motion_assets || []).find((m) => m.id === id);
+  }
+
+  public createMarketingMotionAsset(
+    input: Omit<MarketingMotionAssetRecord, "id" | "createdAt" | "updatedAt">
+  ): MarketingMotionAssetRecord {
+    if (!Array.isArray(this.data.marketing_motion_assets)) this.data.marketing_motion_assets = [];
+    const now = new Date().toISOString();
+    const record: MarketingMotionAssetRecord = {
+      id: "mkt_mot_" + crypto.randomUUID().replace(/-/g, "").slice(0, 10),
+      ...input,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.data.marketing_motion_assets.unshift(record);
+    this.persist();
+    return record;
+  }
+
+  public updateMarketingMotionAsset(
+    id: string,
+    updates: Partial<Omit<MarketingMotionAssetRecord, "id" | "createdAt">>
+  ): MarketingMotionAssetRecord | undefined {
+    const rec = (this.data.marketing_motion_assets || []).find((m) => m.id === id);
+    if (!rec) return undefined;
+    Object.assign(rec, updates, { updatedAt: new Date().toISOString() });
+    this.persist();
+    return rec;
+  }
+
+  public deleteMarketingMotionAsset(id: string): boolean {
+    if (!Array.isArray(this.data.marketing_motion_assets)) return false;
+    const before = this.data.marketing_motion_assets.length;
+    this.data.marketing_motion_assets = this.data.marketing_motion_assets.filter((m) => m.id !== id);
+    if (this.data.marketing_motion_assets.length === before) return false;
+    this.persist();
+    return true;
+  }
+
+  public getMarketingPublishJobs(): MarketingPublishJobRecord[] {
+    return Array.isArray(this.data.marketing_publish_jobs)
+      ? [...this.data.marketing_publish_jobs].sort((a, b) =>
+          (b.updatedAt || b.createdAt).localeCompare(a.updatedAt || a.createdAt)
+        )
+      : [];
+  }
+
+  public getMarketingPublishJobById(id: string): MarketingPublishJobRecord | undefined {
+    return (this.data.marketing_publish_jobs || []).find((j) => j.id === id);
+  }
+
+  public createMarketingPublishJob(
+    input: Omit<MarketingPublishJobRecord, "id" | "createdAt" | "updatedAt">
+  ): MarketingPublishJobRecord {
+    if (!Array.isArray(this.data.marketing_publish_jobs)) this.data.marketing_publish_jobs = [];
+    const now = new Date().toISOString();
+    const record: MarketingPublishJobRecord = {
+      id: "mkt_pub_" + crypto.randomUUID().replace(/-/g, "").slice(0, 10),
+      ...input,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.data.marketing_publish_jobs.unshift(record);
+    this.persist();
+    return record;
+  }
+
+  public updateMarketingPublishJob(
+    id: string,
+    updates: Partial<Omit<MarketingPublishJobRecord, "id" | "createdAt">>
+  ): MarketingPublishJobRecord | undefined {
+    const rec = (this.data.marketing_publish_jobs || []).find((j) => j.id === id);
+    if (!rec) return undefined;
+    Object.assign(rec, updates, { updatedAt: new Date().toISOString() });
+    this.persist();
+    return rec;
+  }
+
+  public deleteMarketingPublishJob(id: string): boolean {
+    if (!Array.isArray(this.data.marketing_publish_jobs)) return false;
+    const before = this.data.marketing_publish_jobs.length;
+    this.data.marketing_publish_jobs = this.data.marketing_publish_jobs.filter((j) => j.id !== id);
+    if (this.data.marketing_publish_jobs.length === before) return false;
+    this.persist();
+    return true;
+  }
+
+  public getMarketingGeneratedMedia(): MarketingGeneratedMediaRecord[] {
+    return Array.isArray(this.data.marketing_generated_media)
+      ? [...this.data.marketing_generated_media].sort((a, b) =>
+          (b.createdAt || "").localeCompare(a.createdAt || "")
+        )
+      : [];
+  }
+
+  public getMarketingGeneratedMediaById(id: string): MarketingGeneratedMediaRecord | undefined {
+    return (this.data.marketing_generated_media || []).find((m) => m.id === id);
+  }
+
+  public createMarketingGeneratedMedia(
+    input: Omit<MarketingGeneratedMediaRecord, "id" | "createdAt">
+  ): MarketingGeneratedMediaRecord {
+    if (!Array.isArray(this.data.marketing_generated_media)) this.data.marketing_generated_media = [];
+    const record: MarketingGeneratedMediaRecord = {
+      id: "mkt_med_" + crypto.randomUUID().replace(/-/g, "").slice(0, 10),
+      ...input,
+      createdAt: new Date().toISOString(),
+    };
+    this.data.marketing_generated_media.unshift(record);
+    this.persist();
+    return record;
+  }
+
   public getArtistContentStudioItems(workspaceId: string): ArtistContentStudioSavedItem[] {
     if (!Array.isArray(this.data.artist_content_studio_items)) return [];
     return this.data.artist_content_studio_items
@@ -14593,6 +14878,259 @@ export class Database {
       updatedAt: new Date().toISOString(),
     };
     this.data.artist_content_requests[idx] = updated;
+    this.persist();
+    return updated;
+  }
+
+  // ---- Product Intelligence CRUD (internal admin-only) ----
+  public getProductResearchRecords(): ProductResearchRecord[] {
+    if (!Array.isArray(this.data.product_research_records)) return [];
+    return [...this.data.product_research_records].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }
+
+  public getProductResearchRecordById(id: string): ProductResearchRecord | undefined {
+    if (!Array.isArray(this.data.product_research_records)) return undefined;
+    return this.data.product_research_records.find((r) => r.id === id);
+  }
+
+  public createProductResearchRecord(
+    input: Omit<ProductResearchRecord, "id" | "createdAt" | "updatedAt">
+  ): ProductResearchRecord {
+    if (!Array.isArray(this.data.product_research_records)) this.data.product_research_records = [];
+    const now = new Date().toISOString();
+    const record: ProductResearchRecord = {
+      ...input,
+      id: "pr_" + crypto.randomUUID().substring(0, 10),
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.data.product_research_records.unshift(record);
+    this.persist();
+    return record;
+  }
+
+  public updateProductResearchRecord(
+    id: string,
+    patch: Partial<Omit<ProductResearchRecord, "id" | "createdAt">>
+  ): ProductResearchRecord | null {
+    if (!Array.isArray(this.data.product_research_records)) return null;
+    const idx = this.data.product_research_records.findIndex((r) => r.id === id);
+    if (idx === -1) return null;
+    const current = this.data.product_research_records[idx];
+    const updated: ProductResearchRecord = {
+      ...current,
+      ...patch,
+      id: current.id,
+      createdAt: current.createdAt,
+      updatedAt: new Date().toISOString(),
+    };
+    this.data.product_research_records[idx] = updated;
+    this.persist();
+    return updated;
+  }
+
+  public getProductOpportunities(): ProductOpportunityRecord[] {
+    if (!Array.isArray(this.data.product_opportunities)) return [];
+    return [...this.data.product_opportunities].sort((a, b) => b.weightedScore - a.weightedScore);
+  }
+
+  public getProductOpportunityById(id: string): ProductOpportunityRecord | undefined {
+    if (!Array.isArray(this.data.product_opportunities)) return undefined;
+    return this.data.product_opportunities.find((o) => o.id === id);
+  }
+
+  public createProductOpportunity(
+    input: Omit<ProductOpportunityRecord, "id" | "createdAt" | "updatedAt">
+  ): ProductOpportunityRecord {
+    if (!Array.isArray(this.data.product_opportunities)) this.data.product_opportunities = [];
+    const now = new Date().toISOString();
+    const record: ProductOpportunityRecord = {
+      ...input,
+      id: "po_" + crypto.randomUUID().substring(0, 10),
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.data.product_opportunities.unshift(record);
+    this.persist();
+    return record;
+  }
+
+  public updateProductOpportunity(
+    id: string,
+    patch: Partial<Omit<ProductOpportunityRecord, "id" | "createdAt">>
+  ): ProductOpportunityRecord | null {
+    if (!Array.isArray(this.data.product_opportunities)) return null;
+    const idx = this.data.product_opportunities.findIndex((o) => o.id === id);
+    if (idx === -1) return null;
+    const current = this.data.product_opportunities[idx];
+    const updated: ProductOpportunityRecord = {
+      ...current,
+      ...patch,
+      id: current.id,
+      createdAt: current.createdAt,
+      updatedAt: new Date().toISOString(),
+    };
+    this.data.product_opportunities[idx] = updated;
+    this.persist();
+    return updated;
+  }
+
+  public getProductRoadmapItems(): ProductRoadmapItemRecord[] {
+    if (!Array.isArray(this.data.product_roadmap_items)) return [];
+    return [...this.data.product_roadmap_items].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  }
+
+  public getProductRoadmapItemById(id: string): ProductRoadmapItemRecord | undefined {
+    if (!Array.isArray(this.data.product_roadmap_items)) return undefined;
+    return this.data.product_roadmap_items.find((r) => r.id === id);
+  }
+
+  public createProductRoadmapItem(
+    input: Omit<ProductRoadmapItemRecord, "id" | "createdAt" | "updatedAt">
+  ): ProductRoadmapItemRecord {
+    if (!Array.isArray(this.data.product_roadmap_items)) this.data.product_roadmap_items = [];
+    const now = new Date().toISOString();
+    const record: ProductRoadmapItemRecord = {
+      ...input,
+      id: "prm_" + crypto.randomUUID().substring(0, 10),
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.data.product_roadmap_items.unshift(record);
+    this.persist();
+    return record;
+  }
+
+  public updateProductRoadmapItem(
+    id: string,
+    patch: Partial<Omit<ProductRoadmapItemRecord, "id" | "createdAt">>
+  ): ProductRoadmapItemRecord | null {
+    if (!Array.isArray(this.data.product_roadmap_items)) return null;
+    const idx = this.data.product_roadmap_items.findIndex((r) => r.id === id);
+    if (idx === -1) return null;
+    const current = this.data.product_roadmap_items[idx];
+    const updated: ProductRoadmapItemRecord = {
+      ...current,
+      ...patch,
+      id: current.id,
+      createdAt: current.createdAt,
+      updatedAt: new Date().toISOString(),
+    };
+    this.data.product_roadmap_items[idx] = updated;
+    this.persist();
+    return updated;
+  }
+
+  // ---- Character & Visual Intelligence CRUD ----
+  public getCharacterProfiles(workspaceId?: string): CharacterProfileRecord[] {
+    if (!Array.isArray(this.data.character_profiles)) return [];
+    return this.data.character_profiles
+      .filter((c) => !workspaceId || c.workspaceId === workspaceId)
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  }
+
+  public getCharacterProfileById(workspaceId: string | undefined, id: string): CharacterProfileRecord | undefined {
+    if (!Array.isArray(this.data.character_profiles)) return undefined;
+    return this.data.character_profiles.find(
+      (c) => c.id === id && (!workspaceId || c.workspaceId === workspaceId)
+    );
+  }
+
+  public createCharacterProfile(
+    input: Omit<CharacterProfileRecord, "id" | "createdAt" | "updatedAt">
+  ): CharacterProfileRecord {
+    if (!Array.isArray(this.data.character_profiles)) this.data.character_profiles = [];
+    const now = new Date().toISOString();
+    const record: CharacterProfileRecord = {
+      ...input,
+      id: "char_" + crypto.randomUUID().substring(0, 10),
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.data.character_profiles.unshift(record);
+    this.persist();
+    return record;
+  }
+
+  public updateCharacterProfile(
+    workspaceId: string,
+    id: string,
+    patch: Partial<Omit<CharacterProfileRecord, "id" | "workspaceId" | "createdAt">>
+  ): CharacterProfileRecord | null {
+    if (!Array.isArray(this.data.character_profiles)) return null;
+    const idx = this.data.character_profiles.findIndex(
+      (c) => c.id === id && c.workspaceId === workspaceId
+    );
+    if (idx === -1) return null;
+    const current = this.data.character_profiles[idx];
+    const updated: CharacterProfileRecord = {
+      ...current,
+      ...patch,
+      id: current.id,
+      workspaceId: current.workspaceId,
+      createdAt: current.createdAt,
+      updatedAt: new Date().toISOString(),
+    };
+    this.data.character_profiles[idx] = updated;
+    this.persist();
+    return updated;
+  }
+
+  public getCharacterVersions(characterId?: string, workspaceId?: string): CharacterVersionRecord[] {
+    if (!Array.isArray(this.data.character_versions)) return [];
+    return this.data.character_versions
+      .filter(
+        (v) =>
+          (!characterId || v.characterId === characterId) &&
+          (!workspaceId || v.workspaceId === workspaceId)
+      )
+      .sort((a, b) => b.versionNumber - a.versionNumber || b.createdAt.localeCompare(a.createdAt));
+  }
+
+  public getCharacterVersionById(workspaceId: string | undefined, versionId: string): CharacterVersionRecord | undefined {
+    if (!Array.isArray(this.data.character_versions)) return undefined;
+    return this.data.character_versions.find(
+      (v) => v.id === versionId && (!workspaceId || v.workspaceId === workspaceId)
+    );
+  }
+
+  public createCharacterVersion(
+    input: Omit<CharacterVersionRecord, "id" | "createdAt" | "updatedAt">
+  ): CharacterVersionRecord {
+    if (!Array.isArray(this.data.character_versions)) this.data.character_versions = [];
+    const now = new Date().toISOString();
+    const record: CharacterVersionRecord = {
+      ...input,
+      id: "charv_" + crypto.randomUUID().substring(0, 10),
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.data.character_versions.unshift(record);
+    this.persist();
+    return record;
+  }
+
+  public updateCharacterVersion(
+    workspaceId: string,
+    versionId: string,
+    patch: Partial<Omit<CharacterVersionRecord, "id" | "workspaceId" | "characterId" | "createdAt">>
+  ): CharacterVersionRecord | null {
+    if (!Array.isArray(this.data.character_versions)) return null;
+    const idx = this.data.character_versions.findIndex(
+      (v) => v.id === versionId && v.workspaceId === workspaceId
+    );
+    if (idx === -1) return null;
+    const current = this.data.character_versions[idx];
+    const updated: CharacterVersionRecord = {
+      ...current,
+      ...patch,
+      id: current.id,
+      workspaceId: current.workspaceId,
+      characterId: current.characterId,
+      createdAt: current.createdAt,
+      updatedAt: new Date().toISOString(),
+    };
+    this.data.character_versions[idx] = updated;
     this.persist();
     return updated;
   }

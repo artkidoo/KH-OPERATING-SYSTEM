@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   Check,
   CheckCircle2,
@@ -97,7 +97,18 @@ export function ReleaseActivationDiscoveryCard({
   const [selectedKey, setSelectedKey] = useState<"single" | "two_track" | "ep" | "album">(
     inferredPackageKey
   );
-  const [currency, setCurrency] = useState<BillingCurrency>("USD");
+  const [currency, setCurrency] = useState<BillingCurrency>(() =>
+    activeWorkspace?.settings?.defaultCurrency === "NGN" ? "NGN" : "USD"
+  );
+  const currencyTouchedRef = React.useRef(false);
+  useEffect(() => {
+    if (currencyTouchedRef.current) return;
+    if (activeWorkspace?.settings?.defaultCurrency === "NGN") {
+      setCurrency("NGN");
+    } else if (activeWorkspace?.settings?.defaultCurrency === "USD") {
+      setCurrency("USD");
+    }
+  }, [activeWorkspace?.settings?.defaultCurrency]);
   const [modalOpen, setModalOpen] = useState(false);
   const [providers, setProviders] = useState<PaymentProviderStatusItem[]>([]);
   const [selectedProvider, setSelectedProvider] = useState<PaymentProviderId>("paystack");
@@ -323,7 +334,10 @@ export function ReleaseActivationDiscoveryCard({
               <button
                 key={cur}
                 type="button"
-                onClick={() => setCurrency(cur)}
+                onClick={() => {
+                  currencyTouchedRef.current = true;
+                  setCurrency(cur);
+                }}
                 className={`px-3.5 py-1.5 rounded-lg font-bold transition-colors cursor-pointer ${
                   currency === cur
                     ? "bg-[#FF1E1E] text-white"

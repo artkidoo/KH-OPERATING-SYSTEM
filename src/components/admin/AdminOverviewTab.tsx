@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import {
   AlertTriangle,
   ArrowRight,
@@ -8,9 +8,11 @@ import {
   Factory,
   LifeBuoy,
   MailCheck,
+  Megaphone,
   RefreshCw,
 } from "lucide-react";
 import { AdminOverviewStats, SystemAdminRole } from "../../types";
+import { api } from "../../services/api";
 import { hasFullAdminAccess } from "../../utils/adminAccess";
 import { AdminOverviewSkeleton } from "../skeletons/ModuleSkeletons";
 
@@ -38,6 +40,39 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({
   onRefresh,
   onNavigateTab,
 }) => {
+  const [marketingToday, setMarketingToday] = useState<{
+    date: string;
+    awaitingApproval: number;
+    upcomingCampaigns: number;
+    scheduledToday: number;
+    recentlyCompleted: number;
+    attentionItems: number;
+  } | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    api.khMarketing
+      .getToday()
+      .then((res) => {
+        if (active && res?.metrics) {
+          setMarketingToday({
+            date: res.todayIso,
+            awaitingApproval: res.metrics.awaitingApproval,
+            upcomingCampaigns: res.metrics.upcomingCampaigns,
+            scheduledToday: res.metrics.scheduledToday,
+            recentlyCompleted: res.metrics.recentlyCompleted,
+            attentionItems: res.metrics.attentionCount,
+          });
+        }
+      })
+      .catch(() => {
+        if (active) setMarketingToday(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [stats?.totalUsers, loading]);
+
   if (loading && !stats) {
     return <AdminOverviewSkeleton />;
   }
@@ -249,6 +284,56 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({
                   <p className="text-xs text-[var(--bento-text)] line-clamp-2">{alert.detail}</p>
                 </div>
                 <ArrowUpRight className="w-4 h-4 text-[var(--bento-muted)] shrink-0 mt-0.5" />
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Marketing Today (real database counts) */}
+      {marketingToday && (
+        <section className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Megaphone className="w-4 h-4 text-[#FF1E1E]" />
+              <h2 className="text-xs font-bold text-[var(--bento-text)]">Marketing Today</h2>
+              <span className="text-[11px] font-mono text-[var(--bento-muted)]">{marketingToday.date}</span>
+            </div>
+            <div className="flex items-center gap-3 text-[11px] font-semibold">
+              <button
+                type="button"
+                onClick={() => onNavigateTab("marketing-publishing")}
+                className="text-[var(--bento-muted)] hover:text-[var(--bento-text)] cursor-pointer"
+              >
+                Publishing Desk
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigateTab("marketing-overview")}
+                className="text-[#FF1E1E] hover:underline inline-flex items-center gap-1 cursor-pointer"
+              >
+                Open KH Marketing <ArrowRight className="w-3 h-3" />
+              </button>
+            </div>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-5 divide-y sm:divide-y-0 sm:divide-x divide-[var(--bento-border)] border border-[var(--bento-border)] rounded-lg overflow-hidden">
+            {[
+              { label: "Awaiting Approval", value: marketingToday.awaitingApproval, tab: "marketing-publishing", warn: marketingToday.awaitingApproval > 0 },
+              { label: "Upcoming Campaigns", value: marketingToday.upcomingCampaigns, tab: "marketing-strategy", warn: false },
+              { label: "Scheduled Today", value: marketingToday.scheduledToday, tab: "marketing-calendar", warn: marketingToday.scheduledToday > 0 },
+              { label: "Recently Completed", value: marketingToday.recentlyCompleted, tab: "marketing-library", warn: false },
+              { label: "Needs Attention", value: marketingToday.attentionItems, tab: "marketing-publishing", warn: marketingToday.attentionItems > 0 },
+            ].map((m) => (
+              <button
+                key={m.label}
+                type="button"
+                onClick={() => onNavigateTab(m.tab)}
+                className="px-3 py-2.5 text-left hover:bg-[var(--bento-elevated)]/40 transition-colors cursor-pointer"
+              >
+                <div className="text-[11px] text-[var(--bento-muted)] leading-snug">{m.label}</div>
+                <div className={`text-lg font-mono font-bold tabular-nums mt-0.5 ${m.warn ? "text-[#FF1E1E]" : "text-[var(--bento-text)]"}`}>
+                  {m.value}
+                </div>
               </button>
             ))}
           </div>

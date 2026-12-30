@@ -14,6 +14,8 @@ import type {
   ContentStudioPillarMeta,
   ContentStudioPlatform,
   ContentStudioPlatformMeta,
+  ContentStudioRequestStatus,
+  ContentStudioSubmissionType,
   ContentStudioVisualFamily,
   ContentStudioVisualFamilyMeta,
 } from "../../src/types";
@@ -376,6 +378,125 @@ export const CONTENT_STUDIO_GOALS: readonly { id: ContentStudioGoal; label: stri
   { id: "other", label: "Other creative goal" },
 ] as const;
 
+export interface ContentStudioSubmissionTypeMeta {
+  id: ContentStudioSubmissionType;
+  label: string;
+  shortLabel: string;
+  description: string;
+  examples: string[];
+  defaultPillarId: ContentStudioPillarId;
+  defaultGoal: ContentStudioGoal;
+  defaultAspectRatios: ArtistContentStudioAspectRatio[];
+}
+
+export const CONTENT_STUDIO_SUBMISSION_TYPES: readonly ContentStudioSubmissionTypeMeta[] = [
+  {
+    id: "promotional_design",
+    label: "Promotional Design",
+    shortLabel: "Promo Design",
+    description: "Announcements, event flyers, performance promos, or streaming reminders.",
+    examples: ["Live gig announcement flyer", "Booking open graphic", "Streaming spotlight card"],
+    defaultPillarId: "performance_career",
+    defaultGoal: "promote_show_or_appearance",
+    defaultAspectRatios: ["4:5", "9:16"],
+  },
+  {
+    id: "artist_story_quote",
+    label: "Artist Story or Quote",
+    shortLabel: "Story / Quote",
+    description: "Personal reflections, origin stories, lyric quotes, or manifesto cards.",
+    examples: ["Why I make music quote", "Origin story carousel", "Late-night studio reflection"],
+    defaultPillarId: "identity_story",
+    defaultGoal: "introduce_myself",
+    defaultAspectRatios: ["4:5", "1:1"],
+  },
+  {
+    id: "music_song_visual",
+    label: "Music or Song Visual",
+    shortLabel: "Song Visual",
+    description: "Visuals celebrating an existing song, lyric moment, or mood pairing.",
+    examples: ["Lyric spotlight graphic", "Song moodboard card", "Throwback catalog feature"],
+    defaultPillarId: "catalog_discovery",
+    defaultGoal: "spotlight_catalog",
+    defaultAspectRatios: ["1:1", "4:5"],
+  },
+  {
+    id: "social_media_content",
+    label: "Social Media Content",
+    shortLabel: "Social Post",
+    description: "Everyday posts, carousels, fan questions, or status updates to stay active.",
+    examples: ["Fan conversation prompt", "Weekend check-in status", "This week in my world"],
+    defaultPillarId: "fan_engagement",
+    defaultGoal: "grow_engagement",
+    defaultAspectRatios: ["4:5", "9:16"],
+  },
+  {
+    id: "motion_concept",
+    label: "Animated or Motion Concept",
+    shortLabel: "Motion Concept",
+    description: "Short vertical video concepts, storyboards, or animated visual direction.",
+    examples: ["Reel storyboard concept", "Animated quote direction", "Visualizer mood sequence"],
+    defaultPillarId: "behind_the_music",
+    defaultGoal: "stay_visible",
+    defaultAspectRatios: ["9:16"],
+  },
+  {
+    id: "special_occasion",
+    label: "Special Occasion",
+    shortLabel: "Occasion",
+    description: "Milestones, birthdays, holidays, cultural moments, or fan thank-you notes.",
+    examples: ["Career milestone post", "Holiday greeting visual", "Fan thank-you graphic"],
+    defaultPillarId: "throwbacks_memories",
+    defaultGoal: "build_community",
+    defaultAspectRatios: ["4:5", "1:1"],
+  },
+  {
+    id: "something_else",
+    label: "Something Else",
+    shortLabel: "Custom Idea",
+    description: "Any unique creative idea you want our Creative Department to help shape.",
+    examples: ["Collaborator shoutout", "Listening party invite", "Creative mood graphic"],
+    defaultPillarId: "identity_story",
+    defaultGoal: "other",
+    defaultAspectRatios: ["4:5"],
+  },
+] as const;
+
+export const VALID_SUBMISSION_TYPES = new Set<ContentStudioSubmissionType>(
+  CONTENT_STUDIO_SUBMISSION_TYPES.map((t) => t.id)
+);
+
+export const REQUEST_STATUS_ARTIST_LABELS: Record<ContentStudioRequestStatus, string> = {
+  submitted: "Received",
+  in_review: "Under Review",
+  awaiting_information: "Awaiting Information",
+  in_production: "In Production",
+  quality_review: "Quality Review",
+  awaiting_artist_approval: "Awaiting Artist Approval",
+  revision_requested: "Revision Requested",
+  approved: "Approved",
+  completed: "Delivered",
+  cancelled: "Cancelled",
+  archived: "Archived",
+};
+
+export const VALID_REQUEST_STATUSES = new Set<ContentStudioRequestStatus>(
+  Object.keys(REQUEST_STATUS_ARTIST_LABELS) as ContentStudioRequestStatus[]
+);
+
+export function formatRequestStatusForArtist(
+  status: ContentStudioRequestStatus | string
+): string {
+  return REQUEST_STATUS_ARTIST_LABELS[status as ContentStudioRequestStatus] || "Received";
+}
+
+export function getSubmissionTypeLabel(
+  submissionType?: ContentStudioSubmissionType
+): string | undefined {
+  if (!submissionType) return undefined;
+  return CONTENT_STUDIO_SUBMISSION_TYPES.find((t) => t.id === submissionType)?.label;
+}
+
 export const ALLOWED_CONTENT_ITEM_TRANSITIONS: Record<
   ContentStudioItemStatus,
   readonly ContentStudioItemStatus[]
@@ -479,9 +600,22 @@ export function serializeContentRequestForArtist(
     briefGenerationSource: _src,
     briefModelUsed: _model,
     productionJobs: _jobs,
+    referenceAttachments,
     ...publicFields
   } = record;
-  return publicFields;
+  const safeAttachments = Array.isArray(referenceAttachments)
+    ? referenceAttachments.map(({ storageKey: _sk, ...rest }) => ({
+        ...rest,
+        previewUrl: `/api/workspaces/${encodeURIComponent(record.workspaceId)}/content-studio/v2/requests/${encodeURIComponent(record.id)}/attachments/${encodeURIComponent(rest.id)}/file`,
+      }))
+    : undefined;
+  return {
+    ...publicFields,
+    submissionTypeLabel:
+      publicFields.submissionTypeLabel || getSubmissionTypeLabel(publicFields.submissionType),
+    artistStatusLabel: formatRequestStatusForArtist(publicFields.status),
+    ...(safeAttachments ? { referenceAttachments: safeAttachments } : {}),
+  };
 }
 
 export function serializeContentPlanForArtist(

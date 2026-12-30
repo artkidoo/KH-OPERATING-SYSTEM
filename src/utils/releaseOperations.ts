@@ -741,37 +741,109 @@ export function buildRolloutSchedule<
   });
 }
 
+function stableCaptionHash(seed: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < seed.length; i++) {
+    h ^= seed.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+function normalizeForSimilarityCheck(text: string): string[] {
+  return String(text || "")
+    .toLowerCase()
+    .replace(/https?:\/\/\S+/g, " ")
+    .replace(/#[a-z0-9_]+/g, " ")
+    .replace(/[^a-z0-9\s]/g, " ")
+    .split(/\s+/)
+    .filter((w) => w.length > 2);
+}
+
+function computeLightTrigramOverlap(candidate: string, priors: string[]): number {
+  if (!priors || priors.length === 0) return 0;
+  const words = normalizeForSimilarityCheck(candidate);
+  if (words.length < 3) return 0;
+  const candTrigrams = new Set<string>();
+  for (let i = 0; i <= words.length - 3; i++) {
+    candTrigrams.add(`${words[i]} ${words[i + 1]} ${words[i + 2]}`);
+  }
+  const candOpener = words.slice(0, 4).join(" ");
+  let maxScore = 0;
+  for (const prev of priors) {
+    const pw = normalizeForSimilarityCheck(prev);
+    if (pw.length < 3) continue;
+    const prevOpener = pw.slice(0, 4).join(" ");
+    if (candOpener && prevOpener && candOpener === prevOpener) {
+      return 0.92;
+    }
+    const prevSet = new Set<string>();
+    for (let i = 0; i <= pw.length - 3; i++) {
+      prevSet.add(`${pw[i]} ${pw[i + 1]} ${pw[i + 2]}`);
+    }
+    let inter = 0;
+    candTrigrams.forEach((tg) => {
+      if (prevSet.has(tg)) inter += 1;
+    });
+    const union = candTrigrams.size + prevSet.size - inter;
+    const score = union > 0 ? inter / union : 0;
+    if (score > maxScore) maxScore = score;
+  }
+  return maxScore;
+}
+
 export interface HashtagCluster {
   label: string;
   tags: string[];
 }
 
-export function organizeHashtagClusters(input: {
-  artistName: string;
-  releaseTitle: string;
-  genre?: string;
-  artistLocation?: string;
-  stage?: string;
-  baseHashtags?: string[];
-}): { all: string[]; groups: HashtagCluster[] } {
+export function organizeHashtagClusters(
+  input:
+    | {
+        artistName?: string;
+        releaseTitle?: string;
+        genre?: string;
+        artistLocation?: string;
+        stage?: string;
+        baseHashtags?: string[];
+        avoidRules?: string[];
+        variationSeed?: string | number;
+      }
+    | string[]
+): { all: string[]; groups: HashtagCluster[] } {
+  const normalizedInput = Array.isArray(input)
+    ? { artistName: "", releaseTitle: "", baseHashtags: input }
+    : input || {};
+
   const cleanTag = (raw: string) => {
     const stripped = String(raw || "").replace(/[^a-zA-Z0-9]/g, "");
     return stripped.length > 1 ? `#${stripped}` : "";
   };
-  const artistTag = cleanTag(input.artistName);
-  const titleTag = cleanTag(String(input.releaseTitle || "").slice(0, 24));
-  const genreTag = cleanTag(input.genre || "");
-  const locTag = input.artistLocation ? cleanTag(String(input.artistLocation).split(",")[0]) : "";
-  const isPre = input.stage === "foundation" || input.stage === "pre_release";
-  const isMotion = input.stage === "streaming_motion";
+  const avoidLower = (normalizedInput.avoidRules || [])
+    .map((r) => String(r || "").toLowerCase().trim())
+    .filter((r) => r.length >= 3);
+  const isTagAllowed = (tag: string) => {
+    if (!tag || tag.length <= 2) return false;
+    const lower = tag.toLowerCase();
+    return !avoidLower.some((rule) => lower.includes(rule.replace(/\s+/g, "")));
+  };
+
+  const artistTag = cleanTag(normalizedInput.artistName || "");
+  const titleTag = cleanTag(String(normalizedInput.releaseTitle || "").slice(0, 24));
+  const genreTag = cleanTag(normalizedInput.genre || "");
+  const locTag = normalizedInput.artistLocation
+    ? cleanTag(String(normalizedInput.artistLocation).split(",")[0])
+    : "";
+  const isPre = normalizedInput.stage === "foundation" || normalizedInput.stage === "pre_release";
+  const isMotion = normalizedInput.stage === "streaming_motion";
 
   const identityTags = Array.from(
-    new Set([artistTag, titleTag, "#NewEra"].filter((t) => t.length > 2))
+    new Set([artistTag, titleTag, ...(artistTag || titleTag ? [] : ["#NewMusic"])].filter(isTagAllowed))
   ).slice(0, 3);
 
-  const rawBase = (input.baseHashtags || [])
+  const rawBase = (normalizedInput.baseHashtags || [])
     .map((h) => (String(h).startsWith("#") ? String(h).trim() : `#${String(h).trim()}`))
-    .filter((h) => h.length > 2);
+    .filter(isTagAllowed);
 
   const soundTags = Array.from(
     new Set(
@@ -783,19 +855,41 @@ export function organizeHashtagClusters(input: {
             !identityTags.some((it) => it.toLowerCase() === t.toLowerCase()) &&
             !/^#(newmusic|outnow|presave|presavenow|independentmusic)$/i.test(t)
         ),
-      ].filter((t) => t.length > 2)
+      ].filter(isTagAllowed)
     )
   ).slice(0, 4);
 
+  const preTagPools = [
+    ["#PreSave", "#ComingSoon", "#StudioNotes"],
+    ["#BeforeMidnight", "#NewSound", "#IndieMusic"],
+    ["#ReleaseSeason", "#EarlyListen", "#UpcomingDrop"],
+    ["#Soundcheck", "#ArtistJourney", "#PreSaveLink"],
+  ];
+  const motionTagPools = [
+    ["#VisualLoop", "#NowPlaying", "#SoundDesign"],
+    ["#LoopingArt", "#HeadphoneCheck", "#AudioVisual"],
+    ["#MotionArt", "#LateNightRotation", "#LiveCut"],
+  ];
+  const releaseTagPools = [
+    ["#OutNow", "#NowStreaming", "#OnRepeat"],
+    ["#FreshListen", "#TrackOfTheDay", "#IndieRelease"],
+    ["#NewRelease", "#Rotation", "#SupportIndie"],
+    ["#StreamingEverywhere", "#HeadphonesOn", "#MusicDiscovery"],
+  ];
+  const seedHash = stableCaptionHash(
+    `${normalizedInput.artistName || ""}:${normalizedInput.releaseTitle || ""}:${normalizedInput.stage || ""}:${normalizedInput.variationSeed || ""}`
+  );
+  const chosenPool = isPre
+    ? preTagPools[seedHash % preTagPools.length]
+    : isMotion
+    ? motionTagPools[seedHash % motionTagPools.length]
+    : releaseTagPools[seedHash % releaseTagPools.length];
+
   const reachTags = Array.from(
     new Set(
-      (isPre
-        ? ["#PreSaveNow", "#ComingSoon", "#NewMusicAlert", "#IndependentArtist"]
-        : isMotion
-        ? ["#NowPlaying", "#OnRepeat", "#MusicVisualizer", "#NewMusic"]
-        : ["#OutNow", "#NowStreaming", "#NewMusicFriday", "#SupportIndie"]
-      ).filter(
+      [...rawBase.slice(-2), ...chosenPool].filter(
         (t) =>
+          isTagAllowed(t) &&
           !identityTags.some((it) => it.toLowerCase() === t.toLowerCase()) &&
           !soundTags.some((st) => st.toLowerCase() === t.toLowerCase())
       )
@@ -808,13 +902,15 @@ export function organizeHashtagClusters(input: {
     { label: "Drop & Discovery", tags: reachTags },
   ].filter((g) => g.tags.length > 0);
 
-  const all = Array.from(new Set(groups.flatMap((g) => g.tags))).slice(0, 10);
+  const all = Array.from(new Set(groups.flatMap((g) => g.tags))).slice(0, 9);
   return { all, groups };
 }
 
 export function formatPlatformCaptionPack(input: {
   deliverableTitle: string;
+  deliverableKey?: string;
   stage?: string;
+  purpose?: string;
   baseCaption?: string;
   baseHashtags?: string[];
   baseCta?: string;
@@ -824,6 +920,13 @@ export function formatPlatformCaptionPack(input: {
   releaseDate?: string;
   songStory?: string;
   artistLocation?: string;
+  approvedIdentityDirection?: string;
+  visualMood?: string;
+  soundDescription?: string;
+  voiceTraits?: string[];
+  avoidRules?: string[];
+  recentCaptions?: string[];
+  variationSeed?: string | number;
   canonicalLinks: CanonicalReleaseLinks;
 }): {
   cta: string;
@@ -834,65 +937,132 @@ export function formatPlatformCaptionPack(input: {
   const cleanTitle = String(input.releaseTitle || "New Release").trim();
   const cleanArtist = String(input.artistName || "Artist").trim();
   const cleanGenre = String(input.genre || "").trim();
+  const cleanLocation = String(input.artistLocation || "").trim();
+  const cleanSound = String(input.soundDescription || "").trim().slice(0, 110);
+  const cleanMood = String(input.visualMood || input.approvedIdentityDirection || "").trim().slice(0, 80);
   const link = input.canonicalLinks.activeLinkForStage;
   const isPre = input.stage === "foundation" || input.stage === "pre_release";
   const isPost = input.stage === "post_release";
   const isMotion = input.stage === "streaming_motion";
+  const seed = stableCaptionHash(
+    `${cleanArtist}|${cleanTitle}|${input.deliverableKey || input.deliverableTitle}|${input.stage || ""}|${cleanGenre}|${input.variationSeed ?? ""}`
+  );
+
+  const dynamicPreCtas = input.canonicalLinks.hasPreSaveLink
+    ? ["Lock your pre-save", "Add before release day", "Save early at the link"]
+    : ["Follow the countdown", "Save the release date", "Catch first-listen alerts"];
+  const dynamicLiveCtas = input.canonicalLinks.hasMainReleaseLink
+    ? ["Play it from track one", "Add to your rotation", "Listen through the link"]
+    : ["Share with a friend who listens closely", "Tell me which moment hits first", "Save for your next late drive"];
+
+  const rawBaseCta = String(input.baseCta || "").trim();
   const cta =
-    String(input.baseCta || "").trim() ||
+    rawBaseCta ||
     (isPre
-      ? input.canonicalLinks.hasPreSaveLink
-        ? "Pre-save now"
-        : "Turn on drop alerts"
-      : input.canonicalLinks.hasMainReleaseLink
-      ? "Stream it now"
-      : "Listen & share");
+      ? dynamicPreCtas[seed % dynamicPreCtas.length]
+      : dynamicLiveCtas[seed % dynamicLiveCtas.length]);
 
   const { all: hashtags, groups: hashtagGroups } = organizeHashtagClusters({
     artistName: cleanArtist,
     releaseTitle: cleanTitle,
     genre: cleanGenre,
-    artistLocation: input.artistLocation,
+    artistLocation: cleanLocation,
     stage: input.stage,
     baseHashtags: input.baseHashtags,
+    avoidRules: input.avoidRules,
+    variationSeed: `${input.deliverableKey || input.deliverableTitle}:${input.variationSeed ?? seed}`,
   });
 
-  const storyExcerpt = input.songStory ? String(input.songStory).trim().slice(0, 170) : "";
+  const storyExcerpt = input.songStory ? String(input.songStory).trim().slice(0, 160) : "";
   const rawBase = String(input.baseCaption || "").trim();
-  // Preserve multi-line structure if present, else craft a captivating hook + body + CTA
   const hasRichBreaks = rawBase.includes("\n");
-  const dateClause = input.releaseDate ? ` · ${input.releaseDate}` : "";
+  const dateClause = input.releaseDate ? ` (${input.releaseDate})` : "";
+  const cityTag = cleanLocation ? ` out of ${cleanLocation}` : "";
+  const genreWord = cleanGenre || "independent";
+  const priorList = Array.isArray(input.recentCaptions) ? input.recentCaptions : [];
 
-  const hookLine = isPre
-    ? `Stop scrolling — "${cleanTitle}" is almost here${dateClause}.`
+  const igPreHooks = [
+    `${cleanTitle}${dateClause} started as an unfiltered voice note${cityTag}.`,
+    `One frame before "${cleanTitle}" arrives${dateClause}.`,
+    `Built around ${cleanSound || `${genreWord} textures`} — "${cleanTitle}" lands${dateClause || " soon"}.`,
+    `If you've been waiting on where ${cleanArtist} goes next, start with "${cleanTitle}"${dateClause}.`,
+    `No rush on this rollout: "${cleanTitle}" is shaped for listeners who catch every detail${dateClause}.`,
+    `Countdown on "${cleanTitle}"${dateClause} — every layer carries part of the story.`,
+  ];
+  const igPostHooks = [
+    `What stayed with you most after your first listen to "${cleanTitle}"?`,
+    `Living with "${cleanTitle}" alongside everyone spinning it in ${cleanLocation || "your speakers"}.`,
+    `Weeks after drop day, the heartbeat inside "${cleanTitle}" still pulls focus.`,
+    `${cleanArtist} — "${cleanTitle}": built to outlast release weekend.`,
+    `Still unpacking the lines and low-end pocket inside "${cleanTitle}".`,
+    `Seeing "${cleanTitle}" find its way into late-night playlists means everything.`,
+  ];
+  const igMotionHooks = [
+    `Visual companion for "${cleanTitle}" — watch how the art moves with the hook.`,
+    `Headphones on for this motion study of "${cleanTitle}" by ${cleanArtist}.`,
+    `Bringing the visual world of "${cleanTitle}" to life at 9:16.`,
+    `Put "${cleanTitle}" on full screen and let the ${cleanMood || genreWord} palette breathe.`,
+  ];
+  const igReleaseHooks = [
+    `"${cleanTitle}" by ${cleanArtist} is yours now${cityTag ? ` — straight${cityTag}` : ""}.`,
+    `Press play from zero seconds: "${cleanTitle}" is live everywhere.`,
+    `After late nights dialing in the mix, "${cleanTitle}" is finally out in the open.`,
+    `Welcome inside "${cleanTitle}" — ${cleanSound || `${genreWord} built for full-volume playback`}.`,
+    `${cleanArtist} steps into "${cleanTitle}" today. No shortcuts, just the record.`,
+    `The wait ends today: "${cleanTitle}" is streaming on every platform.`,
+  ];
+
+  const igPool = isPre ? igPreHooks : isPost ? igPostHooks : isMotion ? igMotionHooks : igReleaseHooks;
+  let hookLine = igPool[seed % igPool.length];
+  if (priorList.length > 0) {
+    let bestHook = hookLine;
+    let lowest = 1;
+    for (let i = 0; i < igPool.length; i++) {
+      const cand = igPool[(seed + i) % igPool.length];
+      const ov = computeLightTrigramOverlap(cand, priorList);
+      if (ov < lowest) {
+        lowest = ov;
+        bestHook = cand;
+      }
+      if (ov < 0.28) break;
+    }
+    hookLine = bestHook;
+  }
+
+  const engagePool = isPre
+    ? [
+        `Save this early and tell me what mood "${cleanTitle}" sounds like to you.`,
+        `Which element in the preview pulls you in first?`,
+        `Bookmark this ahead of ${input.releaseDate || "release night"}.`,
+        `Comment a single word that fits this atmosphere.`,
+      ]
     : isPost
-    ? `Still living inside "${cleanTitle}" — and you guys made this moment real.`
-    : isMotion
-    ? `Turn the volume up and lock into "${cleanTitle}".`
-    : `"${cleanTitle}" by ${cleanArtist} is officially OUT NOW.`;
+    ? [
+        `Which lyric or timestamp still lingers for you?`,
+        `Tag someone who would play "${cleanTitle}" twice in a row.`,
+        `Let me know how this record fits into your week.`,
+        `Drop your honest reaction in the replies.`,
+      ]
+    : [
+        `Play it twice on good speakers and tell me what stands out.`,
+        `Add "${cleanTitle}" to the playlist you actually keep on repeat.`,
+        `Send this track to the one friend who gets the ${genreWord} sound.`,
+        `Which second of the arrangement hit hardest on first play?`,
+      ];
+  const engagePrompt = engagePool[(seed >>> 3) % engagePool.length];
 
   const bodyBlock = hasRichBreaks
     ? rawBase
-    : rawBase
-    ? rawBase
-    : storyExcerpt
-    ? `${storyExcerpt}`
-    : isPre
-    ? `Built late at night for the ones who feel every drum hit and lyric. Lock in your pre-save so "${cleanTitle}" lands in your library at midnight.`
-    : `Every chord, vocal take, and mix decision on "${cleanTitle}" was made to hit hard on headphones and loud speakers alike.`;
+    : rawBase || storyExcerpt || (isPre
+        ? `Every piece of "${cleanTitle}" leans into ${cleanSound || `${genreWord} warmth and direct honesty`}.`
+        : `${cleanArtist} pairs ${cleanSound || `${genreWord} rhythm`} with unvarnished storytelling throughout "${cleanTitle}".`);
 
-  const engagePrompt = isPre
-    ? `Save this early & drop a comment if you're locking in for first listen.`
-    : isPost
-    ? `Drop your favorite line or timestamp below — reading every reply.`
-    : `Save it to your rotation & send it to the first person who comes to mind.`;
-
-  const linkLine = link ? `${cta} → ${link}` : `${cta} — link in bio`;
+  const linkLine = link ? `${cta} -> ${link}` : cta;
 
   const igText = [
     hookLine,
     "",
-    bodyBlock.includes(link || "__none__") ? bodyBlock : `${bodyBlock}`,
+    bodyBlock,
     "",
     engagePrompt,
     linkLine,
@@ -903,47 +1073,84 @@ export function formatPlatformCaptionPack(input: {
     .join("\n")
     .trim();
 
-  const tiktokHook = isPre
-    ? `POV: You heard "${cleanTitle}" before everyone else.`
-    : `POV: "${cleanTitle}" by ${cleanArtist} just took over your night drive.`;
+  const tiktokHooks = isPre
+    ? [
+        `A few seconds inside "${cleanTitle}" before ${input.releaseDate || "drop day"}.`,
+        `This pocket in "${cleanTitle}" refused to leave the studio.`,
+        `Previewing the hook of "${cleanTitle}" — ${cleanGenre || "music"} built from scratch.`,
+        `Hear the bridge of "${cleanTitle}" before it hits libraries${dateClause}.`,
+      ]
+    : [
+        `When "${cleanTitle}" opens up at the chorus — zero skips.`,
+        `The moment inside "${cleanTitle}" that shaped the whole mix.`,
+        `Put headphones on for 10 seconds of "${cleanTitle}" by ${cleanArtist}.`,
+        `Use this sound if "${cleanTitle}" fits your night drive mood.`,
+      ];
+  const tiktokHook = tiktokHooks[(seed >>> 5) % tiktokHooks.length];
   const tiktokText = [
     tiktokHook,
     "",
     isPre
-      ? `Drops ${input.releaseDate || "soon"} — save this sound early so you don't miss the hook.`
-      : `Wait for the chorus. Save this sound & tag who needs it on repeat.`,
+      ? `${storyExcerpt || `Drops ${input.releaseDate || "soon"}. Save the sound early so it lands in your queue.`}`
+      : `${storyExcerpt || `Run the chorus back and tell me which line caught you.`}`,
     "",
     hashtags.slice(0, 6).join(" "),
-  ].join("\n").trim();
+  ]
+    .join("\n")
+    .trim();
 
-  const xHook = isPre
-    ? `"${cleanTitle}" drops ${input.releaseDate || "soon"}.\n\nOne listen and you'll know why we kept this one locked up.`
-    : `"${cleanTitle}" is OUT NOW everywhere.\n\nNo filler — press play loud and tell me your favorite moment.`;
-  const xText = `${xHook}\n\n${link ? `${cta}: ${link}\n` : ""}${hashtags.slice(0, 3).join(" ")}`
-    .trim()
-    .slice(0, 275);
+  const xHooks = isPre
+    ? [
+        `"${cleanTitle}" arrives${dateClause || " soon"}.\n\n${storyExcerpt || `${genreWord} crafted without compromise.`}`,
+        `Countdown for "${cleanTitle}"${dateClause}.\n\n${cleanSound || `Built for listeners who care about the details.`}`,
+        `${cleanArtist} — "${cleanTitle}"${dateClause}.\n\nLock it in before midnight hits.`,
+      ]
+    : [
+        `"${cleanTitle}" is out now.\n\n${storyExcerpt || `Play it loud from start to finish.`}`,
+        `New chapter: "${cleanTitle}" by ${cleanArtist} is live everywhere.`,
+        `No filler on "${cleanTitle}". First spin check: which moment stands out most?`,
+      ];
+  const xHook = xHooks[(seed >>> 7) % xHooks.length];
+  const xLinkSuffix = `${link ? `${cta}: ${link}\n` : ""}${hashtags.slice(0, 3).join(" ")}`.trim();
+  const maxXHookLen = Math.max(60, 256 - xLinkSuffix.length - 2);
+  const clampedXHook =
+    xHook.length > maxXHookLen ? `${xHook.slice(0, Math.max(40, maxXHookLen - 1)).trimEnd()}…` : xHook;
+  const xText = `${clampedXHook}\n\n${xLinkSuffix}`.trim().slice(0, 258);
 
+  const threadsOpeners = isPre
+    ? [
+        `Getting ready to hand "${cleanTitle}"${dateClause} over to you.`,
+        `Studio check before "${cleanTitle}" lands${dateClause}.`,
+        `Honest note on making "${cleanTitle}"${cityTag}:`,
+      ]
+    : [
+        `Day-one listening check for "${cleanTitle}":`,
+        `Still thinking about how "${cleanTitle}" came together:`,
+        `Where are you spinning "${cleanTitle}" from today?`,
+      ];
   const threadsText = [
-    isPre
-      ? `Real talk — "${cleanTitle}"${dateClause} might be the sharpest record I've put out yet.`
-      : `First full spin check: "${cleanTitle}" is live everywhere right now.`,
+    threadsOpeners[(seed >>> 9) % threadsOpeners.length],
     "",
-    storyExcerpt || (isPre ? `Pre-save it early and be here at midnight when the switch flips.` : `Headphones on, no distractions. Let me know which line hits you first.`),
+    storyExcerpt || (isPre ? `Pre-save or bookmark it so it lands straight in your rotation.` : `Take two minutes with the full track and let me know your favorite line.`),
     "",
     linkLine,
-  ].join("\n").trim();
+  ]
+    .join("\n")
+    .trim();
 
   const youtubeText = [
     `${cleanArtist} — "${cleanTitle}" (${input.deliverableTitle})`,
     "",
     storyExcerpt ||
-      `Official ${cleanGenre ? `${cleanGenre} ` : ""}release from ${cleanArtist}.${input.releaseDate ? ` Released ${input.releaseDate}.` : ""}`,
+      `Official ${cleanGenre ? `${cleanGenre} ` : ""}visual & audio presentation from ${cleanArtist}${cityTag}.${input.releaseDate ? ` Release date: ${input.releaseDate}.` : ""}`,
     "",
-    `▶ ${linkLine}`,
-    `🔔 Subscribe & turn on notifications so you never miss the next visual.`,
+    `Listen: ${linkLine}`,
+    `Subscribe and turn on alerts to catch upcoming live sessions and visuals.`,
     "",
     hashtags.slice(0, 8).join(" "),
-  ].join("\n").trim();
+  ]
+    .join("\n")
+    .trim();
 
   return {
     cta,

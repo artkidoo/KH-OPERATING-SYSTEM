@@ -6,8 +6,29 @@ export type ReleaseCampaignPrerequisiteKey =
   | "story_narrative"
   | "release_links";
 
+export const LINK_DEPENDENT_DELIVERABLE_KEYS = [
+  "presave_smartlink_hero",
+  "pre_save_24h_reminder",
+  "release_date_announcement",
+  "out_now_hero_poster",
+  "dsp_curator_pitch_pack",
+  "streaming_canvas_banners",
+  "dsp_vector_banner",
+  "presave_schematic",
+] as const;
+
+export function isDeliverableBlockedByMissingLink(
+  deliverableKey: string,
+  linksDone: boolean
+): boolean {
+  if (linksDone) return false;
+  return (LINK_DEPENDENT_DELIVERABLE_KEYS as readonly string[]).includes(deliverableKey);
+}
+
 export interface ReleaseCampaignPrerequisiteCheck {
   ready: boolean;
+  coreReady: boolean;
+  canPrepareCampaign: boolean;
   coverDone: boolean;
   audioDone: boolean;
   storyDone: boolean;
@@ -16,6 +37,9 @@ export interface ReleaseCampaignPrerequisiteCheck {
   step2Ready: boolean;
   missingFields: ReleaseCampaignPrerequisiteKey[];
   missingLabels: string[];
+  coreMissingFields: ReleaseCampaignPrerequisiteKey[];
+  coreMissingLabels: string[];
+  linkDependentDeliverables: string[];
   summaryText: string;
 }
 
@@ -26,6 +50,8 @@ export function evaluateReleaseCampaignPrerequisites(
   if (!release) {
     return {
       ready: false,
+      coreReady: false,
+      canPrepareCampaign: false,
       coverDone: false,
       audioDone: false,
       storyDone: false,
@@ -34,7 +60,10 @@ export function evaluateReleaseCampaignPrerequisites(
       step2Ready: false,
       missingFields: ["cover_artwork", "master_audio", "story_narrative", "release_links"],
       missingLabels: ["Cover Artwork", "Master Audio", "Release Story", "Release Links"],
-      summaryText: "Select or create a release with cover art, master audio, story, and links.",
+      coreMissingFields: ["cover_artwork", "master_audio", "story_narrative"],
+      coreMissingLabels: ["Cover Artwork", "Master Audio", "Release Story"],
+      linkDependentDeliverables: [...LINK_DEPENDENT_DELIVERABLE_KEYS],
+      summaryText: "Select or create a release with cover art, master audio, and release story.",
     };
   }
 
@@ -68,29 +97,35 @@ export function evaluateReleaseCampaignPrerequisites(
       Object.values(release.smartLinks || {}).some((v) => typeof v === "string" && v.trim().length > 0)
   );
 
-  const missingFields: ReleaseCampaignPrerequisiteKey[] = [];
-  const missingLabels: string[] = [];
+  const coreMissingFields: ReleaseCampaignPrerequisiteKey[] = [];
+  const coreMissingLabels: string[] = [];
 
   if (!coverDone) {
-    missingFields.push("cover_artwork");
-    missingLabels.push("Cover Artwork");
+    coreMissingFields.push("cover_artwork");
+    coreMissingLabels.push("Cover Artwork");
   }
   if (!audioDone) {
-    missingFields.push("master_audio");
-    missingLabels.push("Master Audio");
+    coreMissingFields.push("master_audio");
+    coreMissingLabels.push("Master Audio");
   }
   if (!storyDone) {
-    missingFields.push("story_narrative");
-    missingLabels.push("Release Story");
+    coreMissingFields.push("story_narrative");
+    coreMissingLabels.push("Release Story");
   }
+
+  const missingFields: ReleaseCampaignPrerequisiteKey[] = [...coreMissingFields];
+  const missingLabels: string[] = [...coreMissingLabels];
   if (!linksDone) {
     missingFields.push("release_links");
     missingLabels.push("Pre-Save / Streaming Link");
   }
 
+  const coreReady = coreMissingFields.length === 0;
   const ready = missingFields.length === 0;
   return {
     ready,
+    coreReady,
+    canPrepareCampaign: coreReady,
     coverDone,
     audioDone,
     storyDone,
@@ -99,8 +134,13 @@ export function evaluateReleaseCampaignPrerequisites(
     step2Ready: storyDone && linksDone,
     missingFields,
     missingLabels,
+    coreMissingFields,
+    coreMissingLabels,
+    linkDependentDeliverables: [...LINK_DEPENDENT_DELIVERABLE_KEYS],
     summaryText: ready
       ? "All required release info complete."
-      : `Complete ${missingLabels.join(", ")} before campaign delivery unlocks.`,
+      : coreReady
+      ? "Cover, Master Audio, and Release Story ready. Add a Pre-Save or Streaming URL before posting link-dependent cards."
+      : `Complete ${coreMissingLabels.join(", ")} before campaign production starts.`,
   };
 }

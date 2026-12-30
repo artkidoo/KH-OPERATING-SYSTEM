@@ -6,12 +6,12 @@ import type {
 } from "../../../types";
 
 export const STATUS_LABEL: Record<MarketingContentStatus, string> = {
-  idea: "Ready",
-  draft: "Ready",
-  in_review: "Ready",
-  approved: "Ready",
+  idea: "Idea",
+  draft: "Draft",
+  in_review: "In Review",
+  approved: "Approved",
   scheduled: "Scheduled",
-  published: "Posted",
+  published: "Published",
   archived: "Archived",
 };
 
@@ -61,7 +61,7 @@ export const FORMAT_SHORT: Record<MarketingPlatformFormat, string> = {
   general_landscape_16x9: "Wide 16:9",
 };
 
-export const LOCKED_FORMAT_ORDER: MarketingPlatformFormat[] = [
+export const ALL_FORMAT_ORDER: MarketingPlatformFormat[] = [
   "fb_feed_1x1",
   "ig_feed_4x5",
   "ig_story_9x16",
@@ -69,6 +69,8 @@ export const LOCKED_FORMAT_ORDER: MarketingPlatformFormat[] = [
   "ig_carousel_4x5",
   "general_landscape_16x9",
 ];
+
+export const LOCKED_FORMAT_ORDER = ALL_FORMAT_ORDER;
 
 export const OBJECTIVE_LABEL: Record<string, string> = {
   awareness: "Awareness",

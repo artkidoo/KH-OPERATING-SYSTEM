@@ -1251,13 +1251,13 @@ export function ClientReviewRoom({
                 className="max-h-[80vh] max-w-[85vw] rounded-xl shadow-2xl bg-black"
               />
             ) : previewModal.mediaKind === "audio" ? (
-              <div className="rounded-2xl border border-white/15 bg-zinc-900 p-8 flex flex-col items-center gap-4 min-w-[300px] sm:min-w-[420px]">
+              <div className="rounded-2xl border border-white/15 bg-zinc-900 p-5 sm:p-8 flex flex-col items-center gap-4 w-full min-w-[260px] max-w-[420px] sm:min-w-[420px]">
                 <Music className="w-12 h-12 text-amber-400" />
-                <p className="text-sm font-bold text-white">{previewModal.title}</p>
+                <p className="text-sm font-bold text-white text-center break-words max-w-full">{previewModal.title}</p>
                 <audio src={previewModal.url} controls autoPlay className="w-full" />
               </div>
             ) : previewModal.mediaKind === "document" ? (
-              <div className="rounded-2xl border border-white/15 bg-zinc-900 p-8 flex flex-col items-center gap-4 min-w-[300px] sm:min-w-[420px] text-center">
+              <div className="rounded-2xl border border-white/15 bg-zinc-900 p-5 sm:p-8 flex flex-col items-center gap-4 w-full min-w-[260px] max-w-[420px] sm:min-w-[420px] text-center">
                 <FileText className="w-12 h-12 text-amber-400" />
                 <p className="text-sm font-bold text-white">{previewModal.title}</p>
                 <a

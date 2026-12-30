@@ -31,17 +31,22 @@ import {
   CONTENT_STUDIO_PILLARS,
   CONTENT_STUDIO_PLATFORMS,
   CONTENT_STUDIO_SIX_FAMILIES,
+  CONTENT_STUDIO_SUBMISSION_TYPES,
   CONTENT_STUDIO_VISUAL_FAMILIES,
   VALID_CONTENT_RATIOS,
   VALID_GOALS,
   VALID_ITEM_STATUSES,
   VALID_PILLAR_IDS,
   VALID_PLATFORMS,
+  VALID_REQUEST_STATUSES,
+  VALID_SUBMISSION_TYPES,
   VALID_VISUAL_FAMILIES,
   buildArtistContentFoundationSummary,
   canTransitionContentItemStatus,
   detectReleaseLinkageInPayload,
+  formatRequestStatusForArtist,
   getContentStudioFoundationReadiness,
+  getSubmissionTypeLabel,
   serializeContentAssetForArtist,
   serializeContentItemForArtist,
   serializeContentPlanForArtist,
@@ -579,6 +584,7 @@ export function registerArtistContentStudioRoutes(
         visualFamilies: CONTENT_STUDIO_VISUAL_FAMILIES,
         platforms: CONTENT_STUDIO_PLATFORMS,
         goals: CONTENT_STUDIO_GOALS,
+        submissionTypes: CONTENT_STUDIO_SUBMISSION_TYPES,
         approvedPhotos,
         statuses: CONTENT_STUDIO_ITEM_STATUSES.map(({ id, artistLabel, terminal }) => ({
           id,
@@ -587,7 +593,7 @@ export function registerArtistContentStudioRoutes(
         })),
         counts: {
           requests: requests.length,
-          openRequests: requests.filter((r) => r.status !== "completed" && r.status !== "archived").length,
+          openRequests: requests.filter((r) => !["completed", "archived", "cancelled"].includes(r.status)).length,
           publishedPlans: visiblePlans.length,
           contentItems: visibleItems.length,
           awaitingReview: visibleItems.filter((i) => i.status === "awaiting_artist_review").length,
@@ -652,31 +658,53 @@ export function registerArtistContentStudioRoutes(
         }
       }
 
-      const artistPrompt = cleanField(req.body?.artistPrompt, 2000);
-      if (artistPrompt.length < 8) {
+      const rawSubmissionType = req.body?.submissionType
+        ? String(req.body.submissionType).trim()
+        : "";
+      const submissionType = rawSubmissionType && VALID_SUBMISSION_TYPES.has(rawSubmissionType as any)
+        ? (rawSubmissionType as import("../../src/types").ContentStudioSubmissionType)
+        : undefined;
+      const submissionMeta = submissionType
+        ? CONTENT_STUDIO_SUBMISSION_TYPES.find((t) => t.id === submissionType)
+        : undefined;
+
+      const artistPrompt = cleanField(
+        req.body?.artistPrompt || req.body?.description || "",
+        2000
+      );
+      const rawAttachmentsInput = Array.isArray(req.body?.referenceAttachments)
+        ? req.body.referenceAttachments.slice(0, 4)
+        : [];
+      const minPromptLen = rawAttachmentsInput.length > 0 || submissionType ? 4 : 8;
+      if (artistPrompt.length < minPromptLen) {
         return res.status(400).json({
-          error: "Please describe what you want to create (at least 8 characters).",
+          error: `Please tell us a little about what you would like us to create (at least ${minPromptLen} characters).`,
         });
       }
       if (req.body?.title !== undefined && cleanField(req.body.title, 140).length < 2) {
         return res.status(400).json({ error: "A content request title is required (at least 2 characters)." });
       }
-      const fallbackTitle = cleanField(artistPrompt.split(/[.!?\n]/)[0] || artistPrompt, 90);
+      const fallbackTitle = cleanField(
+        artistPrompt.split(/[.!?\n]/)[0] || submissionMeta?.label || artistPrompt,
+        90
+      );
       const title = cleanField(req.body?.title !== undefined ? req.body.title : fallbackTitle, 140);
       if (title.length < 2) {
         return res.status(400).json({ error: "A content request title is required." });
       }
 
-      const rawGoal = String(req.body?.goal || "stay_visible") as ContentStudioGoal;
+      const rawGoal = String(req.body?.goal || submissionMeta?.defaultGoal || "stay_visible") as ContentStudioGoal;
       const goal: ContentStudioGoal = VALID_GOALS.has(rawGoal) ? rawGoal : "other";
 
-      const rawPillar = req.body?.pillarId ? String(req.body.pillarId) : "";
+      const rawPillar = req.body?.pillarId
+        ? String(req.body.pillarId)
+        : submissionMeta?.defaultPillarId || "";
       const pillarId: ContentStudioPillarId | undefined = rawPillar
         ? VALID_PILLAR_IDS.has(rawPillar as ContentStudioPillarId)
           ? (rawPillar as ContentStudioPillarId)
           : undefined
         : undefined;
-      if (rawPillar && !pillarId) {
+      if (req.body?.pillarId && !pillarId) {
         return res.status(400).json({ error: "Unsupported content pillar." });
       }
 
@@ -706,7 +734,7 @@ export function registerArtistContentStudioRoutes(
 
       const preferredRatiosRaw: unknown[] = Array.isArray(req.body?.preferredAspectRatios)
         ? req.body.preferredAspectRatios
-        : ["4:5"];
+        : submissionMeta?.defaultAspectRatios || ["4:5"];
       const preferredAspectRatios: ArtistContentStudioAspectRatio[] = Array.from(
         new Set<ArtistContentStudioAspectRatio>(
           preferredRatiosRaw
@@ -722,8 +750,18 @@ export function registerArtistContentStudioRoutes(
       if (rawDate && !ISO_DATE_RE.test(rawDate)) {
         return res.status(400).json({ error: "desiredPublishDate must use YYYY-MM-DD format." });
       }
+      const rawDeadline = req.body?.deadlineDate ? String(req.body.deadlineDate).trim() : "";
+      if (rawDeadline && !ISO_DATE_RE.test(rawDeadline)) {
+        return res.status(400).json({ error: "deadlineDate must use YYYY-MM-DD format." });
+      }
 
       const toneNotes = req.body?.toneNotes ? cleanField(req.body.toneNotes, 400) : undefined;
+      const optionalMusicReference = req.body?.optionalMusicReference
+        ? cleanField(req.body.optionalMusicReference, 160)
+        : undefined;
+      const additionalInstructions = req.body?.additionalInstructions
+        ? cleanField(req.body.additionalInstructions, 600)
+        : undefined;
       const likenessConsentGranted = req.body?.likenessConsentGranted === true;
       const artistMaterialsSummary = req.body?.artistMaterialsSummary
         ? cleanField(req.body.artistMaterialsSummary, 600)
@@ -742,12 +780,70 @@ export function registerArtistContentStudioRoutes(
           )
         : [];
 
+      // Validate and privately persist optional uploaded reference images (PNG/JPEG/WEBP, max 4, max 10MB each)
+      const nowIso = new Date().toISOString();
+      const storedAttachments: import("../../src/types").ContentStudioReferenceAttachment[] = [];
+      for (let i = 0; i < rawAttachmentsInput.length; i++) {
+        const rawAtt = rawAttachmentsInput[i] || {};
+        const rawDataUri = String(rawAtt.dataUri || rawAtt.dataUrl || "").trim();
+        if (!rawDataUri) continue;
+        const decoded = decodeCoverDataUri(rawDataUri);
+        if (!decoded.ok) {
+          const decodeFail = decoded as { ok: false; error: string };
+          return res.status(400).json({
+            error: `Reference upload ${i + 1}: ${decodeFail.error}`,
+            code: "INVALID_REFERENCE_UPLOAD",
+          });
+        }
+        const inspected = inspectCoverImageBuffer(decoded.buffer, {
+          declaredMime: decoded.declaredMime,
+          maxBytes: 10 * 1024 * 1024,
+        });
+        if (!inspected.ok || !inspected.ext || !inspected.mimeType || !inspected.width || !inspected.height) {
+          return res.status(400).json({
+            error:
+              inspected.technicalErrors[0] ||
+              `Reference upload ${i + 1} must be a valid PNG, JPEG, or WebP image under 10 MB.`,
+            code: "INVALID_REFERENCE_UPLOAD",
+          });
+        }
+        const attId = `csref_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+        const storedFile = await storePrivateArtworkBufferDurable({
+          workspaceId: wsId,
+          projectId: attId,
+          kind: "ref",
+          ext: inspected.ext,
+          buffer: decoded.buffer,
+          contentType: inspected.mimeType,
+        });
+        const rawKind = String(rawAtt.kind || "photo");
+        const attKind: import("../../src/types").ContentStudioReferenceAttachment["kind"] =
+          rawKind === "artwork" || rawKind === "inspiration" || rawKind === "other" ? rawKind : "photo";
+        const safeFileName =
+          cleanField(rawAtt.fileName || `reference-${i + 1}.${inspected.ext}`, 100)
+            .replace(/[^\w.\- ]+/g, "_") || `reference-${i + 1}.${inspected.ext}`;
+        storedAttachments.push({
+          id: attId,
+          fileName: safeFileName,
+          kind: attKind,
+          mimeType: inspected.mimeType,
+          sizeBytes: storedFile.sizeBytes,
+          width: inspected.width,
+          height: inspected.height,
+          sha256: inspected.sha256 || storedFile.sha256,
+          storageKey: storedFile.storageKey,
+          uploadedAt: nowIso,
+        });
+      }
+
       const briefRes = await generateStructuredContentBrief({
         workspaceId: wsId,
         userId: String(req.user?.id || "artist"),
         title,
-        artistPrompt,
-        goal: req.body?.goal ? goal : undefined,
+        artistPrompt: [artistPrompt, optionalMusicReference ? `Song reference: ${optionalMusicReference}` : "", additionalInstructions ? `Notes: ${additionalInstructions}` : ""]
+          .filter(Boolean)
+          .join("\n"),
+        goal: req.body?.goal ? goal : submissionMeta?.defaultGoal,
         pillarId,
         visualFamilyPreference,
         targetPlatforms,
@@ -760,6 +856,7 @@ export function registerArtistContentStudioRoutes(
       const structuredBrief = briefRes.ok ? briefRes.brief : undefined;
       const resolvedPillar = pillarId || structuredBrief?.pillarId;
       const resolvedVisual = visualFamilyPreference || structuredBrief?.visualFamily;
+      const referenceCode = `KH-PRES-${Math.random().toString(36).slice(2, 6).toUpperCase()}${Date.now().toString(36).slice(-2).toUpperCase()}`;
 
       // Explicit allowlist construction prevents mass assignment of status or internal Admin fields.
       const created = db.createArtistContentRequest({
@@ -772,7 +869,7 @@ export function registerArtistContentStudioRoutes(
         targetPlatforms,
         preferredAspectRatios,
         visualFamilyPreference: resolvedVisual,
-        desiredPublishDate: rawDate || undefined,
+        desiredPublishDate: rawDate || rawDeadline || undefined,
         toneNotes,
         status: "submitted",
         structuredBrief,
@@ -780,6 +877,22 @@ export function registerArtistContentStudioRoutes(
         approvedPhotoAssetIds,
         artistMaterialsSummary,
         idempotencyKey: rawIdempotency || undefined,
+        referenceCode,
+        submissionType,
+        submissionTypeLabel: submissionMeta?.label || getSubmissionTypeLabel(submissionType),
+        optionalMusicReference,
+        deadlineDate: rawDeadline || undefined,
+        additionalInstructions,
+        referenceAttachments: storedAttachments.length > 0 ? storedAttachments : undefined,
+        statusHistory: [
+          {
+            status: "submitted",
+            label: "Received",
+            actorRole: "artist",
+            note: submissionMeta ? `${submissionMeta.label} submitted` : "Creative idea submitted",
+            at: nowIso,
+          },
+        ],
         briefGenerationSource: briefRes.ok ? briefRes.source : "deterministic_fallback",
         briefModelUsed: briefRes.ok ? briefRes.modelUsed : undefined,
       });
@@ -801,8 +914,34 @@ export function registerArtistContentStudioRoutes(
       await db.flushPersistence();
       return res.status(201).json({
         success: true,
+        confirmationMessage:
+          "Your creative request has been received. Our Creative Department will review it and prepare the next steps.",
         request: serializeContentRequestForArtist(created),
       });
+    }
+  );
+
+  apiRouter.get(
+    "/workspaces/:workspaceId/content-studio/v2/requests/:requestId/attachments/:attachmentId/file",
+    requireAuth,
+    requireWorkspaceAccess,
+    requireWorkspaceIdentity("artist"),
+    async (req: any, res: Response) => {
+      const { workspaceId: wsId, requestId, attachmentId } = req.params;
+      const reqRec = db.getArtistContentRequestById(wsId, requestId);
+      const att = reqRec?.referenceAttachments?.find((a) => a.id === attachmentId);
+      if (!reqRec || !att || !att.storageKey) {
+        return res.status(404).json({ error: "Reference attachment not found." });
+      }
+      const buf = await readPrivateArtworkBufferDurable(att.storageKey);
+      if (!buf || buf.length === 0) {
+        return res.status(404).json({ error: "Reference attachment file is unavailable." });
+      }
+      res.setHeader("Content-Type", att.mimeType || "image/png");
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      res.setHeader("Cache-Control", "private, no-store");
+      res.setHeader("Content-Disposition", `inline; filename="${att.fileName.replace(/"/g, "")}"`);
+      return res.send(buf);
     }
   );
 
@@ -1778,10 +1917,55 @@ export function registerArtistContentStudioRoutes(
           status: "open",
         });
         if (item.requestId) {
-          db.updateArtistContentRequest(wsId, item.requestId, { status: "in_production" });
+          const reqRec = db.getArtistContentRequestById(wsId, item.requestId);
+          const nextHistory = [
+            ...(reqRec?.statusHistory || []),
+            {
+              status: "revision_requested" as const,
+              label: formatRequestStatusForArtist("revision_requested"),
+              actorRole: "artist" as const,
+              note: note || "Artist requested changes",
+              at: now,
+            },
+          ].slice(-30);
+          db.updateArtistContentRequest(wsId, item.requestId, {
+            status: "revision_requested",
+            statusHistory: nextHistory,
+          });
         }
+      } else if (decision === "rejected" && item.requestId) {
+        const reqRec = db.getArtistContentRequestById(wsId, item.requestId);
+        const nextHistory = [
+          ...(reqRec?.statusHistory || []),
+          {
+            status: "cancelled" as const,
+            label: formatRequestStatusForArtist("cancelled"),
+            actorRole: "artist" as const,
+            note: note || "Rejected by artist",
+            at: now,
+          },
+        ].slice(-30);
+        db.updateArtistContentRequest(wsId, item.requestId, {
+          status: "cancelled",
+          statusHistory: nextHistory,
+        });
       } else if (decision === "approved" && item.requestId) {
-        db.updateArtistContentRequest(wsId, item.requestId, { status: "completed" });
+        const reqRec = db.getArtistContentRequestById(wsId, item.requestId);
+        const nextStatus = targetStatus === "ready_to_publish" ? "completed" : "approved";
+        const nextHistory = [
+          ...(reqRec?.statusHistory || []),
+          {
+            status: nextStatus as import("../../src/types").ContentStudioRequestStatus,
+            label: formatRequestStatusForArtist(nextStatus),
+            actorRole: "artist" as const,
+            note: note || (targetStatus === "ready_to_publish" ? "Approved & ready to publish" : "Approved by artist"),
+            at: now,
+          },
+        ].slice(-30);
+        db.updateArtistContentRequest(wsId, item.requestId, {
+          status: nextStatus,
+          statusHistory: nextHistory,
+        });
       }
 
       const updated = db.updateArtistContentItem(wsId, item.id, patch);
@@ -2629,6 +2813,16 @@ export function registerArtistContentStudioRoutes(
         assignedAdminUserId: adminId,
         internalAdminNotes,
         internalProductionRationale,
+        statusHistory: [
+          ...(request.statusHistory || []),
+          {
+            status: "in_production" as const,
+            label: formatRequestStatusForArtist("in_production"),
+            actorRole: "creative_team" as const,
+            note: "Production started by Creative Department",
+            at: new Date().toISOString(),
+          },
+        ].slice(-30),
       });
 
       syncPresenceItemToWorkDesk({
@@ -2645,6 +2839,75 @@ export function registerArtistContentStudioRoutes(
         request: updatedRequest || request,
         item: createdItem,
       });
+    }
+  );
+
+  // Admin HQ: Triage request status (Under Review, Awaiting Information, Quality Review, Cancelled)
+  apiRouter.patch(
+    "/admin/content-studio/v2/workspaces/:workspaceId/requests/:requestId/status",
+    requireAuth,
+    requireAdmin(["super_admin", "admin"]),
+    async (req: any, res: Response) => {
+      if (!isFullSystemAdmin(req.user?.systemRole)) {
+        return res.status(403).json({ error: "Full administrator access is required." });
+      }
+      const { workspaceId: wsId, requestId } = req.params;
+      const existing = db.getArtistContentRequestById(wsId, requestId);
+      if (!existing) {
+        return res.status(404).json({ error: "Content Studio request not found." });
+      }
+      const nextStatus = String(req.body?.status || "").trim() as import("../../src/types").ContentStudioRequestStatus;
+      if (!VALID_REQUEST_STATUSES.has(nextStatus)) {
+        return res.status(400).json({ error: "Unsupported request status." });
+      }
+      const note = cleanField(req.body?.note || req.body?.awaitingInfoPrompt || "", 500);
+      const now = new Date().toISOString();
+      const updated = db.updateArtistContentRequest(wsId, existing.id, {
+        status: nextStatus,
+        ...(nextStatus === "awaiting_information" ? { awaitingInfoPrompt: note || "Please share a quick detail so we can proceed." } : {}),
+        ...(req.body?.internalAdminNotes !== undefined
+          ? { internalAdminNotes: cleanField(req.body.internalAdminNotes, 2000) }
+          : {}),
+        statusHistory: [
+          ...(existing.statusHistory || []),
+          {
+            status: nextStatus,
+            label: formatRequestStatusForArtist(nextStatus),
+            actorRole: "creative_team" as const,
+            note: note || undefined,
+            at: now,
+          },
+        ].slice(-30),
+      });
+      await db.flushPersistence();
+      return res.json({ success: true, request: updated || existing });
+    }
+  );
+
+  // Admin HQ: Serve private uploaded reference attachment for review
+  apiRouter.get(
+    "/admin/content-studio/v2/workspaces/:workspaceId/requests/:requestId/attachments/:attachmentId/file",
+    requireAuth,
+    requireAdmin(["super_admin", "admin"]),
+    async (req: any, res: Response) => {
+      if (!isFullSystemAdmin(req.user?.systemRole)) {
+        return res.status(403).json({ error: "Full administrator access is required." });
+      }
+      const { workspaceId: wsId, requestId, attachmentId } = req.params;
+      const reqRec = db.getArtistContentRequestById(wsId, requestId);
+      const att = reqRec?.referenceAttachments?.find((a) => a.id === attachmentId);
+      if (!reqRec || !att || !att.storageKey) {
+        return res.status(404).json({ error: "Reference attachment not found." });
+      }
+      const buf = await readPrivateArtworkBufferDurable(att.storageKey);
+      if (!buf || buf.length === 0) {
+        return res.status(404).json({ error: "Reference attachment file is unavailable." });
+      }
+      res.setHeader("Content-Type", att.mimeType || "image/png");
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      res.setHeader("Cache-Control", "private, no-store");
+      res.setHeader("Content-Disposition", `inline; filename="${att.fileName.replace(/"/g, "")}"`);
+      return res.send(buf);
     }
   );
 
@@ -3534,7 +3797,21 @@ export function registerArtistContentStudioRoutes(
 
       const updatedItem = db.updateArtistContentItem(wsId, item.id, patch);
       if (item.requestId) {
-        db.updateArtistContentRequest(wsId, item.requestId, { status: "completed" });
+        const reqRec = db.getArtistContentRequestById(wsId, item.requestId);
+        const nextHistory = [
+          ...(reqRec?.statusHistory || []),
+          {
+            status: "awaiting_artist_approval" as const,
+            label: formatRequestStatusForArtist("awaiting_artist_approval"),
+            actorRole: "creative_team" as const,
+            note: "Sent to artist for review and approval",
+            at: now,
+          },
+        ].slice(-30);
+        db.updateArtistContentRequest(wsId, item.requestId, {
+          status: "awaiting_artist_approval",
+          statusHistory: nextHistory,
+        });
       }
       syncPresenceItemToWorkDesk({
         workspaceId: wsId,

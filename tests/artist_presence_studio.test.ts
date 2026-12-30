@@ -4,6 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import http from "node:http";
+import zlib from "node:zlib";
 import type { AddressInfo } from "node:net";
 import {
   collectGroundedPresenceFacts,
@@ -676,5 +677,284 @@ describe("KEEDOHUB ARTIST PRESENCE STUDIO", () => {
       { method: "POST", token: supportLogin.json.token, body: {} }
     );
     assert.equal(supportPrep.status, 403);
+  });
+
+  it("8. End-to-end managed creative request: upload validation, attachment isolation, triage, awaiting_artist_approval delivery fix, idempotency, and admin pipeline metrics", async () => {
+    const { artistToken, workspaceId, adminToken } = await setupArtistAndAdmin();
+    db.updateArtistDNA(workspaceId, {
+      stageName: "Kofi Resonance",
+      primaryGenre: "Afro-Soul",
+      bio: "Warm acoustic storyteller from Accra.",
+    });
+
+    // Foundation exposes the 7 guided submission types
+    const foundationRes = await apiFetch(
+      `/api/workspaces/${workspaceId}/content-studio/v2/foundation`,
+      { token: artistToken }
+    );
+    assert.equal(foundationRes.status, 200);
+    assert.ok(Array.isArray(foundationRes.json.submissionTypes));
+    assert.equal(foundationRes.json.submissionTypes.length, 7);
+
+    // Invalid SVG/text data URI is rejected strictly
+    const badUpload = await apiFetch(`/api/workspaces/${workspaceId}/content-studio/v2/requests`, {
+      method: "POST",
+      token: artistToken,
+      body: {
+        submissionType: "promotional_design",
+        title: "Bad Upload Test",
+        artistPrompt: "Testing rejected non-image reference file.",
+        referenceAttachments: [
+          {
+            fileName: "evil.svg",
+            kind: "inspiration",
+            dataUri: `data:image/svg+xml;base64,${Buffer.from("<svg xmlns='http://www.w3.org/2000/svg'></svg>").toString("base64")}`,
+          },
+        ],
+      },
+    });
+    assert.equal(badUpload.status, 400);
+    assert.equal(badUpload.json.code, "INVALID_REFERENCE_UPLOAD");
+
+    // Release linkage remains strictly forbidden
+    const forbiddenRelease = await apiFetch(
+      `/api/workspaces/${workspaceId}/content-studio/v2/requests`,
+      {
+        method: "POST",
+        token: artistToken,
+        body: {
+          submissionType: "promotional_design",
+          title: "Forbidden Release Link",
+          artistPrompt: "Should fail because releaseId is passed.",
+          releaseId: "rel_should_fail",
+        },
+      }
+    );
+    assert.equal(forbiddenRelease.status, 400);
+    assert.equal(forbiddenRelease.json.code, "CONTENT_STUDIO_RELEASE_LINK_FORBIDDEN");
+
+    // Valid 240x240 PNG reference photo submission (plain-text optionalMusicReference is allowed)
+    const makeTestPngDataUri = (w: number, h: number) => {
+      const crc32 = (buf: Buffer) => {
+        let c = 0xffffffff;
+        for (let i = 0; i < buf.length; i++) {
+          c ^= buf[i];
+          for (let j = 0; j < 8; j++) c = (c >>> 1) ^ (c & 1 ? 0xedb88320 : 0);
+        }
+        return (c ^ 0xffffffff) >>> 0;
+      };
+      const chunk = (type: string, data: Buffer) => {
+        const t = Buffer.from(type, "ascii");
+        const len = Buffer.alloc(4);
+        len.writeUInt32BE(data.length, 0);
+        const crc = Buffer.alloc(4);
+        crc.writeUInt32BE(crc32(Buffer.concat([t, data])), 0);
+        return Buffer.concat([len, t, data, crc]);
+      };
+      const ihdr = Buffer.alloc(13);
+      ihdr.writeUInt32BE(w, 0);
+      ihdr.writeUInt32BE(h, 4);
+      ihdr[8] = 8; // bit depth
+      ihdr[9] = 2; // RGB
+      const raw = Buffer.alloc((w * 3 + 1) * h, 0x22);
+      for (let y = 0; y < h; y++) raw[y * (w * 3 + 1)] = 0;
+      const png = Buffer.concat([
+        Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+        chunk("IHDR", ihdr),
+        chunk("IDAT", zlib.deflateSync(raw)),
+        chunk("IEND", Buffer.alloc(0)),
+      ]);
+      return `data:image/png;base64,${png.toString("base64")}`;
+    };
+    const validPngDataUri = makeTestPngDataUri(240, 240);
+    const createPayload = {
+      clientRequestId: "idem-presence-req-001",
+      submissionType: "promotional_design",
+      title: "Accra Listening Night Flyer",
+      artistPrompt: "Warm editorial flyer announcing our intimate acoustic evening.",
+      optionalMusicReference: "Lanterns After Rain (acoustic version)",
+      deadlineDate: "2026-06-20",
+      additionalInstructions: "Keep the typography calm and uncluttered.",
+      targetPlatforms: ["instagram_feed", "whatsapp_status"],
+      aspectRatios: ["4:5"],
+      referenceAttachments: [
+        {
+          fileName: "stage-mood.png",
+          kind: "photo",
+          dataUri: validPngDataUri,
+        },
+      ],
+    };
+
+    const createdRes = await apiFetch(`/api/workspaces/${workspaceId}/content-studio/v2/requests`, {
+      method: "POST",
+      token: artistToken,
+      body: createPayload,
+    });
+    assert.equal(createdRes.status, 201);
+    const createdReq = createdRes.json.request;
+    assert.ok(String(createdReq.referenceCode).startsWith("KH-PRES-"));
+    assert.equal(createdReq.submissionType, "promotional_design");
+    assert.equal(createdReq.artistStatusLabel, "Received");
+    assert.equal(
+      createdRes.json.confirmationMessage,
+      "Your creative request has been received. Our Creative Department will review it and prepare the next steps."
+    );
+    assert.equal(createdReq.optionalMusicReference, "Lanterns After Rain (acoustic version)");
+    assert.equal(createdReq.deadlineDate, "2026-06-20");
+    assert.equal(createdReq.statusHistory.length, 1);
+    assert.equal(createdReq.referenceAttachments.length, 1);
+    // Storage key must NEVER be exposed to artists
+    assert.equal(createdReq.referenceAttachments[0].storageKey, undefined);
+    assert.ok(createdReq.referenceAttachments[0].previewUrl);
+
+    // Duplicate submission with same clientRequestId returns reused: true
+    const dupRes = await apiFetch(`/api/workspaces/${workspaceId}/content-studio/v2/requests`, {
+      method: "POST",
+      token: artistToken,
+      body: createPayload,
+    });
+    assert.equal(dupRes.status, 200);
+    assert.equal(dupRes.json.reused, true);
+    assert.equal(dupRes.json.request.id, createdReq.id);
+
+    const attachmentId = createdReq.referenceAttachments[0].id as string;
+
+    // Artist owner can fetch attachment with strict security headers
+    const artistAttRes = await apiFetch(
+      `/api/workspaces/${workspaceId}/content-studio/v2/requests/${createdReq.id}/attachments/${attachmentId}/file`,
+      { token: artistToken }
+    );
+    assert.equal(artistAttRes.status, 200);
+    assert.equal(artistAttRes.headers.get("x-content-type-options"), "nosniff");
+    assert.ok((artistAttRes.headers.get("cache-control") || "").includes("no-store"));
+
+    // Full Admin can fetch attachment
+    const adminAttRes = await apiFetch(
+      `/api/admin/content-studio/v2/workspaces/${workspaceId}/requests/${createdReq.id}/attachments/${attachmentId}/file`,
+      { token: adminToken }
+    );
+    assert.equal(adminAttRes.status, 200);
+    assert.equal(adminAttRes.headers.get("x-content-type-options"), "nosniff");
+
+    // Other artist workspace is isolated (403)
+    const otherSignup = await apiFetch("/api/auth/signup", {
+      method: "POST",
+      body: {
+        email: "other-presence@keedohub.test",
+        password: "OtherPassword!2026",
+        fullName: "Other Artist",
+        identityType: "artist",
+        workspaceName: "Other Sound",
+      },
+    });
+    assert.equal(otherSignup.status, 201);
+    const otherAttRes = await apiFetch(
+      `/api/workspaces/${workspaceId}/content-studio/v2/requests/${createdReq.id}/attachments/${attachmentId}/file`,
+      { token: otherSignup.json.token }
+    );
+    assert.equal(otherAttRes.status, 403);
+
+    // Support user cannot access admin attachment or triage status route (403)
+    const supportUser = db.createUser(
+      "support-triage@keedohub.test",
+      "SupportPass!99",
+      "Support Triage"
+    );
+    supportUser.systemRole = "support";
+    await db.flushPersistence();
+    const supportLogin = await apiFetch("/api/auth/login", {
+      method: "POST",
+      body: { email: "support-triage@keedohub.test", password: "SupportPass!99" },
+    });
+    const supportAttRes = await apiFetch(
+      `/api/admin/content-studio/v2/workspaces/${workspaceId}/requests/${createdReq.id}/attachments/${attachmentId}/file`,
+      { token: supportLogin.json.token }
+    );
+    assert.equal(supportAttRes.status, 403);
+    const supportTriageRes = await apiFetch(
+      `/api/admin/content-studio/v2/workspaces/${workspaceId}/requests/${createdReq.id}/status`,
+      { method: "PATCH", token: supportLogin.json.token, body: { status: "in_review" } }
+    );
+    assert.equal(supportTriageRes.status, 403);
+
+    // Admin triages: Under Review -> Awaiting Info -> Start Production
+    const reviewTriage = await apiFetch(
+      `/api/admin/content-studio/v2/workspaces/${workspaceId}/requests/${createdReq.id}/status`,
+      { method: "PATCH", token: adminToken, body: { status: "in_review", note: "Reviewing brief." } }
+    );
+    assert.equal(reviewTriage.status, 200);
+    assert.equal(reviewTriage.json.request.status, "in_review");
+
+    const infoTriage = await apiFetch(
+      `/api/admin/content-studio/v2/workspaces/${workspaceId}/requests/${createdReq.id}/status`,
+      {
+        method: "PATCH",
+        token: adminToken,
+        body: {
+          status: "awaiting_information",
+          awaitingInfoPrompt: "Please confirm door opening time.",
+        },
+      }
+    );
+    assert.equal(infoTriage.status, 200);
+    assert.equal(infoTriage.json.request.status, "awaiting_information");
+    assert.equal(infoTriage.json.request.awaitingInfoPrompt, "Please confirm door opening time.");
+
+    const startRes = await apiFetch(
+      `/api/admin/content-studio/v2/workspaces/${workspaceId}/requests/${createdReq.id}/start-production`,
+      { method: "POST", token: adminToken, body: { productionMethod: "SMART_TEMPLATE" } }
+    );
+    assert.equal(startRes.status, 201);
+    const itemId = startRes.json.item.id as string;
+
+    const prodRes = await apiFetch(
+      `/api/admin/content-studio/v2/workspaces/${workspaceId}/items/${itemId}/produce`,
+      {
+        method: "POST",
+        token: adminToken,
+        body: { mode: "smart_direction", visualFamily: "editorial_luxury", aspectRatio: "4:5" },
+      }
+    );
+    assert.equal(prodRes.status, 200);
+
+    // Deliver item: linked request MUST move to awaiting_artist_approval (NOT completed!)
+    const deliverRes = await apiFetch(
+      `/api/admin/content-studio/v2/workspaces/${workspaceId}/items/${itemId}/deliver`,
+      { method: "POST", token: adminToken }
+    );
+    assert.equal(deliverRes.status, 200);
+    assert.equal(deliverRes.json.item.status, "awaiting_artist_review");
+
+    const reqAfterDeliver = db.getArtistContentRequestById(workspaceId, createdReq.id);
+    assert.equal(reqAfterDeliver?.status, "awaiting_artist_approval");
+    assert.ok((reqAfterDeliver?.statusHistory || []).length >= 5);
+
+    // Artist approves and marks ready to publish -> linked request completes cleanly
+    const approveRes = await apiFetch(
+      `/api/workspaces/${workspaceId}/content-studio/v2/items/${itemId}/review`,
+      {
+        method: "POST",
+        token: artistToken,
+        body: { decision: "approved", readyToPublish: true, note: "Ready to share!" },
+      }
+    );
+    assert.equal(approveRes.status, 200);
+
+    const reqAfterApprove = db.getArtistContentRequestById(workspaceId, createdReq.id);
+    assert.equal(reqAfterApprove?.status, "completed");
+    assert.ok((reqAfterApprove?.statusHistory || []).length >= 6);
+
+    // Admin overview includes pipeline metrics and failedJobsQueue
+    const adminOverview = await apiFetch("/api/admin/content-studio/v2/presence/overview", {
+      token: adminToken,
+    });
+    assert.equal(adminOverview.status, 200);
+    const pov = adminOverview.json.presenceOverview;
+    assert.equal(typeof pov.deliveredCount, "number");
+    assert.equal(typeof pov.activeQueueLoad, "number");
+    assert.equal(typeof pov.failedGenerationJobsCount, "number");
+    assert.ok(Array.isArray(pov.failedJobsQueue));
+    assert.equal(pov.schedulerStatus.backgroundCronActive, false);
   });
 });

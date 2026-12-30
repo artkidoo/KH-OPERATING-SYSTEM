@@ -74,7 +74,10 @@ import {
   ILLUSTRATED_IDENTITY_DIRECTIONS,
   resolveActiveArtistVisualIdentity,
 } from "./artworkCatalog";
-import { evaluateReleaseCampaignPrerequisites } from "../../utils/releaseCampaignPrerequisites";
+import {
+  evaluateReleaseCampaignPrerequisites,
+  isDeliverableBlockedByMissingLink,
+} from "../../utils/releaseCampaignPrerequisites";
 
 function PdfFileIcon({ className = "w-4 h-4" }: { className?: string }) {
   return (
@@ -982,7 +985,7 @@ export function ReleaseCampaignKitPanel({
 
       if (
         isStaleVersion &&
-        prereqCheck.ready &&
+        prereqCheck.coreReady &&
         !autoUpgradeAttempted.current &&
         release.status !== "cancelled" &&
         !release.archived
@@ -1013,7 +1016,7 @@ export function ReleaseCampaignKitPanel({
 
       if (
         !existingPackage &&
-        prereqCheck.ready &&
+        prereqCheck.coreReady &&
         !isCoverPending &&
         !autoSetupAttempted.current &&
         release.status !== "cancelled" &&
@@ -1045,7 +1048,7 @@ export function ReleaseCampaignKitPanel({
     } finally {
       setLoading(false);
     }
-  }, [workspaceId, release.id, release.status, release.archived, isCoverPending, prereqCheck.ready]);
+  }, [workspaceId, release.id, release.status, release.archived, isCoverPending, prereqCheck.coreReady]);
 
   useEffect(() => {
     void loadCampaignKit();
@@ -1753,7 +1756,7 @@ export function ReleaseCampaignKitPanel({
     );
   }
 
-  if (!prereqCheck.ready && release.status !== "cancelled" && !release.archived) {
+  if (!prereqCheck.coreReady && release.status !== "cancelled" && !release.archived) {
     const items = [
       {
         key: "cover",
@@ -1781,8 +1784,10 @@ export function ReleaseCampaignKitPanel({
       },
       {
         key: "links",
-        label: "Pre-Save / Streaming Link",
-        hint: prereqCheck.linksDone ? "Release destination link saved" : "Add your pre-save or main streaming URL",
+        label: "Pre-Save / Streaming Link (Optional now)",
+        hint: prereqCheck.linksDone
+          ? "Release destination link saved"
+          : "Only needed for Pre-Save & Out-Now link cards — cover/story cards build without it",
         done: prereqCheck.linksDone,
         onFix: onRequestEditStoryAndLinks,
         fixLabel: "Add Links",
@@ -1802,23 +1807,23 @@ export function ReleaseCampaignKitPanel({
             <div className="space-y-1">
               <p className="font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-amber-400 flex items-center gap-1.5">
                 <AttentionBeacon tone="amber" size="xs" />
-                <span>Action Required Before Kit Delivery</span>
+                <span>Core Assets Needed To Build Kit</span>
               </p>
               <h3 className="text-base font-bold text-[var(--bento-text)]">
-                Complete all required info to unlock {release.title}&apos;s Campaign Kit
+                Add Cover, Audio &amp; Story to start {release.title}&apos;s Campaign Kit
               </h3>
               <p className="text-xs leading-relaxed text-[var(--bento-muted)] max-w-2xl">
-                Campaign kits and promo posters only build and deliver once every release detail below is complete—so your graphics, smart links, and captions never ship incomplete.
+                Cover Artwork, Master Audio, and Release Story unlock full campaign production right away. Pre-Save and streaming links are optional until you post link-dependent cards.
               </p>
             </div>
           </div>
-          {onRequestEditStoryAndLinks && !prereqCheck.step2Ready && (
+          {onRequestEditStoryAndLinks && !prereqCheck.storyDone && (
             <button
               type="button"
               onClick={onRequestEditStoryAndLinks}
               className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-theme-accent px-4 py-2 text-xs font-bold text-white cursor-pointer whitespace-nowrap shrink-0"
             >
-              <span>Complete 02 · Story &amp; Links</span>
+              <span>Add Story &amp; Optional Links</span>
               <ArrowRight className="w-3.5 h-3.5" />
             </button>
           )}
@@ -2208,6 +2213,27 @@ export function ReleaseCampaignKitPanel({
         </div>
       </div>
 
+      {!prereqCheck.linksDone && (
+        <div className="rounded-xl border border-amber-500/35 bg-amber-500/[0.07] px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div className="text-xs text-amber-100 leading-snug min-w-0">
+            <span className="font-bold text-amber-300">Core campaign assets are active.</span>{" "}
+            <span>
+              Add a Pre-Save or Streaming URL when ready — only link-dependent items (Pre-Save &amp; Out-Now cards) hold a link reminder. Your KeedoHub Release Page remains optional.
+            </span>
+          </div>
+          {onRequestEditStoryAndLinks && (
+            <button
+              type="button"
+              onClick={onRequestEditStoryAndLinks}
+              className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-amber-400/40 bg-amber-500/15 hover:bg-amber-500/25 px-3 py-1.5 text-[11px] font-bold text-amber-200 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <span>Add Pre-Save / DSP Link</span>
+              <ArrowRight className="w-3 h-3" />
+            </button>
+          )}
+        </div>
+      )}
+
       {/* 10-POST EVERGREEN ARTIST PROMO PACK VIEW */}
       {activeSuite === "promo_pack" && (
         <div className="space-y-3.5">
@@ -2251,9 +2277,14 @@ export function ReleaseCampaignKitPanel({
           ) : (
             <div className="grid grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-4 items-stretch">
               {promoPosts.map((post: any, idx: number) => {
-                const postTags = organizeHashtagClusters(
-                  Array.isArray(post.hashtags) ? post.hashtags : []
-                );
+                const postTags = organizeHashtagClusters({
+                  artistName: release.artistName,
+                  releaseTitle: release.title,
+                  genre: release.primaryGenre || release.genre,
+                  artistLocation: artistDNA?.location,
+                  stage: "release_day",
+                  baseHashtags: Array.isArray(post.hashtags) ? post.hashtags : [],
+                });
                 const fullCaption = `${post.caption || ""}${
                   postTags.all.length > 0 &&
                   !(post.caption || "").includes(postTags.all[0])
@@ -2849,9 +2880,12 @@ export function ReleaseCampaignKitPanel({
                     ? "text-emerald-400"
                     : "text-[var(--accent-pill-text)]";
                 const isJustUnlocked = isSeqUnlocked && lastUnlockedKey === d.key;
+                const linkBlockedForCard = isDeliverableBlockedByMissingLink(d.key, prereqCheck.linksDone);
                 const quickCaptionPack = formatPlatformCaptionPack({
+                  deliverableKey: d.key,
                   deliverableTitle: d.title,
                   stage: d.stage,
+                  purpose: d.purpose,
                   baseCaption: d.caption,
                   baseHashtags: d.hashtags,
                   baseCta: d.cta,
@@ -2861,6 +2895,12 @@ export function ReleaseCampaignKitPanel({
                   releaseDate: hideAfterReleaseDate ? "" : release.releaseDate,
                   songStory: release.songStory,
                   artistLocation: artistDNA?.location,
+                  approvedIdentityDirection:
+                    activeVisualIdentity.source !== "default"
+                      ? activeVisualIdentity.directionName
+                      : pkg.contextBrief?.visualIdentityDirectionName,
+                  soundDescription: artistDNA?.soundDescription,
+                  variationSeed: idx,
                   canonicalLinks: resolveCanonicalReleaseLinks(release, d.stage),
                 });
                 const cardCopySnippet = (d.caption || quickCaptionPack.platformCaptions.instagram || "")
@@ -2993,6 +3033,21 @@ export function ReleaseCampaignKitPanel({
                         <p className="text-[10.5px] sm:text-xs text-[var(--bento-muted)] truncate">
                           {platformLabel} · {formatLabel}
                         </p>
+
+                        {linkBlockedForCard && (
+                          <div className="rounded-lg border border-amber-500/35 bg-amber-500/10 px-2 py-1 flex items-center justify-between gap-1.5 text-[10px] text-amber-200">
+                            <span className="truncate font-semibold">Add Pre-Save / DSP link before posting</span>
+                            {onRequestEditStoryAndLinks && (
+                              <button
+                                type="button"
+                                onClick={onRequestEditStoryAndLinks}
+                                className="underline font-bold text-amber-300 shrink-0 cursor-pointer"
+                              >
+                                Add
+                              </button>
+                            )}
+                          </div>
+                        )}
 
                         {isSeqLocked ? (
                           <p className="hidden sm:block text-xs text-[var(--bento-subtle)] leading-snug line-clamp-2">
@@ -4158,8 +4213,10 @@ export function ReleaseCampaignKitPanel({
                 | "youtube";
               const hideAfterReleaseDate = isAfterReleaseDayDeliverable(previewItem);
               const richPack = formatPlatformCaptionPack({
+                deliverableKey: previewItem.key,
                 deliverableTitle: previewItem.title,
                 stage: previewItem.stage,
+                purpose: previewItem.purpose,
                 baseCaption: previewItem.caption,
                 baseHashtags: previewItem.hashtags,
                 baseCta: previewItem.cta,
@@ -4169,6 +4226,11 @@ export function ReleaseCampaignKitPanel({
                 releaseDate: hideAfterReleaseDate ? "" : release.releaseDate,
                 songStory: release.songStory,
                 artistLocation: artistDNA?.location,
+                approvedIdentityDirection:
+                  activeVisualIdentity.source !== "default"
+                    ? activeVisualIdentity.directionName
+                    : pkg.contextBrief?.visualIdentityDirectionName,
+                soundDescription: artistDNA?.soundDescription,
                 canonicalLinks: resolveCanonicalReleaseLinks(release, previewItem.stage),
               });
               const hashtagInfo = organizeHashtagClusters({
@@ -4952,21 +5014,33 @@ export function ReleaseCampaignKitPanel({
 
       {/* Full 1080×1080 Promo Poster Lightbox & Direct Post Modal */}
       {promoModalPost && (() => {
-        const promoTags = organizeHashtagClusters(
-          Array.isArray(promoModalPost.hashtags) ? promoModalPost.hashtags : []
-        );
+        const promoTags = organizeHashtagClusters({
+          artistName: release.artistName,
+          releaseTitle: release.title,
+          genre: release.primaryGenre || release.genre,
+          artistLocation: artistDNA?.location,
+          stage: "release_day",
+          baseHashtags: Array.isArray(promoModalPost.hashtags) ? promoModalPost.hashtags : [],
+        });
         const modalCanonicalLinks = resolveCanonicalReleaseLinks(release, "launch");
         const modalLink = /^https?:\/\//i.test(modalCanonicalLinks.activeLinkForStage || "")
           ? modalCanonicalLinks.activeLinkForStage
           : typeof window !== "undefined" && modalCanonicalLinks.publicHubPath
           ? `${window.location.origin}${modalCanonicalLinks.publicHubPath}`
           : "";
-        const modalCaption = `${promoModalPost.caption || promoModalPost.purpose || ""}${
-          promoTags.all.length > 0 ? `\n\n${promoTags.all.join(" ")}` : ""
-        }${modalLink ? `\n${modalLink}` : ""}`.trim();
+        const modalBaseCopy =
+          promoModalPost.platformCaptions?.instagram ||
+          promoModalPost.caption ||
+          promoModalPost.purpose ||
+          "";
+        const modalCaption = `${modalBaseCopy}${
+          promoTags.all.length > 0 && !modalBaseCopy.includes(promoTags.all[0])
+            ? `\n\n${promoTags.all.join(" ")}`
+            : ""
+        }${modalLink && !modalBaseCopy.includes(modalLink) ? `\n${modalLink}` : ""}`.trim();
         const modalTargets = buildSocialShareTargets({
           fullText: modalCaption,
-          xText: modalCaption.slice(0, 240),
+          xText: (promoModalPost.platformCaptions?.x || modalCaption).slice(0, 240),
           shareUrl: modalLink,
         });
         const modalFile = `${release.title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-promo-${

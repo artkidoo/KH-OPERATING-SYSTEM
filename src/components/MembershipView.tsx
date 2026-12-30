@@ -141,7 +141,10 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
   const [error, setError] = useState<string | null>(null);
 
   const [billingInterval, setBillingInterval] = useState<BillingInterval>("monthly");
-  const [currency, setCurrency] = useState<BillingCurrency>("USD");
+  const initialCurrency: BillingCurrency =
+    activeWorkspace?.settings?.defaultCurrency === "NGN" ? "NGN" : "USD";
+  const [currency, setCurrency] = useState<BillingCurrency>(initialCurrency);
+  const currencyTouchedRef = React.useRef(false);
   const [selectedProvider, setSelectedProvider] = useState<PaymentProviderId>("paystack");
 
   // Quiet bottom drawer state
@@ -222,8 +225,24 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
     try {
       const res = await api.billing.getWorkspaceMembership(workspaceId);
       setData(res);
-      const preferredCur = activeWorkspace?.settings?.defaultCurrency === "NGN" ? "NGN" : "USD";
-      setCurrency((prev) => prev || preferredCur);
+      if (!currencyTouchedRef.current) {
+        const explicitCur =
+          activeWorkspace?.settings?.defaultCurrency ||
+          (res.workspace as any)?.settings?.defaultCurrency ||
+          (res.workspace as any)?.defaultCurrency;
+        const country = String(
+          (res.workspace as any)?.country || activeWorkspace?.settings?.country || ""
+        )
+          .trim()
+          .toUpperCase();
+        const preferredCur: BillingCurrency =
+          explicitCur === "NGN" || explicitCur === "USD"
+            ? explicitCur
+            : country === "NG" || country === "NIGERIA"
+            ? "NGN"
+            : "USD";
+        setCurrency(preferredCur);
+      }
 
       if (!disclosureInitializedRef.current) {
         disclosureInitializedRef.current = true;
@@ -730,7 +749,10 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
                 <button
                   key={cur}
                   type="button"
-                  onClick={() => setCurrency(cur)}
+                  onClick={() => {
+                    currencyTouchedRef.current = true;
+                    setCurrency(cur);
+                  }}
                   className={`px-3 py-1 rounded-lg font-semibold transition-colors cursor-pointer ${
                     currency === cur
                       ? "bg-[var(--bento-elevated)] text-[var(--bento-text)] border border-[var(--bento-border)]"
@@ -744,7 +766,7 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-2.5 sm:gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
           {activeCatalogPlans.map((planItem) => {
             const isCurrent = entitlements?.effectivePlanCode === planItem.plan;
             const isPremier = planItem.tier === "premier";
