@@ -35,7 +35,7 @@ All statuses begin as Prepared until evidence is supplied.
 
 - [ ] Require a reviewed reversible migration plan.
 - [ ] Confirm no migration deletes, converts, or backfills historical Brand data.
-- [ ] Confirm migrations `v23`–`v26` (`server/db/migrations.ts`) remain idempotent and non-destructive, preserving the `v23` Brand OS retirement marker.
+- [ ] Confirm migrations `v23`–`v39` (`server/db/migrations.ts`) remain idempotent and non-destructive, preserving the `v23` Brand OS retirement marker and `v39` Email Studio foundation.
 - [ ] Stage destructive cleanup separately after retention approval.
 - [ ] Document rollback, stop conditions, and audit export behavior.
 - [ ] Never run production cleanup in this repository task.
@@ -52,10 +52,10 @@ All statuses begin as Prepared until evidence is supplied.
 ## Environment and providers
 
 - [ ] Set `DATABASE_URL`, `APP_BASE_URL`, TLS settings, and production persistence requirements.
-- [ ] Configure Paystack/Flutterwave credentials only after authorized flow validation.
+- [ ] Configure Paystack credentials (`PAYSTACK_SECRET_KEY`) only after authorized flow validation. (Flutterwave is retired; historical records are preserved read-only.)
 - [ ] Configure Gemini credentials only if AI features are expected.
 - [ ] Configure R2/S3 credentials, private buckets, lifecycle policies, and signed URLs if implemented.
-- [ ] Configure Resend/SendGrid credentials (`RESEND_API_KEY` or `SENDGRID_API_KEY`), verified `EMAIL_FROM` sender domain/DNS records (SPF/DKIM/DMARC), and delivery alerts for `server/notifications/emailDeliveryService.ts` before enabling live email delivery.
+- [ ] Configure Resend credentials (`RESEND_API_KEY`), verified `EMAIL_FROM` sender domain/DNS records (SPF/DKIM/DMARC), optional `EMAIL_TEST_RECIPIENT` (required for Email Studio test-send), and delivery alerts for `server/notifications/emailDeliveryService.ts` before enabling live email delivery. (SendGrid is not implemented.)
 - [ ] Register OAuth callback URLs and scopes only for providers with real supported flows.
 - [ ] Record provider credential owners and rotation procedures.
 

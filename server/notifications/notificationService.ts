@@ -16,55 +16,68 @@ import {
   buildVerificationEmail,
 } from "./emailTemplates";
 
-export type CanonicalNotificationEvent =
-  | "billing.checkout_initiated"
-  | "billing.payment_confirmed"
-  | "billing.release_activation_confirmed"
-  | "billing.payment_failed"
-  | "billing.subscription_renewed"
-  | "billing.subscription_grace_period"
-  | "billing.subscription_cancelled"
-  | "billing.subscription_expiring"
-  | "billing.membership_changed"
-  | "billing.membership_override"
-  | "production.request_submitted"
-  | "production.clarification_requested"
-  | "production.clarification_received"
-  | "production.assigned"
-  | "production.started"
-  | "production.blocked"
-  | "production.revision_requested"
-  | "production.review_requested"
-  | "production.approval_received"
-  | "production.delivery_completed"
-  | "production.delivery_failed"
-  | "production.revision_limit_reached"
-  | "release.created"
-  | "release.updated"
-  | "release.cover_approved"
-  | "release.readiness_changed"
-  | "release.scheduled"
-  | "release.milestone"
-  | "release.audio_uploaded"
-  | "release.audio_upload_failed"
-  | "brand.request_submitted"
-  | "brand.opportunity_decision"
-  | "brand.production_status"
-  | "brand.review_approval"
-  | "brand.deliverable_ready"
-  | "documents.request_submitted"
-  | "documents.request_updated"
-  | "documents.ready"
-  | "support.ticket_updated"
-  | "security.email_verification"
-  | "security.password_reset"
-  | "security.workspace_invitation"
-  | "security.profile_updated"
-  | "security.role_updated"
-  | "security.admin_action"
-  | "lifecycle.dormant"
-  | "lifecycle.deliverable_available"
-  | "lifecycle.returning";
+import {
+  renderEmailFromCatalog,
+  resolveEmailTemplateForEvent,
+} from "./emailTemplateCatalog";
+
+export const CANONICAL_NOTIFICATION_EVENTS = [
+  "account.welcome",
+  "billing.checkout_initiated",
+  "billing.payment_confirmed",
+  "billing.release_activation_confirmed",
+  "billing.release_purchase_receipt",
+  "billing.refund_processed",
+  "billing.payment_failed",
+  "billing.subscription_renewed",
+  "billing.subscription_grace_period",
+  "billing.subscription_cancelled",
+  "billing.subscription_expiring",
+  "billing.membership_changed",
+  "billing.membership_override",
+  "production.request_submitted",
+  "production.clarification_requested",
+  "production.clarification_received",
+  "production.assigned",
+  "production.started",
+  "production.blocked",
+  "production.revision_requested",
+  "production.review_requested",
+  "production.approval_received",
+  "production.delivery_completed",
+  "production.delivery_failed",
+  "production.revision_limit_reached",
+  "release.created",
+  "release.updated",
+  "release.cover_approved",
+  "release.readiness_changed",
+  "release.scheduled",
+  "release.milestone",
+  "release.audio_uploaded",
+  "release.audio_upload_failed",
+  "fan.release_alert",
+  "brand.request_submitted",
+  "brand.opportunity_decision",
+  "brand.production_status",
+  "brand.review_approval",
+  "brand.deliverable_ready",
+  "documents.request_submitted",
+  "documents.request_updated",
+  "documents.ready",
+  "support.ticket_updated",
+  "security.email_verification",
+  "security.password_reset",
+  "security.workspace_invitation",
+  "security.account_alert",
+  "security.profile_updated",
+  "security.role_updated",
+  "security.admin_action",
+  "lifecycle.dormant",
+  "lifecycle.deliverable_available",
+  "lifecycle.returning",
+] as const;
+
+export type CanonicalNotificationEvent = (typeof CANONICAL_NOTIFICATION_EVENTS)[number];
 
 export interface EmitNotificationEventParams {
   workspaceId: string;
@@ -154,6 +167,47 @@ function buildRenderedEmailForOutbox(record: NotificationOutboxRecord) {
         });
   const actionLabel = typeof meta.actionLabel === "string" ? meta.actionLabel : undefined;
 
+  // Apply published Email Studio override cleanly when one exists for this event's template.
+  const catalogDef = resolveEmailTemplateForEvent(record.eventType);
+  const override = catalogDef ? db.getEmailTemplateOverride(catalogDef.id) : undefined;
+  if (catalogDef && override && override.status === "published") {
+    const isFanAlert = record.eventType.toLowerCase() === "fan.release_alert" || record.eventType === "FAN_RELEASE_ALERT";
+    const unsubscribeUrl =
+      typeof meta.unsubscribeToken === "string" && meta.unsubscribeToken.trim()
+        ? buildAppEmailUrl(`/api/public/fans/unsubscribe/${encodeURIComponent(meta.unsubscribeToken.trim())}`)
+        : null;
+    const cleanMessage = isFanAlert
+      ? record.message.replace(/\n\nUnsubscribe token:.*$/i, "").trim()
+      : record.message;
+    const vars: Record<string, string | undefined> = {
+      recipientName: record.recipientName || "Artist",
+      title: record.title,
+      message: cleanMessage,
+      entityTitle: typeof meta.entityTitle === "string" ? meta.entityTitle : "",
+      releaseTitle: typeof meta.releaseTitle === "string" ? meta.releaseTitle : typeof meta.entityTitle === "string" ? meta.entityTitle : "",
+      workspaceName: typeof meta.workspaceName === "string" ? meta.workspaceName : "KeedoHub Workspace",
+      inviterName: typeof meta.inviterName === "string" ? meta.inviterName : "Your team",
+      role: typeof meta.role === "string" ? meta.role : "member",
+      planLabel: typeof meta.planLabel === "string" ? meta.planLabel : "",
+      amountLabel: typeof meta.amountLabel === "string" ? meta.amountLabel : "",
+      reference: typeof meta.reference === "string" ? meta.reference : "",
+      periodEnd: typeof meta.periodEnd === "string" ? meta.periodEnd : "",
+      actionUrl: actionUrl || buildAppEmailUrl("/workspace") || undefined,
+      releaseUrl: typeof meta.releaseUrl === "string" ? meta.releaseUrl : actionUrl || undefined,
+      unsubscribeUrl: unsubscribeUrl || undefined,
+    };
+    const renderedOverride = renderEmailFromCatalog({
+      templateId: catalogDef.id,
+      variables: vars,
+      override,
+    });
+    return {
+      subject: renderedOverride.subject,
+      text: renderedOverride.text,
+      html: renderedOverride.html,
+    };
+  }
+
   if (record.eventType.startsWith("billing.")) {
     return buildBillingEmail({
       title: record.title,
@@ -180,7 +234,7 @@ function buildRenderedEmailForOutbox(record: NotificationOutboxRecord) {
     });
   }
 
-  if (record.eventType === "FAN_RELEASE_ALERT") {
+  if (record.eventType === "FAN_RELEASE_ALERT" || record.eventType === "fan.release_alert") {
     const unsubscribeUrl =
       typeof meta.unsubscribeToken === "string" && meta.unsubscribeToken.trim()
         ? buildAppEmailUrl(`/api/public/fans/unsubscribe/${encodeURIComponent(meta.unsubscribeToken.trim())}`)
@@ -426,11 +480,23 @@ export const notificationService = {
       return result;
     }
 
-    const rendered = buildVerificationEmail({
-      recipientName: params.recipientName,
-      verifyUrl,
-      expiresHours: params.expiresHours || 24,
-    });
+    const verifOverride = db.getEmailTemplateOverride("security.email_verification");
+    const rendered =
+      verifOverride && verifOverride.status === "published"
+        ? renderEmailFromCatalog({
+            templateId: "security.email_verification",
+            variables: {
+              recipientName: params.recipientName || "Artist",
+              verificationUrl: verifyUrl,
+              expiresHours: String(params.expiresHours || 24),
+            },
+            override: verifOverride,
+          })
+        : buildVerificationEmail({
+            recipientName: params.recipientName,
+            verifyUrl,
+            expiresHours: params.expiresHours || 24,
+          });
 
     const result = await emailDeliveryService.sendEmail({
       to: params.recipientEmail,
@@ -496,11 +562,23 @@ export const notificationService = {
       return result;
     }
 
-    const rendered = buildPasswordResetEmail({
-      recipientName: params.recipientName,
-      resetUrl,
-      expiresMinutes: params.expiresMinutes || 30,
-    });
+    const resetOverride = db.getEmailTemplateOverride("security.password_reset");
+    const rendered =
+      resetOverride && resetOverride.status === "published"
+        ? renderEmailFromCatalog({
+            templateId: "security.password_reset",
+            variables: {
+              recipientName: params.recipientName || "Artist",
+              resetUrl,
+              expiresMinutes: String(params.expiresMinutes || 30),
+            },
+            override: resetOverride,
+          })
+        : buildPasswordResetEmail({
+            recipientName: params.recipientName,
+            resetUrl,
+            expiresMinutes: params.expiresMinutes || 30,
+          });
 
     const result = await emailDeliveryService.sendEmail({
       to: params.recipientEmail,

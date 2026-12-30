@@ -29,9 +29,9 @@
 ## 2. Architecture, Persistence & Security Rules
 
 1. **Persistence (`server/db.ts`, `server/db/persistence.ts`, `server/db/migrations.ts`):**
-   - Production uses PostgreSQL (`PostgresStore`) storing **99** array collections + `platform_settings` (`100` `kh_*` JSONB tables). `server/db/supabase_schema.sql` is an unwired historical SQL file; do not assume runtime tables map to it.
-   - `JsonStore` (`data/keedohub_db.json`) is strictly a dev/test/unconfigured standalone fallback. **Never commit user/demo data to `data/keedohub_db.json`** (`data/keedohub_db.example.json` and `data/keedohub_db.json` must remain clean empty baselines in Git/deployments).
-   - Startup domain migrations (`runDomainMigrations` in `server/db/migrations.ts`, currently **`v35`**) must remain deterministic, additive, and idempotent. Never write destructive migrations that drop or convert historical Brand/Business rows without an explicit retention/export process (`docs/PRODUCTION_READINESS_CHECKLIST.md`).
+   - Production uses PostgreSQL (`PostgresStore`) storing **122** array collections + `platform_settings` (`123` `kh_*` JSONB tables). `server/db/supabase_schema.sql` is an unwired historical SQL file; do not assume runtime tables map to it.
+   - `JsonStore` (`data/keedohub_db.json`) is strictly a dev/test/unconfigured standalone fallback. **Never commit user/workspace/demo data to `data/keedohub_db.json`** (`users`, `sessions`, `workspaces`, and customer records must remain empty; only platform-owned CMS/Culture/KH Marketing editorial seed items are populated at startup).
+   - Startup domain migrations (`runDomainMigrations` in `server/db/migrations.ts`, currently **`v39`**) must remain deterministic, additive, and idempotent. Never write destructive migrations that drop or convert historical Brand/Business rows without an explicit retention/export process (`docs/PRODUCTION_READINESS_CHECKLIST.md`).
    - Run `await db.flushPersistence()` on critical state transitions so persistence errors surface cleanly (`503 PERSISTENCE_WRITE_FAILED`).
 2. **Authorization & Tenant Isolation:**
    - All workspace routes must enforce `requireAuth`, `requireWorkspaceAccess`, and (for Artist customer endpoints) `requireWorkspaceIdentity("artist")` plus intra-workspace capability helpers (`canEditWorkspaceContent`, `canApproveInWorkspace`, etc.).
@@ -40,7 +40,8 @@
 3. **AI, Media & Integration Honesty:**
    - Keep `@google/genai` strictly server-side (`server/ai/*`, `GEMINI_API_KEY`) with deterministic non-AI fallbacks when unconfigured; enforce `aiRateLimit`, bounded inputs, and explicit `canEdit` checks for AI tool mutations.
    - Never render untrusted HTML/SVG via `dangerouslySetInnerHTML`; keep media/asset URLs validated through `server/security/guards.ts`.
-   - `src/integrations/providerRegistry.ts` (25 workspace connectors) is strictly **metadata-only** (`supportsAutoSync: false`, `availableScopes: []`). Never present saved DSP/social links as live OAuth sync, and never invent guaranteed stream counts or external analytics.
+   - `src/integrations/providerRegistry.ts` lists **3** canonical Connected Music providers (`spotify`, `apple_music`, `youtube_music`) backed by credential-gated server-side OAuth/MusicKit flows (`server/music/*`, AES-256-GCM encrypted token vault). Never fabricate private DSP analytics or claim live sync when credentials are unset.
+   - **Billing** is **Paystack-only** (Flutterwave retired; historical ledger records preserved read-only). **Transactional Email** is **Resend-only** (SendGrid is not implemented); Email Studio test sends are strictly locked to `EMAIL_TEST_RECIPIENT`.
 
 ---
 
@@ -58,7 +59,7 @@ Run these checks from the repository root after code changes:
 ```bash
 npm run lint     # TypeScript typecheck (tsc --noEmit)
 npm run build    # Vite client bundle + esbuild server/server.ts -> dist/server.cjs
-npm test         # Node test runner across tests/*.test.ts (77 test files)
+npm test         # Node test runner across tests/*.test.ts (108 test files; see docs/TEST_INVENTORY.md)
 ```
 
 > **Environment note:** Raster artwork export tests (`tests/phase28_artworkEngine.test.ts`) require system ImageMagick (`convert`) on `$PATH` and skip/fail cleanly when absent. External PostgreSQL, payment gateways, email providers, and live Gemini responses are not present in offline sandboxes and must not be claimed as live-verified without real staging credentials.

@@ -381,8 +381,8 @@ describe("PHASE 3 — WORKSPACE FINALIZATION, DOCUMENTS, MEMBERSHIP, RBAC & KH C
       "MembershipView should use unified theme typography"
     );
     assert.ok(membershipSrc.includes("Content Studio"));
-    assert.ok(membershipSrc.includes("Release Kit Pricing"));
-    assert.ok(membershipSrc.includes("Creative Dept Briefs"));
+    assert.ok(membershipSrc.includes("Release Campaign Kits"));
+    assert.ok(membershipSrc.includes("Dept Briefs"));
     assert.ok(membershipSrc.includes("Payment History &amp; Receipts"));
     assert.ok(membershipSrc.includes("aria-expanded="));
 

@@ -1322,6 +1322,44 @@ export interface NotificationOutboxRecord {
   updatedAt: string;
 }
 
+export interface EmailTemplateOverrideRecord {
+  id: string; // matches templateId for 1:1 lookup
+  templateId: string;
+  subject: string;
+  preheader?: string;
+  headline: string;
+  body: string;
+  ctaLabel?: string;
+  footerNote?: string;
+  versionNumber: number;
+  status: 'published' | 'draft';
+  updatedByUserId: string;
+  updatedByEmail: string;
+  updatedByName?: string;
+  changeNote?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface EmailTemplateVersionRecord {
+  id: string;
+  templateId: string;
+  versionNumber: number;
+  subject: string;
+  preheader?: string;
+  headline: string;
+  body: string;
+  ctaLabel?: string;
+  footerNote?: string;
+  status: 'published' | 'rolled_back_snapshot';
+  action: 'publish' | 'rollback' | 'reset_default';
+  changeNote?: string;
+  savedByUserId: string;
+  savedByEmail: string;
+  savedByName?: string;
+  createdAt: string;
+}
+
 export interface ActivityLogRecord {
   id: string;
   workspaceId: string;
@@ -3222,6 +3260,8 @@ export interface DatabaseSchema {
   character_versions: CharacterVersionRecord[];
   pending_audio_uploads: PendingAudioUploadRecord[];
   storage_delete_queue: StorageDeleteQueueRecord[];
+  email_templates: EmailTemplateOverrideRecord[];
+  email_template_versions: EmailTemplateVersionRecord[];
   platform_settings: PlatformSettingsRecord;
 }
 
@@ -8720,6 +8760,169 @@ export class Database {
       return item;
     }
     return undefined;
+  }
+
+  // ---- Email Studio Template Overrides & Version History ----
+  public listEmailTemplateOverrides(): EmailTemplateOverrideRecord[] {
+    if (!this.data.email_templates) this.data.email_templates = [];
+    return [...this.data.email_templates];
+  }
+
+  public getEmailTemplateOverride(templateId: string): EmailTemplateOverrideRecord | undefined {
+    if (!this.data.email_templates) this.data.email_templates = [];
+    return this.data.email_templates.find((t) => t.templateId === templateId);
+  }
+
+  public saveEmailTemplateOverride(params: {
+    templateId: string;
+    subject: string;
+    preheader?: string;
+    headline: string;
+    body: string;
+    ctaLabel?: string;
+    footerNote?: string;
+    action?: 'publish' | 'rollback';
+    changeNote?: string;
+    actorUserId: string;
+    actorEmail: string;
+    actorName?: string;
+  }): { override: EmailTemplateOverrideRecord; version: EmailTemplateVersionRecord } {
+    if (!this.data.email_templates) this.data.email_templates = [];
+    if (!this.data.email_template_versions) this.data.email_template_versions = [];
+
+    const now = new Date().toISOString();
+    const existingVersions = this.data.email_template_versions.filter(
+      (v) => v.templateId === params.templateId
+    );
+    const maxVersion = existingVersions.reduce((m, v) => Math.max(m, v.versionNumber || 0), 0);
+    const nextVersion = maxVersion + 1;
+
+    const existing = this.data.email_templates.find((t) => t.templateId === params.templateId);
+    let override: EmailTemplateOverrideRecord;
+    if (existing) {
+      override = {
+        ...existing,
+        subject: params.subject,
+        preheader: params.preheader,
+        headline: params.headline,
+        body: params.body,
+        ctaLabel: params.ctaLabel,
+        footerNote: params.footerNote,
+        versionNumber: nextVersion,
+        status: 'published',
+        updatedByUserId: params.actorUserId,
+        updatedByEmail: params.actorEmail,
+        updatedByName: params.actorName,
+        changeNote: params.changeNote,
+        updatedAt: now,
+      };
+      const idx = this.data.email_templates.findIndex((t) => t.templateId === params.templateId);
+      this.data.email_templates[idx] = override;
+    } else {
+      override = {
+        id: params.templateId,
+        templateId: params.templateId,
+        subject: params.subject,
+        preheader: params.preheader,
+        headline: params.headline,
+        body: params.body,
+        ctaLabel: params.ctaLabel,
+        footerNote: params.footerNote,
+        versionNumber: nextVersion,
+        status: 'published',
+        updatedByUserId: params.actorUserId,
+        updatedByEmail: params.actorEmail,
+        updatedByName: params.actorName,
+        changeNote: params.changeNote,
+        createdAt: now,
+        updatedAt: now,
+      };
+      this.data.email_templates.push(override);
+    }
+
+    const version: EmailTemplateVersionRecord = {
+      id: `emv_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`,
+      templateId: params.templateId,
+      versionNumber: nextVersion,
+      subject: params.subject,
+      preheader: params.preheader,
+      headline: params.headline,
+      body: params.body,
+      ctaLabel: params.ctaLabel,
+      footerNote: params.footerNote,
+      status: 'published',
+      action: params.action || 'publish',
+      changeNote: params.changeNote,
+      savedByUserId: params.actorUserId,
+      savedByEmail: params.actorEmail,
+      savedByName: params.actorName,
+      createdAt: now,
+    };
+    this.data.email_template_versions.unshift(version);
+    // Keep up to 100 versions per template to avoid unbounded growth
+    const forThisTemplate = this.data.email_template_versions.filter(
+      (v) => v.templateId === params.templateId
+    );
+    if (forThisTemplate.length > 100) {
+      const keepIds = new Set(forThisTemplate.slice(0, 100).map((v) => v.id));
+      this.data.email_template_versions = this.data.email_template_versions.filter(
+        (v) => v.templateId !== params.templateId || keepIds.has(v.id)
+      );
+    }
+    this.save();
+    return { override, version };
+  }
+
+  public resetEmailTemplateOverride(params: {
+    templateId: string;
+    actorUserId: string;
+    actorEmail: string;
+    actorName?: string;
+    reason?: string;
+  }): boolean {
+    if (!this.data.email_templates) this.data.email_templates = [];
+    if (!this.data.email_template_versions) this.data.email_template_versions = [];
+    const idx = this.data.email_templates.findIndex((t) => t.templateId === params.templateId);
+    if (idx === -1) return false;
+    const removed = this.data.email_templates[idx];
+    const now = new Date().toISOString();
+    const maxVersion = this.data.email_template_versions
+      .filter((v) => v.templateId === params.templateId)
+      .reduce((m, v) => Math.max(m, v.versionNumber || 0), 0);
+
+    this.data.email_template_versions.unshift({
+      id: `emv_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`,
+      templateId: params.templateId,
+      versionNumber: maxVersion + 1,
+      subject: removed.subject,
+      preheader: removed.preheader,
+      headline: removed.headline,
+      body: removed.body,
+      ctaLabel: removed.ctaLabel,
+      footerNote: removed.footerNote,
+      status: 'rolled_back_snapshot',
+      action: 'reset_default',
+      changeNote: params.reason || 'Reset to built-in default template',
+      savedByUserId: params.actorUserId,
+      savedByEmail: params.actorEmail,
+      savedByName: params.actorName,
+      createdAt: now,
+    });
+    this.data.email_templates.splice(idx, 1);
+    this.save();
+    return true;
+  }
+
+  public listEmailTemplateVersions(templateId: string): EmailTemplateVersionRecord[] {
+    if (!this.data.email_template_versions) this.data.email_template_versions = [];
+    return this.data.email_template_versions
+      .filter((v) => v.templateId === templateId)
+      .sort((a, b) => b.versionNumber - a.versionNumber);
+  }
+
+  public getEmailTemplateVersionById(versionId: string): EmailTemplateVersionRecord | undefined {
+    if (!this.data.email_template_versions) this.data.email_template_versions = [];
+    return this.data.email_template_versions.find((v) => v.id === versionId);
   }
 
   public emitOperationalNotification(

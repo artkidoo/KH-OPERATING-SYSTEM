@@ -1,9 +1,32 @@
 import test from "node:test";
 import assert from "node:assert";
-import { db } from "../server/db";
-import { buildArtistCareerJourney, buildPersonalizedArtistFeed, evaluateAndEmitReturnNudges } from "../server/domain/artistExperienceEngine";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 
-test("Milestone 4: Artist Career Journey & Personalized Feed Test Suite", async () => {
+const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "keedohub-milestone4-"));
+const tempDbPath = path.join(tempDir, "keedohub_db.json");
+process.env.NODE_ENV = "test";
+process.env.DB_ENGINE = "json";
+delete process.env.DATABASE_URL;
+process.env.KEEDOHUB_JSON_DB_PATH = tempDbPath;
+
+test("Milestone 4: Artist Career Journey & Personalized Feed Test Suite", async (t) => {
+  const { JsonStore, setActiveStore, resetActiveStore } = await import("../server/db/persistence");
+  setActiveStore(new JsonStore(tempDbPath));
+  const { db } = await import("../server/db");
+  await db.initialize();
+  const {
+    buildArtistCareerJourney,
+    buildPersonalizedArtistFeed,
+    evaluateAndEmitReturnNudges,
+  } = await import("../server/domain/artistExperienceEngine");
+
+  t.after(() => {
+    resetActiveStore();
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  });
+
   const userId = "user_m4_test_" + Date.now();
   const ws = db.createWorkspace(userId, "Test Milestone 4 Artist", "artist", "Indie Soul & Electronic", "Electronic");
 

@@ -1,9 +1,41 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
+import fs from "node:fs";
 import http from "node:http";
-import { db } from "../server/db";
-import { createApiApp } from "../server/app";
+import os from "node:os";
+import path from "node:path";
+
+const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "keedohub-phase4-brand-os-"));
+const tempDbPath = path.join(tempDir, "keedohub_db.json");
+const repoDbPath = path.resolve(process.cwd(), "data", "keedohub_db.json");
+const initialRepoDbHash = fs.existsSync(repoDbPath)
+  ? crypto.createHash("sha256").update(fs.readFileSync(repoDbPath)).digest("hex")
+  : null;
+
+process.env.NODE_ENV = "test";
+process.env.DB_ENGINE = "json";
+delete process.env.DATABASE_URL;
+process.env.KEEDOHUB_JSON_DB_PATH = tempDbPath;
+
+let db: typeof import("../server/db").db;
+let createApiApp: typeof import("../server/app").createApiApp;
+let JsonStore: typeof import("../server/db/persistence").JsonStore;
+let setActiveStore: typeof import("../server/db/persistence").setActiveStore;
+let resetActiveStore: typeof import("../server/db/persistence").resetActiveStore;
+
+async function initIsolatedDb() {
+  if (!db) {
+    const persistenceMod = await import("../server/db/persistence");
+    JsonStore = persistenceMod.JsonStore;
+    setActiveStore = persistenceMod.setActiveStore;
+    resetActiveStore = persistenceMod.resetActiveStore;
+    setActiveStore(new JsonStore(tempDbPath));
+    db = (await import("../server/db")).db;
+    createApiApp = (await import("../server/app")).createApiApp;
+    await db.initialize();
+  }
+}
 
 async function apiFetch(
   path: string,
@@ -50,6 +82,23 @@ async function signupArtist(email: string, name: string) {
 }
 
 test("retired Brand OS routes cannot access preserved workspaces", async (t) => {
+  await initIsolatedDb();
+
+  t.after(() => {
+    resetActiveStore?.();
+    fs.rmSync(tempDir, { recursive: true, force: true });
+    if (initialRepoDbHash !== null) {
+      const currentRepoDbHash = fs.existsSync(repoDbPath)
+        ? crypto.createHash("sha256").update(fs.readFileSync(repoDbPath)).digest("hex")
+        : null;
+      assert.equal(
+        currentRepoDbHash,
+        initialRepoDbHash,
+        "tests/phase4.brandCreativeOS.test.ts must never modify data/keedohub_db.json"
+      );
+    }
+  });
+
   const owner = await signupArtist(`brand-os-owner-${crypto.randomUUID()}@keedohub.test`, "Artist Owner");
   const outsider = await signupArtist(`brand-os-outsider-${crypto.randomUUID()}@keedohub.test`, "Other Artist");
   const legacy = db.createWorkspace(
@@ -89,20 +138,20 @@ test("retired Brand OS routes cannot access preserved workspaces", async (t) => 
       `/api/workspaces/${legacy.id}/brand-creative/projects`,
     ];
 
-    for (const path of paths) {
-      const ownerResponse = await apiFetch(path, { token: owner.token });
-      assert.equal(ownerResponse.status, 410, `${path} must report the retired workspace`);
-      const outsiderResponse = await apiFetch(path, { token: outsider.token });
-      assert.equal(outsiderResponse.status, 403, `${path} must preserve tenant isolation`);
+    for (const reqPath of paths) {
+      const ownerResponse = await apiFetch(reqPath, { token: owner.token });
+      assert.equal(ownerResponse.status, 410, `${reqPath} must report the retired workspace`);
+      const outsiderResponse = await apiFetch(reqPath, { token: outsider.token });
+      assert.equal(outsiderResponse.status, 403, `${reqPath} must preserve tenant isolation`);
     }
 
-    for (const path of ["/api/ai/brand-strategy", "/api/ai/campaign-builder"]) {
-      const response = await apiFetch(path, {
+    for (const reqPath of ["/api/ai/brand-strategy", "/api/ai/campaign-builder"]) {
+      const response = await apiFetch(reqPath, {
         method: "POST",
         token: owner.token,
         body: { workspaceId: legacy.id, prompt: "must not run" },
       });
-      assert.equal(response.status, 410, `${path} must not bypass workspace retirement`);
+      assert.equal(response.status, 410, `${reqPath} must not bypass workspace retirement`);
     }
 
     const publicPage = await apiFetch("/api/public/brands/historical-identity");

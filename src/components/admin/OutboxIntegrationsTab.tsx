@@ -21,12 +21,14 @@ interface OutboxIntegrationsTabProps {
   currentUserRole: SystemAdminRole;
   onRefreshStats?: () => void;
   onOpenInventory?: () => void;
+  onOpenEmailStudio?: () => void;
 }
 
 export const OutboxIntegrationsTab: React.FC<OutboxIntegrationsTabProps> = ({
   currentUserRole,
   onRefreshStats,
   onOpenInventory,
+  onOpenEmailStudio,
 }) => {
   const canRetry = currentUserRole === "super_admin" || currentUserRole === "admin";
   const [loading, setLoading] = useState(true);
@@ -174,12 +176,14 @@ export const OutboxIntegrationsTab: React.FC<OutboxIntegrationsTabProps> = ({
                 </div>
                 <span
                   className={`px-2 py-0.5 rounded font-mono text-[10px] font-bold uppercase ${
-                    p.configured
+                    p.configured && p.mode === "live"
                       ? "bg-emerald-500/15 text-emerald-400"
+                      : p.configured && p.mode === "test"
+                      ? "bg-sky-500/15 text-sky-400"
                       : "bg-amber-500/15 text-amber-400"
                   }`}
                 >
-                  {p.configured ? "LIVE READY" : "NOT CONFIGURED"}
+                  {p.configured ? (p.mode === "test" ? "TEST MODE" : "LIVE READY") : "NOT CONFIGURED"}
                 </span>
               </div>
             ))}
@@ -328,7 +332,17 @@ export const OutboxIntegrationsTab: React.FC<OutboxIntegrationsTabProps> = ({
             )}
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {onOpenEmailStudio && (
+              <button
+                type="button"
+                onClick={onOpenEmailStudio}
+                className="px-3.5 py-1.5 rounded-xl border border-theme-main text-xs font-semibold text-theme-main hover:border-theme-accent flex items-center gap-1.5 cursor-pointer"
+              >
+                <span>Open Email Studio</span>
+                <ArrowUpRight className="w-3.5 h-3.5" />
+              </button>
+            )}
             {canRetry && (
               <button
                 type="button"

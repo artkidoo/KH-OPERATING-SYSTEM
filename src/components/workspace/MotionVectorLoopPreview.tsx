@@ -261,7 +261,7 @@ export function MotionVectorLoopPreview({
   return (
     <div className={`w-full ${compactCardMode ? "h-full" : "flex flex-col items-center gap-2"}`}>
       <div
-        className={`relative ${frameClass} ${
+        className={`dark-surface-preserve relative ${frameClass} ${
           compactCardMode ? "rounded-xl" : "min-w-[188px] rounded-2xl shadow-2xl"
         } border border-white/15 bg-[#08080B] overflow-hidden flex items-center justify-center select-none`}
       >

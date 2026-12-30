@@ -96,6 +96,7 @@ export type AdminSubTab =
   // 8. Membership & Finance
   | "billing"
   // 9. Platform & Security
+  | "email-studio"
   | "comms-integrations"
   | "public-site"
   | "homepage"
@@ -143,6 +144,7 @@ export const SUB_TAB_PATH: Record<AdminSubTab, string> = {
   "marketing-seo": "marketing-seo",
   "marketing-analytics": "marketing-analytics",
   billing: "billing",
+  "email-studio": "email-studio",
   "comms-integrations": "integrations",
   "public-site": "public-site",
   homepage: "homepage",
@@ -635,17 +637,24 @@ export function buildAdminDomains(
       label: "Platform & Security",
       shortLabel: "Platform",
       icon: React.createElement(Settings, { className: "w-4 h-4" }),
-      summary: "Integrations, Resend email outbox, public site, platform settings, feature flags, audit logs, and diagnostics",
+      summary: "Email Studio, Resend delivery monitor, Paystack & OAuth integrations, public site, settings, audit logs, and diagnostics",
       defaultTab: "comms-integrations",
       badge: platformAlerts > 0 ? String(platformAlerts) : undefined,
       items: [
         {
-          id: "comms-integrations",
-          label: "Integrations & Email Outbox",
-          shortLabel: "Integrations",
+          id: "email-studio",
+          label: "Email Studio",
+          shortLabel: "Email Studio",
           icon: React.createElement(MailCheck, { className: "w-3.5 h-3.5" }),
           badge: platformAlerts > 0 ? String(platformAlerts) : undefined,
-          description: "Actual Resend email delivery state, Paystack status, AI readiness, and connector posture",
+          description: "Template library, editor, desktop/mobile preview, version history, safe test sending, and Resend delivery monitor",
+        },
+        {
+          id: "comms-integrations",
+          label: "Integrations & Music OAuth",
+          shortLabel: "Integrations",
+          icon: React.createElement(Globe, { className: "w-3.5 h-3.5" }),
+          description: "Paystack gateway, Gemini AI, Connected Music OAuth readiness, and platform systems inventory",
         },
         {
           id: "public-site",

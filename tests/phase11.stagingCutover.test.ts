@@ -445,7 +445,8 @@ describe("Phase 11 — Staging Cutover & Live Infrastructure Verification", () =
       assert.equal(stagingValid.errors.length, 0);
       assert.equal(stagingValid.summary.databaseConfigured, true);
       assert.equal(stagingValid.summary.paystackConfigured, true);
-      assert.equal(stagingValid.summary.flutterwaveConfigured, true);
+      // Flutterwave is retired (Paystack exclusive); legacy FLW_* env vars must remain non-fatal.
+      assert.equal(stagingValid.summary.flutterwaveConfigured, false);
       assert.equal(stagingValid.summary.emailConfigured, true);
       assert.equal(stagingValid.summary.geminiConfigured, true);
       assert.equal(stagingValid.summary.durableSigningSecretConfigured, true);

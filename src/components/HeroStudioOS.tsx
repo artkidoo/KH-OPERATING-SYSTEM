@@ -285,15 +285,15 @@ export const HeroStudioOS: React.FC<HeroStudioOSProps> = ({
             </div>
 
             {/* Right: Custom Editorial Vector Illustration + Interactive 5-Room Indicator Grid */}
-            <div className="lg:col-span-5 bg-[#080808] text-[#F1EEE7] flex flex-col justify-between">
-              <div className="flex-1 flex items-center justify-center bg-[#080808]">
+            <div className="lg:col-span-5 bg-[var(--bento-bg-deep)] text-[var(--bento-text)] flex flex-col justify-between transition-colors">
+              <div className="flex-1 flex items-center justify-center bg-[var(--bento-bg-deep)]">
                 <HeroCareerSystemVector />
               </div>
 
-              <div className="p-4 sm:p-5 border-t border-[#252525] bg-[#0B0B0B] space-y-2.5">
-                <div className="flex items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.14em] text-[#A1A1AA]">
+              <div className="p-4 sm:p-5 border-t border-[var(--bento-border)] bg-[var(--bento-card)] space-y-2.5">
+                <div className="flex items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--bento-muted)]">
                   <span>FIVE WORKSPACE ROOMS · {selectedRoom.code} / 05</span>
-                  <span className="text-[#FF1E1E] font-bold truncate">{selectedRoom.summary}</span>
+                  <span className="text-[var(--accent-pill-text)] font-bold truncate">{selectedRoom.summary}</span>
                 </div>
 
                 <div className="grid grid-cols-3 sm:grid-cols-5 gap-1.5" role="tablist" aria-label="Workspace rooms preview">
@@ -311,12 +311,12 @@ export const HeroStudioOS: React.FC<HeroStudioOSProps> = ({
                           idx === 4 ? "col-span-3 sm:col-span-1" : ""
                         } ${
                           active
-                            ? "border-[#FF1E1E] bg-[#171717] text-[#F1EEE7]"
-                            : "border-[#252525] bg-[#080808] text-[#A1A1AA] hover:border-white/30 hover:text-[#F1EEE7]"
+                            ? "border-[var(--accent-color)] bg-[var(--bento-elevated)] text-[var(--bento-text)]"
+                            : "border-[var(--bento-border)] bg-[var(--bento-bg-deep)] text-[var(--bento-muted)] hover:border-[var(--accent-border)] hover:text-[var(--bento-text)]"
                         }`}
                       >
                         <div className="flex items-center justify-between gap-1">
-                          <RoomIcon className={`w-3 h-3 shrink-0 ${active ? "text-[#FF1E1E]" : ""}`} />
+                          <RoomIcon className={`w-3 h-3 shrink-0 ${active ? "text-[var(--accent-pill-text)]" : ""}`} />
                           <span className="font-mono text-[9px] font-bold tabular-nums">{room.code}</span>
                         </div>
                         <div className="font-['Space_Grotesk'] text-[11px] font-bold truncate mt-1">
@@ -815,19 +815,19 @@ export const HeroStudioOS: React.FC<HeroStudioOSProps> = ({
          ================================================================= */}
       <section
         aria-labelledby="final-cta-heading"
-        className="border border-[#252525] bg-[#0B0B0B] text-[#F1EEE7] rounded-lg p-5 sm:p-10 flex flex-col lg:flex-row lg:items-center justify-between gap-5 sm:gap-6"
+        className="border border-[var(--bento-border)] bg-[var(--bento-card)] text-[var(--bento-text)] rounded-lg p-5 sm:p-10 flex flex-col lg:flex-row lg:items-center justify-between gap-5 sm:gap-6 transition-colors"
       >
         <div className="space-y-1.5 sm:space-y-2 max-w-2xl">
-          <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#FF1E1E] font-bold">
+          <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-[var(--accent-pill-text)] font-bold">
             READY FOR YOUR NEXT RELEASE
           </div>
           <h2
             id="final-cta-heading"
-            className="font-['Space_Grotesk'] text-xl sm:text-3xl font-extrabold text-[#F1EEE7] tracking-tight"
+            className="font-['Space_Grotesk'] text-xl sm:text-3xl font-extrabold text-[var(--bento-text)] tracking-tight"
           >
             Put your music career in motion.
           </h2>
-          <p className="text-xs sm:text-sm text-[#A1A1AA]">
+          <p className="text-xs sm:text-sm text-[var(--bento-muted)]">
             Set up your Artist DNA and ship your next release.
           </p>
         </div>
@@ -844,7 +844,7 @@ export const HeroStudioOS: React.FC<HeroStudioOSProps> = ({
           <button
             type="button"
             onClick={() => setActiveTab("journal")}
-            className="inline-flex min-h-[44px] items-center justify-center gap-1.5 px-3.5 sm:px-5 py-2.5 sm:py-3 rounded-md border border-[#252525] bg-[#171717] hover:bg-[#252525] text-[#F1EEE7] font-['Space_Grotesk'] font-semibold text-xs sm:text-sm transition-colors cursor-pointer whitespace-nowrap"
+            className="inline-flex min-h-[44px] items-center justify-center gap-1.5 px-3.5 sm:px-5 py-2.5 sm:py-3 rounded-md border border-[var(--bento-border)] bg-[var(--bento-elevated)] hover:border-[var(--accent-border)] text-[var(--bento-text)] font-['Space_Grotesk'] font-semibold text-xs sm:text-sm transition-colors cursor-pointer whitespace-nowrap"
           >
             <span className="truncate">Explore KH / CULTURE</span>
           </button>

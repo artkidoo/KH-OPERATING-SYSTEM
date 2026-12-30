@@ -6,11 +6,11 @@ export const THEME_OPTIONS: ThemeOption[] = [
     id: "keedohub-red",
     name: "Signal Red",
     tagline: "Obsidian & Signal Red",
-    primaryColor: "#FF1E1E",
-    secondaryColor: "#DC1414",
-    badgeBg: "rgba(255, 30, 30, 0.14)",
-    badgeText: "#FF3B3B",
-    glowColor: "rgba(255, 30, 30, 0.25)",
+    primaryColor: "#D91616",
+    secondaryColor: "#B81010",
+    badgeBg: "rgba(217, 22, 22, 0.14)",
+    badgeText: "#FF4040",
+    glowColor: "rgba(255, 30, 30, 0.24)",
   },
   {
     id: "flame-gold",
@@ -152,6 +152,20 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
     mq.addEventListener?.("change", handleChange);
     return () => mq.removeEventListener?.("change", handleChange);
+  }, []);
+
+  // Keep theme palette & mode synchronized across open tabs
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const handleStorage = (e: StorageEvent) => {
+      if (e.key === "keedohub_color_theme" && e.newValue && THEME_OPTIONS.some((t) => t.id === e.newValue)) {
+        setColorThemeState(e.newValue as ColorTheme);
+      } else if (e.key === "keedohub_theme_mode" && (e.newValue === "light" || e.newValue === "dark")) {
+        setThemeModeState(e.newValue);
+      }
+    };
+    window.addEventListener("storage", handleStorage);
+    return () => window.removeEventListener("storage", handleStorage);
   }, []);
 
   const currentThemeConfig = THEME_OPTIONS.find((t) => t.id === colorTheme) || THEME_OPTIONS[0];

@@ -484,7 +484,7 @@ export function registerAudienceDiscoveryRoutes(
           recipientEmail: fan.email,
           recipientName: fan.name || fan.email,
           channel: "email",
-          eventType: "FAN_RELEASE_ALERT",
+          eventType: "fan.release_alert",
           title: subject,
           message,
           status: canAttemptSend ? "pending" : "disabled",

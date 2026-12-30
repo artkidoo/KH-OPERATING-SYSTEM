@@ -1,8 +1,36 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { db } from "../server/db";
-import { createApiApp } from "../server/app";
+import crypto from "node:crypto";
+import fs from "node:fs";
 import http from "node:http";
+import os from "node:os";
+import path from "node:path";
+
+const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "keedohub-phase27-brand-os-"));
+const tempDbPath = path.join(tempDir, "keedohub_db.json");
+process.env.NODE_ENV = "test";
+process.env.DB_ENGINE = "json";
+delete process.env.DATABASE_URL;
+process.env.KEEDOHUB_JSON_DB_PATH = tempDbPath;
+
+let db: typeof import("../server/db").db;
+let createApiApp: typeof import("../server/app").createApiApp;
+let JsonStore: typeof import("../server/db/persistence").JsonStore;
+let setActiveStore: typeof import("../server/db/persistence").setActiveStore;
+let resetActiveStore: typeof import("../server/db/persistence").resetActiveStore;
+
+async function initIsolatedDb() {
+  if (!db) {
+    const persistenceMod = await import("../server/db/persistence");
+    JsonStore = persistenceMod.JsonStore;
+    setActiveStore = persistenceMod.setActiveStore;
+    resetActiveStore = persistenceMod.resetActiveStore;
+    setActiveStore(new JsonStore(tempDbPath));
+    db = (await import("../server/db")).db;
+    createApiApp = (await import("../server/app")).createApiApp;
+    await db.initialize();
+  }
+}
 
 async function runTestServer(): Promise<{ server: http.Server; baseUrl: string }> {
   const app = createApiApp();
@@ -13,12 +41,12 @@ async function runTestServer(): Promise<{ server: http.Server; baseUrl: string }
 }
 
 async function apiFetch(
-  path: string,
+  reqPath: string,
   options: { method?: string; token?: string; body?: unknown } = {}
 ): Promise<{ status: number; json: any }> {
   const { server, baseUrl } = await runTestServer();
   try {
-    const response = await fetch(`${baseUrl}${path}`, {
+    const response = await fetch(`${baseUrl}${reqPath}`, {
       method: options.method || "GET",
       headers: {
         ...(options.body !== undefined ? { "Content-Type": "application/json" } : {}),
@@ -55,6 +83,12 @@ async function signupArtist(email: string, artistName: string) {
 }
 
 test("Artist-only retirement boundary preserves historical Brand records", async (t) => {
+  await initIsolatedDb();
+  t.after(() => {
+    resetActiveStore?.();
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  });
+
   await t.test("rejects new Brand signup without creating a customer workspace", async () => {
     const email = `retired-brand-${crypto.randomUUID()}@keedohub.test`;
     const response = await apiFetch("/api/auth/signup", {
@@ -124,13 +158,13 @@ test("Artist-only retirement boundary preserves historical Brand records", async
       `/api/workspaces/${legacy.id}/releases`,
       `/api/workspaces/${legacy.id}/business-documents/unknown-document`,
     ];
-    for (const path of retiredPaths) {
-      const ownerResponse = await apiFetch(path, { token: artist.token });
-      assert.equal(ownerResponse.status, 410, `${path} should report retired workspace access`);
-      const outsiderResponse = await apiFetch(path, { token: outsider.token });
-      assert.equal(outsiderResponse.status, 403, `${path} must not disclose another tenant`);
-      const adminResponse = await apiFetch(path, { token: adminToken });
-      assert.equal(adminResponse.status, 410, `${path} must not enable an administrative bypass`);
+    for (const reqPath of retiredPaths) {
+      const ownerResponse = await apiFetch(reqPath, { token: artist.token });
+      assert.equal(ownerResponse.status, 410, `${reqPath} should report retired workspace access`);
+      const outsiderResponse = await apiFetch(reqPath, { token: outsider.token });
+      assert.equal(outsiderResponse.status, 403, `${reqPath} must not disclose another tenant`);
+      const adminResponse = await apiFetch(reqPath, { token: adminToken });
+      assert.equal(adminResponse.status, 410, `${reqPath} must not enable an administrative bypass`);
     }
 
     const retiredAdminCatalog = await apiFetch("/api/admin/brand-catalog/overview", {

@@ -465,7 +465,7 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
                     type="button"
                     onClick={() => openArticle(leadArticle)}
                     aria-label={`Read lead dossier ${leadArticle.title}`}
-                    className="md:col-span-7 text-left cursor-pointer bg-[#080808] overflow-hidden group focus:outline-none focus-visible:ring-2 focus-visible:ring-red-500 flex items-center"
+                    className="md:col-span-7 text-left cursor-pointer bg-[var(--bento-bg-deep)] overflow-hidden group focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-color)] flex items-center"
                   >
                     <EditorialThumbnail
                       article={leadArticle}

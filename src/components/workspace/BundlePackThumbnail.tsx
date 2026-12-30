@@ -24,19 +24,19 @@ const TONE_PALETTES: Record<
   }
 > = {
   accent: {
-    primary: "#FF5E1E",
-    secondary: "#FF8C42",
-    glow: "rgba(255,94,30,0.22)",
-    chipFill: "rgba(255,94,30,0.16)",
-    chipText: "#FF9F75",
-    lineAccent: "#FF5E1E",
+    primary: "var(--accent-color)",
+    secondary: "var(--accent-signal)",
+    glow: "var(--accent-glow)",
+    chipFill: "var(--accent-light)",
+    chipText: "var(--accent-pill-text)",
+    lineAccent: "var(--accent-color)",
   },
   emerald: {
     primary: "#10B981",
     secondary: "#34D399",
     glow: "rgba(16,185,129,0.22)",
     chipFill: "rgba(16,185,129,0.16)",
-    chipText: "#6EE7B7",
+    chipText: "#059669",
     lineAccent: "#10B981",
   },
   indigo: {
@@ -44,7 +44,7 @@ const TONE_PALETTES: Record<
     secondary: "#818CF8",
     glow: "rgba(99,102,241,0.22)",
     chipFill: "rgba(99,102,241,0.16)",
-    chipText: "#A5B4FC",
+    chipText: "#4F46E5",
     lineAccent: "#6366F1",
   },
   amber: {
@@ -52,7 +52,7 @@ const TONE_PALETTES: Record<
     secondary: "#FBBF24",
     glow: "rgba(245,158,11,0.22)",
     chipFill: "rgba(245,158,11,0.16)",
-    chipText: "#FCD34D",
+    chipText: "#B45309",
     lineAccent: "#F59E0B",
   },
   violet: {
@@ -60,7 +60,7 @@ const TONE_PALETTES: Record<
     secondary: "#C084FC",
     glow: "rgba(168,85,247,0.22)",
     chipFill: "rgba(168,85,247,0.16)",
-    chipText: "#D8B4FE",
+    chipText: "#7C3AED",
     lineAccent: "#A855F7",
   },
   cyan: {
@@ -68,7 +68,7 @@ const TONE_PALETTES: Record<
     secondary: "#22D3EE",
     glow: "rgba(6,182,212,0.22)",
     chipFill: "rgba(6,182,212,0.16)",
-    chipText: "#67E8F9",
+    chipText: "#0891B2",
     lineAccent: "#06B6D4",
   },
 };
@@ -135,12 +135,12 @@ export const BundlePackThumbnail: React.FC<BundlePackThumbnailProps> = ({
     >
       <defs>
         <linearGradient id={`bg_${uid}`} x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stopColor="#14141A" />
-          <stop offset="100%" stopColor="#0C0C10" />
+          <stop offset="0%" stopColor="var(--bento-elevated)" />
+          <stop offset="100%" stopColor="var(--bento-bg-deep)" />
         </linearGradient>
         <linearGradient id={`sleeve_${uid}`} x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stopColor="#1E1E26" />
-          <stop offset="100%" stopColor="#131318" />
+          <stop offset="0%" stopColor="var(--bento-card)" />
+          <stop offset="100%" stopColor="var(--bento-elevated)" />
         </linearGradient>
         <radialGradient id={`glow_${uid}`} cx="80%" cy="20%" r="68%">
           <stop offset="0%" stopColor={pal.glow} />
@@ -148,10 +148,10 @@ export const BundlePackThumbnail: React.FC<BundlePackThumbnailProps> = ({
         </radialGradient>
       </defs>
 
-      {/* Outer Dark Editorial Card */}
+      {/* Outer Theme-Aware Editorial Card */}
       <rect x="0" y="0" width="320" height="200" rx="18" fill={`url(#bg_${uid})`} />
       <rect x="0" y="0" width="320" height="200" rx="18" fill={`url(#glow_${uid})`} />
-      <rect x="0.75" y="0.75" width="318.5" height="198.5" rx="17.25" fill="none" stroke="rgba(255,255,255,0.09)" strokeWidth="1.5" />
+      <rect x="0.75" y="0.75" width="318.5" height="198.5" rx="17.25" fill="none" stroke="var(--bento-border)" strokeWidth="1.5" />
 
       {/* Background Layered Cards (Visual Bundle Stack) */}
       <g transform="translate(26, 22)">
@@ -163,9 +163,10 @@ export const BundlePackThumbnail: React.FC<BundlePackThumbnailProps> = ({
           height="138"
           rx="12"
           transform="rotate(3 140 60)"
-          fill="#17171E"
-          stroke="rgba(255,255,255,0.08)"
+          fill="var(--bento-card)"
+          stroke="var(--bento-border)"
           strokeWidth="1"
+          opacity="0.75"
         />
         {/* Mid Layer 2 */}
         <rect
@@ -175,17 +176,17 @@ export const BundlePackThumbnail: React.FC<BundlePackThumbnailProps> = ({
           height="144"
           rx="13"
           transform="rotate(1.4 130 70)"
-          fill="#1A1A23"
+          fill="var(--bento-elevated)"
           stroke={pal.primary}
-          strokeOpacity="0.35"
+          strokeOpacity="0.4"
           strokeWidth="1.1"
         />
 
         {/* Peeking Disc / Studio Foil Edge */}
-        <circle cx="242" cy="58" r="36" fill="#0E0E12" stroke={pal.secondary} strokeOpacity="0.45" strokeWidth="1.4" />
-        <circle cx="242" cy="58" r="24" fill="none" stroke="rgba(255,255,255,0.10)" strokeWidth="0.9" strokeDasharray="3 3" />
-        <circle cx="242" cy="58" r="9" fill={pal.primary} fillOpacity="0.9" />
-        <circle cx="242" cy="58" r="3" fill="#0C0C10" />
+        <circle cx="242" cy="58" r="36" fill="var(--bento-bg-deep)" stroke={pal.secondary} strokeOpacity="0.5" strokeWidth="1.4" />
+        <circle cx="242" cy="58" r="24" fill="none" stroke="var(--bento-border)" strokeWidth="0.9" strokeDasharray="3 3" />
+        <circle cx="242" cy="58" r="9" fill={pal.primary} fillOpacity="0.92" />
+        <circle cx="242" cy="58" r="3" fill="var(--bento-bg-deep)" />
 
         {/* Front Bundle Sleeve */}
         <rect
@@ -195,7 +196,7 @@ export const BundlePackThumbnail: React.FC<BundlePackThumbnailProps> = ({
           height="148"
           rx="14"
           fill={`url(#sleeve_${uid})`}
-          stroke="rgba(255,255,255,0.14)"
+          stroke="var(--bento-border)"
           strokeWidth="1.2"
         />
 
@@ -225,15 +226,15 @@ export const BundlePackThumbnail: React.FC<BundlePackThumbnailProps> = ({
               width="54"
               height="20"
               rx="6"
-              fill="rgba(255,255,255,0.06)"
-              stroke="rgba(255,255,255,0.12)"
+              fill="var(--bento-bg-deep)"
+              stroke="var(--bento-border)"
               strokeWidth="0.9"
             />
             <text
               x="203"
               y="39"
               textAnchor="middle"
-              fill="#E4E4E7"
+              fill="var(--bento-text)"
               fontSize="9"
               fontWeight="700"
               fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
@@ -243,7 +244,7 @@ export const BundlePackThumbnail: React.FC<BundlePackThumbnailProps> = ({
           </>
         ) : (
           <g transform="translate(208, 28)">
-            <rect x="0" y="0" width="22" height="16" rx="4" fill="rgba(255,255,255,0.06)" />
+            <rect x="0" y="0" width="22" height="16" rx="4" fill="var(--bento-bg-deep)" stroke="var(--bento-border)" strokeWidth="0.7" />
             <path d="M5 6h12M5 10h8" stroke={pal.chipText} strokeWidth="1.5" strokeLinecap="round" />
           </g>
         )}
@@ -252,7 +253,7 @@ export const BundlePackThumbnail: React.FC<BundlePackThumbnailProps> = ({
         <text
           x="16"
           y={line2 ? "76" : "86"}
-          fill="#FAFAFA"
+          fill="var(--bento-text)"
           fontSize={compact ? "16.5" : "15.5"}
           fontWeight="700"
           fontFamily="Space Grotesk, Inter, system-ui, sans-serif"
@@ -267,11 +268,11 @@ export const BundlePackThumbnail: React.FC<BundlePackThumbnailProps> = ({
         </text>
 
         {/* Bottom Hairline & Format Subline */}
-        <line x1="16" y1="125" x2="230" y2="125" stroke="rgba(255,255,255,0.10)" strokeWidth="1" />
+        <line x1="16" y1="125" x2="230" y2="125" stroke="var(--bento-border)" strokeWidth="1" />
         <text
           x="16"
           y="143"
-          fill="#A1A1AA"
+          fill="var(--bento-muted)"
           fontSize="8.8"
           fontWeight="600"
           fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"

@@ -39,6 +39,30 @@
         } catch (_) {}
       })();
     </script>
+    <script>
+      // Apply saved Studio Theme Palette & Light/Dark mode BEFORE first paint (zero FOUC)
+      (function() {
+        try {
+          var validThemes = ['keedohub-red', 'flame-gold', 'neon-emerald', 'royal-amethyst'];
+          var savedTheme = localStorage.getItem('keedohub_color_theme');
+          var theme = validThemes.indexOf(savedTheme) !== -1 ? savedTheme : 'keedohub-red';
+          var savedMode = localStorage.getItem('keedohub_theme_mode');
+          var mode = (savedMode === 'light' || savedMode === 'dark') ? savedMode : 'dark';
+          var root = document.documentElement;
+          root.setAttribute('data-theme', theme);
+          root.style.colorScheme = mode;
+          if (mode === 'light') {
+            root.classList.add('light');
+            root.classList.remove('dark');
+          } else {
+            root.classList.add('dark');
+            root.classList.remove('light');
+          }
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) meta.setAttribute('content', mode === 'light' ? '#F1EEE7' : '#080808');
+        } catch (_) {}
+      })();
+    </script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>KeedoHub — Your Music Career, In Motion</title>
     <meta name="description" content="The Artist Career Operating Platform for independent music artists. Structure Artist DNA, prepare releases, produce cover artwork and promo campaigns, discover opportunities, and grow your audience." />
@@ -65,6 +89,12 @@
         opacity: 1;
         transition: opacity 140ms cubic-bezier(0.22, 1, 0.36, 1), transform 140ms cubic-bezier(0.22, 1, 0.36, 1);
         will-change: opacity, transform;
+      }
+      html.light .kh-boot-preloader {
+        background: #F1EEE7;
+      }
+      html.light .kh-boot-mark-mono {
+        fill: #080808;
       }
       .kh-boot-preloader.kh-boot-exit {
         opacity: 0;
@@ -96,12 +126,12 @@
       }
     </style>
   </head>
-  <body class="bg-[var(--bento-bg)] text-[var(--bento-text)] antialiased selection:bg-[#FF1E1E] selection:text-white">
+  <body class="bg-[var(--bento-bg)] text-[var(--bento-text)] antialiased selection:bg-[var(--accent-color)] selection:text-white">
     <div id="root"></div>
     <div id="kh-boot-overlay" class="kh-boot-preloader" role="status" aria-label="Loading KeedoHub">
       <svg class="kh-boot-mark" viewBox="110 115 295 220" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-        <path d="M 120 126 H 226 L 126 226 L 226 326 H 120 Z" fill="#FF1E1E" />
-        <path d="M 180 226 L 286 126 V 202 H 346 V 126 H 396 V 326 H 346 V 250 H 286 V 326 Z" fill="#F1EEE7" />
+        <path d="M 120 126 H 226 L 126 226 L 226 326 H 120 Z" fill="var(--accent-color, #D91616)" />
+        <path class="kh-boot-mark-mono" d="M 180 226 L 286 126 V 202 H 346 V 126 H 396 V 326 H 346 V 250 H 286 V 326 Z" fill="#F1EEE7" />
       </svg>
     </div>
     <script type="module" src="/src/main.tsx"></script>

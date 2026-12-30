@@ -4684,6 +4684,193 @@ export const api = {
       },
     },
 
+    emailStudio: {
+      listTemplates: async () => {
+        return request<{
+          success: boolean;
+          categories: Array<{ id: string; label: string; description: string }>;
+          templates: Array<{
+            id: string;
+            name: string;
+            category: string;
+            description: string;
+            mappedEvents: string[];
+            hasCta: boolean;
+            ctaUrlVariable?: string;
+            protectedVariables: string[];
+            variables: Array<{
+              key: string;
+              label: string;
+              type: string;
+              required?: boolean;
+              protected?: boolean;
+              sampleValue: string;
+              description: string;
+            }>;
+            defaults: {
+              subject: string;
+              preheader?: string;
+              headline: string;
+              body: string;
+              ctaLabel?: string;
+              footerNote?: string;
+            };
+            activeContent: {
+              subject: string;
+              preheader?: string;
+              headline: string;
+              body: string;
+              ctaLabel?: string;
+              footerNote?: string;
+            };
+            isCustomized: boolean;
+            currentVersion: number;
+            versionCount: number;
+            updatedAt: string | null;
+            updatedByEmail: string | null;
+          }>;
+          mappingAudit: {
+            totalTemplates: number;
+            mappedTemplates: number;
+            unmappedEvents: string[];
+            legacyEvents: string[];
+            categories: Array<{ id: string; label: string; count: number }>;
+          };
+          provider: {
+            activeProvider: string;
+            mode: string;
+            status: string;
+            isTestMode: boolean;
+            configuredTestRecipient: string | null;
+            fromAddress: string | null;
+            issues: string[];
+          };
+        }>("/api/admin/email-studio/templates", { cache: "no-store" });
+      },
+      getTemplate: async (templateId: string) => {
+        return request<{
+          success: boolean;
+          template: any;
+          versions: Array<{
+            id: string;
+            templateId: string;
+            versionNumber: number;
+            subject: string;
+            preheader?: string;
+            headline: string;
+            body: string;
+            ctaLabel?: string;
+            footerNote?: string;
+            status: string;
+            action: string;
+            changeNote?: string;
+            savedByEmail: string;
+            savedByName?: string;
+            createdAt: string;
+          }>;
+        }>(`/api/admin/email-studio/templates/${encodeURIComponent(templateId)}`, {
+          cache: "no-store",
+        });
+      },
+      previewTemplate: async (
+        templateId: string,
+        draft?: {
+          subject?: string;
+          preheader?: string;
+          headline?: string;
+          body?: string;
+          ctaLabel?: string;
+          footerNote?: string;
+        }
+      ) => {
+        return request<{
+          success: boolean;
+          preview: {
+            templateId: string;
+            subject: string;
+            html: string;
+            text: string;
+            usedOverride: boolean;
+            versionNumber: number;
+            sampleVariables: Record<string, string>;
+          };
+        }>(`/api/admin/email-studio/templates/${encodeURIComponent(templateId)}/preview`, {
+          method: "POST",
+          body: JSON.stringify(draft ? { draft } : {}),
+        });
+      },
+      publishTemplate: async (
+        templateId: string,
+        payload: {
+          subject: string;
+          preheader?: string;
+          headline: string;
+          body: string;
+          ctaLabel?: string;
+          footerNote?: string;
+          changeNote?: string;
+        }
+      ) => {
+        return request<{
+          success: boolean;
+          override: any;
+          version: any;
+          versions: any[];
+        }>(`/api/admin/email-studio/templates/${encodeURIComponent(templateId)}`, {
+          method: "PUT",
+          body: JSON.stringify(payload),
+        });
+      },
+      rollbackTemplate: async (
+        templateId: string,
+        payload: { mode: "version"; versionId: string } | { mode: "default"; reason?: string }
+      ) => {
+        return request<{
+          success: boolean;
+          isCustomized: boolean;
+          override?: any;
+          activeContent?: any;
+          versions: any[];
+        }>(`/api/admin/email-studio/templates/${encodeURIComponent(templateId)}/rollback`, {
+          method: "POST",
+          body: JSON.stringify(payload),
+        });
+      },
+      sendTestEmail: async (
+        templateId: string,
+        payload?: {
+          to?: string;
+          draft?: {
+            subject?: string;
+            preheader?: string;
+            headline?: string;
+            body?: string;
+            ctaLabel?: string;
+            footerNote?: string;
+          };
+        }
+      ) => {
+        return request<{
+          success: boolean;
+          status: string;
+          provider: string;
+          recipient: string;
+          messageId: string | null;
+          error: string | null;
+          message: string;
+        }>(`/api/admin/email-studio/templates/${encodeURIComponent(templateId)}/test-send`, {
+          method: "POST",
+          body: JSON.stringify(payload || {}),
+        });
+      },
+      getDeliveryHealth: async () => {
+        return request<{ success: boolean; health: any; outboxRecords: any[] }>(
+          "/api/admin/email-studio/delivery-health",
+          { cache: "no-store" }
+        );
+      },
+    },
+
     getIntegrationsSummary: async () => {
       return request<{
         success: boolean;

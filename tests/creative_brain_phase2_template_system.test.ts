@@ -156,6 +156,7 @@ describe("KEEDOHUB PHASE 2 — TEMPLATE-FIRST DESIGN SYSTEM", () => {
     const persistenceMod = await import("../server/db/persistence");
     JsonStore = persistenceMod.JsonStore;
     setActiveStore = persistenceMod.setActiveStore;
+    setActiveStore(new JsonStore(tempDbPath));
     const dbMod = await import("../server/db");
     db = dbMod.db;
     const guardsMod = await import("../server/security/guards");

@@ -182,6 +182,66 @@ function maskEmailForSubject(email: string): string {
 
 let testMockHandler: ((payload: SendEmailPayload) => Promise<EmailDeliveryResult> | EmailDeliveryResult) | null = null;
 
+export type TestEmailRecipientResolution =
+  | { ok: true; recipient: string }
+  | {
+      ok: false;
+      status: 400 | 403;
+      code: "TEST_RECIPIENT_NOT_CONFIGURED" | "TEST_RECIPIENT_FORBIDDEN" | "TEST_RECIPIENT_INVALID";
+      error: string;
+    };
+
+/**
+ * Single server-side authorization guard for all outbound diagnostic/test email routes.
+ * Fails closed whenever EMAIL_TEST_RECIPIENT is unset or invalid, and rejects any
+ * caller-supplied override that does not strictly match EMAIL_TEST_RECIPIENT.
+ */
+export function resolveAuthorizedTestEmailRecipient(
+  rawRequestedTo: unknown,
+  env: NodeJS.ProcessEnv = process.env
+): TestEmailRecipientResolution {
+  const emailConfig = emailDeliveryService.getConfig(env);
+  const configuredRecipient = (emailConfig.testRecipient || "").trim().toLowerCase();
+  if (!configuredRecipient || !isValidEmailAddress(configuredRecipient)) {
+    return {
+      ok: false,
+      status: 400,
+      code: "TEST_RECIPIENT_NOT_CONFIGURED",
+      error:
+        "Test sending is locked until EMAIL_TEST_RECIPIENT is configured on the server. Arbitrary recipient addresses are not permitted.",
+    };
+  }
+
+  if (rawRequestedTo === undefined || rawRequestedTo === null || rawRequestedTo === "") {
+    return { ok: true, recipient: configuredRecipient };
+  }
+
+  if (typeof rawRequestedTo !== "string") {
+    return {
+      ok: false,
+      status: 400,
+      code: "TEST_RECIPIENT_INVALID",
+      error: "Invalid test recipient value.",
+    };
+  }
+
+  const normalizedRequested = rawRequestedTo.trim().toLowerCase();
+  if (!normalizedRequested) {
+    return { ok: true, recipient: configuredRecipient };
+  }
+
+  if (normalizedRequested !== configuredRecipient) {
+    return {
+      ok: false,
+      status: 403,
+      code: "TEST_RECIPIENT_FORBIDDEN",
+      error: `Test emails can only be sent to the authorized server test inbox (${configuredRecipient}).`,
+    };
+  }
+
+  return { ok: true, recipient: configuredRecipient };
+}
+
 export const emailDeliveryService = {
   getConfig(env: NodeJS.ProcessEnv = process.env): EmailDeliveryConfig {
     const rawMode = (env.EMAIL_DELIVERY_MODE || "").toLowerCase().trim();

@@ -154,6 +154,7 @@ describe("ARTIST CONTENT STUDIO 2.0 — PHASE 3 AI CONTENT PRODUCER & ADMIN PROD
     const persistenceMod = await import("../server/db/persistence");
     JsonStore = persistenceMod.JsonStore;
     setActiveStore = persistenceMod.setActiveStore;
+    setActiveStore(new JsonStore(tempDbPath));
     const dbMod = await import("../server/db");
     db = dbMod.db;
     const guardsMod = await import("../server/security/guards");

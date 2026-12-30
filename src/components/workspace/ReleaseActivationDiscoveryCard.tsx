@@ -17,6 +17,7 @@ import { useMembership } from "../../hooks/useMembership";
 import { api } from "../../services/api";
 import { SandboxCheckoutModal } from "../billing/SandboxCheckoutModal";
 import { PaymentReceiptModal } from "../billing/PaymentReceiptModal";
+import { UnifiedCheckoutSummaryModal } from "../billing/UnifiedCheckoutSummaryModal";
 import {
   buildReceiptNumber,
   type PaymentReceiptData,
@@ -229,23 +230,35 @@ export function ReleaseActivationDiscoveryCard({
         const tx = res.transaction || {};
         const issuedAt = tx.verifiedAt || new Date().toISOString();
         setModalOpen(false);
+        const listAmount = Number((currency === "NGN" ? selectedPackage?.priceNGN : selectedPackage?.priceUSD) || 0);
+        const finalAmount = Number(tx.amount || applyDiscount(listAmount, memberDiscountPct, currency) || 0);
+        const discountAmt = Math.max(0, Math.round((listAmount - finalAmount) * 100) / 100);
         setOutcomeReceipt({
           receiptNumber: buildReceiptNumber(ref, issuedAt),
           reference: ref,
           status: "succeeded",
           isSandbox: Boolean(tx.isSandbox),
           provider: (tx.provider || selectedProvider) as PaymentProviderId,
-          title: `${release.title} — ${selectedPackage?.label || "Campaign Kit"}`,
-          description: "Per-Release Campaign Kit Activation",
-          billingCycleLabel: "One-time release activation",
-          amount: Number(tx.amount || (currency === "NGN" ? selectedPackage?.priceNGN : selectedPackage?.priceUSD) || 0),
+          purchaseType: "release_activation",
+          releaseTitle: release.title,
+          title: selectedPackage?.label || "Campaign Kit",
+          description: "One-time creative production and campaign deliverables for this release.",
+          billingCycleLabel: "One-time release purchase (non-recurring)",
+          listAmount: memberDiscountPct > 0 ? listAmount : undefined,
+          discountPct: memberDiscountPct > 0 ? memberDiscountPct : undefined,
+          discountAmount: discountAmt > 0 ? discountAmt : undefined,
+          discountLabel:
+            memberDiscountPct > 0
+              ? `${memberDiscountPct}% ${membershipTier === "premier" ? "Premier" : "Pro"} membership discount`
+              : undefined,
+          amount: finalAmount,
           currency: (tx.currency || currency) as BillingCurrency,
           issuedAt,
           customerName: user?.fullName || activeWorkspace?.name,
           customerEmail: user?.email,
           workspaceName: activeWorkspace?.name,
           footnote:
-            "DSP distribution is separate and not included in release campaign activation.",
+            "DSP distribution is separate and not included in release campaign kit activation.",
         });
       } else {
         onNotify(res.message || "Payment is still awaiting confirmation.", "info");
@@ -482,207 +495,47 @@ export function ReleaseActivationDiscoveryCard({
         )}
       </section>
 
-      {/* Activation Checkout Modal */}
+      {/* Shared Unified Activation Checkout Modal */}
       {modalOpen && selectedPackage && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm"
-          onClick={() => !busy && setModalOpen(false)}
-        >
-          <div
-            className="w-full max-w-md rounded-2xl border border-white/[0.14] bg-[#0B0B0E] p-6 space-y-4 shadow-2xl"
-            role="dialog"
-            aria-modal="true"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <h3 className="text-lg font-bold text-white tracking-tight">
-                  Activate {release.title}
-                </h3>
-                <p className="text-xs text-zinc-400">
-                  One-time release activation via server-verified payment.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setModalOpen(false)}
-                className="p-1.5 rounded-lg text-zinc-400 hover:text-white cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="rounded-xl border border-white/[0.10] bg-white/[0.03] p-4 flex items-center justify-between">
-              <div>
-                <p className="text-xs font-bold text-white">{selectedPackage.label}</p>
-                <p className="text-[11px] text-zinc-400">{selectedPackage.trackRangeLabel}</p>
-              </div>
-              <div className="text-right">
-                <p className="text-xl font-black text-white tabular-nums">
-                  {formatMoney(
-                    applyDiscount(
-                      currency === "NGN" ? selectedPackage.priceNGN : selectedPackage.priceUSD,
-                      memberDiscountPct,
-                      currency
-                    ),
-                    currency
-                  )}
-                </p>
-                {memberDiscountPct > 0 && (
-                  <p className="text-[10px] font-semibold text-emerald-400 tabular-nums">
-                    {memberDiscountPct}% member discount applied
-                  </p>
-                )}
-              </div>
-            </div>
-
-            <div className="space-y-2">
-              <p className="text-xs font-bold text-zinc-200">Choose Payment Provider</p>
-              <div className="grid grid-cols-2 gap-2.5">
-                {(providers.length > 0
-                  ? providers
-                  : ([
-                      { provider: "paystack", label: "Paystack", configured: false, mode: "unconfigured", summary: "Awaiting server keys" },
-                    ] as PaymentProviderStatusItem[])
-                ).map((p) => (
-                  <button
-                    key={p.provider}
-                    type="button"
-                    onClick={() => setSelectedProvider(p.provider)}
-                    className={`rounded-xl border p-3 text-left cursor-pointer transition-colors ${
-                      selectedProvider === p.provider
-                        ? "border-[#FF1E1E] bg-[#FF1E1E]/10"
-                        : "border-white/[0.10] bg-white/[0.02]"
-                    }`}
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold text-white">{p.label}</span>
-                      <CreditCard className="w-3.5 h-3.5 text-zinc-400" />
-                    </div>
-                    <p className="text-[10px] text-zinc-400 mt-1">
-                      {p.configured ? (p.mode === "test" ? "Test mode" : "Available") : "Temporarily unavailable"}
-                    </p>
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {selectedProviderMeta && selectedProviderMeta.configured && selectedProviderMeta.mode === "test" && (
-              <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-200 flex items-start gap-2">
-                <FlaskConical className="w-4 h-4 shrink-0 mt-0.5 text-amber-400" />
-                <div className="space-y-1">
-                  <p className="font-bold">{selectedProviderMeta.label} Test Mode Active</p>
-                  <p className="text-[11px] opacity-90">
-                    Uses {selectedProviderMeta.label} test checkout and test cards (no real charge).
-                  </p>
-                </div>
-              </div>
-            )}
-
-            {selectedProviderMeta && !selectedProviderMeta.configured && (
-              <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-200 flex items-start gap-2">
-                <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5 text-amber-400" />
-                <div className="space-y-1">
-                  <p className="font-bold">{selectedProviderMeta.label} Server Key Not Configured</p>
-                  <p className="text-[11px] opacity-90">{selectedProviderMeta.summary}</p>
-                  {sandboxAvailable && (
-                    <p className="text-[11px] font-semibold text-amber-300">
-                      Use Sandbox Test Mode below to preview the full checkout and campaign unlock flow without real charges.
-                    </p>
-                  )}
-                </div>
-              </div>
-            )}
-
-            {checkoutError && (
-              <div className="rounded-xl border border-red-500/40 bg-red-500/10 p-3 text-xs text-red-300">
-                {checkoutError}
-              </div>
-            )}
-
-            {pendingAuthUrl && pendingRef && (
-              <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-3.5 space-y-2.5">
-                <p className="text-xs font-bold text-emerald-300 flex items-center gap-1.5">
-                  <CheckCircle2 className="w-4 h-4" />
-                  <span>Checkout Ready ({pendingRef})</span>
-                </p>
-                <div className="flex flex-wrap gap-2">
-                  <a
-                    href={pendingAuthUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white"
-                  >
-                    <span>Proceed to {selectedProvider}</span>
-                    <ExternalLink className="w-3.5 h-3.5" />
-                  </a>
-                  <button
-                    type="button"
-                    disabled={verifying}
-                    onClick={() => void handleVerify(pendingRef)}
-                    className="rounded-lg border border-white/[0.15] bg-white/[0.06] px-3 py-2 text-xs font-bold text-white cursor-pointer"
-                  >
-                    {verifying ? "Checking..." : "Verify Payment"}
-                  </button>
-                </div>
-              </div>
-            )}
-
-            <div className="space-y-1.5 pt-1 border-t border-white/[0.08]">
-              <label className="text-[11px] font-semibold text-zinc-400 block">
-                Already paid? Verify reference
-              </label>
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  value={manualRef}
-                  onChange={(e) => setManualRef(e.target.value)}
-                  placeholder="ref_rel_..."
-                  className="flex-1 rounded-lg border border-white/[0.12] bg-white/[0.04] px-3 py-2 text-xs font-mono text-white"
-                />
-                <button
-                  type="button"
-                  disabled={verifying || !manualRef.trim()}
-                  onClick={() => void handleVerify()}
-                  className="rounded-lg border border-white/[0.16] px-3 py-2 text-xs font-bold text-white cursor-pointer disabled:opacity-50"
-                >
-                  {verifying ? "..." : "Verify"}
-                </button>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setModalOpen(false)}
-                className="rounded-xl border border-white/[0.14] px-4 py-2 text-xs font-semibold text-zinc-300 cursor-pointer"
-              >
-                Close
-              </button>
-              {sandboxAvailable && !selectedProviderMeta?.configured && (
-                <button
-                  type="button"
-                  disabled={sandboxBusy}
-                  onClick={() => void handleStartSandboxCheckout()}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 px-4 py-2 text-xs font-bold text-black cursor-pointer disabled:opacity-50"
-                >
-                  <FlaskConical className="w-3.5 h-3.5" />
-                  <span>{sandboxBusy ? "Opening Test..." : "Test Payment (Sandbox)"}</span>
-                </button>
-              )}
-              {selectedProviderMeta?.configured && (
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void handleStartCheckout()}
-                  className="rounded-xl bg-[#FF1E1E] hover:bg-[#e01919] px-5 py-2 text-xs font-bold text-white cursor-pointer disabled:opacity-50"
-                >
-                  {busy ? "Initializing..." : `Pay with ${selectedProvider}`}
-                </button>
-              )}
-            </div>
-          </div>
-        </div>
+        <UnifiedCheckoutSummaryModal
+          open={modalOpen}
+          onClose={() => !busy && setModalOpen(false)}
+          purchaseType="release_activation"
+          productName={selectedPackage.label}
+          packageLabel={selectedPackage.trackRangeLabel}
+          releaseTitle={release.title}
+          currency={currency}
+          baseAmount={currency === "NGN" ? selectedPackage.priceNGN : selectedPackage.priceUSD}
+          discountPct={memberDiscountPct}
+          discountLabel={
+            memberDiscountPct > 0
+              ? `${memberDiscountPct}% ${membershipTier === "premier" ? "Premier" : "Pro"} membership discount`
+              : undefined
+          }
+          finalAmount={applyDiscount(
+            currency === "NGN" ? selectedPackage.priceNGN : selectedPackage.priceUSD,
+            memberDiscountPct,
+            currency
+          )}
+          includesSummary={`30-day rollout plan, 10-post promo pack, full-resolution PNG/PDF exports, and download protection strictly for "${release.title}".`}
+          excludesSummary="DSP audio distribution is not included. This one-time payment does not renew and does not activate any other release or paid membership."
+          provider={selectedProviderMeta || providers[0] || null}
+          checkoutError={checkoutError}
+          pendingRef={pendingRef}
+          pendingAuthUrl={pendingAuthUrl}
+          manualRef={manualRef}
+          onManualRefChange={setManualRef}
+          showManualRefLookup={true}
+          verifying={verifying}
+          onVerify={(ref) => void handleVerify(ref)}
+          busy={busy}
+          onPay={() => void handleStartCheckout()}
+          showPayButton={true}
+          sandboxAvailable={sandboxAvailable}
+          sandboxBusy={sandboxBusy}
+          onStartSandbox={() => void handleStartSandboxCheckout()}
+          showSandboxButton={Boolean(sandboxAvailable && !selectedProviderMeta?.configured)}
+        />
       )}
 
       {sandboxSession && (

@@ -1,0 +1,60 @@
+name: KeedoHub CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+concurrency:
+  group: keedohub-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Typecheck, Test Suites & Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    env:
+      NODE_ENV: test
+      ALLOW_DEMO_MODE: "false"
+      EMAIL_DELIVERY_MODE: disabled
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Setup Bun (matches repository bun.lock)
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.2.x"
+
+      - name: Install dependencies (frozen lockfile)
+        run: bun install --frozen-lockfile
+
+      - name: TypeScript typecheck
+        run: npm run lint
+
+      - name: Billing & payment suite
+        run: npm run test:billing
+
+      - name: Email & notification suite
+        run: npm run test:email
+
+      - name: Security & RBAC suite
+        run: npm run test:security
+
+      - name: Integration contracts suite
+        run: npm run test:integrations
+
+      - name: Full automated test suite (all tests)
+        run: npm test
+
+      - name: Production client & server build
+        run: npm run build

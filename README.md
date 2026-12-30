@@ -27,7 +27,7 @@ KeedoHub replaces scattered toolsets with a unified artist career workspace and 
 2. **Releases (`ReleasesView`):** One canonical release experience consolidating cover-artwork-first gating (`ADR-006`), release metadata, tracklist & private audio attachment, self-reported release links, promo rollout packs with sequential post unlocking, readiness checks, and automatic **KH Culture** release announcement publishing when status becomes `released`. Automated distributor submission (e.g., DistroKid) is not currently connected.
 3. **Artist Content Studio (`ArtistContentStudioView`) & Opportunities (`ArtistOpportunitiesPanel`):** Permanent artist content collections, migrated editorial templates, direct 1:1/4:5/9:16 customization & export, studio services, and curated discovery opportunities.
 4. **Documents (`DocumentsHub`):** Two clean destinations (**Artist Identity** and **Release Press Kits**) populated directly from Artist DNA and canonical releases, with editorial EPKs, press kits, status-aware workflows, and approved PDF/HTML/Print export.
-5. **Membership (`MembershipView`):** Collapsible billing and quota management across **Artist Pro** (`$14.99/mo` / `$149/yr` · `₦20,000/mo` / `₦200,000/yr`) and **Artist Premier** (`$24.99/mo` / `$249/yr` · `₦34,000/mo` / `₦340,000/yr`) tiers plus separate per-release campaign activation (`$10` / `$15` / `$20` / From `$30`), integrated with server-verified **Paystack** checkout (no selectable Free plan; legacy Flutterwave retired).
+5. **Membership & Billing (`MembershipView`, `UnifiedCheckoutSummaryModal`):** Unified **Paystack**-only billing experience across recurring **Artist Pro** (`$14.99/mo` / `$149/yr` · `₦20,000/mo` / `₦200,000/yr`) and **Artist Premier** (`$24.99/mo` / `$249/yr` · `₦34,000/mo` / `₦340,000/yr`) memberships and separate one-time per-release campaign kits (`$10` / `$15` / `$20` / From `$30`). Membership unlocks workspace tools and release-kit discounts (not free kits); historical Flutterwave ledger rows are preserved read-only.
 6. **Home (`ArtistHome`):** Focused 3-card hub (**Content Engine**, **Work Desk**, **Opportunities**) alongside active release readiness and session welcome-back greeting.
 
 ---
@@ -44,8 +44,8 @@ Every member workspace renders inside a single unified workspace shell with 5 pr
 
 > **Artist Profile & Creative Identity:** Reachable via profile, onboarding, notification, and shell footer `Artist DNA` triggers (also honors `/visual-identity` deep links) without expanding top-level navigation tabs.
 
-### Six Admin HQ Groups (`AdminDashboard`)
-Admin HQ is completely separate from artist navigation and organized into 6 operational groups: **Command Centre**, **Artists**, **Creative Department**, **Releases & Campaigns**, **KH Culture**, and **Finance & Platform**.
+### Nine Admin HQ Domains (`AdminDashboard`)
+Admin HQ is completely separate from artist navigation and organized into 9 operational domains: **Command Centre**, **KH Marketing**, **Artist Management**, **Releases & Distribution**, **Creative Department**, **Studio Production**, **KH Culture**, **Finance & Billing**, and **Platform & Security** (including **Email Studio** and **Integrations & Music OAuth**).
 
 ---
 
@@ -57,7 +57,7 @@ Admin HQ is completely separate from artist navigation and organized into 6 oper
 | **Backend** | Express.js (`server.ts`, `server/app.ts`, `server/routes.ts`, `server/routes/*`) running on Node.js 22+ |
 | **Styling & UI** | Tailwind CSS v4, Lucide icons (`lucide-react`), canvas-confetti, html2canvas, jspdf |
 | **AI** | `@google/genai` (server-side only for Creative Brain & Artwork Studio, with deterministic non-AI fallbacks when `GEMINI_API_KEY` is unset) |
-| **Persistence** | PostgreSQL / Neon (`PostgresStore` via `pg` across `99` array collections + `platform_settings` JSONB `kh_*` tables when `DATABASE_URL` is configured) or isolated local `JsonStore` fallback in dev/test; `server/db/supabase_schema.sql` is an unwired historical SQL file |
+| **Persistence** | PostgreSQL / Neon (`PostgresStore` via `pg` across `122` array collections + `platform_settings` = `123` JSONB `kh_*` tables when `DATABASE_URL` is configured) or isolated local `JsonStore` fallback in dev/test; `server/db/supabase_schema.sql` is an unwired historical SQL file |
 | **Audio & Media Storage** | Cloudflare R2 / S3-compatible object storage when `KEEDOHUB_OBJECT_STORAGE_DRIVER=r2` or `s3_compatible` is configured, with private local/POSIX disk (`KEEDOHUB_PRIVATE_AUDIO_DIR`) HMAC-signed Byte-Range fallback (`server/audio/audioStorage.ts`). Campaign raster/motion renderers use ImageMagick `convert` (PNG) and `ffmpeg` (MP4 motion loops) when installed on `$PATH`. |
 
 ---
@@ -69,34 +69,40 @@ KH-OPERATING-SYSTEM/
 ├── AGENTS.md                        # Developer & AI-agent guardrails
 ├── README.md                        # Authoritative product overview & setup guide
 ├── docs/                            # Structured documentation
-│   ├── ARCHITECTURE_DECISIONS.md    # ADRs (ADR-001 through ADR-022)
+│   ├── ARCHITECTURE_DECISIONS.md    # ADRs (ADR-001 through ADR-024)
 │   ├── ARTIST_ONLY_RETIREMENT.md    # Retired Brand/Business boundaries & cleanup tracking
-│   ├── INTEGRATIONS_INVENTORY.md    # Core gateways vs metadata-only workspace catalog
+│   ├── INTEGRATIONS.md              # Connected Music OAuth & MusicKit setup guide
+│   ├── INTEGRATIONS_INVENTORY.md    # Core gateways vs 3 Connected Music providers
 │   ├── PHASE_STATUS.md              # Current status, active roadmap & historical phase archive
 │   ├── PRODUCTION_DEPLOYMENT_RUNBOOK.md # Production deployment, schema, backup/restore & smoke flow
-│   └── PRODUCTION_READINESS_CHECKLIST.md# Operator database/secret/provider audit checklist
+│   ├── PRODUCTION_READINESS_CHECKLIST.md# Operator database/secret/provider audit checklist
+│   └── TEST_INVENTORY.md            # All 108 automated tests classified into 9 categories
+├── .github/workflows/ci.yml         # Node 22 + Bun CI workflow (zero production secrets)
 ├── src/
 │   ├── components/
 │   │   ├── workspace/               # WorkspaceShell, ArtistHome, CreativeDepartmentView, ReleasesView, ArtistContentStudioView, DocumentsHub, etc.
-│   │   ├── admin/                   # AdminDashboard, ArtistArtworkAdminPanel, Operations/Moderation/CMS & KH / MARKETING Studio tabs
+│   │   ├── admin/                   # AdminDashboard, EmailStudioPanel, ArtistArtworkAdminPanel, Operations/Moderation/CMS & KH Marketing tabs
+│   │   ├── billing/                 # UnifiedCheckoutSummaryModal, PaymentReceiptModal
 │   │   ├── culture/                 # Editorial culture cards, thumbnails & pulse
 │   │   ├── pages/                   # Artist landing sections, public discovery, documentation, pricing & simplified Culture journal
-│   │   └── MembershipView.tsx       # Membership tiers & checkout UI
+│   │   └── MembershipView.tsx       # Membership tiers & unified billing UI
 │   ├── context/                     # AuthContext, WorkspaceContext, CreativeBrainContext, ThemeContext
-│   ├── integrations/                # Metadata-only providerRegistry (25 connectors) & client helpers
+│   ├── integrations/                # Connected Music providerRegistry (3 OAuth/MusicKit connectors) & client helpers
 │   ├── services/                    # Client API service (src/services/api.ts)
-│   └── utils/                       # Navigation (5-destination model), SEO & access helpers
+│   └── utils/                       # Navigation (5-destination model), payment receipts, SEO & access helpers
 ├── server/
 │   ├── routes.ts                    # Core Express router + retirement guards
-│   ├── routes/                      # artistExperienceRoutes, audienceDiscoveryRoutes, careerNetworkRoutes, cultureRoutes, growthEngineRoutes, khMarketingRoutes, lifecycleRoutes
+│   ├── routes/                      # artistExperienceRoutes, audienceDiscoveryRoutes, careerNetworkRoutes, cultureRoutes, emailStudioRoutes, growthEngineRoutes, khMarketingRoutes, lifecycleRoutes
 │   ├── domain/                      # artistExperienceEngine, artistGrowthEngine, artistGrowthIntelligence, artistReleaseOS, khMarketingEngine, khMarketingRenderer, documentGovernance, lifecycleIntelligence, membershipBilling, productionLifecycle
 │   ├── ai/                          # aiRoutes, artistArtworkRoutes, creativeBrainService, illustratedArtworkEngine, geminiClient, memoryRetrievalService, productionOrchestrator
 │   ├── billing/                     # Paystack checkout, verification & HMAC-SHA512 webhook routes (legacy Flutterwave retired)
 │   ├── audio/                       # Private audio & artwork image inspection/storage
-│   ├── notifications/               # Outbox worker & Resend/SendGrid email adapter
-│   ├── db.ts & server/db/           # Database facade, PostgresStore/JsonStore & v36 domain migrations
+│   ├── notifications/               # Outbox worker, Email Studio catalog/renderer & Resend adapter (SendGrid not implemented)
+│   ├── music/                       # Spotify, Apple Music & YouTube Music server OAuth/MusicKit providers
+│   ├── db.ts & server/db/           # Database facade, PostgresStore/JsonStore & v39 domain migrations
 │   └── security/ & config/          # Tenant/RBAC guards, rate limits & production config validation
-├── tests/                           # 77 Node test suites covering security, migrations, releases, KH Marketing, growth intelligence, career attribution & UI boundaries
+├── tests/                           # 108 Node test suites (see docs/TEST_INVENTORY.md)
+├── bun.lock                         # Active lockfile (matched by CI)
 ├── server.ts                        # Express + Vite middleware entrypoint (port 3000)
 ├── .env.example                     # Documented environment variable placeholders
 └── package.json
@@ -107,13 +113,13 @@ KH-OPERATING-SYSTEM/
 ## 6. Local Development Setup
 
 ### Prerequisites
-- **Node.js 22+** and **npm**
-- Optional for production/staging: **PostgreSQL** (`DATABASE_URL`), **ImageMagick `convert`** (raster artwork master exports), and provider keys (`GEMINI_API_KEY`, `PAYSTACK_SECRET_KEY`, `RESEND_API_KEY` / `SENDGRID_API_KEY`).
+- **Node.js 22+** and **Bun** (`bun.lock` is the repository lockfile; `npm` scripts work once installed)
+- Optional for production/staging: **PostgreSQL** (`DATABASE_URL`), **ImageMagick `convert`** (raster artwork master exports), **`ffmpeg`** (motion MP4 rendering), and provider keys (`GEMINI_API_KEY`, `PAYSTACK_SECRET_KEY`, `RESEND_API_KEY`, `EMAIL_TEST_RECIPIENT`).
 
 ### Getting Started
 ```bash
-# 1. Install dependencies
-npm install
+# 1. Install dependencies (matches bun.lock)
+bun install --frozen-lockfile
 
 # 2. Copy environment template (boots with local JSON store if DATABASE_URL is unset)
 cp .env.example .env
@@ -136,16 +142,17 @@ Key variables from `.env.example`:
 - `KEEDOHUB_PRIVATE_AUDIO_DIR`: POSIX directory path for private master audio files.
 - `PAYSTACK_SECRET_KEY`: Payment gateway credentials (Paystack is the sole active gateway).
 - `GEMINI_API_KEY`: Server-side Gemini AI credential.
-- `RESEND_API_KEY` / `SENDGRID_API_KEY`: Transactional email credentials.
+- `RESEND_API_KEY`: Transactional email credentials (Resend is the sole implemented provider; SendGrid is not implemented).
+- `EMAIL_TEST_RECIPIENT`: Explicit server-locked inbox required to send Email Studio test emails.
 - `SPOTIFY_CLIENT_ID` / `APPLE_MUSIC_KEY_ID` / `YOUTUBE_CLIENT_ID` & `CONNECTED_MUSIC_TOKEN_ENCRYPTION_KEY`: Optional Connected Music OAuth & MusicKit credentials (see [`docs/INTEGRATIONS.md`](docs/INTEGRATIONS.md)).
 
 ---
 
 ## 8. Database Setup & Migrations
 
-- Production persistence uses PostgreSQL (`PostgresStore`) across `99` array collections + `platform_settings` (`100` `kh_*` JSONB tables).
-- Startup domain migrations (`runDomainMigrations` in `server/db/migrations.ts`, currently at version **`v36`**) execute automatically and idempotently on server startup.
-- `JsonStore` (`data/keedohub_db.json`) is strictly a dev/test/unconfigured fallback and remains clean empty baseline in Git.
+- Production persistence uses PostgreSQL (`PostgresStore`) across `122` array collections + `platform_settings` (`123` `kh_*` JSONB tables).
+- Startup domain migrations (`runDomainMigrations` in `server/db/migrations.ts`, currently at version **`v39`**) execute automatically and idempotently on server startup.
+- `JsonStore` (`data/keedohub_db.json`) is strictly a dev/test/unconfigured fallback. It contains zero user/workspace/demo records (only platform-owned CMS/Culture/KH Marketing editorial seed items).
 
 ---
 

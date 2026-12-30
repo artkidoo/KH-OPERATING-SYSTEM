@@ -5,11 +5,17 @@ export interface PaymentReceiptData {
   reference: string;
   status: "succeeded" | "failed" | "pending" | "refunded" | "abandoned" | "disputed";
   isSandbox?: boolean;
-  provider: PaymentProviderId;
+  provider: PaymentProviderId | "flutterwave";
+  purchaseType?: "membership" | "release_activation";
+  releaseTitle?: string;
   paymentMethodLabel?: string;
   title: string;
   description?: string;
   billingCycleLabel?: string;
+  listAmount?: number;
+  discountPct?: number;
+  discountAmount?: number;
+  discountLabel?: string;
   amount: number;
   currency: BillingCurrency;
   issuedAt: string;
@@ -82,7 +88,8 @@ function getStatusStamp(receipt: PaymentReceiptData): { label: string; color: st
 
 export function downloadReceiptHtml(receipt: PaymentReceiptData): void {
   const stamp = getStatusStamp(receipt);
-  const providerLabel = String(receipt.provider || "paystack") === "flutterwave" ? "Flutterwave" : "Paystack";
+  const providerLabel =
+    String(receipt.provider || "paystack") === "flutterwave" ? "Flutterwave (Historical)" : "Paystack";
   const formattedAmount = formatReceiptMoney(receipt.amount, receipt.currency);
   const formattedDate = formatReceiptDate(receipt.issuedAt);
   const sandboxBanner = receipt.isSandbox
@@ -176,11 +183,22 @@ export function downloadReceiptHtml(receipt: PaymentReceiptData): void {
           <tr>
             <td>
               <strong>${escapeHtml(receipt.title)}</strong>
+              ${receipt.releaseTitle ? `<div class="item-desc">Release: ${escapeHtml(receipt.releaseTitle)}</div>` : ""}
               ${receipt.description ? `<div class="item-desc">${escapeHtml(receipt.description)}</div>` : ""}
             </td>
             <td>${escapeHtml(receipt.billingCycleLabel || "One-time")}</td>
             <td><strong>${escapeHtml(formattedAmount)}</strong></td>
           </tr>
+          ${
+            receipt.listAmount && receipt.discountAmount && receipt.discountAmount > 0
+              ? `<tr>
+                  <td colspan="2" style="color:#047857;font-size:12px;">
+                    Base price: ${escapeHtml(formatReceiptMoney(receipt.listAmount, receipt.currency))} · ${escapeHtml(receipt.discountLabel || `${receipt.discountPct || 0}% membership discount`)}
+                  </td>
+                  <td style="color:#047857;font-size:12px;font-weight:700;">-${escapeHtml(formatReceiptMoney(receipt.discountAmount, receipt.currency))}</td>
+                </tr>`
+              : ""
+          }
         </tbody>
       </table>
 

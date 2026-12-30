@@ -8,36 +8,35 @@ import sharp from "sharp";
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "kh-phase2-cp-"));
 const tempDbPath = path.join(tempDir, "phase2_db.json");
 process.env.DB_ENGINE = "json";
-process.env.JSON_DB_PATH = tempDbPath;
+delete process.env.DATABASE_URL;
+process.env.KEEDOHUB_JSON_DB_PATH = tempDbPath;
 process.env.NODE_ENV = "test";
 process.env.KEEDOHUB_PRIVATE_AUDIO_DIR = path.join(tempDir, "private_audio");
 
-import { db } from "../server/db.js";
-import {
-  BUILTIN_DESIGN_MASTERS,
-  DESIGN_MASTER_FAMILIES,
-  getDesignMasterById,
-  getDesignMasterRegistrySummary,
-  getDesignMasterUsageHistory,
-  queryDesignMasters,
-  registerCustomDesignMaster,
-  resolveActiveReplacementMaster,
-  updateDesignMasterStatus,
-  validateDesignMasterSpec,
-} from "../server/domain/designMasterRegistry.js";
+let db: typeof import("../server/db.js").db;
+let resetActiveStore: typeof import("../server/db/persistence.js").resetActiveStore;
+let BUILTIN_DESIGN_MASTERS: typeof import("../server/domain/designMasterRegistry.js").BUILTIN_DESIGN_MASTERS;
+let DESIGN_MASTER_FAMILIES: typeof import("../server/domain/designMasterRegistry.js").DESIGN_MASTER_FAMILIES;
+let getDesignMasterById: typeof import("../server/domain/designMasterRegistry.js").getDesignMasterById;
+let getDesignMasterRegistrySummary: typeof import("../server/domain/designMasterRegistry.js").getDesignMasterRegistrySummary;
+let getDesignMasterUsageHistory: typeof import("../server/domain/designMasterRegistry.js").getDesignMasterUsageHistory;
+let queryDesignMasters: typeof import("../server/domain/designMasterRegistry.js").queryDesignMasters;
+let registerCustomDesignMaster: typeof import("../server/domain/designMasterRegistry.js").registerCustomDesignMaster;
+let resolveActiveReplacementMaster: typeof import("../server/domain/designMasterRegistry.js").resolveActiveReplacementMaster;
+let updateDesignMasterStatus: typeof import("../server/domain/designMasterRegistry.js").updateDesignMasterStatus;
+let validateDesignMasterSpec: typeof import("../server/domain/designMasterRegistry.js").validateDesignMasterSpec;
+let checkAndRecordProductionUsage: typeof import("../server/domain/templateSelectionIntelligence.js").checkAndRecordProductionUsage;
+let getProductionCostGovernance: typeof import("../server/domain/templateSelectionIntelligence.js").getProductionCostGovernance;
+let recommendContentStudioMasters: typeof import("../server/domain/templateSelectionIntelligence.js").recommendContentStudioMasters;
+let recordCampaignSelectionUsage: typeof import("../server/domain/templateSelectionIntelligence.js").recordCampaignSelectionUsage;
+let selectCampaignDesignDirection: typeof import("../server/domain/templateSelectionIntelligence.js").selectCampaignDesignDirection;
+let updateProductionCostGovernance: typeof import("../server/domain/templateSelectionIntelligence.js").updateProductionCostGovernance;
+
 import {
   clearDesignMasterRenderCache,
   getDesignMasterRenderCacheStats,
   renderDesignMasterPngAsync,
 } from "../server/domain/designMasterRenderer.js";
-import {
-  checkAndRecordProductionUsage,
-  getProductionCostGovernance,
-  recommendContentStudioMasters,
-  recordCampaignSelectionUsage,
-  selectCampaignDesignDirection,
-  updateProductionCostGovernance,
-} from "../server/domain/templateSelectionIntelligence.js";
 import { validateAssetProductionQc } from "../server/domain/creativeQualityControl.js";
 import {
   detectReleaseLinkageInPayload,
@@ -51,6 +50,28 @@ describe("Phase 2 — Creative Production & Template Intelligence", () => {
   let samplePhotoPng: Buffer;
 
   before(async () => {
+    const persistenceMod = await import("../server/db/persistence.js");
+    resetActiveStore = persistenceMod.resetActiveStore;
+    persistenceMod.setActiveStore(new persistenceMod.JsonStore(tempDbPath));
+    db = (await import("../server/db.js")).db;
+    const registryMod = await import("../server/domain/designMasterRegistry.js");
+    BUILTIN_DESIGN_MASTERS = registryMod.BUILTIN_DESIGN_MASTERS;
+    DESIGN_MASTER_FAMILIES = registryMod.DESIGN_MASTER_FAMILIES;
+    getDesignMasterById = registryMod.getDesignMasterById;
+    getDesignMasterRegistrySummary = registryMod.getDesignMasterRegistrySummary;
+    getDesignMasterUsageHistory = registryMod.getDesignMasterUsageHistory;
+    queryDesignMasters = registryMod.queryDesignMasters;
+    registerCustomDesignMaster = registryMod.registerCustomDesignMaster;
+    resolveActiveReplacementMaster = registryMod.resolveActiveReplacementMaster;
+    updateDesignMasterStatus = registryMod.updateDesignMasterStatus;
+    validateDesignMasterSpec = registryMod.validateDesignMasterSpec;
+    const intelMod = await import("../server/domain/templateSelectionIntelligence.js");
+    checkAndRecordProductionUsage = intelMod.checkAndRecordProductionUsage;
+    getProductionCostGovernance = intelMod.getProductionCostGovernance;
+    recommendContentStudioMasters = intelMod.recommendContentStudioMasters;
+    recordCampaignSelectionUsage = intelMod.recordCampaignSelectionUsage;
+    selectCampaignDesignDirection = intelMod.selectCampaignDesignDirection;
+    updateProductionCostGovernance = intelMod.updateProductionCostGovernance;
     await db.initialize();
     samplePhotoPng = await sharp({
       create: { width: 900, height: 1200, channels: 4, background: { r: 64, g: 88, b: 120, alpha: 1 } },
@@ -64,6 +85,7 @@ describe("Phase 2 — Creative Production & Template Intelligence", () => {
 
   after(() => {
     try {
+      resetActiveStore?.();
       fs.rmSync(tempDir, { recursive: true, force: true });
     } catch {
       /* ignore cleanup */

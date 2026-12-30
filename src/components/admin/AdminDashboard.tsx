@@ -16,6 +16,7 @@ import {
   Moon,
   PanelLeftClose,
   PanelLeftOpen,
+  Palette,
   RefreshCw,
   Search,
   Shield,
@@ -32,6 +33,7 @@ import { AdminOverviewStats, SystemAdminRole } from "../../types";
 import { AuthModal } from "../AuthModal";
 import { KeedohubLogo } from "../KeedohubLogo";
 import { NotificationCenterModal } from "../NotificationCenterModal";
+import { ThemeSelectorModal } from "../ThemeSelectorModal";
 import { AdminOverviewTab } from "./AdminOverviewTab";
 import { UserManagementTab } from "./UserManagementTab";
 import { WorkspaceManagementTab } from "./WorkspaceManagementTab";
@@ -48,6 +50,7 @@ import { CoverArtEnginePanel } from "./CoverArtEnginePanel";
 import { CmsAdminTab } from "./CmsAdminTab";
 import { HomepageExperienceTab } from "./HomepageExperienceTab";
 import { OutboxIntegrationsTab } from "./OutboxIntegrationsTab";
+import { EmailStudioPanel } from "./EmailStudioPanel";
 import { SystemInventoryTab } from "./SystemInventoryTab";
 import { LifecycleCommandTab } from "./LifecycleCommandTab";
 import { AdminGrowthDiscoveryTab } from "./AdminGrowthDiscoveryTab";
@@ -142,7 +145,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
   const [isQuickJumpOpen, setIsQuickJumpOpen] = useState(false);
-  const { themeMode, toggleThemeMode } = useTheme();
+  const { themeMode, toggleThemeMode, currentThemeConfig } = useTheme();
+  const [isThemeModalOpen, setIsThemeModalOpen] = useState(false);
   const [isAdminNotifOpen, setIsAdminNotifOpen] = useState(false);
   const [adminUnreadCount, setAdminUnreadCount] = useState(0);
   const [dismissSandboxNotice, setDismissSandboxNotice] = useState(false);
@@ -481,10 +485,28 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           >
             <Bell className="w-3.5 h-3.5" />
             {adminUnreadCount > 0 && (
-              <span className="absolute -top-1 -right-1 min-w-[15px] h-[15px] px-1 rounded-full bg-[#FF1E1E] text-white text-[9px] font-mono font-bold flex items-center justify-center tabular-nums">
+              <span className="absolute -top-1 -right-1 min-w-[15px] h-[15px] px-1 rounded-full bg-theme-accent text-[var(--accent-text)] text-[9px] font-mono font-bold flex items-center justify-center tabular-nums">
                 {adminUnreadCount > 9 ? "9+" : adminUnreadCount}
               </span>
             )}
+          </button>
+
+          <button
+            id="admin-studio-theme-btn"
+            type="button"
+            onClick={() => setIsThemeModalOpen(true)}
+            aria-label="Open studio theme palette"
+            title={`Studio theme: ${currentThemeConfig.name}`}
+            aria-haspopup="dialog"
+            aria-expanded={isThemeModalOpen}
+            className="relative p-1.5 rounded-lg border border-[var(--bento-border)] text-[var(--bento-muted)] hover:text-[var(--accent-pill-text)] cursor-pointer"
+          >
+            <Palette className="w-3.5 h-3.5" />
+            <span
+              aria-hidden="true"
+              className="absolute -bottom-0.5 -right-0.5 w-2 h-2 rounded-full ring-1 ring-[var(--bento-bg)]"
+              style={{ backgroundColor: currentThemeConfig.primaryColor }}
+            />
           </button>
 
           <button
@@ -1053,11 +1075,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             {/* 8. PLATFORM & SECURITY */}
             {activeDomain.id === "platform" && (
               <div className="space-y-4">
+                {safeSubTab === "email-studio" && (
+                  <EmailStudioPanel
+                    currentUserRole={effectiveRole}
+                    onRefreshStats={fetchOverviewStats}
+                    onNotify={notify}
+                  />
+                )}
+
                 {safeSubTab === "comms-integrations" && (
                   <OutboxIntegrationsTab
                     currentUserRole={effectiveRole}
                     onRefreshStats={fetchOverviewStats}
                     onOpenInventory={() => navigateAdmin("systems-inventory")}
+                    onOpenEmailStudio={() => navigateAdmin("email-studio")}
                   />
                 )}
 
@@ -1189,7 +1220,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     }}
                     className={`w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-xs font-medium cursor-pointer ${
                       isActive
-                        ? "bg-[#FF1E1E] text-white font-semibold"
+                        ? "bg-theme-accent text-[var(--accent-text)] font-semibold"
                         : "text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:bg-[var(--bento-elevated)]/45"
                     }`}
                   >
@@ -1219,6 +1250,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             workspaceId: workspaceId || undefined,
           });
         }}
+      />
+      <ThemeSelectorModal
+        isOpen={isThemeModalOpen}
+        onClose={() => setIsThemeModalOpen(false)}
       />
     </div>
   );

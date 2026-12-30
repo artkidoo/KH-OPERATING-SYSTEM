@@ -32,10 +32,10 @@ All environment variables below are catalogued cleanly in `.env.example` (empty 
 |---|---|---|---|---|
 | `NODE_ENV` | **Required** (`production`) | No | `development` | Enables production static serving, CSP SHA-256 `script-src`, HTTPS HSTS, disables signup verification token previews, disables demo auth by default, and forbids `DB_ENGINE=json`. |
 | `PORT` | Platform-supplied / `3000` | No | `3000` | HTTP bind port on `0.0.0.0` (validated integer `1..65535`). Ignored if `NGINX_PORT` is set unless `DEFAULT_APP_PORT` is specified. |
-| `STRICT_PRODUCTION_VALIDATION` | **Recommended** (`true`) | No | `false` | When `true`, `server.ts` fails fast on startup if `validateProductionConfig()` reports any production errors (missing `DATABASE_URL`, weak/missing signing secret, invalid/missing `APP_BASE_URL`, weak admin bootstrap password, incomplete Flutterwave webhook hash). |
+| `STRICT_PRODUCTION_VALIDATION` | **Recommended** (`true`) | No | `false` | When `true`, `server.ts` fails fast on startup if `validateProductionConfig()` reports any production errors (missing `DATABASE_URL`, weak/missing signing secret, invalid/missing `APP_BASE_URL`, weak admin bootstrap password). |
 | `DATABASE_URL` | **Required** | **Yes** | Unset | PostgreSQL connection string (`postgres://...`). Required by `DB_ENGINE=postgres` and `/api/ready` (`checks.productionRequirements.durablePersistence`). |
 | `DB_ENGINE` | **Recommended** (`postgres`) | No | Auto (`postgres` if `DATABASE_URL` set) | Explicit `DB_ENGINE=postgres` fails fast if `DATABASE_URL` is absent. Explicit `DB_ENGINE=json` is forbidden in `NODE_ENV=production`. |
-| `APP_BASE_URL` | **Required** | No | Request host fallback | Canonical HTTPS origin (e.g. `https://app.keedohub.com`) used for verified Paystack/Flutterwave redirect callbacks; must be `https://` in production. |
+| `APP_BASE_URL` | **Required** | No | Request host fallback | Canonical HTTPS origin (e.g. `https://app.keedohub.com`) used for verified Paystack redirect callbacks; must be `https://` in production. |
 | `TRUST_PROXY` | Optional | No | `1` | Express `trust proxy` setting (`1`, `2`, `true`, `false`, `loopback`, or CIDR) matching proxy hop count between internet and Node.js. |
 | `KEEDOHUB_AUDIO_SIGNING_SECRET` | **Required** (or `SESSION_SECRET`) | **Yes** | Falls back to `SESSION_SECRET` | HMAC-SHA256 signing key (`>= 32` non-placeholder chars) for short-lived private audio stream URLs. **Production never uses ephemeral startup keys** (missing/weak key returns `503` on audio playback/token minting and `503` on `/api/ready`). |
 | `SESSION_SECRET` | **Required** | **Yes** | None | Server secret (`>= 32` non-placeholder chars) and signing fallback. Note: opaque session tokens are 32-byte random tokens stored as SHA-256 hashes in DB (`sessions`). |
@@ -61,11 +61,11 @@ All environment variables below are catalogued cleanly in `.env.example` (empty 
 | `GEMINI_API_KEY` | Optional (AI Features) | **Yes** | Unset | Server-side `@google/genai` credential. Never bundled into `dist/assets/`. When absent, AI flows use deterministic non-AI fallbacks cleanly. |
 | `GEMINI_TEXT_MODEL` | Optional | No | `gemini-2.5-flash` | Overrides server Gemini text model centrally (`server/ai/geminiClient.ts`). |
 | `GEMINI_IMAGE_MODEL` | Optional | No | `gemini-2.5-flash-image` | Overrides server Gemini image generation model for Artwork Studio and cover direction (`server/ai/geminiClient.ts`). |
-| `RESEND_API_KEY` | Optional (Email Live Mode) | **Yes** | Unset | Enables live email delivery via Resend REST API. |
-| `SENDGRID_API_KEY` | Optional (Email Live Mode) | **Yes** | Unset | Enables live email delivery via SendGrid v3 API when `RESEND_API_KEY` is unset. |
-| `EMAIL_FROM` | Optional | No | `KeedoHub <no-reply@keedohub.com>` | Verified sender address matching Resend/SendGrid domain SPF/DKIM records. |
+| `RESEND_API_KEY` | Optional (Email Live Mode) | **Yes** | Unset | Enables live email delivery via Resend REST API (sole implemented email provider; SendGrid is not implemented). |
+| `EMAIL_FROM` | Optional | No | `KeedoHub <no-reply@keedohub.com>` | Verified sender address matching Resend domain SPF/DKIM records. |
+| `EMAIL_TEST_RECIPIENT` | Optional (Email Studio Test-Send) | No | Unset | Explicit authorized inbox locked server-side for Admin HQ Email Studio test emails. Test-send fails closed when unset. |
 | `EMAIL_DELIVERY_MODE` | Optional | No | Auto (`live` / `disabled`) | Set `sandbox` only in non-production/staging testing; keep unset or `disabled` in prod until live keys are configured. |
-| `EMAIL_FETCH_TIMEOUT_MS` | Optional | No | `10000` | Bounded `AbortController` timeout (`500..60000` ms) for email provider API requests. |
+| `EMAIL_FETCH_TIMEOUT_MS` | Optional | No | `10000` | Bounded `AbortController` timeout (`500..60000` ms) for Resend API requests. |
 | `PAYSTACK_SECRET_KEY` | Required for Paystack | **Yes** | Unset | Server secret for Paystack checkout initialization, `/verify`, and HMAC SHA-512 webhook verification (`x-paystack-signature`). |
 | `PAYSTACK_PUBLIC_KEY` | Optional | No | Unset | Public key metadata (if needed by client extensions); never required for server verification. |
 | `CONNECTED_MUSIC_TOKEN_ENCRYPTION_KEY` | Recommended with Connected Music | **Yes** | Unset (falls back in dev only) | 32+ char AES-256-GCM key protecting stored Spotify, Apple Music, and YouTube Music provider tokens. |
@@ -79,7 +79,7 @@ All environment variables below are catalogued cleanly in `.env.example` (empty 
 ## 3. Database Schema, Migrations & Backup / Restore Procedures
 
 ### Schema Architecture
-- `PostgresStore` (`server/db/persistence.ts`) stores all **`88` array collections** (`ARRAY_COLLECTIONS`) plus **`platform_settings`** (**`89`** `kh_<collection>` JSONB tables) with:
+- `PostgresStore` (`server/db/persistence.ts`) stores all **`122` array collections** plus **`platform_settings`** (**`123`** `kh_<collection>` JSONB tables) with:
   - Primary key `id TEXT PRIMARY KEY`
   - Workspace index `idx_kh_<collection>_workspace_id` on `workspace_id`
   - Row-Level Security policies (`kh_current_user_id()`, `kh_is_workspace_member()`)
@@ -87,7 +87,7 @@ All environment variables below are catalogued cleanly in `.env.example` (empty 
 - Note: `server/db/supabase_schema.sql` is a historical relational SQL schema **not wired** to runtime persistence. Do not apply it against the active `PostgresStore` database expecting runtime tables (`kh_*`) to map to it.
 
 ### Domain Migrations (`server/db/migrations.ts`)
-- Current migration version: **`v26`** (`runDomainMigrations`, deterministic, additive, idempotent; covers `v23` Brand OS retirement marker, `v24` Artist Artwork Studio, `v25` Artist Growth Engine, and `v26` Artist Experience).
+- Current migration version: **`v39`** (`runDomainMigrations`, deterministic, additive, idempotent; covers `v23` Brand OS retirement marker through `v38` KH Marketing OS upgrade and `v39` Email Studio foundation `email_templates` / `email_template_versions`).
 - Executes automatically before HTTP traffic starts inside `db.initialize()`.
 - Re-running against an already-migrated dataset yields `changed: false` and `appliedSteps: []`.
 

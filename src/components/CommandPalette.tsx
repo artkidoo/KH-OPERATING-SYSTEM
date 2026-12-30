@@ -203,7 +203,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       id: "theme-crimson",
       title: "Switch Theme: Keedohub Crimson (Dark Vibe Red)",
       description: "High-contrast Carbon Noir & Dark Vibe Crimson styling",
-      icon: <Sparkles className="w-4 h-4 text-[#C53030]" />,
+      icon: <Sparkles className="w-4 h-4" style={{ color: "#D91616" }} />,
       action: () => {
         setColorTheme("keedohub-red");
         onClose();
@@ -213,7 +213,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       id: "theme-flame",
       title: "Switch Theme: Lagos Flame & Gold",
       description: "Fiery sunburst orange & cyberpunk golden accents",
-      icon: <Flame className="w-4 h-4 text-[#F97316]" />,
+      icon: <Flame className="w-4 h-4" style={{ color: "#F97316" }} />,
       action: () => {
         setColorTheme("flame-gold");
         onClose();
@@ -223,7 +223,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       id: "theme-emerald",
       title: "Switch Theme: Afro Emerald",
       description: "Studio neon green & sage aesthetic",
-      icon: <Leaf className="w-4 h-4 text-[#10B981]" />,
+      icon: <Leaf className="w-4 h-4" style={{ color: "#10B981" }} />,
       action: () => {
         setColorTheme("neon-emerald");
         onClose();
@@ -233,7 +233,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       id: "theme-amethyst",
       title: "Switch Theme: Royal Amethyst",
       description: "Ultra-luxury deep purple & rose gold palette",
-      icon: <Crown className="w-4 h-4 text-[#A855F7]" />,
+      icon: <Crown className="w-4 h-4" style={{ color: "#A855F7" }} />,
       action: () => {
         setColorTheme("royal-amethyst");
         onClose();

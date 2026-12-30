@@ -2,6 +2,8 @@
 
 This is the active record of the Artist-only boundary and the remaining work. Historical Brand/Business models remain in source and persistence for compatibility; they are not current customer features.
 
+> **Current-state reconciliation (`v39`):** This document retains its historical Phase 3 snapshot below (`v26`, `51` tests). Current repository reality is migration **`v39`** (`122` array collections + `platform_settings` = `123` `kh_*` tables), **108** test files (see [`TEST_INVENTORY.md`](./TEST_INVENTORY.md)), **Paystack-only** billing (Flutterwave retired), **Resend-only** email (SendGrid not implemented), and **3** OAuth/MusicKit music connectors in `src/integrations/providerRegistry.ts` (`spotify`, `apple_music`, `youtube_music`; credential-gated, encrypted via AES-256-GCM).
+
 ## Canonical customer architecture
 
 - Artist is the only supported customer identity for signup, demo sessions, onboarding, workspace creation/listing, membership and member workspace APIs.
@@ -53,11 +55,11 @@ Before any production schema/data deletion or archival migration:
 
 | **Capability** | **Repository state** | **Live verification** |
 |---|---|---|
-| Paystack and Flutterwave membership billing | Server checkout, verification, and webhook code exists; credential-gated | Not live-connected or credential-verified for this task. |
+| Paystack membership & release kit billing | Server checkout, verification, and HMAC-SHA512 webhook code exists (`server/billing/`); sole active gateway (Flutterwave retired, historical rows kept); credential-gated | Not live-connected or credential-verified for this task. |
 | Gemini text & Artwork Studio (`@google/genai`) | Server SDK adapter exists (`geminiClient.ts`, `artistArtworkRoutes.ts`); credential-gated with non-AI fallback | No live provider response verified for this task. |
-| Transactional email (Resend / SendGrid) | Server outbox & delivery adapter exists (`server/notifications/emailDeliveryService.ts`); credential-gated with `disabled`/`sandbox` modes | No live provider response verified for this task. |
-| Spotify, Apple Music, YouTube, social, storage, marketing email, analytics and other workspace catalog entries | Metadata/reference-only (`src/integrations/providerRegistry.ts`); no OAuth, provider sync, upload, publish, or messaging flow | Unsupported as a live connection. Catalog exposes no OAuth scopes or auto-sync claims. |
-| Cloudflare R2/S3, Sentry and PostHog | No operational connector implemented | Not available. |
+| Transactional email (Resend only) | Server outbox, Email Studio & delivery adapter exist (`server/notifications/`); SendGrid is not implemented; credential-gated with `disabled`/`sandbox` modes | No live provider response verified for this task. |
+| Spotify, Apple Music, YouTube Music (`src/integrations/providerRegistry.ts`) | 3 server-side OAuth/MusicKit connectors exist in `server/music/`; AES-256-GCM encrypted token vault; credential-gated | Not live-connected or credential-verified for this task. |
+| Cloudflare R2/S3 | S3-compatible SigV4 storage driver exists (`server/audio/audioStorage.ts`); credential-gated with POSIX disk fallback | Not live-connected or credential-verified for this task. |
 
 Server keys being configured is not proof of a successful provider connection. Payment, email, and AI readiness indicators must be read as server configuration status, not verified live provider health.
 

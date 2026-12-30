@@ -2156,8 +2156,26 @@ export function runDomainMigrations(data: DatabaseSchema): MigrationReport {
     appliedSteps.push("migrate_v38_kh_marketing_os");
   }
 
+  // ---- v39: Email Studio Template Overrides & Version History (additive, idempotent) ----
+  let v39Touched = false;
+  const v39Collections = ["email_templates", "email_template_versions"] as const;
+  for (const col of v39Collections) {
+    if (!Array.isArray((data as any)[col])) {
+      (data as any)[col] = [];
+      v39Touched = true;
+    }
+  }
+  if (data.platform_settings && !(data.platform_settings as any).emailStudioFoundation_v39) {
+    (data.platform_settings as any).emailStudioFoundation_v39 = true;
+    v39Touched = true;
+  }
+  if (v39Touched) {
+    changed = true;
+    appliedSteps.push("migrate_v39_email_studio_foundation");
+  }
+
   return {
-    version: 38,
+    version: 39,
     appliedSteps,
     changed,
     stats,

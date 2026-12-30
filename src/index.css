@@ -53,7 +53,7 @@
     --color-muted: var(--muted);
   }
 
-  /* 4 Curated Keedohub Color Themes */
+  /* 4 Curated Keedohub Color Themes (Dark Mode Base) */
   [data-theme="keedohub-red"] {
     --accent-color: #D91616;
     --accent-hover: #B81010;
@@ -62,85 +62,99 @@
     --accent-light: rgba(255, 30, 30, 0.12);
     --accent-border: rgba(255, 30, 30, 0.38);
     --accent-text: #FFFFFF;
-    --accent-pill-text: #FF4040;
+    --accent-pill-text: #FF4D4D;
   }
 
   [data-theme="flame-gold"] {
     --accent-color: #B45309;
     --accent-hover: #92400E;
-    --accent-signal: #D97706;
-    --accent-glow: rgba(180, 83, 9, 0.34);
-    --accent-light: rgba(180, 83, 9, 0.18);
-    --accent-border: rgba(217, 119, 6, 0.44);
+    --accent-signal: #F59E0B;
+    --accent-glow: rgba(245, 158, 11, 0.28);
+    --accent-light: rgba(245, 158, 11, 0.14);
+    --accent-border: rgba(245, 158, 11, 0.42);
     --accent-text: #FFFFFF;
-    --accent-pill-text: #D97706;
+    --accent-pill-text: #FBBF24;
   }
 
   [data-theme="neon-emerald"] {
     --accent-color: #047857;
     --accent-hover: #065F46;
     --accent-signal: #10B981;
-    --accent-glow: rgba(4, 120, 87, 0.34);
-    --accent-light: rgba(4, 120, 87, 0.18);
+    --accent-glow: rgba(16, 185, 129, 0.28);
+    --accent-light: rgba(16, 185, 129, 0.14);
     --accent-border: rgba(16, 185, 129, 0.42);
     --accent-text: #FFFFFF;
-    --accent-pill-text: #10B981;
+    --accent-pill-text: #34D399;
   }
 
   [data-theme="royal-amethyst"] {
     --accent-color: #7E22CE;
     --accent-hover: #6B21A8;
     --accent-signal: #A855F7;
-    --accent-glow: rgba(126, 34, 206, 0.34);
-    --accent-light: rgba(126, 34, 206, 0.18);
+    --accent-glow: rgba(168, 85, 247, 0.28);
+    --accent-light: rgba(168, 85, 247, 0.14);
     --accent-border: rgba(168, 85, 247, 0.44);
     --accent-text: #FFFFFF;
-    --accent-pill-text: #A855F7;
+    --accent-pill-text: #C084FC;
   }
 
   /* Light Mode Overrides — Warm Ivory editorial base */
   html.light {
     --bento-bg: #F1EEE7;
-    --bento-bg-deep: #EAE6DC;
+    --bento-bg-deep: #E8E3D9;
     --bento-card: #FFFFFF;
     --bento-card-hover: #FAF9F6;
-    --bento-elevated: #E6E1D6;
+    --bento-elevated: #EAE5DA;
     --bento-input: #FFFFFF;
-    --bento-border: #D5CFC2;
+    --bento-border: #D4CEC1;
     --bento-border-subtle: rgba(8, 8, 8, 0.08);
-    --bento-text: #080808;
+    --bento-text: #0A0A0B;
     --bento-ivory: #F1EEE7;
-    --bento-muted: #4A4A50;
-    --bento-subtle: #66666E;
-    --bento-scrollbar-track: #EAE6DC;
-    --bento-scrollbar-thumb: #C8C2B4;
+    --bento-muted: #4B4B53;
+    --bento-subtle: #63636C;
+    --bento-scrollbar-track: #E8E3D9;
+    --bento-scrollbar-thumb: #C4BDB0;
   }
 
   html.light:not([data-theme]),
   html.light[data-theme="keedohub-red"] {
     --accent-color: #C81010;
     --accent-hover: #A50D0D;
+    --accent-signal: #C81010;
     --accent-pill-text: #B91C1C;
     --accent-light: rgba(200, 16, 16, 0.09);
-    --accent-border: rgba(200, 16, 16, 0.3);
+    --accent-border: rgba(200, 16, 16, 0.30);
+    --accent-glow: rgba(200, 16, 16, 0.20);
   }
 
   html.light[data-theme="flame-gold"] {
+    --accent-color: #B45309;
+    --accent-hover: #92400E;
+    --accent-signal: #B45309;
     --accent-pill-text: #92400E;
-    --accent-light: rgba(180, 83, 9, 0.1);
+    --accent-light: rgba(180, 83, 9, 0.10);
     --accent-border: rgba(180, 83, 9, 0.34);
+    --accent-glow: rgba(180, 83, 9, 0.20);
   }
 
   html.light[data-theme="neon-emerald"] {
+    --accent-color: #047857;
+    --accent-hover: #065F46;
+    --accent-signal: #047857;
     --accent-pill-text: #065F46;
-    --accent-light: rgba(4, 120, 87, 0.1);
+    --accent-light: rgba(4, 120, 87, 0.10);
     --accent-border: rgba(4, 120, 87, 0.32);
+    --accent-glow: rgba(4, 120, 87, 0.20);
   }
 
   html.light[data-theme="royal-amethyst"] {
+    --accent-color: #7E22CE;
+    --accent-hover: #6B21A8;
+    --accent-signal: #7E22CE;
     --accent-pill-text: #6B21A8;
-    --accent-light: rgba(126, 34, 206, 0.1);
+    --accent-light: rgba(126, 34, 206, 0.10);
     --accent-border: rgba(126, 34, 206, 0.32);
+    --accent-glow: rgba(126, 34, 206, 0.20);
   }
 
   /* Dark Mode Overrides */
@@ -308,49 +322,132 @@
   background-color: var(--accent-hover);
 }
 
-/* Dynamic theme overrides for legacy hardcoded accent classes */
+/* ============================================================================
+   DYNAMIC STUDIO THEME OVERRIDES
+   Remaps hardcoded Signal Red / legacy orange classes to active palette tokens
+   so Amber, Emerald, Amethyst, and Signal Red apply uniformly platform-wide.
+   ============================================================================ */
+.text-\[\#FF1E1E\],
+.text-\[\#ff1e1e\],
+.text-\[\#FF3B3B\],
+.text-\[\#FF4040\],
+.text-\[\#D91616\],
+.text-\[\#d91616\],
 .text-\[\#F97316\],
+.text-\[\#EA580C\],
 .text-\[\#991B1B\],
+.group:hover .group-hover\:text-\[\#FF1E1E\],
+.group:hover .group-hover\:text-\[\#ff1e1e\],
 .group:hover .group-hover\:text-\[\#991B1B\],
+.hover\:text-\[\#FF1E1E\]:hover,
+.hover\:text-\[\#ff1e1e\]:hover,
+.hover\:text-\[\#FF4040\]:hover,
 .hover\:text-\[\#991B1B\]:hover {
   color: var(--accent-pill-text) !important;
 }
 
+.fill-\[\#FF1E1E\],
+.fill-\[\#ff1e1e\],
+.fill-\[\#D91616\],
 .fill-\[\#991B1B\] {
   fill: var(--accent-color) !important;
 }
 
+.stroke-\[\#FF1E1E\],
+.stroke-\[\#ff1e1e\],
+.stroke-\[\#D91616\] {
+  stroke: var(--accent-signal) !important;
+}
+
+.bg-\[\#FF1E1E\],
+.bg-\[\#ff1e1e\],
+.bg-\[\#D91616\],
+.bg-\[\#d91616\],
+.bg-\[\#DC1414\],
+.bg-\[\#E01919\],
+.bg-\[\#C81010\],
 .bg-\[\#F97316\],
-.bg-\[\#991B1B\] {
+.bg-\[\#EA580C\],
+.bg-\[\#991B1B\],
+.group:hover .group-hover\:bg-\[\#FF1E1E\] {
   background-color: var(--accent-color) !important;
   color: var(--accent-text) !important;
 }
 
+.hover\:bg-\[\#FF1E1E\]:hover,
+.hover\:bg-\[\#DC1414\]:hover,
+.hover\:bg-\[\#dc1414\]:hover,
+.hover\:bg-\[\#E01919\]:hover,
+.hover\:bg-\[\#B81010\]:hover,
 .hover\:bg-\[\#EA580C\]:hover,
 .hover\:bg-\[\#7F1D1D\]:hover {
   background-color: var(--accent-hover) !important;
+  color: var(--accent-text) !important;
 }
 
+.border-\[\#FF1E1E\],
+.border-\[\#ff1e1e\],
+.border-\[\#D91616\],
 .border-\[\#F97316\],
+.border-\[\#991B1B\],
+.hover\:border-\[\#FF1E1E\]:hover,
+.hover\:border-\[\#ff1e1e\]:hover,
+.hover\:border-\[\#991B1B\]:hover,
+.group:hover .group-hover\:border-\[\#FF1E1E\],
+.focus\:border-\[\#FF1E1E\]:focus,
+.focus\:border-\[\#ff1e1e\]:focus,
+.focus\:border-\[\#FF1E1E\]\/60:focus {
+  border-color: var(--accent-color) !important;
+}
+
+.border-\[\#FF1E1E\]\/20,
+.border-\[\#FF1E1E\]\/25,
+.border-\[\#FF1E1E\]\/30,
+.border-\[\#FF1E1E\]\/35,
+.border-\[\#FF1E1E\]\/40,
+.border-\[\#FF1E1E\]\/50,
+.border-\[\#FF1E1E\]\/60,
+.border-\[\#FF1E1E\]\/70,
 .border-\[\#F97316\]\/20,
 .border-\[\#F97316\]\/25,
 .border-\[\#F97316\]\/30,
 .border-\[\#F97316\]\/40,
 .border-\[\#F97316\]\/50,
-.border-\[\#991B1B\],
-.hover\:border-\[\#991B1B\]:hover {
+.hover\:border-\[\#FF1E1E\]\/40:hover,
+.hover\:border-\[\#FF1E1E\]\/50:hover,
+.hover\:border-\[\#FF1E1E\]\/60:hover,
+.hover\:border-\[\#FF1E1E\]\/70:hover {
   border-color: var(--accent-border) !important;
 }
 
+.ring-\[\#FF1E1E\],
+.ring-\[\#FF1E1E\]\/40,
+.ring-\[\#FF1E1E\]\/50 {
+  --tw-ring-color: var(--accent-border) !important;
+}
+
+.bg-\[\#FF1E1E\]\/5 {
+  background-color: color-mix(in srgb, var(--accent-signal) 6%, transparent) !important;
+}
+
+.bg-\[\#FF1E1E\]\/10,
+.bg-\[\#FF1E1E\]\/15,
+.bg-\[\#FF1E1E\]\/20,
+.bg-\[\#FF1E1E\]\/25,
 .bg-\[\#F97316\]\/10,
 .bg-\[\#F97316\]\/15,
 .bg-\[\#F97316\]\/20,
 .bg-\[\#F97316\]\/25 {
   background-color: var(--accent-light) !important;
-  color: var(--accent-pill-text) !important;
 }
 
-/* Surface adaptation for legacy palette hex utility classes */
+.hover\:bg-\[\#FF1E1E\]\/10:hover,
+.hover\:bg-\[\#FF1E1E\]\/15:hover,
+.hover\:bg-\[\#FF1E1E\]\/20:hover {
+  background-color: color-mix(in srgb, var(--accent-signal) 18%, transparent) !important;
+}
+
+/* Surface adaptation for legacy palette hex utility classes (Dark Mode) */
 html.dark .bg-\[\#09090B\],
 html.dark .bg-\[\#09090b\] {
   background-color: var(--bento-bg) !important;
@@ -373,64 +470,288 @@ html.dark .border-\[\#3f3f46\] {
   border-color: var(--bento-border) !important;
 }
 
-/* Light mode dynamic adaptions for common palette classes */
-html.light .bg-\[\#09090B\],
-html.light .bg-\[\#09090b\],
-html.light .bg-\[\#080808\],
-html.light .bg-\[\#0B0B0B\] {
-  background-color: var(--bento-bg) !important;
+/* ============================================================================
+   PLATFORM-WIDE LIGHT MODE ADAPTATION (Warm Ivory Hierarchy)
+   Scoped with :not(.dark-surface-preserve):not(.dark-surface-preserve *)
+   so intentionally dark editorial/media blocks stay dark with crisp white ink.
+   ============================================================================ */
+
+/* 1. Deep canvas / shell / nested backgrounds -> Warm Ivory canvas */
+html.light :is(
+  .bg-\[\#070709\],
+  .bg-\[\#080808\],
+  .bg-\[\#08080A\],
+  .bg-\[\#08080B\],
+  .bg-\[\#09090B\],
+  .bg-\[\#09090b\],
+  .bg-\[\#09090D\],
+  .bg-\[\#0B0B0B\],
+  .bg-\[\#0B0B0E\],
+  .bg-\[\#0B0B0F\],
+  .bg-\[\#0C0C0C\],
+  .bg-\[\#0C0C0E\],
+  .bg-\[\#0C0C10\],
+  .bg-zinc-950,
+  .bg-neutral-950
+):not(.dark-surface-preserve):not(.dark-surface-preserve *) {
+  background-color: var(--bento-bg-deep) !important;
 }
 
-html.light .bg-\[\#18181B\],
-html.light .bg-\[\#18181b\],
-html.light .bg-\[\#171717\] {
+/* Translucent deep surfaces (sticky bars, subtle inset panels) */
+html.light :is(
+  .bg-\[\#0B0B0E\]\/60,
+  .bg-\[\#09090B\]\/75,
+  .bg-\[\#09090B\]\/85,
+  .bg-zinc-950\/40,
+  .bg-zinc-950\/60,
+  .bg-zinc-950\/80,
+  .bg-zinc-950\/90,
+  .bg-zinc-950\/95,
+  .bg-neutral-950\/95
+):not(.dark-surface-preserve):not(.dark-surface-preserve *) {
+  background-color: rgba(241, 238, 231, 0.90) !important;
+}
+
+/* 2. Primary dark card surfaces -> Crisp White card */
+html.light :is(
+  .bg-\[\#0E0E13\],
+  .bg-\[\#0F0F14\],
+  .bg-\[\#101014\],
+  .bg-\[\#101015\],
+  .bg-\[\#111115\],
+  .bg-\[\#121212\],
+  .bg-\[\#121216\],
+  .bg-\[\#121218\],
+  .bg-\[\#131318\],
+  .bg-\[\#141114\],
+  .bg-\[\#141418\],
+  .bg-\[\#141419\],
+  .bg-\[\#14141A\],
+  .bg-\[\#15151C\],
+  .bg-\[\#16161C\],
+  .bg-\[\#171717\],
+  .bg-\[\#18181B\],
+  .bg-\[\#18181b\],
+  .bg-zinc-900,
+  .bg-neutral-900,
+  .bg-slate-900
+):not(.dark-surface-preserve):not(.dark-surface-preserve *) {
   background-color: var(--bento-card) !important;
 }
 
-html.light .bg-\[\#27272A\],
-html.light .bg-\[\#27272a\],
-html.light .bg-\[\#252525\] {
+/* Translucent card surfaces */
+html.light :is(
+  .bg-zinc-900\/40,
+  .bg-zinc-900\/50,
+  .bg-zinc-900\/60,
+  .bg-zinc-900\/70,
+  .bg-zinc-900\/80,
+  .bg-zinc-900\/90,
+  .bg-neutral-900\/10
+):not(.dark-surface-preserve):not(.dark-surface-preserve *) {
+  background-color: rgba(255, 255, 255, 0.88) !important;
+}
+
+/* 3. Elevated / interactive dark chips, rows & secondary panels */
+html.light :is(
+  .bg-\[\#23232A\],
+  .bg-\[\#252525\],
+  .bg-\[\#27272A\],
+  .bg-\[\#27272a\],
+  .bg-zinc-800,
+  .bg-zinc-800\/30,
+  .bg-zinc-800\/40,
+  .bg-zinc-800\/50,
+  .bg-zinc-800\/80,
+  .bg-zinc-700
+):not(.dark-surface-preserve):not(.dark-surface-preserve *) {
   background-color: var(--bento-elevated) !important;
 }
 
-html.light .border-\[\#27272A\],
-html.light .border-\[\#27272a\],
-html.light .border-\[\#252525\],
-html.light .border-\[\#3F3F46\],
-html.light .border-\[\#3f3f46\] {
+html.light :is(
+  .hover\:bg-zinc-800:hover,
+  .hover\:bg-zinc-900:hover,
+  .hover\:bg-zinc-700:hover,
+  .hover\:bg-\[\#1D1D24\]:hover,
+  .hover\:bg-\[\#23232A\]:hover
+):not(.dark-surface-preserve):not(.dark-surface-preserve *) {
+  background-color: #DFD9CC !important;
+}
+
+/* Dark-glass white-alpha tints become subtle warm ink tints on Light Mode */
+html.light :is(
+  .bg-white\/\[0\.02\],
+  .bg-white\/\[0\.03\],
+  .bg-white\/\[0\.04\]
+):not(.dark-surface-preserve):not(.dark-surface-preserve *) {
+  background-color: rgba(10, 10, 11, 0.03) !important;
+}
+
+html.light :is(
+  .bg-white\/5,
+  .bg-white\/\[0\.05\],
+  .bg-white\/\[0\.06\],
+  .bg-white\/\[0\.07\],
+  .bg-white\/\[0\.08\]
+):not(.dark-surface-preserve):not(.dark-surface-preserve *) {
+  background-color: rgba(10, 10, 11, 0.045) !important;
+}
+
+html.light :is(
+  .bg-white\/\[0\.09\],
+  .bg-white\/10,
+  .bg-white\/\[0\.10\],
+  .bg-white\/\[0\.1\],
+  .bg-white\/\[0\.12\],
+  .bg-white\/\[0\.14\],
+  .bg-white\/15,
+  .bg-white\/20
+):not(.dark-surface-preserve):not(.dark-surface-preserve *) {
+  background-color: rgba(10, 10, 11, 0.07) !important;
+}
+
+html.light :is(
+  .hover\:bg-white\/5:hover,
+  .hover\:bg-white\/\[0\.05\]:hover,
+  .hover\:bg-white\/\[0\.06\]:hover,
+  .hover\:bg-white\/\[0\.08\]:hover,
+  .hover\:bg-white\/10:hover,
+  .hover\:bg-white\/\[0\.10\]:hover,
+  .hover\:bg-white\/15:hover
+):not(.dark-surface-preserve):not(.dark-surface-preserve *) {
+  background-color: rgba(10, 10, 11, 0.09) !important;
+}
+
+/* 4. Borders -> Warm stone ink hairline */
+html.light :is(
+  .border-zinc-900,
+  .border-zinc-900\/20,
+  .border-zinc-800,
+  .border-zinc-800\/60,
+  .border-zinc-800\/80,
+  .border-zinc-800\/90,
+  .border-zinc-700,
+  .border-zinc-700\/80,
+  .border-zinc-600,
+  .border-zinc-600\/40,
+  .border-neutral-800,
+  .border-\[\#1A1A22\],
+  .border-\[\#1C1917\],
+  .border-\[\#1E1E26\],
+  .border-\[\#23232D\],
+  .border-\[\#24242F\],
+  .border-\[\#252525\],
+  .border-\[\#27272A\],
+  .border-\[\#27272a\],
+  .border-\[\#272732\],
+  .border-\[\#2A2A34\],
+  .border-\[\#2A2A35\],
+  .border-\[\#3F3F46\],
+  .border-\[\#3f3f46\],
+  .border-white\/5,
+  .border-white\/10,
+  .border-white\/12,
+  .border-white\/15,
+  .border-white\/20,
+  .border-white\/25,
+  .border-white\/30,
+  .border-white\/35
+):not(.dark-surface-preserve):not(.dark-surface-preserve *) {
   border-color: var(--bento-border) !important;
 }
 
-html.light .text-white:not(.bg-theme-accent):not(.bg-red-600):not(.bg-emerald-600):not(.bg-blue-600):not(.bg-purple-600):not(.dark-surface-preserve):not(.dark-surface-preserve *),
-html.light .text-\[\#FAFAFA\]:not(.dark-surface-preserve):not(.dark-surface-preserve *),
-html.light .text-\[\#fafafa\]:not(.dark-surface-preserve):not(.dark-surface-preserve *) {
+/* 5. Typography -> Crisp dark ink on light surfaces
+   Explicitly preserve crisp white ink inside solid accent, semantic, social, and dark-preserved containers. */
+html.light :is(
+  .text-white,
+  .text-white\/95,
+  .text-white\/90,
+  .text-white\/85,
+  .text-white\/80,
+  .text-zinc-100,
+  .text-zinc-200,
+  .text-slate-200,
+  .text-\[\#FAFAFA\],
+  .text-\[\#fafafa\],
+  .text-\[\#F1EEE7\],
+  .text-\[\#f1eee7\]
+):not(.bg-theme-accent):not(.bg-theme-accent *):not(.bg-\[\#FF1E1E\]):not(.bg-\[\#FF1E1E\] *):not(.bg-\[\#D91616\]):not(.bg-\[\#D91616\] *):not(.bg-\[\#991B1B\]):not(.bg-\[\#991B1B\] *):not(.bg-\[\#F97316\]):not(.bg-\[\#F97316\] *):not(.bg-\[\#16A34A\]):not(.bg-\[\#16A34A\] *):not(.bg-\[\#1877F2\]):not(.bg-\[\#1877F2\] *):not(.bg-\[\#229ED9\]):not(.bg-\[\#229ED9\] *):not(.bg-red-500):not(.bg-red-500 *):not(.bg-red-600):not(.bg-red-600 *):not(.bg-red-700):not(.bg-red-700 *):not(.bg-emerald-500):not(.bg-emerald-500 *):not(.bg-emerald-600):not(.bg-emerald-600 *):not(.bg-emerald-700):not(.bg-emerald-700 *):not(.bg-green-600):not(.bg-green-600 *):not(.bg-blue-500):not(.bg-blue-500 *):not(.bg-blue-600):not(.bg-blue-600 *):not(.bg-blue-700):not(.bg-blue-700 *):not(.bg-indigo-600):not(.bg-indigo-600 *):not(.bg-purple-600):not(.bg-purple-600 *):not(.bg-violet-600):not(.bg-violet-600 *):not(.bg-amber-600):not(.bg-amber-600 *):not(.bg-orange-600):not(.bg-orange-600 *):not(.bg-rose-600):not(.bg-rose-600 *):not(.bg-sky-600):not(.bg-sky-600 *):not(.bg-teal-600):not(.bg-teal-600 *):not(.bg-black):not(.bg-black *):not(.bg-black\/60):not(.bg-black\/60 *):not(.bg-black\/65):not(.bg-black\/65 *):not(.bg-black\/70):not(.bg-black\/70 *):not(.bg-black\/75):not(.bg-black\/75 *):not(.bg-black\/80):not(.bg-black\/80 *):not(.bg-black\/85):not(.bg-black\/85 *):not(.bg-black\/90):not(.bg-black\/90 *):not(.dark-surface-preserve):not(.dark-surface-preserve *) {
   color: var(--bento-text) !important;
 }
 
-html.light .bg-theme-accent,
-html.light .bg-theme-accent.text-white {
-  color: var(--accent-text) !important;
+/* Guarantee solid accent & semantic buttons keep crisp white foreground ink */
+html.light :is(
+  .bg-theme-accent,
+  .bg-\[\#FF1E1E\],
+  .bg-\[\#ff1e1e\],
+  .bg-\[\#D91616\],
+  .bg-\[\#991B1B\],
+  .bg-\[\#F97316\],
+  .bg-\[\#16A34A\],
+  .bg-\[\#1877F2\],
+  .bg-\[\#229ED9\],
+  .bg-red-600,
+  .bg-emerald-600,
+  .bg-green-600,
+  .bg-blue-600,
+  .bg-indigo-600,
+  .bg-purple-600,
+  .bg-violet-600,
+  .bg-amber-600,
+  .bg-orange-600,
+  .bg-rose-600,
+  .bg-sky-600,
+  .bg-teal-600
+) {
+  color: #FFFFFF !important;
 }
 
-html.light .text-\[\#A1A1AA\]:not(.dark-surface-preserve):not(.dark-surface-preserve *),
-html.light .text-\[\#a1a1aa\]:not(.dark-surface-preserve):not(.dark-surface-preserve *),
-html.light .text-zinc-300:not(.dark-surface-preserve):not(.dark-surface-preserve *),
-html.light .text-zinc-400:not(.dark-surface-preserve):not(.dark-surface-preserve *) {
+html.light :is(
+  .text-\[\#A1A1AA\],
+  .text-\[\#a1a1aa\],
+  .text-zinc-300,
+  .text-zinc-400,
+  .text-neutral-300,
+  .text-neutral-400,
+  .text-slate-300,
+  .text-slate-400,
+  .text-white\/75,
+  .text-white\/70,
+  .text-white\/65,
+  .text-white\/60,
+  .text-white\/55
+):not(.bg-theme-accent):not(.bg-theme-accent *):not(.bg-black):not(.bg-black *):not(.bg-black\/70):not(.bg-black\/70 *):not(.bg-black\/75):not(.bg-black\/75 *):not(.bg-black\/80):not(.bg-black\/80 *):not(.bg-black\/85):not(.bg-black\/85 *):not(.bg-black\/90):not(.bg-black\/90 *):not(.dark-surface-preserve):not(.dark-surface-preserve *) {
   color: var(--bento-muted) !important;
 }
 
-html.light .text-\[\#71717A\]:not(.dark-surface-preserve):not(.dark-surface-preserve *),
-html.light .text-\[\#71717a\]:not(.dark-surface-preserve):not(.dark-surface-preserve *),
-html.light .text-zinc-500:not(.dark-surface-preserve):not(.dark-surface-preserve *) {
+html.light :is(
+  .text-\[\#71717A\],
+  .text-\[\#71717a\],
+  .text-zinc-500,
+  .text-white\/50,
+  .text-white\/45,
+  .text-white\/40,
+  .text-white\/35,
+  .text-white\/30
+):not(.bg-theme-accent):not(.bg-theme-accent *):not(.bg-black):not(.bg-black *):not(.bg-black\/70):not(.bg-black\/70 *):not(.bg-black\/75):not(.bg-black\/75 *):not(.bg-black\/80):not(.bg-black\/80 *):not(.bg-black\/85):not(.bg-black\/85 *):not(.bg-black\/90):not(.bg-black\/90 *):not(.dark-surface-preserve):not(.dark-surface-preserve *) {
   color: var(--bento-subtle) !important;
 }
 
-html.light input:not([type="color"]):not([type="checkbox"]),
+html.light .hover\:text-white:hover:not(.bg-theme-accent):not(.bg-\[\#FF1E1E\]):not(.hover\:bg-\[\#FF1E1E\]):not(.bg-black):not(.bg-black\/70):not(.bg-black\/75):not(.bg-black\/80):not(.bg-black\/85):not(.bg-black\/90):not(.dark-surface-preserve):not(.dark-surface-preserve *) {
+  color: var(--bento-text) !important;
+}
+
+html.light input:not([type="color"]):not([type="checkbox"]):not([type="radio"]):not([type="range"]),
 html.light textarea,
 html.light select {
   background-color: var(--bento-input) !important;
   color: var(--bento-text) !important;
   border-color: var(--bento-border) !important;
+}
+
+html.light input::placeholder,
+html.light textarea::placeholder {
+  color: var(--bento-subtle) !important;
 }
 
 /* Custom scrollbars */
@@ -1214,7 +1535,7 @@ html.light #admin-sidebar {
   width: 5px;
   height: 5px;
   border-radius: 9999px;
-  background-color: #FF1E1E;
+  background-color: var(--accent-signal);
   animation: kh-loader-dot 1.15s ease-in-out infinite;
 }
 

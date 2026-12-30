@@ -6,9 +6,6 @@ import path from "node:path";
 import http from "node:http";
 import zlib from "node:zlib";
 import type { AddressInfo } from "node:net";
-import { setProductSynthesisRunnerForTesting } from "../server/domain/productIntelligenceEngine";
-import { setActiveCharacterImageProviderForTesting } from "../server/domain/characterVisualEngine";
-import { runDomainMigrations } from "../server/db/migrations";
 
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "keedohub-strat-char-"));
 const tempDbPath = path.join(tempDir, "strat_char_db.json");
@@ -28,7 +25,11 @@ delete process.env.GEMINI_API_KEY;
 let db: typeof import("../server/db").db;
 let JsonStore: typeof import("../server/db/persistence").JsonStore;
 let setActiveStore: typeof import("../server/db/persistence").setActiveStore;
+let resetActiveStore: typeof import("../server/db/persistence").resetActiveStore;
 let resetRateLimitBuckets: typeof import("../server/security/guards").resetRateLimitBuckets;
+let setProductSynthesisRunnerForTesting: typeof import("../server/domain/productIntelligenceEngine").setProductSynthesisRunnerForTesting;
+let setActiveCharacterImageProviderForTesting: typeof import("../server/domain/characterVisualEngine").setActiveCharacterImageProviderForTesting;
+let runDomainMigrations: typeof import("../server/db/migrations").runDomainMigrations;
 let server: http.Server;
 let baseUrl = "";
 
@@ -155,8 +156,16 @@ describe("KEEDOHUB PRODUCT INTELLIGENCE & CHARACTER VISUAL INTELLIGENCE", () => 
     const persistenceMod = await import("../server/db/persistence");
     JsonStore = persistenceMod.JsonStore;
     setActiveStore = persistenceMod.setActiveStore;
+    resetActiveStore = persistenceMod.resetActiveStore;
+    setActiveStore(new JsonStore(tempDbPath));
     const dbMod = await import("../server/db");
     db = dbMod.db;
+    const migrationsMod = await import("../server/db/migrations");
+    runDomainMigrations = migrationsMod.runDomainMigrations;
+    const productIntelMod = await import("../server/domain/productIntelligenceEngine");
+    setProductSynthesisRunnerForTesting = productIntelMod.setProductSynthesisRunnerForTesting;
+    const charVisualMod = await import("../server/domain/characterVisualEngine");
+    setActiveCharacterImageProviderForTesting = charVisualMod.setActiveCharacterImageProviderForTesting;
     const guardsMod = await import("../server/security/guards");
     resetRateLimitBuckets = guardsMod.resetRateLimitBuckets;
     const { createApiApp } = await import("../server/app");
@@ -169,9 +178,10 @@ describe("KEEDOHUB PRODUCT INTELLIGENCE & CHARACTER VISUAL INTELLIGENCE", () => 
   });
 
   after(async () => {
-    setProductSynthesisRunnerForTesting(null);
-    setActiveCharacterImageProviderForTesting(null);
+    setProductSynthesisRunnerForTesting?.(null);
+    setActiveCharacterImageProviderForTesting?.(null);
     if (server) await new Promise<void>((resolve) => server.close(() => resolve()));
+    resetActiveStore?.();
     if (fs.existsSync(tempDir)) fs.rmSync(tempDir, { recursive: true, force: true });
   });
 
@@ -559,17 +569,25 @@ describe("KEEDOHUB PRODUCT INTELLIGENCE & CHARACTER VISUAL INTELLIGENCE", () => 
       platform_settings: { id: "global" },
     };
     const r1 = runDomainMigrations(sample);
-    assert.equal(r1.version, 37);
+    assert.ok(r1.version >= 37, `Expected migration chain to include v37+, got v${r1.version}`);
+    assert.ok(
+      r1.appliedSteps.includes("migrate_v37_strategic_and_character_intelligence"),
+      "Expected migrate_v37_strategic_and_character_intelligence step to run on pre-v37 snapshot"
+    );
+    assert.equal(sample.platform_settings.strategicAndCharacterIntelligence_v37, true);
     assert.ok(Array.isArray(sample.product_research_records));
     assert.ok(Array.isArray(sample.product_opportunities));
     assert.ok(Array.isArray(sample.product_roadmap_items));
     assert.ok(Array.isArray(sample.character_profiles));
     assert.ok(Array.isArray(sample.character_versions));
     assert.equal(sample.users.length, 1);
-    assert.equal(sample.workspaces.length, 1);
+    assert.equal(sample.users[0].id, "u1");
+    assert.equal(sample.users[0].emailVerified, false);
+    assert.deepEqual(sample.workspaces, [{ id: "w1" }]);
 
     const r2 = runDomainMigrations(sample);
-    assert.equal(r2.version, 37);
+    assert.equal(r2.version, r1.version, "Idempotent rerun must report the same schema version");
     assert.equal(r2.changed, false);
+    assert.equal(r2.appliedSteps.length, 0);
   });
 });

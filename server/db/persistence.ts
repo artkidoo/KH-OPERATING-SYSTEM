@@ -141,6 +141,8 @@ const ARRAY_COLLECTIONS = [
   "character_versions",
   "pending_audio_uploads",
   "storage_delete_queue",
+  "email_templates",
+  "email_template_versions",
 ] as const;
 
 export type ArrayCollectionKey = (typeof ARRAY_COLLECTIONS)[number];
@@ -271,6 +273,8 @@ export function createEmptyDatabase(): DatabaseSchema {
     character_versions: [],
     pending_audio_uploads: [],
     storage_delete_queue: [],
+    email_templates: [],
+    email_template_versions: [],
     platform_settings: {
       id: "global",
       maintenanceMode: false,

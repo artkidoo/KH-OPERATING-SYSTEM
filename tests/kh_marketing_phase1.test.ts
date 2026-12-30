@@ -1,9 +1,9 @@
-import { describe, it, after } from "node:test";
+import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import express from "express";
-import { db } from "../server/db";
 import {
   MARKETING_ARCHETYPES,
   MARKETING_DESIGN_FAMILIES,
@@ -17,21 +17,41 @@ import {
   renderMarketingContactSheetPng,
   renderMarketingItemPng,
 } from "../server/domain/khMarketingRenderer";
-import { registerKhMarketingRoutes } from "../server/routes/khMarketingRoutes";
 import { runDomainMigrations } from "../server/db/migrations";
 
-// Snapshot original arrays so the test never leaves dirty state in data/keedohub_db.json
+const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "keedohub-kh-mkt-p1-"));
+const tempDbPath = path.join(tempDir, "keedohub_db.json");
+process.env.NODE_ENV = "test";
+process.env.DB_ENGINE = "json";
+delete process.env.DATABASE_URL;
+process.env.KEEDOHUB_JSON_DB_PATH = tempDbPath;
+
+let db: typeof import("../server/db").db;
+let registerKhMarketingRoutes: typeof import("../server/routes/khMarketingRoutes").registerKhMarketingRoutes;
+let resetActiveStore: typeof import("../server/db/persistence").resetActiveStore;
+
 const createdIds = {
   campaigns: new Set<string>(),
   kits: new Set<string>(),
   items: new Set<string>(),
 };
 
+before(async () => {
+  const persistenceMod = await import("../server/db/persistence");
+  resetActiveStore = persistenceMod.resetActiveStore;
+  persistenceMod.setActiveStore(new persistenceMod.JsonStore(tempDbPath));
+  db = (await import("../server/db")).db;
+  registerKhMarketingRoutes = (await import("../server/routes/khMarketingRoutes")).registerKhMarketingRoutes;
+  await db.initialize();
+});
+
 after(async () => {
   for (const id of createdIds.items) db.deleteMarketingContentItem(id);
   for (const id of createdIds.kits) db.deleteMarketingKit(id);
   for (const id of createdIds.campaigns) db.deleteMarketingCampaign(id);
   await db.flushPersistence();
+  resetActiveStore?.();
+  fs.rmSync(tempDir, { recursive: true, force: true });
 });
 
 describe("KH / MARKETING — Phase 1 Acceptance Suite", () => {

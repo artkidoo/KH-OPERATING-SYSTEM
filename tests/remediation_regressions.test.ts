@@ -1,4 +1,4 @@
-import { describe, it, after } from "node:test";
+import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
@@ -6,6 +6,9 @@ import path from "node:path";
 
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "keedohub-remediation-"));
 const tempDbPath = path.join(tempDir, "db.json");
+process.env.NODE_ENV = "test";
+process.env.DB_ENGINE = "json";
+delete process.env.DATABASE_URL;
 process.env.KEEDOHUB_JSON_DB_PATH = tempDbPath;
 
 import {
@@ -14,10 +17,21 @@ import {
   isSafeAssetUrl,
 } from "../server/security/guards";
 import { validateProductionConfig } from "../server/config/productionConfig";
-import { db } from "../server/db";
+
+let db: typeof import("../server/db").db;
+let resetActiveStore: typeof import("../server/db/persistence").resetActiveStore;
+
+before(async () => {
+  const persistenceMod = await import("../server/db/persistence");
+  resetActiveStore = persistenceMod.resetActiveStore;
+  persistenceMod.setActiveStore(new persistenceMod.JsonStore(tempDbPath));
+  db = (await import("../server/db")).db;
+  await db.initialize();
+});
 
 after(() => {
   try {
+    resetActiveStore?.();
     fs.rmSync(tempDir, { recursive: true, force: true });
   } catch {
     // ignore cleanup error
@@ -206,13 +220,13 @@ describe("Remediation Regressions — Entitlements & Host Validation", () => {
       CAMPAIGN_MEDIA_SIGNING_SECRET: "short",
       APP_BASE_URL: "http://insecure.example.com",
       ALLOW_DEV_LOGIN: "true",
-      FLW_SECRET_KEY: "FLWSECK_TEST-placeholder",
     });
     assert.equal(prodBadFlags.strictProductionReady, false);
     assert.ok(prodBadFlags.errors.some((e) => e.includes("https://")));
     assert.ok(prodBadFlags.errors.some((e) => e.includes("ALLOW_DEV_LOGIN")));
-    assert.ok(prodBadFlags.errors.some((e) => e.includes("FLW_SECRET_HASH")));
     assert.ok(prodBadFlags.errors.some((e) => e.includes("CAMPAIGN_MEDIA_SIGNING_SECRET")));
+    assert.ok(prodBadFlags.warnings.some((w) => w.includes("PAYSTACK_SECRET_KEY")));
+    assert.equal(prodBadFlags.summary.flutterwaveConfigured, false);
 
     const prodConfigured = validateProductionConfig({
       NODE_ENV: "production",
@@ -222,15 +236,16 @@ describe("Remediation Regressions — Entitlements & Host Validation", () => {
       KEEDOHUB_AUDIO_SIGNING_SECRET: "another_strong_audio_signing_secret_value_32plus",
       CAMPAIGN_MEDIA_SIGNING_SECRET: "dedicated_campaign_media_signing_secret_32plus_chars",
       APP_BASE_URL: "https://staging.keedohub.com.ng",
-      FLW_SECRET_KEY: "FLWSECK_TEST-placeholder",
-      FLW_SECRET_HASH: "strong_webhook_hash_placeholder",
+      PAYSTACK_SECRET_KEY: "sk_test_placeholder",
+      FLW_SECRET_KEY: "FLWSECK_TEST-retired-ignored",
       ALLOW_DEMO_MODE: "false",
     });
     assert.equal(prodConfigured.strictProductionReady, true);
     assert.equal(prodConfigured.summary.persistenceEngine, "postgres");
     assert.equal(prodConfigured.summary.campaignMediaSigningSecretConfigured, true);
     assert.equal(prodConfigured.summary.demoModeEnabled, false);
-    assert.equal(prodConfigured.summary.flutterwaveConfigured, true);
+    assert.equal(prodConfigured.summary.paystackConfigured, true);
+    assert.equal(prodConfigured.summary.flutterwaveConfigured, false);
 
     const devFallback = validateProductionConfig({
       NODE_ENV: "development",

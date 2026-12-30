@@ -383,12 +383,18 @@ describe("PostgreSQL initialization & serverless timeout remediation", () => {
       storeB.initialize(),
     ]);
 
+    const baselineCluster = createMockPgCluster({ ddlDelayMs: 0, loadDelayMs: 1 });
+    const baselineStore = new PostgresStore("postgres://mock", baselineCluster.makePool());
+    await baselineStore.initialize();
+    const singleBootstrapDdl = baselineCluster.stats().ddlCount;
+
     const stats = cluster.stats();
     assert.equal(cluster.syncState.get(SCHEMA_VERSION_KEY), KH_SCHEMA_VERSION);
     assert.ok(stats.ddlCount > 0, "Bootstrap instance must run schema DDL once");
-    assert.ok(
-      stats.ddlCount < 600,
-      `Expected single schema bootstrap DDL run (<600 statements), got ${stats.ddlCount}`
+    assert.equal(
+      stats.ddlCount,
+      singleBootstrapDdl,
+      `Expected single schema bootstrap DDL run (${singleBootstrapDdl} statements), got ${stats.ddlCount}`
     );
     assert.ok(
       stats.maxConcurrentQueries <= 6,

@@ -44,7 +44,7 @@ export const Header: React.FC<HeaderProps> = ({
   setActiveTab,
   openCommandPalette,
 }) => {
-  const { themeMode, toggleThemeMode } = useTheme();
+  const { themeMode, toggleThemeMode, currentThemeConfig } = useTheme();
   const { user, activeWorkspace, logout, isDemo } = useAuth();
 
   const [isScrolled, setIsScrolled] = useState(false);
@@ -458,13 +458,18 @@ export const Header: React.FC<HeaderProps> = ({
                 id="header-studio-theme-btn"
                 type="button"
                 onClick={() => setIsThemeModalOpen(true)}
-                className="flex w-8 h-8 sm:w-9 sm:h-9 rounded-xl text-[var(--bento-muted)] hover:text-[var(--accent-pill-text)] hover:bg-[var(--bento-elevated)] transition-colors cursor-pointer items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-pill-text)]"
-                title="Studio theme palette"
+                className="relative flex w-8 h-8 sm:w-9 sm:h-9 rounded-xl text-[var(--bento-muted)] hover:text-[var(--accent-pill-text)] hover:bg-[var(--bento-elevated)] transition-colors cursor-pointer items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-pill-text)]"
+                title={`Studio theme: ${currentThemeConfig.name}`}
                 aria-label="Open studio theme palette"
                 aria-haspopup="dialog"
                 aria-expanded={isThemeModalOpen}
               >
                 <Palette className="w-4 h-4" />
+                <span
+                  aria-hidden="true"
+                  className="absolute bottom-1 right-1 w-2 h-2 rounded-full ring-1 ring-[var(--bento-bg)]"
+                  style={{ backgroundColor: currentThemeConfig.primaryColor }}
+                />
               </button>
 
               {/* Global Command Palette Trigger (authenticated workspace utility) */}

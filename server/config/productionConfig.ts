@@ -188,11 +188,7 @@ export function validateProductionConfig(env: NodeJS.ProcessEnv = process.env): 
     );
   }
 
-  const flwSecret = (env.FLW_SECRET_KEY || "").trim();
-  const flwHash = (env.FLW_SECRET_HASH || "").trim();
-  if (isProd && flwSecret && !flwHash) {
-    errors.push("FLW_SECRET_KEY is configured without FLW_SECRET_HASH; Flutterwave webhook verification would fail.");
-  }
+  // Flutterwave is retired (Paystack is the sole active payment gateway).
 
   const storageDriverRaw = (env.KEEDOHUB_OBJECT_STORAGE_DRIVER || "").trim().toLowerCase();
   const isRemoteStorageDriver =
@@ -234,8 +230,8 @@ export function validateProductionConfig(env: NodeJS.ProcessEnv = process.env): 
       warnings.push(warn);
     }
   }
-  if (isProd && !paystackCfg.runtimeConfigured && !paystackCfg.hasLegacyTestKeyInProdWithoutFlag && !flwSecret) {
-    warnings.push("No payment gateway secret keys (PAYSTACK_SECRET_KEY / FLW_SECRET_KEY) configured; self-serve billing checkout will return 503.");
+  if (isProd && !paystackCfg.runtimeConfigured && !paystackCfg.hasLegacyTestKeyInProdWithoutFlag) {
+    warnings.push("PAYSTACK_SECRET_KEY is not configured; self-serve billing checkout will return 503.");
   }
   if (isProd && !privateAudioDirConfigured && !objectStorageConfigured) {
     warnings.push("KEEDOHUB_PRIVATE_AUDIO_DIR is unset; defaulting to ./storage/private_audio (mount persistent disk or configure Cloudflare R2 / S3 object storage in production).");
@@ -269,7 +265,7 @@ export function validateProductionConfig(env: NodeJS.ProcessEnv = process.env): 
       geminiConfigured,
       emailConfigured,
       paystackConfigured: Boolean(paystackCfg.runtimeConfigured || paystackCfg.hasLegacyTestKeyInProdWithoutFlag),
-      flutterwaveConfigured: Boolean(flwSecret && flwHash),
+      flutterwaveConfigured: false, // Retired: KeedoHub uses Paystack exclusively (historical records preserved)
       adminBootstrapConfigured,
       privateAudioDirConfigured,
     },

@@ -25,15 +25,14 @@ process.env.ADMIN_BOOTSTRAP_EMAIL = "ops-readiness@keedohub.test";
 process.env.ADMIN_BOOTSTRAP_PASSWORD = "ReadinessAdminPassword!99";
 process.env.AUTH_RATE_LIMIT_PER_MIN = "1000";
 
-import { evaluateReleaseCampaignAccess } from "../server/domain/membershipBilling";
-import {
-  CampaignMediaSigningConfigurationError,
-  mintCampaignMediaToken,
-  resolveCampaignMediaSigningSecret,
-  storeCampaignMediaSync,
-  verifyCampaignMediaToken,
-} from "../server/audio/campaignObjectStorage";
-import { validateProductionConfig } from "../server/config/productionConfig";
+let evaluateReleaseCampaignAccess: typeof import("../server/domain/membershipBilling").evaluateReleaseCampaignAccess;
+let CampaignMediaSigningConfigurationError: typeof import("../server/audio/campaignObjectStorage").CampaignMediaSigningConfigurationError;
+let mintCampaignMediaToken: typeof import("../server/audio/campaignObjectStorage").mintCampaignMediaToken;
+let resolveCampaignMediaSigningSecret: typeof import("../server/audio/campaignObjectStorage").resolveCampaignMediaSigningSecret;
+let storeCampaignMediaSync: typeof import("../server/audio/campaignObjectStorage").storeCampaignMediaSync;
+let verifyCampaignMediaToken: typeof import("../server/audio/campaignObjectStorage").verifyCampaignMediaToken;
+let validateProductionConfig: typeof import("../server/config/productionConfig").validateProductionConfig;
+let resetActiveStore: typeof import("../server/db/persistence").resetActiveStore;
 
 let server: Server;
 let baseUrl = "";
@@ -66,6 +65,19 @@ async function apiFetch(
 }
 
 before(async () => {
+  const persistenceMod = await import("../server/db/persistence");
+  resetActiveStore = persistenceMod.resetActiveStore;
+  persistenceMod.setActiveStore(new persistenceMod.JsonStore(tempDbPath));
+  const billingMod = await import("../server/domain/membershipBilling");
+  evaluateReleaseCampaignAccess = billingMod.evaluateReleaseCampaignAccess;
+  const storageMod = await import("../server/audio/campaignObjectStorage");
+  CampaignMediaSigningConfigurationError = storageMod.CampaignMediaSigningConfigurationError;
+  mintCampaignMediaToken = storageMod.mintCampaignMediaToken;
+  resolveCampaignMediaSigningSecret = storageMod.resolveCampaignMediaSigningSecret;
+  storeCampaignMediaSync = storageMod.storeCampaignMediaSync;
+  verifyCampaignMediaToken = storageMod.verifyCampaignMediaToken;
+  const cfgMod = await import("../server/config/productionConfig");
+  validateProductionConfig = cfgMod.validateProductionConfig;
   const dbMod = await import("../server/db");
   db = dbMod.db;
   await db.initialize();
@@ -89,6 +101,7 @@ after(async () => {
   } catch {
     // ignore
   }
+  resetActiveStore?.();
   try {
     fs.rmSync(tempDir, { recursive: true, force: true });
   } catch {

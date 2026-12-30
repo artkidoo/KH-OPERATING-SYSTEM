@@ -43,7 +43,14 @@ export function PaymentReceiptModal({
   const isSuccess = receipt.status === "succeeded";
   const isFailed = receipt.status === "failed" || receipt.status === "disputed";
   const isRefunded = receipt.status === "refunded";
-  const providerLabel = String(receipt.provider || "paystack") === "flutterwave" ? "Flutterwave" : "Paystack";
+  const providerLabel =
+    String(receipt.provider || "paystack") === "flutterwave" ? "Flutterwave (Historical)" : "Paystack";
+  const paymentTypeLabel =
+    receipt.purchaseType === "release_activation"
+      ? "One-Time Release Purchase"
+      : receipt.purchaseType === "membership"
+      ? "Recurring Membership"
+      : receipt.billingCycleLabel || "Payment";
 
   const handleCopyRef = async () => {
     try {
@@ -209,7 +216,13 @@ export function PaymentReceiptModal({
             </div>
             <div className="px-3.5 py-3 flex items-start justify-between gap-3 border-t border-white/[0.06]">
               <div className="min-w-0">
+                <p className="font-mono text-[9px] uppercase tracking-wider text-zinc-400 mb-0.5">
+                  {paymentTypeLabel}
+                </p>
                 <p className="text-xs font-bold text-white">{receipt.title}</p>
+                {receipt.releaseTitle && (
+                  <p className="text-[11px] text-zinc-300 mt-0.5">Release: {receipt.releaseTitle}</p>
+                )}
                 {receipt.description && (
                   <p className="text-[11px] text-zinc-400 mt-0.5 leading-snug">{receipt.description}</p>
                 )}
@@ -218,12 +231,25 @@ export function PaymentReceiptModal({
                 )}
               </div>
               <p className="text-sm font-bold text-white tabular-nums shrink-0">
-                {formatReceiptMoney(receipt.amount, receipt.currency)}
+                {formatReceiptMoney(
+                  receipt.listAmount && receipt.listAmount > receipt.amount
+                    ? receipt.listAmount
+                    : receipt.amount,
+                  receipt.currency
+                )}
               </p>
             </div>
+            {receipt.listAmount && receipt.discountAmount && receipt.discountAmount > 0 && (
+              <div className="px-3.5 py-2 border-t border-white/[0.06] flex items-center justify-between text-[11px] text-emerald-400">
+                <span>{receipt.discountLabel || `${receipt.discountPct || 0}% Membership Discount`}</span>
+                <span className="font-semibold tabular-nums">
+                  −{formatReceiptMoney(receipt.discountAmount, receipt.currency)}
+                </span>
+              </div>
+            )}
             <div className="px-3.5 py-3 bg-white/[0.03] border-t border-white/[0.08] flex items-center justify-between">
               <span className="text-xs font-bold text-zinc-300">
-                {isSuccess ? (receipt.isSandbox ? "Total (Test Mode)" : "Total Paid") : "Order Total"}
+                {isSuccess ? (receipt.isSandbox ? "Total (Test Mode)" : "Final Amount Paid") : "Final Payable Total"}
               </span>
               <span className="text-xl font-black text-white tabular-nums tracking-tight">
                 {formatReceiptMoney(receipt.amount, receipt.currency)}

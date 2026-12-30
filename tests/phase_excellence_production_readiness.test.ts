@@ -116,11 +116,12 @@ describe("KeedoHub Production Excellence & Deployment Readiness", () => {
     fs.mkdirSync(tempCoversDir, { recursive: true });
     fs.mkdirSync(tempObjectStorageDir, { recursive: true });
 
-    const dbModule = await import("../server/db");
-    db = dbModule.db;
     const persistence = await import("../server/db/persistence");
     JsonStore = persistence.JsonStore;
     setActiveStore = persistence.setActiveStore;
+    setActiveStore(new JsonStore(tempDbPath));
+    const dbModule = await import("../server/db");
+    db = dbModule.db;
     const guards = await import("../server/security/guards");
     resetRateLimitBuckets = guards.resetRateLimitBuckets;
 

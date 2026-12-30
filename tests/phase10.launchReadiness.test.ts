@@ -112,7 +112,9 @@ test("KeedoHub Phase 10 — Production Config & Secret Strength Validation", asy
     assert.ok(badReport.errors.some((e) => e.includes("32 characters")));
     assert.ok(badReport.errors.some((e) => e.includes("https://")));
     assert.ok(badReport.errors.some((e) => e.includes("ADMIN_BOOTSTRAP_PASSWORD")));
-    assert.ok(badReport.errors.some((e) => e.includes("FLW_SECRET_HASH")));
+    // Flutterwave is retired (Paystack exclusive): legacy FLW_* vars must not trigger errors or activate Flutterwave.
+    assert.equal(badReport.summary.flutterwaveConfigured, false);
+    assert.ok(badReport.warnings.some((w) => w.includes("PAYSTACK_SECRET_KEY")));
     // Must never echo raw secrets inside validation diagnostics
     const serialized = JSON.stringify(badReport);
     assert.equal(serialized.includes(weakSecretRaw), false);

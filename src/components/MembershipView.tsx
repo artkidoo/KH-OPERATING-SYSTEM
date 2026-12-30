@@ -32,6 +32,7 @@ import type {
 import { MembershipDetailSkeleton } from "./skeletons/ModuleSkeletons";
 import { SandboxCheckoutModal } from "./billing/SandboxCheckoutModal";
 import { PaymentReceiptModal } from "./billing/PaymentReceiptModal";
+import { UnifiedCheckoutSummaryModal } from "./billing/UnifiedCheckoutSummaryModal";
 import {
   buildReceiptNumber,
   type PaymentReceiptData,
@@ -191,16 +192,21 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
         reference: String(tx?.reference || ""),
         status: overrideStatus || tx?.status || "pending",
         isSandbox: Boolean(tx?.isSandbox),
-        provider: "paystack" as PaymentProviderId,
+        provider: (String(tx?.provider || "paystack") === "flutterwave" ? "flutterwave" : "paystack") as PaymentReceiptData["provider"],
+        purchaseType: isRelease ? "release_activation" : "membership",
+        releaseTitle: typeof tx?.metadata?.releaseTitle === "string" ? tx.metadata.releaseTitle : undefined,
         title,
         description: isRelease
-          ? "One-Time Release Campaign Kit Activation"
-          : "KeedoHub Artist Membership",
+          ? "Creative production and campaign deliverables for this specific release."
+          : "Your ongoing access to KeedoHub tools, limits, and member campaign-kit discounts.",
         billingCycleLabel: isRelease
-          ? "One-time activation"
+          ? "One-time release purchase (non-recurring)"
           : tx?.billingInterval === "annual"
-          ? "Annual billing"
-          : "Monthly billing",
+          ? "Annual recurring subscription"
+          : "Monthly recurring subscription",
+        listAmount: Number(tx?.metadata?.listAmount || tx?.metadata?.baseAmount || 0) || undefined,
+        discountPct: Number(tx?.metadata?.discountPct || 0) || undefined,
+        discountAmount: Number(tx?.metadata?.discountAmount || 0) || undefined,
         amount: Number(tx?.amount || 0),
         currency: (tx?.currency === "NGN" ? "NGN" : "USD") as BillingCurrency,
         issuedAt,
@@ -209,10 +215,10 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
         workspaceName: data?.workspace?.name || activeWorkspace?.name,
         failureReason: failureReason || tx?.failureReason,
         footnote: isRelease
-          ? "DSP distribution is separate and not included in release campaign activation."
+          ? "DSP distribution is separate and not included in release campaign kit purchases."
           : tx?.isSandbox
           ? "Sandbox test receipt for preview only. No card was billed and no real charge occurred."
-          : "KeedoHub · Keep this receipt for your records.",
+          : "Membership gives reduced prices on separately purchased Release Campaign Kits (not free kits).",
       };
     },
     [user?.fullName, user?.email, data?.workspace?.name, activeWorkspace?.name]
@@ -922,14 +928,14 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div>
                 <h3 className="text-sm font-bold text-[var(--bento-text)]">
-                  Pay-Per-Release Campaign Kits
+                  Release Campaign Kits (Purchased Separately Per Release)
                 </h3>
                 <p className="text-xs text-[var(--bento-muted)] mt-0.5">
-                  Planning is free. Pro saves 25%, Premier saves 50%.
+                  Membership unlocks your workspace and gives reduced prices on campaign kits — not free kits. Artist Pro saves 25%; Artist Premier saves 50%.
                 </p>
               </div>
               <span className="text-[11px] text-[var(--bento-subtle)]">
-                One-time fee per release · DSP distribution separate
+                One-time payment per release · Does not renew · DSP distribution excluded
               </span>
             </div>
 
@@ -1026,10 +1032,17 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
                             )}
                           </span>
                         </td>
-                        <td className="py-2.5 pr-3 text-[var(--bento-text)] capitalize">
-                          {(tx as any).purchaseType === "release_activation"
-                            ? `Release Kit (${String((tx as any).activationPackageKey || "single").replace("_", " ")})`
-                            : `${tx.planCode.replace("_", " ")} (${tx.billingInterval})`}
+                        <td className="py-2.5 pr-3 text-[var(--bento-text)]">
+                          <div className="font-medium capitalize">
+                            {(tx as any).purchaseType === "release_activation"
+                              ? `Release Kit (${String((tx as any).activationPackageKey || "single").replace("_", " ")})`
+                              : `${tx.planCode.replace("_", " ")} (${tx.billingInterval})`}
+                          </div>
+                          <div className="text-[10px] text-[var(--bento-muted)]">
+                            {(tx as any).purchaseType === "release_activation"
+                              ? "One-time release purchase"
+                              : "Recurring membership"}
+                          </div>
                         </td>
                         <td className="py-2.5 pr-3 font-semibold tabular-nums text-[var(--bento-text)]">
                           {formatMoney(tx.amount, tx.currency)}
@@ -1106,177 +1119,50 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
         )}
       </section>
 
-      {/* Checkout Modal */}
+      {/* Shared Unified Checkout Modal */}
       {checkoutPlan && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm"
-          onClick={() => !checkoutLoading && setCheckoutPlan(null)}
-        >
-          <div
-            className="w-full max-w-md rounded-3xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-6 space-y-4 shadow-2xl"
-            role="dialog"
-            aria-modal="true"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <h3 className="text-lg font-bold text-[var(--bento-text)] tracking-tight">
-                  {checkoutPlan.name}
-                </h3>
-                <p className="text-xs text-[var(--bento-muted)]">
-                  Secure checkout verified directly with your payment provider.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setCheckoutPlan(null)}
-                className="p-1.5 rounded-lg text-[var(--bento-muted)] hover:text-[var(--bento-text)] cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-4 flex items-center justify-between gap-3">
-              <div>
-                <p className="text-xs font-bold text-[var(--bento-text)] capitalize">
-                  {billingInterval} · {currency}
-                </p>
-                <p className="text-[11px] text-[var(--bento-muted)]">
-                  Content Studio, unlimited pitches &amp; {getMemberDiscountPct(checkoutPlan.tier)}% off release kits
-                </p>
-              </div>
-              <p className="text-xl font-bold text-[var(--bento-text)] tabular-nums tracking-tight shrink-0">
-                {formatMoney(
-                  currency === "NGN"
-                    ? billingInterval === "annual"
-                      ? checkoutPlan.pricing.annualNGN
-                      : checkoutPlan.pricing.monthlyNGN
-                    : billingInterval === "annual"
-                    ? checkoutPlan.pricing.annualUSD
-                    : checkoutPlan.pricing.monthlyUSD,
-                  currency
-                )}
-              </p>
-            </div>
-
-            <div className="space-y-2">
-              <p className="text-xs font-bold text-[var(--bento-text)]">Payment Method</p>
-              <div className="grid grid-cols-2 gap-2.5">
-                {providers.map((p) => (
-                  <button
-                    key={p.provider}
-                    type="button"
-                    onClick={() => setSelectedProvider(p.provider)}
-                    className={`rounded-xl border p-3 text-left transition-all cursor-pointer ${
-                      selectedProvider === p.provider
-                        ? "border-[var(--accent-color)] bg-[var(--bento-card)]"
-                        : "border-[var(--bento-border)] bg-[var(--bento-elevated)]"
-                    }`}
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold text-[var(--bento-text)]">{p.label}</span>
-                      <CreditCard className="w-3.5 h-3.5 text-[var(--bento-muted)]" />
-                    </div>
-                    <p className="text-[10px] mt-1 text-[var(--bento-muted)]">
-                      {p.configured ? (p.mode === "test" ? "Test mode" : "Available") : "Temporarily unavailable"}
-                    </p>
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {selectedProviderMeta && selectedProviderMeta.configured && selectedProviderMeta.mode === "test" && (
-              <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-200 flex items-start gap-2">
-                <FlaskConical className="w-4 h-4 shrink-0 mt-0.5 text-amber-500" />
-                <div className="space-y-1 flex-1">
-                  <p className="font-bold">{selectedProviderMeta.label} Test Mode</p>
-                  <p className="text-[11px]">
-                    Uses test cards only — no real funds are charged.
-                  </p>
-                </div>
-              </div>
-            )}
-
-            {selectedProviderMeta && !selectedProviderMeta.configured && (
-              <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-200 flex items-start gap-2">
-                <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5 text-amber-500" />
-                <div className="space-y-1 flex-1">
-                  <p className="font-bold">{selectedProviderMeta.label} is temporarily unavailable</p>
-                  {sandboxAvailable && !data?.paystackRestrictedToTestAccounts && (
-                    <p className="text-[11px] font-semibold text-amber-700 dark:text-amber-300">
-                      You can preview the full checkout flow using Test Payment below (no charge).
-                    </p>
-                  )}
-                </div>
-              </div>
-            )}
-
-            {checkoutError && (
-              <div className="rounded-xl border border-red-500/40 bg-red-500/10 p-3 text-xs text-red-700 dark:text-red-300">
-                {checkoutError}
-              </div>
-            )}
-
-            {pendingAuthUrl && pendingCheckoutRef && (
-              <div className="rounded-2xl border border-emerald-500/40 bg-emerald-500/10 p-4 space-y-2.5">
-                <div className="flex items-center gap-2 text-xs font-bold text-emerald-700 dark:text-emerald-300">
-                  <CheckCircle2 className="w-4 h-4" />
-                  <span>Checkout Ready ({pendingCheckoutRef})</span>
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  <a
-                    href={pendingAuthUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold"
-                  >
-                    <span>Proceed to {selectedProvider}</span>
-                    <ExternalLink className="w-3.5 h-3.5" />
-                  </a>
-                  <button
-                    type="button"
-                    onClick={() => handleVerifyReference(undefined, pendingCheckoutRef)}
-                    disabled={verifying}
-                    className="px-3.5 py-2 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] text-xs font-bold text-[var(--bento-text)] cursor-pointer"
-                  >
-                    {verifying ? "Checking..." : "I Paid — Verify"}
-                  </button>
-                </div>
-              </div>
-            )}
-
-            <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setCheckoutPlan(null)}
-                className="px-4 py-2 rounded-xl border border-[var(--bento-border)] text-xs font-semibold text-[var(--bento-muted)] cursor-pointer"
-              >
-                Close
-              </button>
-              {sandboxAvailable && (isDemo || !selectedProviderMeta?.configured) && (
-                <button
-                  type="button"
-                  onClick={() => void handleStartSandboxCheckout()}
-                  disabled={sandboxLoading}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-black text-xs font-bold cursor-pointer disabled:opacity-50"
-                >
-                  <FlaskConical className="w-3.5 h-3.5" />
-                  <span>{sandboxLoading ? "Opening..." : "Test Payment"}</span>
-                </button>
-              )}
-              {!isDemo && selectedProviderMeta?.configured && (
-                <button
-                  type="button"
-                  onClick={handleStartCheckout}
-                  disabled={checkoutLoading}
-                  className="px-5 py-2 rounded-xl bg-theme-accent text-white text-xs font-bold cursor-pointer disabled:opacity-50"
-                >
-                  {checkoutLoading ? "Initializing..." : `Pay with ${selectedProvider}`}
-                </button>
-              )}
-            </div>
-          </div>
-        </div>
+        <UnifiedCheckoutSummaryModal
+          open={Boolean(checkoutPlan)}
+          onClose={() => !checkoutLoading && setCheckoutPlan(null)}
+          purchaseType="membership"
+          productName={checkoutPlan.name}
+          packageLabel={billingInterval === "annual" ? "Annual Subscription" : "Monthly Subscription"}
+          billingInterval={billingInterval}
+          currency={currency}
+          baseAmount={
+            currency === "NGN"
+              ? billingInterval === "annual"
+                ? checkoutPlan.pricing.annualNGN
+                : checkoutPlan.pricing.monthlyNGN
+              : billingInterval === "annual"
+              ? checkoutPlan.pricing.annualUSD
+              : checkoutPlan.pricing.monthlyUSD
+          }
+          finalAmount={
+            currency === "NGN"
+              ? billingInterval === "annual"
+                ? checkoutPlan.pricing.annualNGN
+                : checkoutPlan.pricing.monthlyNGN
+              : billingInterval === "annual"
+              ? checkoutPlan.pricing.annualUSD
+              : checkoutPlan.pricing.monthlyUSD
+          }
+          includesSummary={`Ongoing access to KeedoHub, Artist Presence Studio allowance, expanded storage, and ${getMemberDiscountPct(checkoutPlan.tier)}% discount on separately purchased Release Campaign Kits.`}
+          excludesSummary="Release Campaign Kits are not included free — each release kit is purchased separately as a one-time fee at your discounted member rate."
+          provider={selectedProviderMeta || providers[0] || null}
+          checkoutError={checkoutError}
+          pendingRef={pendingCheckoutRef}
+          pendingAuthUrl={pendingAuthUrl}
+          verifying={verifying}
+          onVerify={(ref) => void handleVerifyReference(undefined, ref)}
+          busy={checkoutLoading}
+          onPay={handleStartCheckout}
+          showPayButton={!isDemo}
+          sandboxAvailable={Boolean(sandboxAvailable && !data?.paystackRestrictedToTestAccounts)}
+          sandboxBusy={sandboxLoading}
+          onStartSandbox={() => void handleStartSandboxCheckout()}
+          showSandboxButton={Boolean(sandboxAvailable && (isDemo || !selectedProviderMeta?.configured))}
+        />
       )}
 
       {sandboxSession && workspaceId && (

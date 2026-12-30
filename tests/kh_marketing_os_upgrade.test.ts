@@ -1,14 +1,24 @@
-import { describe, it, after } from "node:test";
+import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import express from "express";
-import { db } from "../server/db";
 import { runDomainMigrations } from "../server/db/migrations";
-import { registerKhMarketingRoutes } from "../server/routes/khMarketingRoutes";
 import { isFfmpegAvailable, TEMPLATE_CATEGORY_META } from "../server/domain/khMarketingOS";
 import { renderMarketingItemPng } from "../server/domain/khMarketingRenderer";
 import { MARKETING_MEDIA_ROOT } from "../server/domain/khMarketingMotionAndExport";
+
+const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "keedohub-kh-mkt-os-"));
+const tempDbPath = path.join(tempDir, "keedohub_db.json");
+process.env.NODE_ENV = "test";
+process.env.DB_ENGINE = "json";
+delete process.env.DATABASE_URL;
+process.env.KEEDOHUB_JSON_DB_PATH = tempDbPath;
+
+let db: typeof import("../server/db").db;
+let registerKhMarketingRoutes: typeof import("../server/routes/khMarketingRoutes").registerKhMarketingRoutes;
+let resetActiveStore: typeof import("../server/db/persistence").resetActiveStore;
 
 const cleanup = {
   items: new Set<string>(),
@@ -19,6 +29,15 @@ const cleanup = {
   publishJobs: new Set<string>(),
   storageKeys: new Set<string>(),
 };
+
+before(async () => {
+  const persistenceMod = await import("../server/db/persistence");
+  resetActiveStore = persistenceMod.resetActiveStore;
+  persistenceMod.setActiveStore(new persistenceMod.JsonStore(tempDbPath));
+  db = (await import("../server/db")).db;
+  registerKhMarketingRoutes = (await import("../server/routes/khMarketingRoutes")).registerKhMarketingRoutes;
+  await db.initialize();
+});
 
 after(async () => {
   for (const id of cleanup.publishJobs) db.deleteMarketingPublishJob(id);
@@ -38,6 +57,8 @@ after(async () => {
     }
   }
   await db.flushPersistence();
+  resetActiveStore?.();
+  fs.rmSync(tempDir, { recursive: true, force: true });
 });
 
 function createTestServer() {

@@ -20,7 +20,7 @@ All KeedoHub release workflows — including Cover Artwork Milestone 1, Private 
 - **AES-256-GCM Encrypted Token Vault (`server/music/cryptoStore.ts`):** Connected tokens are encrypted at rest with AES-256-GCM using `CONNECTED_MUSIC_TOKEN_ENCRYPTION_KEY` (32+ chars required in production).
 - **CSRF & PKCE Binding:** Spotify and YouTube Music OAuth flows issue a single-use server `state` coupled with PKCE (`S256` `code_challenge`) and a SHA-256-bound `HttpOnly; SameSite=None; Secure` (on HTTPS) `kh_music_oauth_nonce` cookie.
 - **Strict AI Isolation:** Spotify, Apple Music, and YouTube Music API data is **never** passed to Gemini or KeedoHub Creative Brain. Campaign promo draft packs (`POST /api/workspaces/:workspaceId/connected-music/releases/:releaseId/campaign-drafts`) are generated strictly from KeedoHub release metadata and verified destination links.
-- **Preserved Core Services:** Paystack/Flutterwave billing, Resend/SendGrid outbox delivery, Gemini Creative Intelligence, Private Master Audio Vault, and Studio Production jobs remain 100% intact.
+- **Preserved Core Services:** Paystack billing (sole active payment gateway; historical Flutterwave ledger records preserved), Resend transactional email outbox delivery (SendGrid is not implemented), Gemini Creative Intelligence, Private Master Audio Vault, and Studio Production jobs remain 100% intact.
 
 ---
 

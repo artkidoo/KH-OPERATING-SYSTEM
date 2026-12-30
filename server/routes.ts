@@ -29,6 +29,7 @@ import {
   subscribeAdminNotifications,
   subscribeWorkspaceNotifications,
 } from "./notifications/liveNotificationHub";
+import { registerEmailStudioRoutes } from "./routes/emailStudioRoutes";
 import { validateReleaseDateInput } from "./domain/artistReleaseOS";
 import {
   buildCreativeIdentityGuidanceSummary,
@@ -161,7 +162,10 @@ import {
   normalizeIsoDate,
 } from "./domain/brandRoomStudio";
 import { notificationService } from "./notifications/notificationService";
-import { emailDeliveryService } from "./notifications/emailDeliveryService";
+import {
+  emailDeliveryService,
+  resolveAuthorizedTestEmailRecipient,
+} from "./notifications/emailDeliveryService";
 import { buildTransactionalEmail } from "./notifications/emailTemplates";
 import { makeInlineArtworkPngDataUri, resetDemoData } from "./seed/devSeed";
 import { isAdminDemoEnabled, isProductionEnv } from "./config/devDemoConfig";
@@ -18738,10 +18742,14 @@ apiRouter.post(
   requireAdmin(["super_admin", "admin"]),
   async (req: AuthenticatedRequest, res: Response) => {
     try {
-      const requestedTo =
-        typeof req.body?.to === "string" && req.body.to.trim()
-          ? req.body.to.trim()
-          : req.user!.email;
+      const recipientGuard = resolveAuthorizedTestEmailRecipient(req.body?.to);
+      if (recipientGuard.ok === false) {
+        return res.status(recipientGuard.status).json({
+          error: recipientGuard.error,
+          code: recipientGuard.code,
+        });
+      }
+      const requestedTo = recipientGuard.recipient;
       const rendered = buildTransactionalEmail({
         eventType: "security.admin_action",
         title: "KeedoHub Resend Diagnostic Test",
@@ -24095,5 +24103,11 @@ registerCharacterVisualRoutes(apiRouter, {
   requireWorkspaceIdentity,
   aiRateLimit,
   canEditWorkspaceContent,
+});
+
+registerEmailStudioRoutes(apiRouter, {
+  requireAuth,
+  requireAdmin,
+  isFullSystemAdmin,
 });
 
