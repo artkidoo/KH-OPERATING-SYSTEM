@@ -338,6 +338,7 @@ export function ReleaseCampaignKitPanel({
       }
     >
   >({});
+  const [launchingPlatformId, setLaunchingPlatformId] = useState<DirectSharePlatformId | null>(null);
   const [exportingZip, setExportingZip] = useState(false);
   const [showUnlockOverlay, setShowUnlockOverlay] = useState(false);
   const [postedCelebration, setPostedCelebration] = useState<{
@@ -1117,6 +1118,142 @@ export function ReleaseCampaignKitPanel({
     }
   };
 
+  const downloadBlobFile = (fileOrBlob: Blob, filename: string) => {
+    try {
+      const url = URL.createObjectURL(fileOrBlob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+    } catch (e) {
+      console.warn("downloadBlobFile error:", e);
+    }
+  };
+
+  const prepareDeliverableAsset = async (
+    item: CampaignDeliverableItem,
+    fmt: "png" | "mp4",
+    variantId?: string
+  ): Promise<{ file: File | null; blob: Blob | null }> => {
+    const mime = fmt === "mp4" ? "video/mp4" : "image/png";
+    const filename = `${(release.title || "release").replace(/[^a-z0-9]+/gi, "_")}_${item.key}.${fmt}`;
+    const safeVariantId = fmt === "png" ? resolveActiveVariant(item, variantId)?.id : variantId;
+    const ovRaw = textOverridesByKey[item.key] || {};
+
+    // When artwork banner placement overlay is enabled for PNG, composite it on canvas so share/export matches live preview
+    if (fmt === "png" && ovRaw.showCustomPlacement && (ovRaw.headline?.trim() || item.headline || release.title)) {
+      try {
+        const previewCache = buildPreviewCacheKey(item, safeVariantId);
+        const srcUrl = variantBlobUrlsRef.current[previewCache] || item.visualPreviewUrl;
+        if (srcUrl) {
+          const img = new Image();
+          img.crossOrigin = "anonymous";
+          await new Promise<void>((res, rej) => {
+            img.onload = () => res();
+            img.onerror = () => rej(new Error("Could not load artwork for headline compositing."));
+            img.src = srcUrl;
+          });
+          const canvas = document.createElement("canvas");
+          canvas.width = img.naturalWidth || 1080;
+          canvas.height = img.naturalHeight || 1080;
+          const ctx = canvas.getContext("2d");
+          if (ctx) {
+            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+            const textStr = (ovRaw.headline?.trim() || item.headline || release.title || "").toUpperCase();
+            const pos = ovRaw.headlinePosition || "bottom";
+            const align = ovRaw.headlineAlign || "center";
+            const scaleMul = ovRaw.headlineScale === "sm" ? 0.052 : ovRaw.headlineScale === "lg" ? 0.088 : 0.068;
+            const fontSize = Math.max(28, Math.round(canvas.width * scaleMul));
+            const padX = Math.round(canvas.width * 0.07);
+            const padY = Math.round(canvas.height * 0.08);
+            const bandH = Math.round(fontSize * 2.3 + (ovRaw.cta?.trim() ? fontSize * 0.7 : 0));
+            const bandTop =
+              pos === "top"
+                ? 0
+                : pos === "center"
+                ? Math.round((canvas.height - bandH) / 2)
+                : canvas.height - bandH - Math.round(padY * 0.25);
+
+            const scrim = ctx.createLinearGradient(0, bandTop - 40, 0, bandTop + bandH + 40);
+            scrim.addColorStop(0, "rgba(8,8,10,0.0)");
+            scrim.addColorStop(0.25, "rgba(8,8,10,0.72)");
+            scrim.addColorStop(0.75, "rgba(8,8,10,0.78)");
+            scrim.addColorStop(1, "rgba(8,8,10,0.0)");
+            ctx.fillStyle = scrim;
+            ctx.fillRect(0, Math.max(0, bandTop - 40), canvas.width, bandH + 80);
+
+            ctx.font = `900 ${fontSize}px 'Space Grotesk', system-ui, sans-serif`;
+            ctx.textAlign = align;
+            ctx.textBaseline = "middle";
+            const textX =
+              align === "left" ? padX : align === "right" ? canvas.width - padX : canvas.width / 2;
+            const maxW = canvas.width - padX * 2;
+            const words = textStr.split(/\s+/);
+            const lines: string[] = [];
+            let cur = "";
+            for (const w of words) {
+              const next = cur ? `${cur} ${w}` : w;
+              if (ctx.measureText(next).width > maxW && cur) {
+                lines.push(cur);
+                cur = w;
+              } else {
+                cur = next;
+              }
+            }
+            if (cur) lines.push(cur);
+            const shownLines = lines.slice(0, 3);
+            const lineH = fontSize * 1.12;
+            const startY =
+              bandTop +
+              bandH / 2 -
+              ((shownLines.length - 1) * lineH) / 2 -
+              (ovRaw.cta?.trim() ? fontSize * 0.28 : 0);
+            ctx.fillStyle = "#FFFFFF";
+            ctx.shadowColor = "rgba(0,0,0,0.7)";
+            ctx.shadowBlur = 14;
+            shownLines.forEach((ln, idx) => {
+              ctx.fillText(ln, textX, startY + idx * lineH, maxW);
+            });
+            ctx.shadowBlur = 0;
+            if (ovRaw.cta?.trim()) {
+              const ctaFont = Math.max(16, Math.round(canvas.width * 0.028));
+              ctx.font = `700 ${ctaFont}px 'JetBrains Mono', monospace`;
+              ctx.fillStyle = dnaAccentHex || "#FF4D00";
+              ctx.fillText(
+                ovRaw.cta.trim().toUpperCase(),
+                textX,
+                startY + shownLines.length * lineH + ctaFont * 0.25,
+                maxW
+              );
+            }
+            const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
+            if (blob) {
+              const file = new File([blob], filename, { type: "image/png" });
+              return { file, blob };
+            }
+          }
+        }
+      } catch (err) {
+        console.warn("[CampaignKit] Client-side canvas overlay compositing failed, falling back to server export:", err);
+      }
+    }
+
+    // Default: fetch from server export route
+    const exportUrl = api.releases.getCampaignExportUrl(
+      workspaceId,
+      release.id,
+      item.key,
+      fmt,
+      variantId,
+      fmt === "png" ? activeOverridesForItem(item.key) : undefined
+    );
+    const file = await fetchAssetFile(exportUrl, filename, mime);
+    return { file, blob: file };
+  };
+
   const handleShare = async (
     item: CampaignDeliverableItem,
     overrideCaption?: string,
@@ -1172,20 +1309,7 @@ export function ReleaseCampaignKitPanel({
       }
 
       const fmt = hasMp4 ? "mp4" : "png";
-      const mime = hasMp4 ? "video/mp4" : "image/png";
-      const exportUrl = api.releases.getCampaignExportUrl(
-        workspaceId,
-        release.id,
-        item.key,
-        fmt,
-        variantId,
-        fmt === "png" ? activeOverridesForItem(item.key) : undefined
-      );
-      const file = await fetchAssetFile(
-        exportUrl,
-        `${release.title.replace(/[^a-z0-9]+/gi, "_")}_${item.key}.${fmt}`,
-        mime
-      );
+      const { file } = await prepareDeliverableAsset(item, fmt, variantId);
 
       const outcome = await performNativeAssetShare({
         title: `${release.title} — ${item.title}`,
@@ -1329,104 +1453,25 @@ export function ReleaseCampaignKitPanel({
     const busyId = `${item.key}_${format}_${safeVariantId || "master"}`;
     setDownloadingKey(busyId);
     try {
-      const ovRaw = textOverridesByKey[item.key] || {};
-      const overrides =
-        format === "png" || format === "pdf" ? activeOverridesForItem(item.key) : undefined;
-      // When custom headline placement overlay is enabled on a PNG export, composite it client-side so download matches live preview pixel-for-pixel
-      if (format === "png" && ovRaw.showCustomPlacement && (ovRaw.headline?.trim() || item.headline)) {
-        const previewCache = buildPreviewCacheKey(item, safeVariantId);
-        const srcUrl = variantBlobUrlsRef.current[previewCache] || item.visualPreviewUrl;
-        if (srcUrl) {
-          const img = new Image();
-          img.crossOrigin = "anonymous";
-          await new Promise<void>((res, rej) => {
-            img.onload = () => res();
-            img.onerror = () => rej(new Error("Could not load artwork for headline compositing."));
-            img.src = srcUrl;
-          });
-          const canvas = document.createElement("canvas");
-          canvas.width = img.naturalWidth || 1080;
-          canvas.height = img.naturalHeight || 1080;
-          const ctx = canvas.getContext("2d");
-          if (ctx) {
-            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-            const textStr = (ovRaw.headline?.trim() || item.headline || release.title || "").toUpperCase();
-            const pos = ovRaw.headlinePosition || "bottom";
-            const align = ovRaw.headlineAlign || "center";
-            const scaleMul = ovRaw.headlineScale === "sm" ? 0.052 : ovRaw.headlineScale === "lg" ? 0.088 : 0.068;
-            const fontSize = Math.max(28, Math.round(canvas.width * scaleMul));
-            const padX = Math.round(canvas.width * 0.07);
-            const padY = Math.round(canvas.height * 0.08);
-            const bandH = Math.round(fontSize * 2.3 + (ovRaw.cta?.trim() ? fontSize * 0.7 : 0));
-            const bandTop =
-              pos === "top"
-                ? 0
-                : pos === "center"
-                ? Math.round((canvas.height - bandH) / 2)
-                : canvas.height - bandH - Math.round(padY * 0.25);
-
-            const scrim = ctx.createLinearGradient(0, bandTop - 40, 0, bandTop + bandH + 40);
-            scrim.addColorStop(0, "rgba(8,8,10,0.0)");
-            scrim.addColorStop(0.25, "rgba(8,8,10,0.72)");
-            scrim.addColorStop(0.75, "rgba(8,8,10,0.78)");
-            scrim.addColorStop(1, "rgba(8,8,10,0.0)");
-            ctx.fillStyle = scrim;
-            ctx.fillRect(0, Math.max(0, bandTop - 40), canvas.width, bandH + 80);
-
-            ctx.font = `900 ${fontSize}px 'Space Grotesk', system-ui, sans-serif`;
-            ctx.textAlign = align;
-            ctx.textBaseline = "middle";
-            const textX =
-              align === "left" ? padX : align === "right" ? canvas.width - padX : canvas.width / 2;
-            const maxW = canvas.width - padX * 2;
-            const words = textStr.split(/\s+/);
-            const lines: string[] = [];
-            let cur = "";
-            for (const w of words) {
-              const next = cur ? `${cur} ${w}` : w;
-              if (ctx.measureText(next).width > maxW && cur) {
-                lines.push(cur);
-                cur = w;
-              } else {
-                cur = next;
-              }
-            }
-            if (cur) lines.push(cur);
-            const shownLines = lines.slice(0, 3);
-            const lineH = fontSize * 1.12;
-            const startY =
-              bandTop +
-              bandH / 2 -
-              ((shownLines.length - 1) * lineH) / 2 -
-              (ovRaw.cta?.trim() ? fontSize * 0.28 : 0);
-            ctx.fillStyle = "#FFFFFF";
-            ctx.shadowColor = "rgba(0,0,0,0.7)";
-            ctx.shadowBlur = 14;
-            shownLines.forEach((ln, idx) => {
-              ctx.fillText(ln, textX, startY + idx * lineH, maxW);
-            });
-            ctx.shadowBlur = 0;
-            if (ovRaw.cta?.trim()) {
-              const ctaFont = Math.max(16, Math.round(canvas.width * 0.028));
-              ctx.font = `700 ${ctaFont}px 'JetBrains Mono', monospace`;
-              ctx.fillStyle = dnaAccentHex || "#FF4D00";
-              ctx.fillText(
-                ovRaw.cta.trim().toUpperCase(),
-                textX,
-                startY + shownLines.length * lineH + ctaFont * 0.25,
-                maxW
-              );
-            }
-            const a = document.createElement("a");
-            a.download = `${(release.title || "release").toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${item.key}.png`;
-            a.href = canvas.toDataURL("image/png");
-            a.click();
-            setExportedKeys((prev) => ({ ...prev, [item.key]: true }));
-            onNotify(`Exported ${item.title} with custom headline placement (PNG).`, "success");
-            return;
-          }
+      if (format === "png" || format === "mp4" || format === "pdf") {
+        const { file, blob } = await prepareDeliverableAsset(
+          item,
+          format === "mp4" ? "mp4" : "png",
+          safeVariantId
+        );
+        if (file || blob) {
+          const outBlob = file || blob!;
+          const outName =
+            (file && file.name) ||
+            `${(release.title || "release").toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${item.key}.${format}`;
+          downloadBlobFile(outBlob, outName);
+          setExportedKeys((prev) => ({ ...prev, [item.key]: true }));
+          onNotify(`Exported ${item.title} (${format.toUpperCase()}).`, "success");
+          return;
         }
       }
+      const overrides =
+        format === "png" || format === "pdf" ? activeOverridesForItem(item.key) : undefined;
       await api.releases.downloadCampaignExport(
         workspaceId,
         release.id,
@@ -3754,105 +3799,87 @@ export function ReleaseCampaignKitPanel({
                     </label>
                   </div>
 
-                  {/* Headline Placement Overlay Controls */}
+                  {/* Artwork Poster Banner Overlay Selection */}
                   {!isMotionDeliverableItem(previewItem) && (
-                    <div className="pt-2 border-t border-[var(--bento-border)] flex flex-wrap items-center justify-between gap-2">
-                      <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[var(--bento-text)] cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={Boolean(currentTextOverrides.showCustomPlacement)}
-                          onChange={(e) =>
+                    <div className="pt-2.5 border-t border-[var(--bento-border)] space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
+                        <span className="font-mono text-[9px] uppercase tracking-wider text-[var(--bento-subtle)] font-bold">
+                          Artwork Text Overlay
+                        </span>
+                        <span className="text-[10px] text-[var(--bento-muted)]">
+                          {currentTextOverrides.showCustomPlacement
+                            ? currentTextOverrides.headlinePosition === "top"
+                              ? "Top banner burnt onto image"
+                              : "Bottom banner burnt onto image"
+                            : "Clean artwork (headline used in caption only)"}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-[var(--bento-elevated)] border border-[var(--bento-border)]">
+                        <button
+                          type="button"
+                          onClick={() =>
                             setTextOverridesByKey((prev) => ({
                               ...prev,
                               [previewItem.key]: {
                                 ...prev[previewItem.key],
-                                showCustomPlacement: e.target.checked,
-                                headlinePosition: prev[previewItem.key]?.headlinePosition || "bottom",
-                                headlineAlign: prev[previewItem.key]?.headlineAlign || "center",
-                                headlineScale: prev[previewItem.key]?.headlineScale || "md",
+                                showCustomPlacement: false,
                               },
                             }))
                           }
-                          className="accent-[var(--accent-color)]"
-                        />
-                        <span>Custom Headline Overlay</span>
-                      </label>
-
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        {(["top", "center", "bottom"] as const).map((pos) => (
-                          <button
-                            key={pos}
-                            type="button"
-                            onClick={() =>
-                              setTextOverridesByKey((prev) => ({
-                                ...prev,
-                                [previewItem.key]: {
-                                  ...prev[previewItem.key],
-                                  showCustomPlacement: true,
-                                  headlinePosition: pos,
-                                },
-                              }))
-                            }
-                            className={`rounded-md border px-2 py-1 text-[10px] font-bold uppercase cursor-pointer ${
-                              (currentTextOverrides.headlinePosition || "bottom") === pos &&
-                              currentTextOverrides.showCustomPlacement
-                                ? "border-[var(--accent-color)] bg-[var(--accent-light)] text-[var(--bento-text)]"
-                                : "border-[var(--bento-border)] bg-[var(--bento-elevated)] text-[var(--bento-muted)]"
-                            }`}
-                          >
-                            {pos}
-                          </button>
-                        ))}
-                        <span className="text-[var(--bento-border)]">|</span>
-                        {(["left", "center", "right"] as const).map((al) => (
-                          <button
-                            key={al}
-                            type="button"
-                            onClick={() =>
-                              setTextOverridesByKey((prev) => ({
-                                ...prev,
-                                [previewItem.key]: {
-                                  ...prev[previewItem.key],
-                                  showCustomPlacement: true,
-                                  headlineAlign: al,
-                                },
-                              }))
-                            }
-                            className={`rounded-md border px-2 py-1 text-[10px] font-bold uppercase cursor-pointer ${
-                              (currentTextOverrides.headlineAlign || "center") === al &&
-                              currentTextOverrides.showCustomPlacement
-                                ? "border-[var(--accent-color)] bg-[var(--accent-light)] text-[var(--bento-text)]"
-                                : "border-[var(--bento-border)] bg-[var(--bento-elevated)] text-[var(--bento-muted)]"
-                            }`}
-                          >
-                            {al[0]}
-                          </button>
-                        ))}
-                        <span className="text-[var(--bento-border)]">|</span>
-                        {(["sm", "md", "lg"] as const).map((sc) => (
-                          <button
-                            key={sc}
-                            type="button"
-                            onClick={() =>
-                              setTextOverridesByKey((prev) => ({
-                                ...prev,
-                                [previewItem.key]: {
-                                  ...prev[previewItem.key],
-                                  showCustomPlacement: true,
-                                  headlineScale: sc,
-                                },
-                              }))
-                            }
-                            className={`rounded-md border px-2 py-1 text-[10px] font-bold uppercase cursor-pointer ${
-                              (currentTextOverrides.headlineScale || "md") === sc &&
-                              currentTextOverrides.showCustomPlacement
-                                ? "border-[var(--accent-color)] bg-[var(--accent-light)] text-[var(--bento-text)]"
-                                : "border-[var(--bento-border)] bg-[var(--bento-elevated)] text-[var(--bento-muted)]"
-                            }`}
-                          >
-                            {sc}
-                          </button>
-                        ))}
+                          className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                            !currentTextOverrides.showCustomPlacement
+                              ? "bg-[var(--accent-color)] text-white shadow-sm"
+                              : "text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
+                          }`}
+                        >
+                          Clean Artwork
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setTextOverridesByKey((prev) => ({
+                              ...prev,
+                              [previewItem.key]: {
+                                ...prev[previewItem.key],
+                                showCustomPlacement: true,
+                                headlinePosition: "bottom",
+                                headlineAlign: "center",
+                                headlineScale: "md",
+                              },
+                            }))
+                          }
+                          className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                            currentTextOverrides.showCustomPlacement &&
+                            (currentTextOverrides.headlinePosition || "bottom") === "bottom"
+                              ? "bg-[var(--accent-color)] text-white shadow-sm"
+                              : "text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
+                          }`}
+                        >
+                          Bottom Banner
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setTextOverridesByKey((prev) => ({
+                              ...prev,
+                              [previewItem.key]: {
+                                ...prev[previewItem.key],
+                                showCustomPlacement: true,
+                                headlinePosition: "top",
+                                headlineAlign: "center",
+                                headlineScale: "md",
+                              },
+                            }))
+                          }
+                          className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                            currentTextOverrides.showCustomPlacement &&
+                            currentTextOverrides.headlinePosition === "top"
+                              ? "bg-[var(--accent-color)] text-white shadow-sm"
+                              : "text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
+                          }`}
+                        >
+                          Top Banner
+                        </button>
                       </div>
                     </div>
                   )}
@@ -4299,25 +4326,82 @@ export function ReleaseCampaignKitPanel({
                 ? `Locked — complete "${previewItem.prerequisiteDeliverableTitle || "the previous step"}" first`
                 : `Ready to prep — sharing unlocks on ${shareUnlockLabel}`;
 
-              const handlePlatformDirectLaunch = (platId: DirectSharePlatformId) => {
+              const handlePlatformDirectLaunch = async (platId: DirectSharePlatformId) => {
+                if (isShareLocked || Boolean(launchingPlatformId)) return;
                 const target = shareTargets[platId];
-                if (target.requiresMediaDownload && !(isMotionAsset && !hasMp4)) {
-                  void handleCopy(
+                setLaunchingPlatformId(platId);
+
+                try {
+                  // 1. Prepare high-resolution deliverable asset file (PNG or MP4 motion loop with active variant/overlay)
+                  const { file, blob } = await prepareDeliverableAsset(
+                    previewItem,
+                    mediaFmt,
+                    hasMp4 ? undefined : activeVarId
+                  );
+
+                  // 2. Guaranteed copy of full formatted caption + hashtags + smart link to clipboard
+                  await handleCopy(
                     fullShareText,
-                    `Post copied & ${mediaLabel} saved — opening ${target.label}`,
+                    `Caption copied for ${target.label}`,
                     `share_${platId}_${previewItem.key}`
                   );
-                  void handleDownloadExport(previewItem, mediaFmt, hasMp4 ? undefined : activeVarId);
-                } else {
-                  void handleCopy(
-                    fullShareText,
-                    isMotionAsset && !hasMp4 && target.requiresMediaDownload
-                      ? `Post copied — render MP4 below for ${target.label} video`
-                      : `Post copied — opening ${target.label} composer`,
-                    `share_${platId}_${previewItem.key}`
+
+                  // 3. Attempt copying image directly to system clipboard for desktop paste workflows
+                  if (blob && mediaFmt === "png" && typeof navigator !== "undefined" && navigator.clipboard?.write) {
+                    try {
+                      await navigator.clipboard.write([
+                        new ClipboardItem({ [blob.type || "image/png"]: blob })
+                      ]);
+                    } catch {
+                      // Clipboard image writing is restricted in some browser contexts; non-fatal
+                    }
+                  }
+
+                  // 4. On devices supporting native file share (iOS Safari, Android Chrome, macOS Safari):
+                  // Passes BOTH the image file and caption directly into the selected social app
+                  const canShareFiles =
+                    file &&
+                    typeof navigator !== "undefined" &&
+                    typeof navigator.canShare === "function" &&
+                    navigator.canShare({ files: [file] });
+
+                  if (canShareFiles) {
+                    try {
+                      onNotify(`Opening ${target.label} with ${mediaLabel} & caption…`, "info");
+                      await navigator.share({
+                        files: [file],
+                        title: `${release.title} — ${previewItem.title}`,
+                        text: fullShareText,
+                      });
+                      onNotify(`Shared ${previewItem.title} to ${target.label}!`, "success");
+                      return;
+                    } catch (err: any) {
+                      if (err?.name === "AbortError") {
+                        // User dismissed OS share drawer; fall back cleanly to opening the app composer
+                      }
+                    }
+                  }
+
+                  // 5. Fallback or Desktop: Automatically save media file to device, then launch composer
+                  if (file) {
+                    downloadBlobFile(file, file.name);
+                  } else {
+                    await handleDownloadExport(previewItem, mediaFmt, hasMp4 ? undefined : activeVarId);
+                  }
+
+                  // 6. Launch the platform's app scheme or web composer
+                  launchDirectSocialComposer(target);
+
+                  onNotify(
+                    `${target.label}: ${mediaLabel} saved to Downloads & caption copied! Select image and paste caption.`,
+                    "success"
                   );
+                } catch (err: any) {
+                  console.error(`[SocialShare] Failed sharing to ${platId}:`, err);
+                  onNotify(err?.message || `Could not launch ${target.label} share.`, "error");
+                } finally {
+                  setLaunchingPlatformId(null);
                 }
-                launchDirectSocialComposer(target);
               };
 
               const shareButtonConfigs: Array<{
@@ -4572,7 +4656,7 @@ export function ReleaseCampaignKitPanel({
                             ? `Preview & prep now — posting unlocks on ${shareUnlockLabel}.`
                             : isSeqLockedItem
                             ? `Complete "${previewItem.prerequisiteDeliverableTitle || "the previous step"}" to unlock posting.`
-                            : `Opens the app directly if installed (or web composer). For Instagram, TikTok & YouTube, your caption copies and ${mediaLabel} saves automatically so you just paste & post.`}
+                            : `Shares both your ${mediaLabel} and full caption to your selected app (or saves image & copies caption ready to paste).`}
                         </p>
                       </div>
                       {isShareLocked && (
@@ -4590,6 +4674,7 @@ export function ReleaseCampaignKitPanel({
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                       {shareButtonConfigs.map((cfg) => {
                         const target = shareTargets[cfg.id];
+                        const isThisLaunching = launchingPlatformId === cfg.id;
                         if (isShareLocked) {
                           return (
                             <button
@@ -4608,21 +4693,24 @@ export function ReleaseCampaignKitPanel({
                           );
                         }
                         return (
-                          <a
+                          <button
                             key={cfg.id}
-                            href={target.webComposerUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
+                            type="button"
+                            disabled={Boolean(launchingPlatformId)}
                             title={target.actionHint}
-                            onClick={() => handlePlatformDirectLaunch(cfg.id)}
-                            className={`h-12 px-3 rounded-xl inline-flex items-center justify-between gap-2 text-xs sm:text-[13px] font-bold transition-all ${cfg.bgClass} hover:opacity-90 active:scale-[0.98] cursor-pointer shadow-sm`}
+                            onClick={() => void handlePlatformDirectLaunch(cfg.id)}
+                            className={`h-12 px-3 rounded-xl inline-flex items-center justify-between gap-2 text-xs sm:text-[13px] font-bold transition-all ${cfg.bgClass} hover:opacity-90 active:scale-[0.98] cursor-pointer shadow-sm disabled:opacity-60 disabled:cursor-wait`}
                           >
                             <span className="inline-flex items-center gap-2 min-w-0">
-                              {cfg.icon}
+                              {isThisLaunching ? (
+                                <Loader2 className="w-4 h-4 shrink-0 animate-spin" />
+                              ) : (
+                                cfg.icon
+                              )}
                               <span className="truncate">{target.label}</span>
                             </span>
-                            <ExternalLink className="w-3.5 h-3.5 shrink-0 opacity-80" />
-                          </a>
+                            <Share2 className="w-3.5 h-3.5 shrink-0 opacity-80" />
+                          </button>
                         );
                       })}
                     </div>

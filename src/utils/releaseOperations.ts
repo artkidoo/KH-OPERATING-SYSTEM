@@ -1204,7 +1204,7 @@ export function buildSocialShareTargets(input: {
     instagram: {
       id: "instagram",
       label: "Instagram",
-      actionHint: "Opens app camera / composer · caption copied",
+      actionHint: "Shares image & copies caption · opens Instagram",
       appSchemeUrl: "instagram://story-camera",
       webComposerUrl: "https://www.instagram.com/",
       requiresMediaDownload: true,
@@ -1213,7 +1213,7 @@ export function buildSocialShareTargets(input: {
     tiktok: {
       id: "tiktok",
       label: "TikTok",
-      actionHint: "Opens TikTok upload · caption copied",
+      actionHint: "Shares media & copies caption · opens TikTok",
       appSchemeUrl: "snssdk1233://",
       webComposerUrl: "https://www.tiktok.com/upload?lang=en",
       requiresMediaDownload: true,
@@ -1222,40 +1222,40 @@ export function buildSocialShareTargets(input: {
     x: {
       id: "x",
       label: "X (Twitter)",
-      actionHint: "Opens post composer with caption & link",
+      actionHint: "Shares image & caption · opens X composer",
       appSchemeUrl: `twitter://post?message=${encodedX}`,
       webComposerUrl: `https://x.com/intent/tweet?text=${encodedX}&url=${encodedUrl}`,
-      requiresMediaDownload: false,
+      requiresMediaDownload: true,
       supportsPrefillText: true,
     },
     threads: {
       id: "threads",
       label: "Threads",
-      actionHint: "Opens Threads composer with full caption",
+      actionHint: "Shares image & caption · opens Threads",
       webComposerUrl: `https://www.threads.net/intent/post?text=${encodedFull}`,
-      requiresMediaDownload: false,
+      requiresMediaDownload: true,
       supportsPrefillText: true,
     },
     whatsapp: {
       id: "whatsapp",
       label: "WhatsApp",
-      actionHint: "Opens WhatsApp app / web with full post",
+      actionHint: "Shares image & caption · opens WhatsApp",
       webComposerUrl: `https://wa.me/?text=${encodedFull}`,
-      requiresMediaDownload: false,
+      requiresMediaDownload: true,
       supportsPrefillText: true,
     },
     facebook: {
       id: "facebook",
       label: "Facebook",
-      actionHint: "Opens Facebook share dialog with link",
+      actionHint: "Shares image & caption · opens Facebook",
       webComposerUrl: `https://www.facebook.com/sharer/sharer.php?u=${encodedUrl}&quote=${encodedFull}`,
-      requiresMediaDownload: false,
+      requiresMediaDownload: true,
       supportsPrefillText: true,
     },
     youtube: {
       id: "youtube",
       label: "YouTube",
-      actionHint: "Opens YouTube upload / Shorts · caption copied",
+      actionHint: "Shares media & copies caption · opens YouTube",
       appSchemeUrl: "youtube://upload",
       webComposerUrl: "https://studio.youtube.com/",
       requiresMediaDownload: true,
@@ -1264,9 +1264,9 @@ export function buildSocialShareTargets(input: {
     telegram: {
       id: "telegram",
       label: "Telegram",
-      actionHint: "Opens Telegram app with link & caption",
+      actionHint: "Shares image & caption · opens Telegram",
       webComposerUrl: `https://t.me/share/url?url=${encodedUrl}&text=${encodedFull}`,
-      requiresMediaDownload: false,
+      requiresMediaDownload: true,
       supportsPrefillText: true,
     },
   };
@@ -1291,6 +1291,10 @@ export function launchDirectSocialComposer(target: DirectSocialShareTarget): "ap
     appLink.click();
     document.body.removeChild(appLink);
     return "app_attempted";
+  }
+
+  if (target.webComposerUrl) {
+    window.open(target.webComposerUrl, "_blank", "noopener,noreferrer");
   }
 
   return "web";
