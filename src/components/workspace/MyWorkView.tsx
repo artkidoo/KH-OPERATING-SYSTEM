@@ -3,20 +3,25 @@ import { useWorkspace } from "../../context/WorkspaceContext";
 import { useAuth } from "../../context/AuthContext";
 import { api } from "../../services/api";
 import { lazyWithRetry } from "../../utils/lazyWithRetry";
-import { AttentionBeacon } from "./AttentionBeacon";
+import {
+  computeWorkStage,
+  formatShortDate,
+  formatStatusLabel,
+  isNonReleaseLibraryAsset,
+  isNonReleaseWorkJob,
+  type WorkLifecycleTone,
+} from "./myWorkHelpers";
 import {
   RequestListSkeleton,
   ReviewRoomSkeleton,
   WorkspaceModuleSkeleton,
 } from "../skeletons/ModuleSkeletons";
 import {
-  ArrowLeft,
   ArrowRight,
+  ArrowUpRight,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
-  LayoutGrid,
-  LibraryBig,
   Plus,
   ShieldCheck,
 } from "lucide-react";
@@ -34,29 +39,96 @@ const ClientReviewRoom = lazyWithRetry(() =>
   import("./ClientReviewRoom").then((m) => ({ default: m.ClientReviewRoom }))
 );
 
-export type MyWorkSubTab = "work-desk" | "overview" | "requests" | "review" | "projects" | "library";
+export type MyWorkSubTab =
+  | "work-desk"
+  | "overview"
+  | "requests"
+  | "review"
+  | "projects"
+  | "library";
+
 type PrimaryWorkTab = "work-desk" | "library";
+type DeskSubView = "overview" | "requests" | "review" | "projects";
+type ActiveWorkFilter = "all" | "requests" | "projects";
 
 function mapInitialPrimaryTab(tab: MyWorkSubTab): PrimaryWorkTab {
   return tab === "library" ? "library" : "work-desk";
 }
 
-function formatShortDate(raw?: string): string | null {
-  if (!raw) return null;
-  const parsed = Date.parse(raw);
-  if (Number.isNaN(parsed)) return null;
-  return new Date(parsed).toLocaleDateString(undefined, {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  });
+function toneTextClass(tone: WorkLifecycleTone): string {
+  switch (tone) {
+    case "amber":
+      return "text-amber-600 dark:text-amber-400";
+    case "red":
+      return "text-red-600 dark:text-red-400";
+    case "emerald":
+      return "text-emerald-600 dark:text-emerald-400";
+    case "sky":
+      return "text-sky-600 dark:text-sky-400";
+    default:
+      return "text-[var(--bento-muted)]";
+  }
 }
 
-function formatStatusLabel(raw?: string): string {
-  return String(raw || "Active")
-    .replace(/_/g, " ")
-    .toLowerCase()
-    .replace(/\b\w/g, (c) => c.toUpperCase());
+function toneBarClass(tone: WorkLifecycleTone): string {
+  switch (tone) {
+    case "amber":
+      return "bg-amber-500";
+    case "red":
+      return "bg-[var(--accent-signal,#FF1E1E)]";
+    case "emerald":
+      return "bg-emerald-500";
+    case "sky":
+      return "bg-sky-500";
+    default:
+      return "bg-[var(--bento-subtle)]";
+  }
+}
+
+function extractClarificationSnippet(job: any): string | null {
+  if (Array.isArray(job?.clarifications)) {
+    const open = job.clarifications.find(
+      (c: any) => String(c?.status || "").toLowerCase() === "open" && typeof c?.prompt === "string" && c.prompt.trim()
+    );
+    if (open) return open.prompt.trim();
+  }
+  const candidates = [
+    job?.clarificationRequest?.message,
+    job?.clarificationRequest?.question,
+    job?.clarificationMessage,
+    job?.metadata?.clarificationNote,
+    job?.metadata?.clarificationQuestion,
+  ];
+  for (const raw of candidates) {
+    if (typeof raw === "string" && raw.trim()) {
+      return raw.trim();
+    }
+  }
+  return null;
+}
+
+function extractRevisionSnippet(job: any): string | null {
+  if (Array.isArray(job?.revisions) && job.revisions.length > 0) {
+    const active = [...job.revisions]
+      .reverse()
+      .find((r: any) => r?.status === "OPEN" || r?.status === "IN_PROGRESS") ||
+      job.revisions[job.revisions.length - 1];
+    const text = active?.requestedChanges || active?.reason;
+    if (typeof text === "string" && text.trim()) return text.trim();
+  }
+  return null;
+}
+
+function resolveJobDisplayTitle(job: any, requests: any[], fallback: string): string {
+  const reqId = job?.requestId || job?.creativeRequestId;
+  const linked = reqId ? requests.find((r: any) => r.id === reqId) : null;
+  return (
+    (linked?.title && String(linked.title).trim()) ||
+    (job?.title && String(job.title).trim()) ||
+    (job?.serviceName && String(job.serviceName).trim()) ||
+    (linked?.serviceName && String(linked.serviceName).trim()) ||
+    fallback
+  );
 }
 
 export function MyWorkView({
@@ -72,21 +144,22 @@ export function MyWorkView({
   onNotify: (m: string, t?: "success" | "info" | "error") => void;
   onNavigateSection?: (sec: string) => void;
 }) {
-  const {
-    projects,
-    creativeRequests,
-    refreshWorkspace,
-  } = useWorkspace();
+  const { projects, creativeRequests, assets, refreshWorkspace } = useWorkspace();
   const { activeWorkspace } = useAuth();
 
   const [subTab, setSubTab] = useState<MyWorkSubTab>(initialSubTab);
-  const [reviewProjectId, setReviewProjectId] = useState<string>(
-    openProject || "__ALL__"
-  );
+  const [reviewProjectId, setReviewProjectId] = useState<string>(openProject || "__ALL__");
+  const [reviewJobId, setReviewJobId] = useState<string | null>(null);
+  const [activeFilter, setActiveFilter] = useState<ActiveWorkFilter>("all");
   const [allJobs, setAllJobs] = useState<any[]>([]);
   const [completedOpen, setCompletedOpen] = useState(false);
 
   const primaryTab: PrimaryWorkTab = mapInitialPrimaryTab(subTab);
+  const activeDeskView: DeskSubView =
+    subTab === "requests" || subTab === "review" || subTab === "projects"
+      ? subTab
+      : "overview";
+  const canEdit = activeWorkspace?.role !== "viewer";
 
   useEffect(() => {
     setSubTab(initialSubTab);
@@ -120,32 +193,60 @@ export function MyWorkView({
     };
   }, [activeWorkspace?.id, creativeRequests.length, projects.length]);
 
-  // Strict ownership: exclude release-owned jobs/requests/projects and Content Studio review duplicates.
-  // Release work belongs inside its Release workspace; permanent studio work belongs inside Artist Content Studio.
+  // Strict ownership: exclude release-owned jobs and Artist Presence Studio / evergreen duplicates.
   const nonReleaseJobs = useMemo(
-    () =>
-      allJobs.filter(
-        (j: any) =>
-          !j.releaseId &&
-          !j.metadata?.evergreenEngine &&
-          !j.metadata?.contentStudio &&
-          j.metadata?.source !== "release_campaign_kit"
-      ),
+    () => allJobs.filter((j: any) => isNonReleaseWorkJob(j)),
     [allJobs]
   );
 
-  // A. Needs Your Attention — strictly genuine studio decisions, deduplicated by id
+  const nonReleaseProjects = useMemo(
+    () => projects.filter((p: any) => !p.releaseId),
+    [projects]
+  );
+
+  const nonReleaseRequests = useMemo(
+    () =>
+      creativeRequests.filter(
+        (req: any) => !req.releaseId && !req.metadata?.evergreenEngine && !req.metadata?.contentStudio
+      ),
+    [creativeRequests]
+  );
+
+  const nonReleaseLibraryCount = useMemo(
+    () => assets.filter((a: any) => isNonReleaseLibraryAsset(a)).length,
+    [assets]
+  );
+
+  // Project linkage counts for standalone projects (real data only)
+  const projectCounts = useMemo(() => {
+    const reqCounts = new Map<string, number>();
+    const assetCounts = new Map<string, number>();
+    for (const req of nonReleaseRequests) {
+      const pid = (req as any).projectId;
+      if (pid) reqCounts.set(pid, (reqCounts.get(pid) || 0) + 1);
+    }
+    for (const asset of assets) {
+      if (!isNonReleaseLibraryAsset(asset)) continue;
+      if (asset.projectId) assetCounts.set(asset.projectId, (assetCounts.get(asset.projectId) || 0) + 1);
+    }
+    return { reqCounts, assetCounts };
+  }, [nonReleaseRequests, assets]);
+
+  // A. Needs Your Attention — strictly genuine studio decisions, deduplicated by job id
   const attentionItems = useMemo(() => {
     const seen = new Set<string>();
     const items: Array<{
       id: string;
+      jobId: string;
       linkedRequestId?: string;
       linkedProjectId?: string;
-      tag: string;
+      contextLabel?: string;
+      stageLabel: string;
+      tone: WorkLifecycleTone;
       title: string;
       detail: string;
       updatedAt?: string;
-      actionLabel: string;
+      actionText: string;
       onAction: () => void;
     }> = [];
 
@@ -162,52 +263,79 @@ export function MyWorkView({
       if (seen.has(key)) continue;
       seen.add(key);
 
-      const tag =
+      const proj = nonReleaseProjects.find((p) => p.id === job.projectId);
+      const clarification = extractClarificationSnippet(job);
+      const revisionNote = extractRevisionSnippet(job);
+
+      const stageLabel =
         status === "AWAITING_CLARIFICATION"
-          ? "Input Needed"
+          ? "Clarification needed"
           : status === "REVISION_REQUESTED"
-          ? "Revision Requested"
-          : "Proof Awaiting Approval";
+          ? "Revision active"
+          : "Proof awaiting approval";
+
+      const tone: WorkLifecycleTone =
+        status === "REVISION_REQUESTED" ? "red" : "amber";
+
+      const detail =
+        status === "AWAITING_CLARIFICATION"
+          ? clarification || "The studio asked for clarification before continuing production."
+          : status === "REVISION_REQUESTED"
+          ? revisionNote || "Revision notes are active on this deliverable."
+          : "The latest studio proof is ready for your review.";
+
+      const actionText =
+        status === "AWAITING_CLARIFICATION"
+          ? "Answer question"
+          : status === "REVISION_REQUESTED"
+          ? "View revision"
+          : "Review proof";
 
       items.push({
         id: key,
+        jobId: job.id,
         linkedRequestId: job.requestId || job.creativeRequestId,
         linkedProjectId: job.projectId,
-        tag,
-        title: job.title || "Studio Deliverable",
-        detail:
-          status === "AWAITING_CLARIFICATION"
-            ? "Studio asked for clarification before continuing production."
-            : status === "REVISION_REQUESTED"
-            ? "Revision notes are active on this deliverable."
-            : "Review the latest proof in the Approvals Room.",
+        contextLabel: proj?.title || job.projectTitle || undefined,
+        stageLabel,
+        tone,
+        title: resolveJobDisplayTitle(job, creativeRequests, "Studio Deliverable"),
+        detail,
         updatedAt: job.updatedAt || job.createdAt,
-        actionLabel: "Open Approvals Room",
+        actionText,
         onAction: () => {
           setReviewProjectId(job.projectId || "__ALL__");
+          setReviewJobId(job.id);
           setSubTab("review");
         },
       });
     }
 
-    return items;
-  }, [nonReleaseJobs]);
+    return items.sort((a, b) =>
+      String(b.updatedAt || "").localeCompare(String(a.updatedAt || ""))
+    );
+  }, [nonReleaseJobs, nonReleaseProjects, creativeRequests]);
 
   const attentionRequestIds = useMemo(
     () => new Set(attentionItems.map((i) => i.linkedRequestId).filter(Boolean) as string[]),
     [attentionItems]
   );
 
-  // B. Active Work — active non-release studio requests & non-release projects, deduped against Attention
+  // B. Active Work — active non-release studio requests & standalone projects, deduped against Attention
   const activeWorkCards = useMemo(() => {
     const cards: Array<{
       id: string;
       kind: "Request" | "Project";
       title: string;
       status: string;
+      stageIndex: number;
+      totalSteps: number;
+      stageLabel: string;
+      tone: WorkLifecycleTone;
       description: string;
+      metaSummary?: string;
       updatedAt?: string;
-      actionLabel: string;
+      actionText: string;
       onAction: () => void;
     }> = [];
 
@@ -216,17 +344,41 @@ export function MyWorkView({
       if (["DELIVERED", "COMPLETED", "CANCELLED"].includes(statusUpper)) continue;
       if (req.releaseId) continue;
       if ((req as any).metadata?.evergreenEngine) continue;
+      if ((req as any).metadata?.contentStudio) continue;
       if (attentionRequestIds.has(req.id)) continue;
+
+      const linkedJob = nonReleaseJobs.find(
+        (j: any) => (j.requestId || j.creativeRequestId) === req.id
+      );
+      const effectiveStatus = linkedJob?.status || req.lifecycleStatus || req.status;
+      if (["DELIVERED", "COMPLETED", "CANCELLED", "APPROVED"].includes(String(effectiveStatus || "").toUpperCase())) {
+        continue;
+      }
+      const stage = computeWorkStage(effectiveStatus);
+      const linkedProj = nonReleaseProjects.find((p) => p.id === (req as any).projectId);
 
       cards.push({
         id: `req:${req.id}`,
         kind: "Request",
         title: req.title || req.serviceName || "Studio Request",
-        status: formatStatusLabel(req.lifecycleStatus || req.status || "Submitted"),
+        status: stage.statusLabel,
+        stageIndex: stage.stepIndex,
+        totalSteps: stage.totalSteps,
+        stageLabel: stage.stageLabel,
+        tone: stage.tone,
         description: (req as any).briefDetails?.trim() || "",
-        updatedAt: req.updatedAt || req.createdAt,
-        actionLabel: "View Request",
-        onAction: () => setSubTab("requests"),
+        metaSummary: linkedProj ? linkedProj.title : req.serviceName || undefined,
+        updatedAt: linkedJob?.updatedAt || req.updatedAt || req.createdAt,
+        actionText: linkedJob ? "View in studio" : "View request",
+        onAction: () => {
+          if (linkedJob) {
+            setReviewProjectId(linkedJob.projectId || "__ALL__");
+            setReviewJobId(linkedJob.id);
+            setSubTab("review");
+          } else {
+            setSubTab("requests");
+          }
+        },
       });
     }
 
@@ -234,14 +386,26 @@ export function MyWorkView({
       if (proj.status === "completed") continue;
       if ((proj as any).releaseId) continue;
 
+      const stage = computeWorkStage(proj.status || "IN_PROGRESS");
+      const reqCount = projectCounts.reqCounts.get(proj.id) || 0;
+      const assetCount = projectCounts.assetCounts.get(proj.id) || 0;
+      const summaryParts: string[] = [];
+      if (reqCount > 0) summaryParts.push(`${reqCount} request${reqCount === 1 ? "" : "s"}`);
+      if (assetCount > 0) summaryParts.push(`${assetCount} file${assetCount === 1 ? "" : "s"}`);
+
       cards.push({
         id: `proj:${proj.id}`,
         kind: "Project",
         title: proj.title || "Project",
         status: formatStatusLabel(proj.status || "Active"),
+        stageIndex: stage.stepIndex,
+        totalSteps: stage.totalSteps,
+        stageLabel: stage.stageLabel,
+        tone: stage.tone,
         description: (proj as any).description?.trim() || "",
+        metaSummary: summaryParts.length > 0 ? summaryParts.join(" · ") : undefined,
         updatedAt: (proj as any).updatedAt || (proj as any).createdAt,
-        actionLabel: "Open Project",
+        actionText: "Open project",
         onAction: () => {
           onOpenProject(proj.id);
           setSubTab("projects");
@@ -249,8 +413,32 @@ export function MyWorkView({
       });
     }
 
-    return cards;
-  }, [creativeRequests, projects, attentionRequestIds, onOpenProject]);
+    return cards.sort((a, b) =>
+      String(b.updatedAt || "").localeCompare(String(a.updatedAt || ""))
+    );
+  }, [creativeRequests, projects, attentionRequestIds, nonReleaseProjects, nonReleaseJobs, projectCounts, onOpenProject]);
+
+  const activeRequestCount = useMemo(
+    () => activeWorkCards.filter((c) => c.kind === "Request").length,
+    [activeWorkCards]
+  );
+  const activeProjectCount = useMemo(
+    () => activeWorkCards.filter((c) => c.kind === "Project").length,
+    [activeWorkCards]
+  );
+  const visibleActiveCards = useMemo(() => {
+    if (activeFilter === "requests") return activeWorkCards.filter((c) => c.kind === "Request");
+    if (activeFilter === "projects") return activeWorkCards.filter((c) => c.kind === "Project");
+    return activeWorkCards;
+  }, [activeWorkCards, activeFilter]);
+
+  const openRequestsTotal = useMemo(
+    () =>
+      nonReleaseRequests.filter(
+        (r: any) => !["DELIVERED", "COMPLETED", "CANCELLED"].includes(String(r.lifecycleStatus || r.status || "").toUpperCase())
+      ).length,
+    [nonReleaseRequests]
+  );
 
   // C. Completed Work — collapsed by default, non-release only, deduped
   const completedWorkItems = useMemo(() => {
@@ -260,7 +448,7 @@ export function MyWorkView({
       title: string;
       status: string;
       updatedAt?: string;
-      actionLabel: string;
+      actionText: string;
       onAction: () => void;
     }> = [];
     const seenRequestIds = new Set<string>();
@@ -270,6 +458,7 @@ export function MyWorkView({
       if (!["DELIVERED", "COMPLETED"].includes(statusUpper)) continue;
       if (req.releaseId) continue;
       if ((req as any).metadata?.evergreenEngine) continue;
+      if ((req as any).metadata?.contentStudio) continue;
       seenRequestIds.add(req.id);
       items.push({
         id: `creq:${req.id}`,
@@ -277,7 +466,7 @@ export function MyWorkView({
         title: req.title || req.serviceName || "Completed Request",
         status: formatStatusLabel(req.lifecycleStatus || req.status || "Completed"),
         updatedAt: req.updatedAt || req.createdAt,
-        actionLabel: "View",
+        actionText: "View",
         onAction: () => setSubTab("requests"),
       });
     }
@@ -291,7 +480,7 @@ export function MyWorkView({
         title: proj.title || "Completed Project",
         status: "Completed",
         updatedAt: (proj as any).updatedAt || (proj as any).createdAt,
-        actionLabel: "Open",
+        actionText: "Open",
         onAction: () => {
           onOpenProject(proj.id);
           setSubTab("projects");
@@ -301,166 +490,301 @@ export function MyWorkView({
 
     for (const job of nonReleaseJobs) {
       const statusUpper = String(job.status || "").toUpperCase();
-      if (statusUpper !== "APPROVED" && statusUpper !== "DELIVERED") continue;
+      if (statusUpper !== "APPROVED" && statusUpper !== "DELIVERED" && statusUpper !== "COMPLETED") {
+        continue;
+      }
       const linkedReqId = job.requestId || job.creativeRequestId;
       if (linkedReqId && seenRequestIds.has(linkedReqId)) continue;
       items.push({
         id: `cjob:${job.id}`,
         kind: "Deliverable",
-        title: job.title || "Delivered Work",
+        title: resolveJobDisplayTitle(job, creativeRequests, "Delivered Work"),
         status: formatStatusLabel(job.status),
         updatedAt: job.updatedAt || job.createdAt,
-        actionLabel: "Library",
+        actionText: "Library",
         onAction: () => setSubTab("library"),
       });
     }
 
-    return items;
+    return items.sort((a, b) =>
+      String(b.updatedAt || "").localeCompare(String(a.updatedAt || ""))
+    );
   }, [creativeRequests, projects, nonReleaseJobs, onOpenProject]);
 
-  const tabs: Array<{
+  // Strictly 2 Primary Tabs: Work Desk & Library
+  const primaryTabs: Array<{
     id: PrimaryWorkTab;
     label: string;
-    icon: React.ReactNode;
+    count?: number;
   }> = [
     {
       id: "work-desk",
       label: "Work Desk",
-      icon: <LayoutGrid className="w-3.5 h-3.5" />,
+      count: attentionItems.length + activeWorkCards.length,
     },
     {
       id: "library",
       label: "Library",
-      icon: <LibraryBig className="w-3.5 h-3.5" />,
+      count: nonReleaseLibraryCount,
     },
+  ];
+
+  // Integrated sub-views inside Work Desk (avoiding duplicate top-level sidebar tabs)
+  const deskSections: Array<{
+    id: DeskSubView;
+    heading: string;
+    count?: number;
+  }> = [
+    { id: "overview", heading: "Overview" },
+    { id: "requests", heading: "Requests", count: openRequestsTotal },
+    { id: "review", heading: "Approvals Room", count: attentionItems.length },
+    { id: "projects", heading: "Projects", count: nonReleaseProjects.length },
   ];
 
   const selectedReviewProject =
     reviewProjectId === "__ALL__"
       ? null
-      : projects.find((p) => p.id === reviewProjectId) || null;
+      : nonReleaseProjects.find((p) => p.id === reviewProjectId) || null;
 
-  const isSubView =
-    subTab === "requests" || subTab === "review" || subTab === "projects";
+  const openNewRequest = () => {
+    setSubTab("requests");
+  };
 
   return (
-    <div className="space-y-5">
-      {/* Strictly 2 Primary Tabs: Work Desk & Library */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--bento-border)] pb-3">
-        <div className="flex items-center gap-1.5">
-          {tabs.map((tab) => {
+    <div className="workspace-page space-y-6">
+      {/* Primary Top Bar — strictly 2 primary destinations: Work Desk & Library */}
+      <header className="space-y-4 border-b border-[var(--bento-border)]">
+        <div className="flex items-end justify-between gap-3">
+          <div className="min-w-0">
+            <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-[var(--bento-subtle)]">
+              Artist Workspace · Studio Operations
+            </p>
+            <h1 className="mt-1 text-2xl sm:text-3xl font-bold tracking-tight text-[var(--bento-text)]">
+              My Work
+            </h1>
+          </div>
+
+          {canEdit && (
+            <button
+              type="button"
+              onClick={openNewRequest}
+              className="bg-theme-accent inline-flex items-center justify-center gap-1.5 rounded-lg px-3.5 sm:px-4 py-2 min-h-[40px] text-xs font-bold cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>New Request</span>
+            </button>
+          )}
+        </div>
+
+        <nav aria-label="My Work destinations" className="flex items-center gap-6 -mb-[1px]">
+          {primaryTabs.map((tab) => {
             const active = primaryTab === tab.id;
             return (
               <button
                 key={tab.id}
                 type="button"
-                onClick={() => setSubTab(tab.id)}
-                className={`flex items-center gap-1.5 rounded-lg px-3.5 py-2 min-h-[40px] text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                aria-current={active ? "page" : undefined}
+                onClick={() => {
+                  if (tab.id === "work-desk") {
+                    setReviewJobId(null);
+                    setSubTab("work-desk");
+                  } else {
+                    setSubTab("library");
+                  }
+                }}
+                className={`relative inline-flex items-center gap-2 pb-3 min-h-[40px] text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                   active
-                    ? "bg-[#FF1E1E] text-white"
-                    : "bg-[#0B0B0B] text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:border-[#FF1E1E]/40 border border-[var(--bento-border)]"
+                    ? "text-[var(--bento-text)]"
+                    : "text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
                 }`}
               >
-                {tab.icon}
                 <span>{tab.label}</span>
+                {typeof tab.count === "number" && tab.count > 0 && (
+                  <span className="font-mono text-[11px] tabular-nums text-[var(--bento-subtle)]">
+                    {tab.count}
+                  </span>
+                )}
+                {active && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute inset-x-0 bottom-0 h-[2px] bg-[var(--accent-color,var(--accent-signal,#FF1E1E))]"
+                  />
+                )}
+              </button>
+            );
+          })}
+        </nav>
+      </header>
+
+      {/* Integrated Work Desk Sub-View Switcher */}
+      {primaryTab === "work-desk" && (
+        <div
+          role="tablist"
+          aria-label="Work Desk views"
+          className="flex flex-wrap items-center gap-1"
+        >
+          {deskSections.map((sec) => {
+            const active = activeDeskView === sec.id;
+            return (
+              <button
+                key={sec.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => {
+                  if (sec.id !== "projects") onOpenProject(null);
+                  if (sec.id !== "review") setReviewJobId(null);
+                  setSubTab(sec.id === "overview" ? "work-desk" : sec.id);
+                }}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 sm:px-3 py-1.5 min-h-[36px] text-[11px] sm:text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                  active
+                    ? "bg-[var(--bento-elevated)] text-[var(--bento-text)] border border-[var(--bento-border)]"
+                    : "text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:bg-[var(--bento-card-hover)] border border-transparent"
+                }`}
+              >
+                <span>{sec.heading}</span>
+                {typeof sec.count === "number" && sec.count > 0 && (
+                  <span
+                    className={`font-mono text-[10px] tabular-nums ${
+                      sec.id === "review"
+                        ? "text-amber-600 dark:text-amber-400 font-bold"
+                        : "text-[var(--bento-subtle)]"
+                    }`}
+                  >
+                    {sec.count}
+                  </span>
+                )}
               </button>
             );
           })}
         </div>
-
-        <button
-          type="button"
-          onClick={() => setSubTab("requests")}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--bento-border)] bg-[#0B0B0B] hover:border-[#FF1E1E]/50 px-3.5 py-2 min-h-[40px] text-xs font-bold text-[var(--bento-text)] cursor-pointer whitespace-nowrap transition-colors"
-        >
-          <Plus className="w-3.5 h-3.5 text-[#FF1E1E]" />
-          <span>New Studio Request</span>
-        </button>
-      </div>
-
-      {/* Sub-view return breadcrumb */}
-      {isSubView && (
-        <div className="flex items-center justify-between gap-3">
-          <button
-            type="button"
-            onClick={() => {
-              onOpenProject(null);
-              setSubTab("work-desk");
-            }}
-            className="inline-flex items-center gap-1.5 text-xs font-bold text-[var(--bento-muted)] hover:text-[var(--bento-text)] cursor-pointer"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            <span>Back to Work Desk</span>
-          </button>
-          <span className="font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-[var(--bento-subtle)]">
-            {subTab === "review"
-              ? "Approvals Room"
-              : subTab === "requests"
-              ? "Studio Requests"
-              : "Projects"}
-          </span>
-        </div>
       )}
 
       {/* ================================================================= */}
-      {/* TAB 1: WORK DESK                                                  */}
+      {/* WORK DESK OVERVIEW                                                */}
       {/* ================================================================= */}
       {(subTab === "overview" || subTab === "work-desk") && (
-        <div className="workspace-page space-y-6">
-          {/* A. Needs Your Attention — compact list, each item shown once */}
+        <div className="space-y-8">
+          {/* Hairline 4-figure status strip (real counts only) */}
+          <section
+            aria-label="Work desk summary"
+            className="grid grid-cols-2 sm:grid-cols-4 border-y border-[var(--bento-border)] bg-[var(--bento-card)] rounded-xl overflow-hidden divide-y sm:divide-y-0 sm:divide-x divide-[var(--bento-border)]"
+          >
+            {[
+              {
+                heading: "Needs attention",
+                value: attentionItems.length,
+                tone: attentionItems.length > 0 ? "text-amber-600 dark:text-amber-400" : "text-[var(--bento-text)]",
+                onClick: () => setSubTab("review"),
+              },
+              {
+                heading: "In progress",
+                value: activeWorkCards.length,
+                tone: "text-[var(--bento-text)]",
+                onClick: () => setActiveFilter("all"),
+              },
+              {
+                heading: "Open requests",
+                value: openRequestsTotal,
+                tone: "text-[var(--bento-text)]",
+                onClick: () => setSubTab("requests"),
+              },
+              {
+                heading: "Delivered",
+                value: completedWorkItems.length,
+                tone: "text-[var(--bento-text)]",
+                onClick: () => setCompletedOpen(true),
+              },
+            ].map((stat, idx) => (
+              <button
+                key={stat.heading}
+                type="button"
+                onClick={stat.onClick}
+                className={`px-4 sm:px-5 py-4 text-left hover:bg-[var(--bento-card-hover)] transition-colors cursor-pointer ${
+                  idx % 2 === 1 ? "border-l border-[var(--bento-border)] sm:border-l-0" : ""
+                }`}
+              >
+                <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--bento-subtle)]">
+                  {stat.heading}
+                </p>
+                <p className={`mt-1.5 font-mono text-2xl font-bold tabular-nums leading-none ${stat.tone}`}>
+                  {stat.value}
+                </p>
+              </button>
+            ))}
+          </section>
+
+          {/* A. Needs Your Attention */}
           <section aria-label="Needs Your Attention" className="space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                {attentionItems.length > 0 && (
-                  <AttentionBeacon tone="amber" size="xs" />
-                )}
-                <h2 className="font-['Space_Grotesk'] text-base font-bold text-[var(--bento-text)]">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-bold tracking-tight text-[var(--bento-text)]">
                   Needs Your Attention
                 </h2>
+                <p className="text-xs text-[var(--bento-muted)]">
+                  Studio proofs, active revisions, and brief clarifications waiting on you.
+                </p>
               </div>
               {nonReleaseJobs.length > 0 && (
                 <button
                   type="button"
-                  onClick={() => setSubTab("review")}
-                  className="text-xs font-bold text-[var(--bento-muted)] hover:text-[var(--bento-text)] cursor-pointer"
+                  onClick={() => {
+                    setReviewJobId(null);
+                    setSubTab("review");
+                  }}
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--bento-muted)] hover:text-[var(--bento-text)] cursor-pointer whitespace-nowrap"
                 >
-                  Approvals Room
+                  <span>Approvals Room</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
                 </button>
               )}
             </div>
 
             {attentionItems.length > 0 ? (
-              <div className="rounded-xl border border-[var(--bento-border)] bg-[#0B0B0B] divide-y divide-[var(--bento-border)]">
+              <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] divide-y divide-[var(--bento-border)]">
                 {attentionItems.map((item) => {
                   const dateLabel = formatShortDate(item.updatedAt);
                   return (
                     <div
                       key={item.id}
-                      className="px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                      className="px-4 sm:px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5"
                     >
-                      <div className="min-w-0 space-y-0.5">
-                        <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] uppercase tracking-[0.12em]">
-                          <span className="font-bold text-amber-400">{item.tag}</span>
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[10px] uppercase tracking-[0.12em]">
+                          <span className={`font-bold ${toneTextClass(item.tone)}`}>
+                            {item.stageLabel}
+                          </span>
+                          {item.contextLabel && (
+                            <>
+                              <span className="text-[var(--bento-subtle)]">·</span>
+                              <span className="text-[var(--bento-muted)] truncate max-w-[200px]">
+                                {item.contextLabel}
+                              </span>
+                            </>
+                          )}
                           {dateLabel && (
                             <>
                               <span className="text-[var(--bento-subtle)]">·</span>
-                              <span className="text-[var(--bento-subtle)]">{dateLabel}</span>
+                              <span className="text-[var(--bento-subtle)] tabular-nums">
+                                {dateLabel}
+                              </span>
                             </>
                           )}
                         </div>
                         <p className="text-sm font-bold text-[var(--bento-text)] truncate">
                           {item.title}
                         </p>
-                        <p className="text-xs text-[var(--bento-muted)] line-clamp-1">
+                        <p className="text-xs text-[var(--bento-muted)] line-clamp-2 max-w-2xl">
                           {item.detail}
                         </p>
                       </div>
+
                       <button
                         type="button"
                         onClick={item.onAction}
-                        className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#FF1E1E] hover:bg-red-600 px-3.5 py-2 text-xs font-bold text-white cursor-pointer whitespace-nowrap shrink-0"
+                        className="bg-theme-accent inline-flex items-center justify-center gap-1.5 rounded-lg px-3.5 py-2 min-h-[40px] text-xs font-bold cursor-pointer whitespace-nowrap shrink-0 transition-colors"
                       >
-                        <span>{item.actionLabel}</span>
+                        <span>{item.actionText}</span>
                         <ArrowRight className="w-3.5 h-3.5" />
                       </button>
                     </div>
@@ -468,58 +792,120 @@ export function MyWorkView({
                 })}
               </div>
             ) : (
-              <div className="rounded-xl border border-[var(--bento-border)] bg-[#0B0B0B] px-4 py-3.5 flex items-center gap-3">
-                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+              <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] px-4 sm:px-5 py-4 flex items-center gap-3">
+                <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
                 <p className="text-xs text-[var(--bento-muted)]">
-                  All caught up — no approvals pending.
+                  All caught up — no studio proofs, revisions, or clarifications waiting on you.
                 </p>
               </div>
             )}
           </section>
 
-          {/* B. Active Work — compact responsive grid */}
+          {/* B. Active Work */}
           <section aria-label="Active Work" className="space-y-3">
-            <h2 className="font-['Space_Grotesk'] text-base font-bold text-[var(--bento-text)]">
-              Active Work
-            </h2>
+            <div className="flex flex-wrap items-end justify-between gap-3">
+              <div>
+                <h2 className="text-base font-bold tracking-tight text-[var(--bento-text)]">
+                  Active Work
+                </h2>
+                <p className="text-xs text-[var(--bento-muted)]">
+                  Ongoing non-release Creative Dept requests and standalone projects.
+                </p>
+              </div>
 
-            {activeWorkCards.length > 0 ? (
-              <div className="grid grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-3.5">
-                {activeWorkCards.map((card) => {
+              {activeRequestCount > 0 && activeProjectCount > 0 && (
+                <div className="inline-flex items-center rounded-lg border border-[var(--bento-border)] bg-[var(--bento-card)] p-0.5">
+                  {(
+                    [
+                      { id: "all", text: `All (${activeWorkCards.length})` },
+                      { id: "requests", text: `Requests (${activeRequestCount})` },
+                      { id: "projects", text: `Projects (${activeProjectCount})` },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setActiveFilter(opt.id)}
+                      className={`px-2.5 py-1 text-[11px] font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                        activeFilter === opt.id
+                          ? "bg-[var(--bento-elevated)] text-[var(--bento-text)]"
+                          : "text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
+                      }`}
+                    >
+                      {opt.text}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {visibleActiveCards.length > 0 ? (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                {visibleActiveCards.map((card) => {
                   const dateLabel = formatShortDate(card.updatedAt);
                   return (
                     <article
                       key={card.id}
-                      className="rounded-xl border border-[var(--bento-border)] bg-[#0B0B0B] p-3 sm:p-4 flex flex-col justify-between gap-3 sm:gap-4 hover:border-[#FF1E1E]/40 transition-colors min-w-0"
+                      className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] hover:border-[var(--accent-border)] p-4 sm:p-5 flex flex-col justify-between gap-4 transition-colors min-w-0"
                     >
-                      <div className="space-y-1.5 min-w-0">
+                      <div className="space-y-3 min-w-0">
                         <div className="flex items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.12em]">
-                          <span className="text-[var(--bento-subtle)]">{card.kind}</span>
-                          <span className="font-bold text-[var(--bento-text)] truncate">
+                          <span className="text-[var(--bento-subtle)]">
+                            {card.kind}
+                            {dateLabel ? ` · ${dateLabel}` : ""}
+                          </span>
+                          <span className={`font-bold truncate ${toneTextClass(card.tone)}`}>
                             {card.status}
                           </span>
                         </div>
-                        <h3 className="text-sm font-bold text-[var(--bento-text)] line-clamp-1">
-                          {card.title}
-                        </h3>
-                        {card.description && (
-                          <p className="text-xs text-[var(--bento-muted)] line-clamp-1">
-                            {card.description}
-                          </p>
-                        )}
-                        {dateLabel && (
-                          <p className="font-mono text-[10px] text-[var(--bento-subtle)] pt-0.5">
-                            Updated {dateLabel}
-                          </p>
+
+                        <div className="space-y-1 min-w-0">
+                          <h3 className="text-sm font-bold text-[var(--bento-text)] line-clamp-1">
+                            {card.title}
+                          </h3>
+                          {card.metaSummary && (
+                            <p className="text-[11px] text-[var(--bento-subtle)] truncate">
+                              {card.metaSummary}
+                            </p>
+                          )}
+                          {card.description && (
+                            <p className="text-xs text-[var(--bento-muted)] line-clamp-2">
+                              {card.description}
+                            </p>
+                          )}
+                        </div>
+
+                        {/* Honest 5-stage lifecycle progress bar */}
+                        {card.stageIndex > 0 && (
+                          <div className="space-y-1.5 pt-1">
+                            <div
+                              className="grid grid-cols-5 gap-1"
+                              aria-label={`Stage ${card.stageIndex} of ${card.totalSteps}: ${card.stageLabel}`}
+                            >
+                              {[1, 2, 3, 4, 5].map((step) => (
+                                <span
+                                  key={step}
+                                  className={`h-1 rounded-full ${
+                                    step <= card.stageIndex
+                                      ? toneBarClass(card.tone)
+                                      : "bg-[var(--bento-border)]"
+                                  }`}
+                                />
+                              ))}
+                            </div>
+                            <p className="font-mono text-[10px] text-[var(--bento-subtle)] tabular-nums">
+                              Stage {card.stageIndex}/{card.totalSteps} · {card.stageLabel}
+                            </p>
+                          </div>
                         )}
                       </div>
 
                       <button
                         type="button"
                         onClick={card.onAction}
-                        className="w-full inline-flex items-center justify-between rounded-lg border border-[var(--bento-border)] bg-[#0C0C0C] hover:border-[#FF1E1E]/50 px-3 py-2 text-xs font-bold text-[var(--bento-text)] cursor-pointer transition-colors"
+                        className="inline-flex items-center justify-between pt-3 border-t border-[var(--bento-border-subtle)] text-xs font-semibold text-[var(--bento-text)] hover:text-[var(--accent-signal,#FF1E1E)] cursor-pointer transition-colors"
                       >
-                        <span>{card.actionLabel}</span>
+                        <span>{card.actionText}</span>
                         <ArrowRight className="w-3.5 h-3.5 shrink-0" />
                       </button>
                     </article>
@@ -527,31 +913,44 @@ export function MyWorkView({
                 })}
               </div>
             ) : (
-              <div className="rounded-xl border border-dashed border-[var(--bento-border)] bg-[#0B0B0B] px-5 py-5 text-center space-y-1">
-                <p className="text-xs font-bold text-[var(--bento-text)]">
+              <div className="rounded-xl border border-dashed border-[var(--bento-border)] bg-[var(--bento-card)] px-6 py-8 text-center space-y-2">
+                <p className="text-sm font-semibold text-[var(--bento-text)]">
                   No active non-release studio work
                 </p>
-                <p className="text-xs text-[var(--bento-muted)]">
-                  Start a studio request anytime.
+                <p className="text-xs text-[var(--bento-muted)] max-w-md mx-auto">
+                  Submit a brief to the Creative Department whenever you need custom visuals, press materials, or standalone campaign work.
                 </p>
+                {canEdit && (
+                  <button
+                    type="button"
+                    onClick={openNewRequest}
+                    className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-[var(--bento-border)] hover:border-[var(--accent-border)] bg-[var(--bento-elevated)] px-3.5 py-2 min-h-[38px] text-xs font-semibold text-[var(--bento-text)] cursor-pointer transition-colors"
+                  >
+                    <Plus className="w-3.5 h-3.5 text-[var(--accent-signal,#FF1E1E)]" />
+                    <span>Start a request</span>
+                  </button>
+                )}
               </div>
             )}
           </section>
 
-          {/* C. Completed Work — compact collapsible secondary view */}
+          {/* C. Completed Work — collapsible secondary archive */}
           {completedWorkItems.length > 0 && (
             <section
               aria-label="Completed Work"
-              className="rounded-xl border border-[var(--bento-border)] bg-[#0B0B0B] overflow-hidden"
+              className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] overflow-hidden"
             >
               <button
                 type="button"
                 aria-expanded={completedOpen}
                 onClick={() => setCompletedOpen((prev) => !prev)}
-                className="w-full px-4 py-3.5 flex items-center justify-between gap-2 text-left hover:bg-[#0C0C0C] transition-colors cursor-pointer"
+                className="w-full px-4 sm:px-5 py-3.5 flex items-center justify-between gap-2 text-left hover:bg-[var(--bento-card-hover)] transition-colors cursor-pointer"
               >
-                <span className="text-xs font-bold text-[var(--bento-muted)]">
-                  Completed Work ({completedWorkItems.length})
+                <span className="text-xs font-semibold text-[var(--bento-text)]">
+                  Completed Work{" "}
+                  <span className="font-mono text-[var(--bento-subtle)] tabular-nums ml-1">
+                    ({completedWorkItems.length})
+                  </span>
                 </span>
                 {completedOpen ? (
                   <ChevronDown className="w-4 h-4 text-[var(--bento-subtle)] shrink-0" />
@@ -567,13 +966,13 @@ export function MyWorkView({
                     return (
                       <div
                         key={item.id}
-                        className="px-4 py-3 flex items-center justify-between gap-3 text-xs"
+                        className="px-4 sm:px-5 py-3 flex items-center justify-between gap-3 text-xs"
                       >
                         <div className="min-w-0">
-                          <p className="font-bold text-[var(--bento-text)] truncate">
+                          <p className="font-semibold text-[var(--bento-text)] truncate">
                             {item.title}
                           </p>
-                          <p className="font-mono text-[10px] text-[var(--bento-subtle)]">
+                          <p className="font-mono text-[10px] text-[var(--bento-subtle)] tabular-nums">
                             {item.kind} · {item.status}
                             {dateLabel ? ` · ${dateLabel}` : ""}
                           </p>
@@ -581,9 +980,9 @@ export function MyWorkView({
                         <button
                           type="button"
                           onClick={item.onAction}
-                          className="text-[11px] font-bold text-[var(--bento-muted)] hover:text-[var(--bento-text)] cursor-pointer shrink-0"
+                          className="text-xs font-semibold text-[var(--bento-muted)] hover:text-[var(--bento-text)] cursor-pointer shrink-0 whitespace-nowrap"
                         >
-                          {item.actionLabel}
+                          {item.actionText}
                         </button>
                       </div>
                     );
@@ -592,11 +991,57 @@ export function MyWorkView({
               )}
             </section>
           )}
+
+          {/* Contextual workspace boundaries — keeps records single-source without duplication */}
+          {onNavigateSection && (
+            <section
+              aria-label="Related workspaces"
+              className="border-t border-[var(--bento-border)] pt-5 grid grid-cols-1 sm:grid-cols-2 gap-4"
+            >
+              <button
+                type="button"
+                onClick={() => onNavigateSection("releases")}
+                className="group flex items-start justify-between gap-3 text-left p-3 -m-3 rounded-lg hover:bg-[var(--bento-card-hover)] transition-colors cursor-pointer"
+              >
+                <div className="space-y-0.5 min-w-0">
+                  <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--bento-subtle)]">
+                    Release-Owned Assets
+                  </p>
+                  <p className="text-sm font-semibold text-[var(--bento-text)]">
+                    Manage covers, masters &amp; campaign kits in Releases
+                  </p>
+                  <p className="text-xs text-[var(--bento-muted)]">
+                    Release deliverables stay inside their Release Launch Room with activation protection.
+                  </p>
+                </div>
+                <ArrowUpRight className="w-4 h-4 text-[var(--bento-subtle)] group-hover:text-[var(--bento-text)] shrink-0 mt-0.5 transition-colors" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onNavigateSection("content-studio")}
+                className="group flex items-start justify-between gap-3 text-left p-3 -m-3 rounded-lg hover:bg-[var(--bento-card-hover)] transition-colors cursor-pointer"
+              >
+                <div className="space-y-0.5 min-w-0">
+                  <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--bento-subtle)]">
+                    Ongoing Presence
+                  </p>
+                  <p className="text-sm font-semibold text-[var(--bento-text)]">
+                    Plan social content in Artist Presence Studio
+                  </p>
+                  <p className="text-xs text-[var(--bento-muted)]">
+                    Ongoing social drafts, My Content library, and manual posting history live in Presence Studio.
+                  </p>
+                </div>
+                <ArrowUpRight className="w-4 h-4 text-[var(--bento-subtle)] group-hover:text-[var(--bento-text)] shrink-0 mt-0.5 transition-colors" />
+              </button>
+            </section>
+          )}
         </div>
       )}
 
       {/* ================================================================= */}
-      {/* SUB-VIEWS: REQUESTS / APPROVALS ROOM / PROJECTS / LIBRARY         */}
+      {/* INTEGRATED SUB-VIEWS: REQUESTS / APPROVALS ROOM / PROJECTS / LIB  */}
       {/* ================================================================= */}
       {subTab !== "overview" && subTab !== "work-desk" && (
         <Suspense
@@ -616,25 +1061,34 @@ export function MyWorkView({
 
           {subTab === "review" && (
             <div className="space-y-4">
-              {projects.length > 0 || nonReleaseJobs.length > 0 ? (
+              {nonReleaseProjects.length > 0 || nonReleaseJobs.length > 0 ? (
                 <>
-                  {projects.length > 0 && (
-                    <div className="rounded-xl border border-[var(--bento-border)] bg-[#0B0B0B] p-4 flex flex-wrap items-center justify-between gap-3">
-                      <div>
-                        <p className="text-xs font-bold text-[var(--bento-text)]">
+                  {!canEdit && (
+                    <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-4 py-2.5 text-xs text-[var(--bento-muted)]">
+                      Read-only viewer access — you can inspect proofs and history, while approvals, revisions, and brief clarifications require editor or owner access.
+                    </div>
+                  )}
+                  {nonReleaseProjects.length > 0 && (
+                    <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] px-4 py-3.5 flex flex-wrap items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="text-sm font-bold text-[var(--bento-text)]">
                           Approvals Room
                         </p>
-                        <p className="text-[11px] text-[var(--bento-muted)]">
-                          Review studio proofs, respond to brief questions, and approve deliverables.
+                        <p className="text-xs text-[var(--bento-muted)]">
+                          Non-release studio proofs, brief clarifications, and deliverable approvals.
                         </p>
                       </div>
                       <select
+                        aria-label="Filter approvals by project"
                         value={selectedReviewProject?.id || "__ALL__"}
-                        onChange={(e) => setReviewProjectId(e.target.value)}
-                        className="rounded-lg border border-[var(--bento-border)] bg-[#0C0C0C] px-3 py-2 text-xs font-bold text-[var(--bento-text)] cursor-pointer focus:outline-none focus:border-[#FF1E1E]"
+                        onChange={(e) => {
+                          setReviewProjectId(e.target.value);
+                          setReviewJobId(null);
+                        }}
+                        className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-input)] px-3 py-2 min-h-[38px] text-xs font-semibold text-[var(--bento-text)] cursor-pointer focus:outline-none focus:border-[var(--accent-color)]"
                       >
                         <option value="__ALL__">All Studio Deliverables</option>
-                        {projects.map((p) => (
+                        {nonReleaseProjects.map((p) => (
                           <option key={p.id} value={p.id}>
                             {p.title}
                           </option>
@@ -646,18 +1100,20 @@ export function MyWorkView({
                   <ClientReviewRoom
                     projectId={selectedReviewProject?.id}
                     projectTitle={selectedReviewProject?.title || "Workspace Deliverables"}
+                    nonReleaseOnly={true}
+                    initialJobId={reviewJobId}
                     onNotify={onNotify}
                     onRefreshAssets={refreshWorkspace}
                   />
                 </>
               ) : (
-                <div className="rounded-xl border border-[var(--bento-border)] bg-[#0B0B0B] p-10 text-center space-y-3">
+                <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-10 text-center space-y-2.5">
                   <ShieldCheck className="w-7 h-7 mx-auto text-[var(--bento-subtle)]" />
                   <h3 className="text-sm font-bold text-[var(--bento-text)]">
                     Nothing Waiting for Approval
                   </h3>
-                  <p className="text-xs text-[var(--bento-muted)]">
-                    Studio proofs ready for review appear here.
+                  <p className="text-xs text-[var(--bento-muted)] max-w-sm mx-auto">
+                    Studio proofs for non-release work appear here when ready for your review.
                   </p>
                 </div>
               )}
@@ -673,7 +1129,13 @@ export function MyWorkView({
             />
           )}
 
-          {subTab === "library" && <LibraryView onNotify={onNotify} />}
+          {subTab === "library" && (
+            <LibraryView
+              onNotify={onNotify}
+              onNavigateSection={onNavigateSection}
+              onOpenRequests={() => setSubTab("requests")}
+            />
+          )}
         </Suspense>
       )}
     </div>

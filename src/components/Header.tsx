@@ -32,17 +32,20 @@ import {
 } from "lucide-react";
 import { isPublicTab, isWorkspaceTab } from "../utils/navigation";
 import { hasAdminAccess } from "../utils/adminAccess";
+import { hasPendingStudioBriefDraft } from "../utils/studioBriefDraft";
 
 interface HeaderProps {
   activeTab: ActiveTab;
   setActiveTab: (tab: ActiveTab, section?: any) => void;
   openCommandPalette: () => void;
+  onResumePendingBrief?: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
   activeTab,
   setActiveTab,
   openCommandPalette,
+  onResumePendingBrief,
 }) => {
   const { themeMode, toggleThemeMode, currentThemeConfig } = useTheme();
   const { user, activeWorkspace, logout, isDemo } = useAuth();
@@ -236,10 +239,20 @@ export const Header: React.FC<HeaderProps> = ({
             isOpen={isAuthModalOpen}
             onClose={() => setIsAuthModalOpen(false)}
             initialMode={authModalMode}
+            skipOnboardingOnSignup={hasPendingStudioBriefDraft()}
+            contextNotice={
+              hasPendingStudioBriefDraft()
+                ? "Your studio brief draft stays saved while you sign in or create an artist account."
+                : null
+            }
             onSuccess={(authedUser) => {
               setIsAuthModalOpen(false);
               if (hasAdminAccess(authedUser?.systemRole)) {
                 setActiveTab("admin");
+                return;
+              }
+              if (hasPendingStudioBriefDraft() && onResumePendingBrief) {
+                onResumePendingBrief();
                 return;
               }
               if (isPublicPage) setActiveTab("command-center");

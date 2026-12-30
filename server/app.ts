@@ -75,7 +75,7 @@ export function sanitizeLogContext<T>(value: T): T {
   return out as T;
 }
 
-function computeIndexInlineScriptHash(): string | null {
+function computeIndexInlineScriptHashes(): string[] {
   try {
     const candidates = [
       path.resolve(process.cwd(), "dist", "index.html"),
@@ -84,19 +84,22 @@ function computeIndexInlineScriptHash(): string | null {
     for (const indexPath of candidates) {
       if (!fs.existsSync(indexPath)) continue;
       const html = fs.readFileSync(indexPath, "utf8");
-      const match = html.match(/<script>([\s\S]*?)<\/script>/);
-      if (match?.[1]) {
-        const digest = crypto.createHash("sha256").update(match[1], "utf8").digest("base64");
-        return `'sha256-${digest}'`;
+      const hashes: string[] = [];
+      for (const match of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) {
+        if (match[1]) {
+          const digest = crypto.createHash("sha256").update(match[1], "utf8").digest("base64");
+          hashes.push(`'sha256-${digest}'`);
+        }
       }
+      if (hashes.length > 0) return hashes;
     }
-    return null;
+    return [];
   } catch {
-    return null;
+    return [];
   }
 }
 
-const INDEX_INLINE_SCRIPT_HASH = computeIndexInlineScriptHash();
+const INDEX_INLINE_SCRIPT_HASHES = computeIndexInlineScriptHashes();
 
 const LARGE_MEDIA_ROUTES: RegExp[] = [
   /^\/api\/workspaces\/[^/]+\/assets\/?$/,
@@ -181,7 +184,7 @@ export function createApiApp(options: CreateApiAppOptions = {}) {
   app.use((req: Request, res: Response, next: NextFunction) => {
     const isProd = process.env.NODE_ENV === "production";
     const scriptSrc = isProd
-      ? ["'self'", INDEX_INLINE_SCRIPT_HASH, "https://www.googletagmanager.com"].filter(Boolean).join(" ")
+      ? ["'self'", ...INDEX_INLINE_SCRIPT_HASHES, "https://www.googletagmanager.com"].filter(Boolean).join(" ")
       : "'self' 'unsafe-inline' 'unsafe-eval' https://www.googletagmanager.com";
 
     const csp = [

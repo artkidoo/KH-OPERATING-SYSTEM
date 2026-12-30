@@ -43,15 +43,18 @@ interface AuthContextType {
   demoLogin: () => Promise<User>;
   demoAdminLogin: () => Promise<User>;
   claimOwnerAdmin: (data: { email: string; password: string; fullName: string }) => Promise<User>;
-  signup: (data: {
-    email: string;
-    password: string;
-    fullName: string;
-    identityType?: "artist";
-    workspaceName?: string;
-    bio?: string;
-    genreOrNiche?: string;
-  }) => Promise<User>;
+  signup: (
+    data: {
+      email: string;
+      password: string;
+      fullName: string;
+      identityType?: "artist";
+      workspaceName?: string;
+      bio?: string;
+      genreOrNiche?: string;
+    },
+    options?: { skipAutoOnboarding?: boolean }
+  ) => Promise<User>;
   logout: () => Promise<void>;
   switchWorkspace: (workspaceId: string) => void;
   refreshUserData: () => Promise<void>;
@@ -330,15 +333,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  const signup = async (data: {
-    email: string;
-    password: string;
-    fullName: string;
-    identityType?: "artist";
-    workspaceName?: string;
-    bio?: string;
-    genreOrNiche?: string;
-  }): Promise<User> => {
+  const signup = async (
+    data: {
+      email: string;
+      password: string;
+      fullName: string;
+      identityType?: "artist";
+      workspaceName?: string;
+      bio?: string;
+      genreOrNiche?: string;
+    },
+    options?: { skipAutoOnboarding?: boolean }
+  ): Promise<User> => {
     setIsLoading(true);
     try {
       const pendingHandoff = readPendingPublicHandoff() || collectLocalCulturePreferencesForHandoff();
@@ -370,13 +376,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         void syncPendingHandoffIfAny(res.activeWorkspace.id, false);
       }
 
-      // Trigger progressive setup wizard for newly registered user
-      setOnboardingOptions({
-        isNewAccount: true,
-        defaultIdentity: "artist",
-        existingWorkspaceId: res.activeWorkspace?.id,
-      });
-      setIsOnboardingOpen(true);
+      if (!options?.skipAutoOnboarding) {
+        // Trigger progressive setup wizard for newly registered user
+        setOnboardingOptions({
+          isNewAccount: true,
+          defaultIdentity: "artist",
+          existingWorkspaceId: res.activeWorkspace?.id,
+        });
+        setIsOnboardingOpen(true);
+      }
       return res.user;
     } finally {
       setIsLoading(false);

@@ -200,6 +200,7 @@ import {
 } from "./utils/navigation";
 import { hasAdminAccess } from "./utils/adminAccess";
 import { api, getStoredToken } from "./services/api";
+import { hasPendingStudioBriefDraft } from "./utils/studioBriefDraft";
 
 // Code-split heavy workspace/admin views with retry resilience so the initial bundle stays small.
 const AdminDashboard = lazyWithRetry(() =>
@@ -272,11 +273,12 @@ function MainAppContent() {
   const [authResetToken, setAuthResetToken] = useState<string | null>(null);
   const [authIdentity, setAuthIdentity] = useState<"artist">("artist");
   const [authSuccessDestination, setAuthSuccessDestination] = useState<"membership" | null>(null);
+  const [authFromBrief, setAuthFromBrief] = useState(false);
   const authEntryActive = useRef(false);
   const authEntryRedirect = useRef<string | null>(null);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
-  const { activeWorkspace, user, isLoading: isAuthLoading, isOnboardingOpen } = useAuth();
+  const { activeWorkspace, user, isLoading: isAuthLoading, isOnboardingOpen, openOnboarding } = useAuth();
 
 
   // URL synchronization helper — guarantees ONE WORKSPACE ONLY
@@ -484,6 +486,24 @@ function MainAppContent() {
             onClose={() => setIsBriefOpen(false)}
             onNotify={addNotification}
             initialProjectType={briefProjectType}
+            onRequireAuth={(requestedMode) => {
+              setIsBriefOpen(false);
+              setAuthFromBrief(true);
+              setAuthIdentity("artist");
+              setAuthModalMode(requestedMode);
+              setIsAuthModalOpen(true);
+            }}
+            onNavigateToWorkDesk={() => {
+              setIsBriefOpen(false);
+              setActiveTab("command-center", "my-work");
+            }}
+            onOpenOnboarding={() => {
+              setIsBriefOpen(false);
+              openOnboarding({
+                defaultIdentity: "artist",
+                existingWorkspaceId: activeWorkspace?.id,
+              });
+            }}
           />
         </Suspense>
       )}
@@ -504,6 +524,7 @@ function MainAppContent() {
               setIsAuthModalOpen(false);
               setAuthResetToken(null);
               setAuthSuccessDestination(null);
+              setAuthFromBrief(false);
               if (authEntryActive.current) {
                 authEntryActive.current = false;
                 authEntryRedirect.current = null;
@@ -514,8 +535,25 @@ function MainAppContent() {
             initialResetToken={authResetToken}
             initialIdentity={authIdentity}
             adminContext={isAdminRoute}
+            skipOnboardingOnSignup={authFromBrief}
+            contextNotice={
+              authFromBrief
+                ? "Your studio brief draft stays saved while you sign in or create an artist account."
+                : null
+            }
             onSuccess={(authedUser) => {
               const isAdminUser = hasAdminAccess(authedUser?.systemRole);
+              if (authFromBrief) {
+                setAuthFromBrief(false);
+                if (isAdminUser) {
+                  setActiveTab("admin");
+                  return;
+                }
+                if (hasPendingStudioBriefDraft()) {
+                  setIsBriefOpen(true);
+                  return;
+                }
+              }
               if (authEntryActive.current) {
                 const explicitRedirect = authEntryRedirect.current;
                 const target = explicitRedirect || (isAdminUser ? "/admin" : "/workspace");
@@ -567,6 +605,7 @@ function MainAppContent() {
             activeTab={activeTab}
             setActiveTab={setActiveTab}
             openCommandPalette={() => setIsCommandOpen(true)}
+            onResumePendingBrief={() => setIsBriefOpen(true)}
           />
 
           {/* Main Content Viewport */}

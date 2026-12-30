@@ -9,6 +9,7 @@ import {
   ProductionDeliverable,
 } from "../../types";
 import { customerLabelFor, revisionLimitForPlan } from "../../domain/productionWorkflow";
+import { isNonReleaseWorkJob } from "./myWorkHelpers";
 import {
   CheckCircle2,
   Clock,
@@ -60,12 +61,16 @@ function resolveDeliverableMediaKind(
 interface ClientReviewRoomProps {
   projectId?: string;
   projectTitle?: string;
+  nonReleaseOnly?: boolean;
+  initialJobId?: string | null;
   onNotify: (message: string, type?: "success" | "info" | "error") => void;
   onRefreshAssets?: () => void;
 }
 
 export function ClientReviewRoom({
   projectId,
+  nonReleaseOnly = false,
+  initialJobId = null,
   onNotify,
   onRefreshAssets,
 }: ClientReviewRoomProps) {
@@ -154,9 +159,14 @@ export function ClientReviewRoom({
         activeWorkspace.id,
         projectId && projectId !== "__ALL__" ? projectId : undefined
       );
-      const loadedJobs: ProductionJob[] = data.jobs || [];
+      const rawJobs: ProductionJob[] = data.jobs || [];
+      const loadedJobs: ProductionJob[] = nonReleaseOnly
+        ? rawJobs.filter((j) => isNonReleaseWorkJob(j))
+        : rawJobs;
       setJobs(loadedJobs);
-      if (loadedJobs.length > 0 && (!activeJobId || !loadedJobs.some((j) => j.id === activeJobId))) {
+      if (initialJobId && loadedJobs.some((j) => j.id === initialJobId)) {
+        setActiveJobId(initialJobId);
+      } else if (loadedJobs.length > 0 && (!activeJobId || !loadedJobs.some((j) => j.id === activeJobId))) {
         setActiveJobId(loadedJobs[0].id);
       } else if (loadedJobs.length === 0) {
         setActiveJobId(null);
@@ -170,7 +180,7 @@ export function ClientReviewRoom({
 
   useEffect(() => {
     fetchJobs();
-  }, [activeWorkspace?.id, projectId]);
+  }, [activeWorkspace?.id, projectId, nonReleaseOnly, initialJobId]);
 
   const activeJob = jobs.find((j) => j.id === activeJobId) || jobs[0] || null;
   const openClarification = activeJob?.clarifications?.find((c) => c.status === "open");

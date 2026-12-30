@@ -3,26 +3,15 @@ import { useAuth } from "../context/AuthContext";
 import { useWorkspace } from "../context/WorkspaceContext";
 import { useMembership } from "../hooks/useMembership";
 import { api } from "../services/api";
-import { CreativeRequest, ClientBriefDirectionAssist } from "../types";
+import { CreativeRequest } from "../types";
 import {
   Inbox,
   Plus,
-  Clock,
-  CheckCircle2,
   AlertCircle,
-  Sparkles,
   ChevronDown,
   ChevronUp,
   Send,
-  Calendar,
-  Link as LinkIcon,
   RefreshCw,
-  FolderKanban,
-  FileText,
-  Palette,
-  Film,
-  Newspaper,
-  Layers,
   MessageSquareWarning,
   ShieldAlert,
   FileAudio,
@@ -30,23 +19,7 @@ import {
 } from "lucide-react";
 import { RequestListSkeleton } from "./skeletons/ModuleSkeletons";
 import { customerLabelFor, revisionLimitForPlan } from "../domain/productionWorkflow";
-
-const REQUEST_TYPES = [
-  { id: "single_artwork", label: "Single Artwork Brief", icon: Palette, desc: "3000×3000 cover direction produced by KeedoHub Studio" },
-  { id: "full_release_package", label: "Full Release Package", icon: Layers, desc: "Artwork + social, DSP & motion campaign assets" },
-  { id: "social_content", label: "Social Release Content", icon: FolderKanban, desc: "Reels, teaser cards & launch graphics" },
-  { id: "lyric_promo", label: "Lyric & Track Promo", icon: FileAudio, desc: "Lyric spotlight graphics & track visuals" },
-  { id: "brand_identity", label: "Creative Identity Request", icon: Sparkles, desc: "Visual direction, palette & typography developed by Studio" },
-  { id: "motion_visualizer", label: "Motion Visualizer", icon: Film, desc: "9:16 vertical loops & motion graphics" },
-  { id: "press_epk", label: "Press / EPK Materials", icon: Newspaper, desc: "Electronic Press Kit & one-sheet PDF" },
-  { id: "custom_request", label: "Custom Request", icon: FileText, desc: "Tailored studio scope & production" },
-];
-
-const TIMELINES = [
-  { id: "express", label: "Express (24–48 Hours)", badge: "Priority" },
-  { id: "standard", label: "Standard (3–5 Days)", badge: "Included" },
-  { id: "planned", label: "Future Rollout (1–2 Weeks)", badge: "Flexible" },
-];
+import { StudioBriefComposer } from "./brief/StudioBriefComposer";
 
 const STATUS_ORDER = [
   "SUBMITTED",
@@ -110,12 +83,11 @@ export function RequestsView({
     workspace,
     projects,
     releases,
-    assets,
     activeReleaseId,
     setActiveReleaseId,
     setWorkspaceNavIntent,
   } = useWorkspace();
-  const { identity, plan, tier, details, entitlements, refresh: refreshEntitlements } = useMembership({
+  const { plan, tier, details, entitlements, refresh: refreshEntitlements } = useMembership({
     loadDetails: true,
   });
   const wsId = workspace?.id || activeWorkspace?.id || "";
@@ -132,20 +104,6 @@ export function RequestsView({
   const [loading, setLoading] = useState(false);
   const [showNewModal, setShowNewModal] = useState(false);
 
-  // Form states
-  const visibleTypes = REQUEST_TYPES;
-  const [selectedType, setSelectedType] = useState("single_artwork");
-  const [selectedProjectId, setSelectedProjectId] = useState(projects[0]?.id || "");
-  const [selectedReleaseId, setSelectedReleaseId] = useState(activeReleaseId || "");
-  const [selectedAudioAssetId, setSelectedAudioAssetId] = useState("");
-  const [title, setTitle] = useState("");
-  const [creativeDirection, setCreativeDirection] = useState("");
-  const [timeline, setTimeline] = useState("standard");
-  const [referenceLinks, setReferenceLinks] = useState("");
-  const [isSubmitting, setIsSubmitting] = useState(false);
-
-  const artistAudioAssets = assets.filter((a) => !a.archived && a.category === "audio");
-
   // Revision & clarification state
   const [expandedRequestId, setExpandedRequestId] = useState<string | null>(null);
   const [revisionNote, setRevisionNote] = useState("");
@@ -153,45 +111,16 @@ export function RequestsView({
   const [submittingClarification, setSubmittingClarification] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
 
-  // Phase 5: Optional advisory brief-direction preview
-  const [directionPreview, setDirectionPreview] = useState<ClientBriefDirectionAssist | null>(null);
-  const [evaluatingBrief, setEvaluatingBrief] = useState(false);
-
   useEffect(() => {
-    if (!REQUEST_TYPES.some((t) => t.id === selectedType)) {
-      setSelectedType("single_artwork");
-    }
-  }, [selectedType]);
-
-  useEffect(() => {
-    if (!selectedProjectId && projects.length > 0) {
-      setSelectedProjectId(projects[0].id);
-    }
-  }, [projects, selectedProjectId]);
-
-  useEffect(() => {
-    if (!selectedReleaseId && activeReleaseId) {
-      setSelectedReleaseId(activeReleaseId);
-    }
-  }, [activeReleaseId, selectedReleaseId]);
-
-  const handleEvaluateBrief = async () => {
-    if (!wsId) return;
-    setEvaluatingBrief(true);
-    try {
-      const res = await api.intelligence.evaluateBriefDirection(wsId, {
-        title: title.trim() || selectedType,
-        briefText: `${creativeDirection} ${referenceLinks}`.trim(),
-        serviceType: selectedType,
-        projectId: selectedProjectId || undefined,
-      });
-      setDirectionPreview(res.direction);
-    } catch (err: unknown) {
-      onNotify(err instanceof Error ? err.message : "Could not preview art direction.", "error");
-    } finally {
-      setEvaluatingBrief(false);
-    }
-  };
+    if (!showNewModal) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setShowNewModal(false);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [showNewModal]);
 
   const loadRequests = async () => {
     if (!wsId) return;
@@ -211,56 +140,6 @@ export function RequestsView({
   useEffect(() => {
     loadRequests();
   }, [wsId]);
-
-  const handleSubmit = async () => {
-    if (!title.trim()) {
-      onNotify("Please provide a request title.", "error");
-      return;
-    }
-
-    setIsSubmitting(true);
-    try {
-      const autoContext = `Identity: ${identity.toUpperCase()} | Plan: ${plan.toUpperCase()} | Project: ${
-        projects.find((p) => p.id === selectedProjectId)?.title || "General"
-      } | Timeline: ${timeline.toUpperCase()}`;
-
-      const selectedAudio = artistAudioAssets.find((a) => a.id === selectedAudioAssetId);
-      const fullDescription = `${creativeDirection}${selectedAudio ? `\n\n[Source Master Audio]\n${selectedAudio.name} (${selectedAudio.mimeType})` : ""}\n\n[References]\n${referenceLinks || "None provided"}\n\n[Production Specs]\n${autoContext}`;
-
-      await api.creativeRequests.create(wsId, {
-        title: title.trim(),
-        requestType: selectedType,
-        serviceName: selectedType,
-        projectId: selectedProjectId || undefined,
-        ...(selectedReleaseId ? { releaseId: selectedReleaseId } : {}),
-        ...(selectedAudioAssetId ? { sourceAudioAssetId: selectedAudioAssetId } : {}),
-        description: fullDescription,
-        briefDetails: fullDescription,
-        lifecycleStatus: "SUBMITTED",
-        membershipEntitlement: plan,
-      } as Partial<CreativeRequest>);
-
-      setTitle("");
-      setCreativeDirection("");
-      setReferenceLinks("");
-      setSelectedReleaseId(activeReleaseId || "");
-      setSelectedAudioAssetId("");
-      setDirectionPreview(null);
-      setQuotaErrorBanner(null);
-      setShowNewModal(false);
-      onNotify("Creative request dispatched to KeedoHub Studio.", "success");
-      loadRequests();
-      void refreshEntitlements();
-    } catch (err: any) {
-      const msg = err instanceof Error ? err.message : "Failed to submit request";
-      if (err?.status === 429 || err?.code === "PRODUCTION_REQUEST_QUOTA_EXCEEDED" || /quota|allowance|upgrade/i.test(msg)) {
-        setQuotaErrorBanner(msg);
-      }
-      onNotify(msg, "error");
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
 
   const handleRequestRevision = async (r: CreativeRequest) => {
     if (!revisionNote.trim()) {
@@ -661,249 +540,56 @@ export function RequestsView({
 
       {/* New Request Modal */}
       {showNewModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
-          <div className="relative w-full max-w-2xl rounded-3xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-6 md:p-8 shadow-2xl space-y-5 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between border-b border-[var(--bento-border)] pb-3">
-              <div>
-                <span className="text-[10px] font-bold text-[var(--accent-pill-text)] uppercase tracking-widest">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-[2px] p-3 sm:p-5"
+          onClick={() => setShowNewModal(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="requests-modal-title"
+            onClick={(e) => e.stopPropagation()}
+            className="relative w-full max-w-2xl rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-5 sm:p-7 shadow-2xl space-y-5 max-h-[92vh] overflow-y-auto"
+          >
+            <div className="flex items-start justify-between gap-4 border-b border-[var(--bento-border)] pb-4">
+              <div className="space-y-1">
+                <span className="text-[11px] font-bold text-[var(--accent-pill-text)] uppercase tracking-[0.16em]">
                   KeedoHub Production Desk
                 </span>
-                <h3 className="text-lg font-bold text-[var(--bento-text)]">Request Creative Work</h3>
+                <h3
+                  id="requests-modal-title"
+                  className="font-['Space_Grotesk'] text-lg sm:text-xl font-bold text-[var(--bento-text)]"
+                >
+                  Request Creative Work
+                </h3>
               </div>
               <button
+                type="button"
                 onClick={() => setShowNewModal(false)}
-                className="rounded-xl border border-[var(--bento-border)] p-1.5 text-[var(--bento-muted)] hover:text-[var(--bento-text)] cursor-pointer"
+                aria-label="Close studio request dialog"
+                className="rounded-lg border border-[var(--bento-border)] p-1.5 text-[var(--bento-muted)] hover:text-[var(--bento-text)] cursor-pointer"
               >
                 ✕
               </button>
             </div>
 
-            {/* Step 1: Select Type */}
-            <div>
-              <label className="block text-xs font-semibold text-[var(--bento-text)] mb-2">
-                1. Select Request Type
-              </label>
-              <div className="grid grid-cols-2 gap-2">
-                {visibleTypes.map((rt) => {
-                  const active = selectedType === rt.id;
-                  const Icon = rt.icon;
-                  return (
-                    <button
-                      key={rt.id}
-                      type="button"
-                      onClick={() => setSelectedType(rt.id)}
-                      className={`flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-left border transition-all cursor-pointer ${
-                        active
-                          ? "bg-[var(--accent-light)] border-[var(--accent-border)] shadow-sm"
-                          : "bg-[var(--bento-bg)] border-[var(--bento-border)] hover:border-[var(--accent-border)]"
-                      }`}
-                    >
-                      <div className="rounded-lg bg-[var(--bento-elevated)] p-1.5 text-[var(--bento-text)] shrink-0">
-                        <Icon className="w-4 h-4" />
-                      </div>
-                      <span className="text-xs font-bold text-[var(--bento-text)] leading-tight truncate">
-                        {rt.label}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Step 2: Project Association */}
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div>
-                <label className="block text-xs font-semibold text-[var(--bento-text)] mb-1">
-                  2. Associate Project
-                </label>
-                <select
-                  value={selectedProjectId}
-                  onChange={(e) => setSelectedProjectId(e.target.value)}
-                  className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs font-semibold text-[var(--bento-text)] focus:outline-none focus:border-[var(--accent-color)] cursor-pointer"
-                >
-                  <option value="">General (No specific project)</option>
-                  {projects.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      Project: {p.title}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-[var(--bento-text)] mb-1">
-                  Required Timeline
-                </label>
-                <select
-                  value={timeline}
-                  onChange={(e) => setTimeline(e.target.value)}
-                  className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs font-semibold text-[var(--bento-text)] focus:outline-none focus:border-[var(--accent-color)] cursor-pointer"
-                >
-                  {TIMELINES.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            {(releases.length > 0 || artistAudioAssets.length > 0) && (
-              <div className="grid gap-4 sm:grid-cols-2 rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3.5">
-                <div>
-                  <label className="block text-xs font-semibold text-[var(--bento-text)] mb-1">
-                    Linked Release (Optional)
-                  </label>
-                  <select
-                    value={selectedReleaseId}
-                    onChange={(e) => {
-                      const nextRelId = e.target.value;
-                      setSelectedReleaseId(nextRelId);
-                      const rel = releases.find((r) => r.id === nextRelId);
-                      const linkedMaster = rel?.masterAudioAssetId || rel?.audioAssetId;
-                      if (linkedMaster) {
-                        setSelectedAudioAssetId(linkedMaster);
-                      }
-                    }}
-                    className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs font-semibold text-[var(--bento-text)] focus:outline-none focus:border-[var(--accent-color)] cursor-pointer"
-                  >
-                    <option value="">None (Standalone request)</option>
-                    {releases.map((r) => (
-                      <option key={r.id} value={r.id}>
-                        {r.title} ({r.releaseType})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-[var(--bento-text)] mb-1">
-                    Attach Master Audio Track
-                  </label>
-                  <select
-                    value={selectedAudioAssetId}
-                    onChange={(e) => setSelectedAudioAssetId(e.target.value)}
-                    className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs font-semibold text-[var(--bento-text)] focus:outline-none focus:border-[var(--accent-color)] cursor-pointer"
-                  >
-                    <option value="">No master audio attached</option>
-                    {artistAudioAssets.map((a) => (
-                      <option key={a.id} value={a.id}>
-                        {a.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-            )}
-
-            {/* Step 3: Title & Creative Direction */}
-            <div className="space-y-3">
-              <div>
-                <label className="block text-xs font-semibold text-[var(--bento-text)] mb-1">
-                  Request Title <span className="text-[var(--accent-pill-text)]">*</span>
-                </label>
-                <input
-                  type="text"
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                  placeholder="e.g. Single Artwork & 3D Typography for LIGHT"
-                  className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)] focus:outline-none focus:border-[var(--accent-color)]"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-[var(--bento-text)] mb-1">
-                  Creative Direction & Notes
-                </label>
-                <textarea
-                  value={creativeDirection}
-                  onChange={(e) => setCreativeDirection(e.target.value)}
-                  placeholder="Detail mood, key visual elements, color desires, and delivery requirements..."
-                  rows={3}
-                  className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)] focus:outline-none focus:border-[var(--accent-color)]"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-[var(--bento-text)] mb-1">
-                  Reference Links / Moodboard URLs (Pinterest, Dropbox, Behance)
-                </label>
-                <input
-                  type="text"
-                  value={referenceLinks}
-                  onChange={(e) => setReferenceLinks(e.target.value)}
-                  placeholder="https://pinterest.com/..., https://drive.google.com/..."
-                  className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)] focus:outline-none focus:border-[var(--accent-color)]"
-                />
-              </div>
-
-              {/* Advisory Brief Readiness & Art Direction Preview */}
-              <div className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3.5 space-y-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <p className="text-xs font-bold text-[var(--bento-text)]">Art Direction & Brief Readiness Preview</p>
-                    <p className="text-[11px] text-[var(--bento-muted)]">
-                      Check visual framing and brief readiness before submitting.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handleEvaluateBrief}
-                    disabled={evaluatingBrief}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--accent-border)] bg-[var(--accent-light)] px-3 py-1.5 text-[11px] font-bold text-[var(--accent-pill-text)] cursor-pointer disabled:opacity-50"
-                  >
-                    <Sparkles className="w-3.5 h-3.5" />
-                    {evaluatingBrief ? "Checking..." : "Preview Direction"}
-                  </button>
-                </div>
-
-                {directionPreview && (
-                  <div className="space-y-2 pt-2 border-t border-[var(--bento-border)] text-[11px]">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-bold text-[var(--bento-text)]">
-                        Recommended Framing: {directionPreview.composition.recommended.family.name} ({directionPreview.composition.appliedAspectRatio})
-                      </span>
-                      <span className="font-semibold text-[var(--bento-muted)]">
-                        {directionPreview.briefReadiness.readinessVerdict.replace(/_/g, " ")}
-                      </span>
-                    </div>
-                    <p className="text-[var(--bento-muted)]">{directionPreview.composition.recommended.rationale.join(" ")}</p>
-                    <p className="text-[var(--bento-muted)]">{directionPreview.antiRepetition.explanations[0] || ""}</p>
-                    {directionPreview.antiRepetition.preservedIdentityConstants.length > 0 && (
-                      <p className="text-[var(--bento-subtle)]">
-                        Locked constants preserved: {directionPreview.antiRepetition.preservedIdentityConstants.join("; ")}
-                      </p>
-                    )}
-                    {directionPreview.briefReadiness.technicalRequirements
-                      .filter((t) => t.status !== "pass")
-                      .map((t) => (
-                        <p key={t.id} className="text-amber-600 dark:text-amber-400">
-                          • {t.label}: {t.detail}
-                        </p>
-                      ))}
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {/* Footer */}
-            <div className="flex justify-end gap-2 pt-3 border-t border-[var(--bento-border)]">
-              <button
-                type="button"
-                onClick={() => setShowNewModal(false)}
-                className="rounded-xl bg-[var(--bento-elevated)] px-4 py-2 text-xs font-semibold text-[var(--bento-muted)] hover:text-[var(--bento-text)] cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                disabled={isSubmitting}
-                onClick={handleSubmit}
-                className="bg-theme-accent rounded-xl px-5 py-2 text-xs font-bold disabled:opacity-50 transition-colors cursor-pointer shadow-sm"
-              >
-                {isSubmitting ? "Submitting..." : "Submit to KeedoHub"}
-              </button>
-            </div>
+            <StudioBriefComposer
+              mode="workspace-modal"
+              persistDraft={false}
+              initialReleaseId={activeReleaseId || ""}
+              initialProjectId={projects[0]?.id || ""}
+              onNotify={onNotify}
+              onClose={() => setShowNewModal(false)}
+              onSubmitted={() => {
+                setQuotaErrorBanner(null);
+                void loadRequests();
+                void refreshEntitlements();
+              }}
+              onNavigateToWorkDesk={() => {
+                setShowNewModal(false);
+                onNavigateSection?.("my-work");
+              }}
+            />
           </div>
         </div>
       )}

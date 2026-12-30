@@ -3018,7 +3018,7 @@ export const api = {
     },
 
     create: async (workspaceId: string, data: Partial<CreativeRequest>) => {
-      return request<{ request: CreativeRequest; job?: ProductionJob }>(`/api/workspaces/${workspaceId}/creative-requests`, {
+      return request<{ request: CreativeRequest; job?: ProductionJob; deduplicated?: boolean }>(`/api/workspaces/${workspaceId}/creative-requests`, {
         method: "POST",
         body: JSON.stringify(data),
       });

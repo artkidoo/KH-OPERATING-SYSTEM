@@ -549,6 +549,7 @@ export interface AssetRecord {
   folderId?: string;
   folderName?: string;
   name: string;
+  title?: string;
   category: AssetCategory;
   url: string; // Base64 data URI, safe media URL, or protected stream endpoint
   size: number;
@@ -1667,6 +1668,7 @@ export interface CreativeRequestRecord {
   revisionCount?: number;
   approvals?: { by: string; at: string; note?: string }[];
   deliverableIds?: string[];
+  idempotencyKey?: string;
   version?: number;
   updatedAt?: string;
   // ---- Phase 3 — internal production (private to admin surfaces) ----
@@ -4980,6 +4982,7 @@ export class Database {
     if (!asset) return null;
 
     if (updates.name !== undefined) asset.name = updates.name;
+    if (updates.title !== undefined) asset.title = updates.title;
     if (updates.category !== undefined) asset.category = updates.category;
     if (updates.url !== undefined) asset.url = updates.url;
     if (updates.dimensions !== undefined) asset.dimensions = updates.dimensions;
@@ -9245,12 +9248,34 @@ export class Database {
     return this.data.creative_requests ? this.data.creative_requests.filter((r) => r.workspaceId === workspaceId) : [];
   }
 
+  public getCreativeRequestByIdempotencyKey(
+    workspaceId: string,
+    idempotencyKey: string
+  ): CreativeRequestRecord | undefined {
+    const clean = (idempotencyKey || "").trim();
+    if (!clean || !this.data.creative_requests) return undefined;
+    return this.data.creative_requests.find(
+      (r) => r.workspaceId === workspaceId && r.idempotencyKey === clean
+    );
+  }
+
   public createCreativeRequest(
     workspaceId: string,
     data: Omit<CreativeRequestRecord, "id" | "workspaceId" | "createdAt">
   ): CreativeRequestRecord {
     if (!this.data.creative_requests) {
       this.data.creative_requests = [];
+    }
+    const cleanIdempotencyKey =
+      typeof data.idempotencyKey === "string" && data.idempotencyKey.trim()
+        ? data.idempotencyKey.trim()
+        : undefined;
+    if (cleanIdempotencyKey) {
+      const existing = this.getCreativeRequestByIdempotencyKey(workspaceId, cleanIdempotencyKey);
+      if (existing) {
+        this.ensureProductionJobs();
+        return existing;
+      }
     }
     const readiness = data.briefReadiness || this.computeBriefReadiness({
       briefDetails: data.briefDetails || data.description,
@@ -9263,6 +9288,7 @@ export class Database {
       id: "req_" + crypto.randomUUID().substring(0, 8),
       workspaceId,
       ...data,
+      ...(cleanIdempotencyKey ? { idempotencyKey: cleanIdempotencyKey } : {}),
       originalBriefDetails: data.originalBriefDetails || data.briefDetails || data.description || "",
       briefReadiness: readiness,
       clarifications: data.clarifications || [],

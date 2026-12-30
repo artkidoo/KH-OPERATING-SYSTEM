@@ -2586,7 +2586,7 @@ apiRouter.put("/workspaces/:workspaceId/assets/:assetId", requireAuth, requireWo
   if (!canEditWorkspaceContent(req.user!, req.params.workspaceId)) {
     return res.status(403).json({ error: "Forbidden: Insufficient permissions to update assets" });
   }
-  const { name, category, tags, metadata, projectId, releaseId, folderId, folderName, archived } = req.body || {};
+  const { name, title, category, tags, metadata, projectId, releaseId, folderId, folderName, archived } = req.body || {};
   const updates: Record<string, any> = {};
   if (name !== undefined) {
     const nameCheck = validateBoundedString(name, "Asset name", { required: true, maxLength: 200 });
@@ -2594,6 +2594,13 @@ apiRouter.put("/workspaces/:workspaceId/assets/:assetId", requireAuth, requireWo
       return res.status(400).json({ error: nameCheck.error });
     }
     updates.name = nameCheck.value;
+  }
+  if (title !== undefined) {
+    const titleCheck = validateBoundedString(title, "Asset title", { required: true, maxLength: 200 });
+    if (!titleCheck.ok) {
+      return res.status(400).json({ error: titleCheck.error });
+    }
+    updates.title = titleCheck.value;
   }
   const refCheck = validateWorkspaceEntityReferences(req.params.workspaceId, {
     projectId,
@@ -10591,7 +10598,7 @@ apiRouter.get("/workspaces/:workspaceId/creative-requests", requireAuth, require
   res.json({ requests: paged.items, total: paged.pagination.total, pagination: paged.pagination });
 });
 
-apiRouter.post("/workspaces/:workspaceId/creative-requests", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
+apiRouter.post("/workspaces/:workspaceId/creative-requests", requireAuth, requireWorkspaceAccess, async (req: AuthenticatedRequest, res: Response) => {
   if (req.user?.email?.toLowerCase().endsWith("@keedohub.demo")) {
     return res.status(403).json({
       error: "Demo preview accounts cannot submit real KeedoHub Studio production orders.",
@@ -10623,7 +10630,25 @@ apiRouter.post("/workspaces/:workspaceId/creative-requests", requireAuth, requir
     assetIds,
     priority,
     assignedStudio,
+    idempotencyKey,
   } = req.body || {};
+  const idempotencyCheck = validateBoundedString(idempotencyKey, "idempotencyKey", { maxLength: 120 });
+  if (!idempotencyCheck.ok) {
+    return res.status(400).json({ error: idempotencyCheck.error });
+  }
+  const resolvedIdempotencyKey = idempotencyCheck.value || undefined;
+  if (resolvedIdempotencyKey) {
+    const existingReq = db.getCreativeRequestByIdempotencyKey(req.params.workspaceId, resolvedIdempotencyKey);
+    if (existingReq) {
+      const existingJob = db.getProductionJobs(req.params.workspaceId).find((j) => j.requestId === existingReq.id);
+      const isAdmin = isFullSystemAdmin(req.user!.systemRole);
+      return res.status(200).json({
+        request: existingReq,
+        ...(existingJob ? { job: isAdmin ? existingJob : sanitizeJobForClient(existingJob) } : {}),
+        deduplicated: true,
+      });
+    }
+  }
   const label = serviceName || title || requestType;
   const details = briefDetails || description;
   const labelCheck = validateBoundedString(label, "serviceName", { required: true, maxLength: 200 });
@@ -10970,6 +10995,7 @@ apiRouter.post("/workspaces/:workspaceId/creative-requests", requireAuth, requir
     revisionCount: 0,
     approvals: [],
     deliverableIds: [],
+    ...(resolvedIdempotencyKey ? { idempotencyKey: resolvedIdempotencyKey } : {}),
     updatedAt: new Date().toISOString(),
   } as any);
 
@@ -11053,6 +11079,15 @@ apiRouter.post("/workspaces/:workspaceId/creative-requests", requireAuth, requir
     creativeRequest.id,
     `Submitted custom studio request for '${labelCheck.value}'`
   );
+
+  try {
+    await db.flushPersistence();
+  } catch {
+    return res.status(503).json({
+      error: "Persistence write failed; please retry shortly.",
+      code: "PERSISTENCE_WRITE_FAILED",
+    });
+  }
 
   const isAdmin = isFullSystemAdmin(req.user!.systemRole);
   res.status(201).json({

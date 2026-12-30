@@ -2134,6 +2134,7 @@ export interface CreativeRequest {
   revisions?: { id?: string; revisionNumber: number; reason: string; instructions?: string; status: string; createdAt: string }[];
   approvals?: { by: string; at: string; note?: string }[];
   deliverableIds?: string[];
+  idempotencyKey?: string;
   version?: number;
   createdAt: string;
   updatedAt?: string;

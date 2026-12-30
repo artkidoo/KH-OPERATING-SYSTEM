@@ -9,6 +9,7 @@ import { WorkspaceSectionSkeleton } from "../skeletons/ModuleSkeletons";
 import { lazyWithRetry } from "../../utils/lazyWithRetry";
 import { AttentionBeacon } from "./AttentionBeacon";
 import { evaluateReleaseCampaignPrerequisites } from "../../utils/releaseCampaignPrerequisites";
+import { api } from "../../services/api";
 
 const CreativeDepartmentView = lazyWithRetry(() =>
   import("./CreativeDepartmentView").then((m) => ({ default: m.CreativeDepartmentView }))
@@ -36,6 +37,8 @@ import {
   Sparkles,
   Fingerprint,
   SlidersHorizontal,
+  MailCheck,
+  X,
 } from "lucide-react";
 
 export type ShellSection =
@@ -127,10 +130,12 @@ export function WorkspaceShell({
   initialSection?: ShellSection;
   onSectionChange?: (s: ShellSection) => void;
 }) {
-  const { activeWorkspace, workspaces, switchWorkspace, user } = useAuth();
+  const { activeWorkspace, workspaces, switchWorkspace, user, isDemo } = useAuth();
   const { projects, creativeRequests, artistDNA, releases, activeReleaseId, setWorkspaceNavIntent, setActiveReleaseId } = useWorkspace();
   const [section, setSection] = React.useState<ShellSection>(initialSection);
   const [openProject, setOpenProject] = React.useState<string | null>(null);
+  const [verifBannerDismissed, setVerifBannerDismissed] = React.useState(false);
+  const [resendingVerif, setResendingVerif] = React.useState(false);
   const hasPendingIdentityApproval =
     artistDNA?.creativeIdentityStatus === "pending_artist_approval";
   const hasMissingDnaEssentials = Boolean(
@@ -590,6 +595,52 @@ export function WorkspaceShell({
               )}
             </div>
           </div>
+
+          {user && !user.emailVerified && !isDemo && !verifBannerDismissed && section !== "account-preferences" && (
+            <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex items-center gap-2 min-w-0">
+                <MailCheck className="w-4 h-4 text-[var(--accent-pill-text)] shrink-0" />
+                <span className="text-[var(--bento-muted)]">
+                  Verify <strong className="text-[var(--bento-text)]">{user.email}</strong> to secure studio notifications and password recovery.
+                </span>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  disabled={resendingVerif}
+                  onClick={async () => {
+                    setResendingVerif(true);
+                    try {
+                      const res = await api.auth.requestVerification();
+                      onNotify(res.message || "Verification email sent.", "success");
+                    } catch (err: any) {
+                      onNotify(err?.message || "Could not send verification email.", "error");
+                    } finally {
+                      setResendingVerif(false);
+                    }
+                  }}
+                  className="font-bold text-[var(--accent-pill-text)] hover:underline cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                >
+                  {resendingVerif ? "Sending..." : "Resend link"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navTo("account-preferences")}
+                  className="rounded-lg border border-[var(--bento-border)] px-2.5 py-1 text-[11px] font-semibold text-[var(--bento-text)] hover:border-[var(--accent-border)] cursor-pointer whitespace-nowrap"
+                >
+                  Enter code
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setVerifBannerDismissed(true)}
+                  aria-label="Dismiss verification notice"
+                  className="p-1 text-[var(--bento-muted)] hover:text-[var(--bento-text)] cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          )}
 
           {/* Route Content (5 Canonical Destinations: Home, Creative, My Work, Artist DNA, Member) */}
           {section === "home" && (
