@@ -7,8 +7,9 @@ on:
     branches: [main, master]
 
 concurrency:
-  group: keedohub-ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.ref }}
+  queue: max
+  cancel-in-progress: false
 
 jobs:
   verify:
