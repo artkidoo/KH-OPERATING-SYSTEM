@@ -366,18 +366,19 @@ describe("Stage Artboard Designs, Split-Audio Cuts, and Motion Studio", () => {
   });
 
   it("3. Supports interactive render-motion API endpoints for Campaign Deliverables & Promo Pack posters with validation", async () => {
-    if (!hasFfmpeg) {
-      console.warn("FFmpeg unavailable; skipping route MP4 integration assertions");
-      return;
-    }
-
     // Approve & deliver the kit as Founder first so artist can render custom motion cuts
+    // and Test 4 can export post-Release-Day deliverables even when FFmpeg is unavailable.
     const approveRes = await apiFetch(`/api/admin/production/campaigns/${releaseId}/approve-all`, {
       method: "POST",
       token: founderToken,
       body: { deliveryMode: "deliver_now" },
     });
     assert.equal(approveRes.status, 200, `Approve-all failed: ${approveRes.text}`);
+
+    if (!hasFfmpeg) {
+      console.warn("FFmpeg unavailable; skipping route MP4 integration assertions");
+      return;
+    }
 
     // Verify campaign-kit response exposes masterAudioInfo accurately
     const kitRes = await apiFetch(`/api/workspaces/${workspaceId}/releases/${releaseId}/campaign-kit`, {

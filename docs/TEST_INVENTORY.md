@@ -1,6 +1,6 @@
 # KeedoHub Automated Test Inventory
 
-Authoritative inventory of all **108** automated test files in `tests/*.test.ts` (**107** pre-existing + **1** added in this consolidation: `tests/unified_billing_and_email_studio.test.ts`).
+Authoritative inventory of all **110** automated test files in `tests/*.test.ts`.
 
 Every test remains active inside `npm test` (`node --import tsx --test tests/*.test.ts`). Categorized `package.json` scripts allow targeted runs without excluding any suite.
 
@@ -10,7 +10,7 @@ Every test remains active inside `npm test` (`node --import tsx --test tests/*.t
 
 | Category | Script | Count | Notes |
 |---|---|---:|---|
-| 1. Current artist product | `npm run test:current` | 26 | Artist Home, DNA, Presence Studio, KH Marketing, Growth, Career Network, Releases |
+| 1. Current artist product | `npm run test:current` | 28 | Artist Home, DNA, Presence Studio, KH Marketing, Growth, Career Network, Releases, Entry & My Work |
 | 2. Core regression & security | `npm run test:security` | 14 | Auth, RBAC, `support` isolation, tenant boundaries, cover protection, Admin HQ |
 | 3. Billing & payment | `npm run test:billing` | 4 | Paystack-only checkout, membership billing, commercial readiness *(script also runs `unified_billing_and_email_studio.test.ts`)* |
 | 4. Email & notification | `npm run test:email` | 4 | Resend email system, outbox worker, Email Studio templates/RBAC/preview/test-send |
@@ -19,11 +19,11 @@ Every test remains active inside `npm test` (`node --import tsx --test tests/*.t
 | 7. Infrastructure & persistence | `npm run test:infra` | 8 | Migrations, JsonStore/PostgresStore durability, timeouts, caching, production config |
 | 8. Browser & staging acceptance | `npm run test:acceptance` | 9 | Staging readiness, launch gates, end-to-end acceptance (some mock browser/PG) |
 | 9. Historical compatibility | `npm run test:legacy` | 7 | Retained Brand/Business `410` retirement boundaries & internal Brand Room CMS |
-| **Total** | **`npm test`** | **108** | All files accounted for; zero tests excluded |
+| **Total** | **`npm test`** | **110** | All files accounted for; zero tests excluded |
 
 ---
 
-## 1. Current Artist Product (`test:current` — 26 files)
+## 1. Current Artist Product (`test:current` — 28 files)
 
 | File | Purpose | External Prereqs / Mocks |
 |---|---|---|
@@ -36,6 +36,7 @@ Every test remains active inside `npm test` (`node --import tsx --test tests/*.t
 | `artist_dna_simplification.test.ts` | Single central Artist DNA profile & downstream reuse | PG mock / JsonStore |
 | `artist_os_transformation.test.ts` | Release assets, Admin catalog sync & growth hub | PG mock / JsonStore |
 | `artist_presence_studio.test.ts` | Artist Presence Studio workflows | PG mock / JsonStore |
+| `entry_and_studio_brief_redesign.test.ts` | Entry (sign up / sign in) & studio brief redesign | PG mock / JsonStore |
 | `kh_marketing_os_upgrade.test.ts` | KH Marketing OS 9-desk upgrade & rendering | Optional `ffmpeg` for MP4 check |
 | `kh_marketing_phase1.test.ts` | KH Marketing Phase 1 acceptance | In-memory / JsonStore |
 | `master_artist_restructure.test.ts` | Master Artist workspace restructure | PG mock / JsonStore |
@@ -43,6 +44,7 @@ Every test remains active inside `npm test` (`node --import tsx --test tests/*.t
 | `milestone7.releaseLaunchRoom.test.ts` | Release Launch Room workflows | PG mock / JsonStore |
 | `milestone8_artistGrowthIntelligence.test.ts` | Artist Growth & Audience Intelligence | Optional ImageMagick `convert` |
 | `milestone9_growthActionsAndAttribution.test.ts` | Growth actions & career goal attribution | PG mock / JsonStore |
+| `my_work_redesign.test.ts` | My Work lifecycle helpers, navigation & isolation | PG mock / JsonStore |
 | `open_release_navigation_recovery.test.ts` | Open Release navigation & campaign projection recovery | PG mock / JsonStore |
 | `phase1_artist_home_workflow.test.ts` | Artist Home gating & next-action integrity | PG mock / JsonStore |
 | `phase1_task2_unified_artist_identity.test.ts` | Unified Artist Profile & Creative Identity | In-memory / JsonStore |
@@ -110,7 +112,7 @@ Every test remains active inside `npm test` (`node --import tsx --test tests/*.t
 | `phase24_1.editorialPolish.test.ts` | KH Culture editorial experience & polish | PG mock / JsonStore |
 | `phase25.lifecycleActivation.test.ts` | Member activation & lifecycle intelligence | PG mock / JsonStore |
 | `phase28_2.artworkUnification.test.ts` | Admin-only Artwork Studio & canonical cover CTA | In-memory |
-| `phase28_artworkEngine.test.ts` | Illustrated artwork engine & studio | Optional ImageMagick `convert` |
+| `phase28_artworkEngine.test.ts` | Illustrated artwork engine & studio | Test 5 skipped when ImageMagick `convert` is absent |
 | `phase2_artistOpsTransformation.test.ts` | Artist product & operations transformation | PG mock / JsonStore |
 | `phase2_creativeDeptConsolidation.test.ts` | Creative Dept & canonical release consolidation | PG mock / JsonStore |
 | `phase2_creative_production_intelligence.test.ts` | Creative production & template intelligence | In-memory |
@@ -126,7 +128,7 @@ Every test remains active inside `npm test` (`node --import tsx --test tests/*.t
 | `phase_distribution_release_ops.test.ts` | Distribution & release operations acceptance | PG mock / JsonStore |
 | `phase_narrative_comic_art.test.ts` | Narrative comic art direction integration | In-memory |
 | `phase_production_intelligence_campaign.test.ts` | Production intelligence & 30-day campaign engine | Optional ImageMagick `convert` |
-| `phase_promo_pack_upgrade.test.ts` | 10-post premium artist promo pack upgrade | Optional ImageMagick `convert` |
+| `phase_promo_pack_upgrade.test.ts` | 10-post premium artist promo pack upgrade | `@resvg/resvg-js` + `sharp` (no ImageMagick required) |
 | `phase_visual_identity_release_gate.test.ts` | Visual identity & mandatory release asset gate | PG mock / JsonStore |
 | `release_cover_options.test.ts` | Request studio cover & dropped music cover art | PG mock / JsonStore |
 | `strategic_and_character_intelligence.test.ts` | Product intelligence & character visual intel | PG mock / JsonStore |
