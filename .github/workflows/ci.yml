@@ -7,9 +7,8 @@ on:
     branches: [main, master]
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  queue: max
-  cancel-in-progress: false
+  group: keedohub-ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   verify:
@@ -34,7 +33,7 @@ jobs:
       - name: Setup Bun (matches repository bun.lock)
         uses: oven-sh/setup-bun@v2
         with:
-          bun-version: "1.4.x"
+          bun-version: "1.2.x"
 
       - name: Install dependencies (frozen lockfile)
         run: bun install --frozen-lockfile
