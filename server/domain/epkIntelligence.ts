@@ -12,6 +12,7 @@ import { checkAndRecordProductionUsage, recordProductionAiOutcome } from "./temp
 import { estimateTextUsageCostUsd } from "../ai/creativeIntelligenceRegistry.js";
 import { generateGeminiStructuredJson, isGeminiConfigured } from "../ai/geminiClient.js";
 import { sanitizeUntrustedPromptText, wrapUntrustedPromptBlock } from "../ai/promptSanitizer.js";
+import { musicIntelligenceService } from "../music/musicIntelligenceService.js";
 
 export interface EpkEvidenceEntry {
   claim: string;
@@ -118,6 +119,27 @@ export async function buildAiAssistedEpkDraft(params: {
       evidenceSource: "verified_asset",
       verifiedRecordRef: `asset:${img.id}`,
     });
+  }
+
+  const groundedMusicContext = musicIntelligenceService.getGroundedPromotionContext(
+    params.workspaceId,
+    selectedRelease?.id
+  );
+  if (groundedMusicContext.enabled) {
+    for (const prof of groundedMusicContext.confirmedArtistProfiles) {
+      evidenceLedger.push({
+        claim: `Confirmed ${prof.provider.replace("_", " ")} artist profile URL`,
+        evidenceSource: "artist_dna",
+        verifiedRecordRef: `music_identity:${prof.provider}`,
+      });
+    }
+    for (const dest of groundedMusicContext.verifiedDestinationUrls) {
+      evidenceLedger.push({
+        claim: `${dest.platform} release destination (${dest.status})`,
+        evidenceSource: "music_release",
+        verifiedRecordRef: `release_link:${dest.platform.toLowerCase().replace(/\s+/g, "_")}`,
+      });
+    }
   }
 
   const discographyBullets = (docContext.discographyItems || []).slice(0, 6).map(
@@ -331,7 +353,36 @@ export async function buildAiAssistedEpkDraft(params: {
       verifiedHighlights,
       discographyBullets,
       approvedPhotoUrls,
-      socialLinks: docContext.socialLinksList || [],
+      socialLinks: (() => {
+        const base = [...(docContext.socialLinksList || [])];
+        if (groundedMusicContext.enabled) {
+          const existingUrls = new Set(base.map((l) => l.url.toLowerCase()));
+          for (const prof of groundedMusicContext.confirmedArtistProfiles) {
+            if (prof.url && !existingUrls.has(prof.url.toLowerCase())) {
+              base.push({
+                label:
+                  prof.provider === "spotify"
+                    ? "Spotify"
+                    : prof.provider === "apple_music"
+                    ? "Apple Music"
+                    : "YouTube Music",
+                url: prof.url,
+              });
+              existingUrls.add(prof.url.toLowerCase());
+            }
+          }
+          for (const dest of groundedMusicContext.verifiedDestinationUrls) {
+            if (dest.url && !existingUrls.has(dest.url.toLowerCase())) {
+              base.push({
+                label: `${dest.platform} (${selectedRelease?.title || "Release"})`,
+                url: dest.url,
+              });
+              existingUrls.add(dest.url.toLowerCase());
+            }
+          }
+        }
+        return base;
+      })(),
       bookingEmail: docContext.email || "",
     },
     evidenceLedger,

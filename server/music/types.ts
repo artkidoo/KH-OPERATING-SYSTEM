@@ -57,7 +57,7 @@ export interface NormalizedArtistProfile {
 
 export interface NormalizedCatalogItem {
   provider: MusicProviderId;
-  kind: "album" | "single" | "track" | "artist" | "video";
+  kind: "album" | "single" | "track" | "artist" | "video" | "playlist";
   externalId: string;
   uri?: string;
   title: string;
@@ -67,10 +67,26 @@ export interface NormalizedCatalogItem {
   releaseDate?: string;
   coverUrl?: string;
   isrc?: string;
+  upc?: string;
   trackCount?: number;
+  genres?: string[];
+  artistId?: string;
+  albumType?: string;
 }
 
 export type PlaylistPrivacyStatus = "public" | "unlisted" | "private";
+
+export interface NormalizedPlaylistDiscoveryItem {
+  provider: MusicProviderId;
+  externalPlaylistId: string;
+  title: string;
+  curatorName: string;
+  description?: string;
+  url: string;
+  coverUrl?: string;
+  trackCount?: number;
+  provenance: "provider_discovered";
+}
 
 export interface NormalizedPlaylistResult {
   provider: MusicProviderId;

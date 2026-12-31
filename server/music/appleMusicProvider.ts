@@ -3,6 +3,7 @@ import {
   MusicProviderError,
   NormalizedArtistProfile,
   NormalizedCatalogItem,
+  NormalizedPlaylistDiscoveryItem,
   NormalizedPlaylistResult,
   ProviderEnvironmentReadiness,
 } from "./types";
@@ -214,17 +215,63 @@ export async function verifyAppleMusicUserToken(
   };
 }
 
+function mapAppleCatalogRow(
+  row: any,
+  appleType: "songs" | "albums" | "artists" | "playlists",
+  storefront: string
+): NormalizedCatalogItem {
+  const attrs = row?.attributes || {};
+  const art = attrs.artwork?.url
+    ? String(attrs.artwork.url).replace("{w}", "300").replace("{h}", "300")
+    : undefined;
+  return {
+    provider: "apple_music",
+    kind:
+      appleType === "albums"
+        ? attrs.isSingle
+          ? "single"
+          : "album"
+        : appleType === "artists"
+        ? "artist"
+        : appleType === "playlists"
+        ? "playlist"
+        : "track",
+    externalId: String(row.id),
+    title: String(attrs.name || "Untitled"),
+    artistName: String(
+      appleType === "playlists"
+        ? attrs.curatorName || "Apple Music Curator"
+        : attrs.artistName || attrs.name || ""
+    ),
+    url: String(attrs.url || `https://music.apple.com/${storefront}`),
+    releaseDate: attrs.releaseDate,
+    coverUrl: art,
+    isrc: attrs.isrc,
+    upc: attrs.upc,
+    trackCount: attrs.trackCount,
+    genres: Array.isArray(attrs.genreNames)
+      ? attrs.genreNames.map(String).filter((g: string) => g.toLowerCase() !== "music").slice(0, 4)
+      : undefined,
+  };
+}
+
 export async function searchAppleMusicCatalog(params: {
   query: string;
-  kind?: "track" | "album" | "artist";
+  kind?: "track" | "album" | "artist" | "playlist";
   storefront?: string;
   env?: NodeJS.ProcessEnv;
 }): Promise<NormalizedCatalogItem[]> {
   const cfg = getAppleMusicConfig(params.env);
   const dev = generateAppleDeveloperToken(params.env, 600);
   const sf = (params.storefront || cfg.storefront || "us").toLowerCase();
-  const appleType =
-    params.kind === "album" ? "albums" : params.kind === "artist" ? "artists" : "songs";
+  const appleType: "songs" | "albums" | "artists" | "playlists" =
+    params.kind === "album"
+      ? "albums"
+      : params.kind === "artist"
+      ? "artists"
+      : params.kind === "playlist"
+      ? "playlists"
+      : "songs";
 
   const url = new URL(`https://api.music.apple.com/v1/catalog/${encodeURIComponent(sf)}/search`);
   url.searchParams.set("term", params.query.trim().slice(0, 120));
@@ -236,34 +283,158 @@ export async function searchAppleMusicCatalog(params: {
     developerToken: dev.token,
   });
 
-  const items: NormalizedCatalogItem[] = [];
   const rawList = data?.results?.[appleType]?.data || [];
-  for (const row of rawList) {
-    const attrs = row.attributes || {};
-    const art = attrs.artwork?.url
-      ? String(attrs.artwork.url).replace("{w}", "300").replace("{h}", "300")
-      : undefined;
-    items.push({
+  return rawList.map((row: any) => mapAppleCatalogRow(row, appleType, sf));
+}
+
+export function resolveAppleMusicUrl(rawUrl: string): {
+  storefront: string;
+  kind: "songs" | "albums" | "artists" | "playlists";
+  id: string;
+} | null {
+  try {
+    const parsed = new URL(String(rawUrl || "").trim());
+    const host = parsed.hostname.toLowerCase();
+    const isAppleHost =
+      host === "music.apple.com" ||
+      host.endsWith(".music.apple.com") ||
+      host === "itunes.apple.com" ||
+      host.endsWith(".itunes.apple.com");
+    if (!isAppleHost) {
+      return null;
+    }
+    const songIdParam = parsed.searchParams.get("i");
+    const parts = parsed.pathname.split("/").filter(Boolean);
+    if (parts.length < 3) return null;
+    const storefront = /^[a-z]{2}$/i.test(parts[0]) ? parts[0].toLowerCase() : "us";
+    const typeSeg = parts[1].toLowerCase();
+    const lastId = parts[parts.length - 1];
+    if (songIdParam && /^[0-9]+$/.test(songIdParam)) {
+      return { storefront, kind: "songs", id: songIdParam };
+    }
+    if (typeSeg === "album" && /^[0-9]+$/.test(lastId)) {
+      return { storefront, kind: "albums", id: lastId };
+    }
+    if (typeSeg === "song" && /^[0-9]+$/.test(lastId)) {
+      return { storefront, kind: "songs", id: lastId };
+    }
+    if (typeSeg === "artist" && /^[0-9]+$/.test(lastId)) {
+      return { storefront, kind: "artists", id: lastId };
+    }
+    if (typeSeg === "playlist" && /^pl\.[A-Za-z0-9._-]+$/.test(lastId)) {
+      return { storefront, kind: "playlists", id: lastId };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export async function lookupAppleMusicByUrl(params: {
+  url: string;
+  storefront?: string;
+  env?: NodeJS.ProcessEnv;
+}): Promise<{
+  item: NormalizedCatalogItem | null;
+  playlist?: NormalizedPlaylistDiscoveryItem;
+}> {
+  const parsed = resolveAppleMusicUrl(params.url);
+  if (!parsed) {
+    throw new MusicProviderError({
+      message: "Unrecognized Apple Music catalog URL.",
+      code: "VALIDATION_ERROR",
+      statusCode: 400,
       provider: "apple_music",
-      kind:
-        appleType === "albums"
-          ? attrs.isSingle
-            ? "single"
-            : "album"
-          : appleType === "artists"
-          ? "artist"
-          : "track",
-      externalId: String(row.id),
-      title: String(attrs.name || "Untitled"),
-      artistName: String(attrs.artistName || attrs.name || ""),
-      url: String(attrs.url || `https://music.apple.com/${sf}`),
-      releaseDate: attrs.releaseDate,
-      coverUrl: art,
-      isrc: attrs.isrc,
-      trackCount: attrs.trackCount,
     });
   }
-  return items;
+  const dev = generateAppleDeveloperToken(params.env, 600);
+  const sf = normalizeVerifiedStorefront(parsed.storefront) || normalizeVerifiedStorefront(params.storefront) || dev.storefront;
+  const endpoint = `https://api.music.apple.com/v1/catalog/${encodeURIComponent(sf)}/${parsed.kind}/${encodeURIComponent(parsed.id)}`;
+  const res: any = await appleMusicApiFetch({ url: endpoint, developerToken: dev.token });
+  const row = res?.data?.[0];
+  if (!row) return { item: null };
+
+  const item = mapAppleCatalogRow(row, parsed.kind, sf);
+  if (parsed.kind === "playlists") {
+    const attrs = row.attributes || {};
+    return {
+      item,
+      playlist: {
+        provider: "apple_music",
+        externalPlaylistId: String(row.id || parsed.id),
+        title: String(attrs.name || item.title),
+        curatorName: String(attrs.curatorName || "Apple Music Curator"),
+        description: attrs.description?.short || attrs.description?.standard,
+        url: item.url,
+        coverUrl: item.coverUrl,
+        trackCount: attrs.trackCount,
+        provenance: "provider_discovered",
+      },
+    };
+  }
+  return { item };
+}
+
+export async function lookupAppleMusicByIsrcOrUpc(params: {
+  isrc?: string;
+  upc?: string;
+  storefront?: string;
+  env?: NodeJS.ProcessEnv;
+}): Promise<NormalizedCatalogItem[]> {
+  const dev = generateAppleDeveloperToken(params.env, 600);
+  const sf = normalizeVerifiedStorefront(params.storefront) || dev.storefront || "us";
+  const cleanIsrc = String(params.isrc || "").replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+  const cleanUpc = String(params.upc || "").replace(/[^0-9]/g, "");
+
+  if (cleanIsrc && cleanIsrc.length >= 10) {
+    const url = `https://api.music.apple.com/v1/catalog/${encodeURIComponent(sf)}/songs?filter[isrc]=${encodeURIComponent(cleanIsrc)}`;
+    const res: any = await appleMusicApiFetch({ url, developerToken: dev.token });
+    return (res?.data || []).map((row: any) => mapAppleCatalogRow(row, "songs", sf));
+  }
+  if (cleanUpc && cleanUpc.length >= 8) {
+    const url = `https://api.music.apple.com/v1/catalog/${encodeURIComponent(sf)}/albums?filter[upc]=${encodeURIComponent(cleanUpc)}`;
+    const res: any = await appleMusicApiFetch({ url, developerToken: dev.token });
+    return (res?.data || []).map((row: any) => mapAppleCatalogRow(row, "albums", sf));
+  }
+  return [];
+}
+
+export async function checkAppleMusicTrackInPlaylist(params: {
+  playlistId: string;
+  storefront?: string;
+  trackIdOrTitle: { trackId?: string; trackTitle?: string };
+  env?: NodeJS.ProcessEnv;
+}): Promise<{ found: boolean | null; note: string }> {
+  try {
+    const dev = generateAppleDeveloperToken(params.env, 600);
+    const sf = normalizeVerifiedStorefront(params.storefront) || dev.storefront || "us";
+    const res: any = await appleMusicApiFetch({
+      url: `https://api.music.apple.com/v1/catalog/${encodeURIComponent(sf)}/playlists/${encodeURIComponent(params.playlistId)}/tracks?limit=50`,
+      developerToken: dev.token,
+    });
+    const list = Array.isArray(res?.data) ? res.data : [];
+    const targetId = params.trackIdOrTitle.trackId?.trim();
+    const targetTitle = params.trackIdOrTitle.trackTitle?.trim().toLowerCase();
+    const matched = list.some((row: any) => {
+      if (targetId && String(row.id || "") === targetId) return true;
+      if (targetTitle && String(row.attributes?.name || "").trim().toLowerCase() === targetTitle) return true;
+      return false;
+    });
+    return {
+      found: matched,
+      note: matched
+        ? "Track found within the first 50 tracks of this Apple Music playlist."
+        : `Not detected within the first ${list.length} fetched playlist tracks.`,
+    };
+  } catch (err: any) {
+    return {
+      found: null,
+      note:
+        err instanceof MusicProviderError
+          ? `Track check unavailable (${err.message})`
+          : "Track inclusion check unavailable for this Apple Music playlist.",
+    };
+  }
 }
 
 export async function createAppleMusicPlaylist(params: {

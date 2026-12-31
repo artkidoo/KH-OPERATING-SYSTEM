@@ -149,6 +149,8 @@ const ARRAY_COLLECTIONS = [
   "storage_delete_queue",
   "email_templates",
   "email_template_versions",
+  "music_intelligence_identities",
+  "music_intelligence_events",
 ] as const;
 
 export type ArrayCollectionKey = (typeof ARRAY_COLLECTIONS)[number];
@@ -284,6 +286,8 @@ export function createEmptyDatabase(): DatabaseSchema {
     storage_delete_queue: [],
     email_templates: [],
     email_template_versions: [],
+    music_intelligence_identities: [],
+    music_intelligence_events: [],
     platform_settings: {
       id: "global",
       maintenanceMode: false,

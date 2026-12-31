@@ -29,6 +29,7 @@ import {
   XCircle,
   AlertCircle,
   History,
+  RefreshCw,
 } from "lucide-react";
 import {
   ArtistDNA,
@@ -38,6 +39,8 @@ import {
   Asset,
   CreativeIdentityRevisionEvent,
   CreativeIdentityStatus,
+  MusicIntelligenceIdentityView,
+  MusicProviderId,
 } from "../../types";
 import { GenreSelector } from "./GenreSelector";
 import {
@@ -231,6 +234,9 @@ export function ArtistProfileView({
     groundedFactsUsed: string[];
     source: string;
   } | null>(null);
+  const [musicIdentities, setMusicIdentities] = useState<MusicIntelligenceIdentityView[]>([]);
+  const [matchingIdentities, setMatchingIdentities] = useState(false);
+  const [respondingProvider, setRespondingProvider] = useState<MusicProviderId | null>(null);
 
   // Optional Streaming, Social Links & Career Goals
   const [spotify, setSpotify] = useState("");
@@ -510,11 +516,70 @@ export function ArtistProfileView({
     };
 
     void fetchDNA();
+    if (activeWorkspace?.id) {
+      api.musicIntelligence
+        .getSummary(activeWorkspace.id)
+        .then((res) => setMusicIdentities(res.identities || []))
+        .catch(() => {});
+    }
     return () => {
       mounted = false;
       if (autosaveTimerRef.current) window.clearTimeout(autosaveTimerRef.current);
     };
   }, [activeWorkspace?.id, hydrateFromDna, loadArtistDNA, activeWorkspace?.genreOrNiche, activeWorkspace?.name]);
+
+  const handleDetectStreamingProfiles = async () => {
+    if (!activeWorkspace?.id) return;
+    setMatchingIdentities(true);
+    try {
+      const res = await api.musicIntelligence.matchArtist(activeWorkspace.id, {
+        forceRefresh: true,
+      });
+      setMusicIdentities(res.identities || []);
+      if (res.identities.length > 0) {
+        onNotify?.("Checked official streaming platforms for matching artist profiles.", "success");
+      } else {
+        onNotify?.(
+          res.notices?.[0]?.message ||
+            "No automatic artist profile matches found yet — paste your Spotify, Apple Music, or YouTube URL above.",
+          "info"
+        );
+      }
+    } catch (err: any) {
+      onNotify?.(err?.message || "Failed to check streaming platforms.", "error");
+    } finally {
+      setMatchingIdentities(false);
+    }
+  };
+
+  const handleRespondIdentity = async (
+    provider: MusicProviderId,
+    action: "confirm" | "flag_mismatch"
+  ) => {
+    if (!activeWorkspace?.id) return;
+    setRespondingProvider(provider);
+    try {
+      const res = await api.musicIntelligence.respondIdentity(activeWorkspace.id, provider, {
+        action,
+        reason: action === "flag_mismatch" ? "Flagged wrong artist profile in Artist DNA." : undefined,
+      });
+      setMusicIdentities((prev) =>
+        prev.map((item) => (item.provider === provider ? res.identity : item))
+      );
+      if (action === "confirm") {
+        if (provider === "spotify" && !spotify) setSpotify(res.identity.externalUrl);
+        if (provider === "apple_music" && !appleMusic) setAppleMusic(res.identity.externalUrl);
+        if (provider === "youtube_music" && !youtubeMusic) setYoutubeMusic(res.identity.externalUrl);
+        onNotify?.(`Confirmed ${res.identity.displayName} for EPKs and release verification.`, "success");
+      } else {
+        onNotify?.("Flagged mismatch — sent to review queue so it won't auto-link.", "info");
+      }
+    } catch (err: any) {
+      onNotify?.(err?.message || "Could not update streaming profile match.", "error");
+    } finally {
+      setRespondingProvider(null);
+    }
+  };
 
   const buildPayload = useCallback((): ArtistDNA => {
     const existing = loadedDnaRef.current || {};
@@ -1484,6 +1549,110 @@ export function ArtistProfileView({
               className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3.5 py-2.5 text-xs text-[var(--bento-text)] focus:outline-none focus:border-[var(--accent-color)]"
             />
           </div>
+        </div>
+
+        {/* Streaming Identity Verification (no personal platform OAuth required) */}
+        <div className="pt-3 border-t border-[var(--bento-border)] space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-xs font-bold text-[var(--bento-text)] flex items-center gap-1.5">
+                <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+                <span>Verified Streaming Identities</span>
+              </h3>
+              <p className="text-[11px] text-[var(--bento-muted)]">
+                Detect and confirm your Spotify, Apple Music, and YouTube profiles without logging into third-party accounts.
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={matchingIdentities}
+              onClick={() => void handleDetectStreamingProfiles()}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-elevated)] hover:border-[var(--accent-color)] px-3 py-1.5 text-[11px] font-bold text-[var(--bento-text)] cursor-pointer disabled:opacity-50"
+            >
+              {matchingIdentities ? (
+                <RefreshCw className="w-3 h-3 animate-spin" />
+              ) : (
+                <Sparkles className="w-3 h-3 text-emerald-400" />
+              )}
+              <span>{matchingIdentities ? "Detecting..." : "Detect Profiles"}</span>
+            </button>
+          </div>
+
+          {musicIdentities.length > 0 && (
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+              {musicIdentities.map((ident) => {
+                const isConfirmed =
+                  ident.status === "artist_confirmed" || ident.status === "admin_verified";
+                const isRejected = ident.status === "rejected";
+                const providerLabel =
+                  ident.provider === "spotify"
+                    ? "Spotify"
+                    : ident.provider === "apple_music"
+                    ? "Apple Music"
+                    : "YouTube";
+                return (
+                  <div
+                    key={ident.id}
+                    className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3 space-y-2 text-xs"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-[10px] uppercase font-bold text-[var(--bento-muted)]">
+                        {providerLabel}
+                      </span>
+                      <span
+                        className={`px-1.5 py-0.5 rounded font-mono text-[9.5px] font-bold uppercase ${
+                          isConfirmed
+                            ? "bg-emerald-500/15 text-emerald-400"
+                            : isRejected
+                            ? "bg-rose-500/15 text-rose-400"
+                            : "bg-amber-500/15 text-amber-400"
+                        }`}
+                      >
+                        {ident.status.replace(/_/g, " ")} · {ident.confidenceScore}%
+                      </span>
+                    </div>
+                    <div className="font-semibold text-[var(--bento-text)] truncate">
+                      {ident.displayName}
+                    </div>
+                    <a
+                      href={ident.externalUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-[11px] text-[var(--accent-pill-text)] hover:underline truncate max-w-full"
+                    >
+                      <ExternalLink className="w-3 h-3 shrink-0" />
+                      <span className="truncate">Open Profile</span>
+                    </a>
+                    {ident.matchBasis?.length > 0 && (
+                      <p className="text-[10px] text-[var(--bento-subtle)] truncate">
+                        {ident.matchBasis.join(" · ")}
+                      </p>
+                    )}
+                    {!isConfirmed && !isRejected && (
+                      <div className="flex items-center gap-1.5 pt-1">
+                        <button
+                          type="button"
+                          disabled={respondingProvider === ident.provider}
+                          onClick={() => void handleRespondIdentity(ident.provider, "confirm")}
+                          className="flex-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 px-2 py-1 text-[10px] font-bold text-white cursor-pointer disabled:opacity-50"
+                        >
+                          Confirm
+                        </button>
+                        <button
+                          type="button"
+                          disabled={respondingProvider === ident.provider}
+                          onClick={() => void handleRespondIdentity(ident.provider, "flag_mismatch")}
+                          className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-2 py-1 text-[10px] font-semibold text-[var(--bento-muted)] hover:text-rose-400 cursor-pointer disabled:opacity-50"
+                        >
+                          Wrong Artist
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
 
         {/* Optional Public Artist Showcase */}

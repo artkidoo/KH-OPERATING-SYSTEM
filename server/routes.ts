@@ -95,6 +95,7 @@ import { registerArtistExperienceRoutes } from "./routes/artistExperienceRoutes"
 import { registerProductIntelligenceRoutes } from "./routes/productIntelligenceRoutes";
 import { registerCharacterVisualRoutes } from "./routes/characterVisualRoutes";
 import { registerConnectedMusicRoutes } from "./music/musicRoutes";
+import { registerMusicIntelligenceRoutes } from "./music/musicIntelligenceRoutes";
 import { musicConnectionManager } from "./music/musicConnectionManager";
 import { resolveArtworkDirections } from "./ai/illustratedArtworkEngine";
 import {
@@ -19327,6 +19328,14 @@ registerConnectedMusicRoutes(apiRouter, {
   requireWorkspaceIdentity,
   requireAdmin,
   canManageWorkspace,
+  canEditWorkspaceContent,
+});
+
+registerMusicIntelligenceRoutes(apiRouter, {
+  requireAuth,
+  requireWorkspaceAccess,
+  requireWorkspaceIdentity,
+  requireAdmin,
   canEditWorkspaceContent,
 });
 

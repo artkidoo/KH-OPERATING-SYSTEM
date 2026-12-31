@@ -400,6 +400,8 @@ describe("Serverless initialization recovery, diagnostics & Neon pooler safety",
       "kh_email_templates",
       "kh_email_template_versions",
       "kh_connected_music_oauth_states",
+      "kh_music_intelligence_identities",
+      "kh_music_intelligence_events",
     ]);
 
     const existingUsers = [

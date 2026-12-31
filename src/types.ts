@@ -629,12 +629,37 @@ export interface ReleaseAudioHookAngle {
 
 export type ReleaseDestinationPlatform = 'spotify' | 'appleMusic' | 'youtubeMusic';
 
+export type ReleaseDestinationIntelligenceStatus =
+  | 'supplied'
+  | 'resolved'
+  | 'verified'
+  | 'unavailable'
+  | 'mismatch'
+  | 'needs_review';
+
+export type ReleaseLinkRole =
+  | 'distributor'
+  | 'streaming_destination'
+  | 'release_discovery'
+  | 'campaign_listening_link';
+
 export interface ReleaseDestinationEntry {
   url: string;
   source: 'artist_supplied' | 'provider_verified';
   verificationStatus: 'unverified' | 'verified' | 'mismatch';
+  intelligenceStatus?: ReleaseDestinationIntelligenceStatus;
+  linkRole?: ReleaseLinkRole;
+  confidenceScore?: number;
   externalId?: string;
   titleMatched?: string;
+  artistMatched?: string;
+  mismatchReason?: string;
+  releaseDateDiscovered?: string;
+  isrcDiscovered?: string;
+  upcDiscovered?: string;
+  trackCountDiscovered?: number;
+  artworkUrlDiscovered?: string;
+  checkedVia?: string;
   lastCheckedAt?: string;
 }
 
@@ -4594,6 +4619,176 @@ export interface ConnectedMusicDashboardState {
     crossPlatformUtmAllowed: boolean;
   };
   archivedLegacyCount: number;
+}
+
+export type MusicIdentityStatus =
+  | 'suggested'
+  | 'needs_review'
+  | 'artist_confirmed'
+  | 'admin_verified'
+  | 'rejected';
+
+export interface MusicIntelligenceIdentityView {
+  id: string;
+  workspaceId: string;
+  provider: MusicProviderId;
+  externalId: string;
+  externalUrl: string;
+  displayName: string;
+  handle?: string;
+  avatarUrl?: string;
+  genres?: string[];
+  confidenceScore: number;
+  confidenceLevel: 'high' | 'medium' | 'low';
+  ambiguityFlag: boolean;
+  matchBasis: string[];
+  status: MusicIdentityStatus;
+  mismatchReason?: string;
+  lastCheckedAt: string;
+  updatedAt: string;
+}
+
+export interface MusicIntelligenceConfigView {
+  capabilities: {
+    artistMatching: boolean;
+    releaseVerification: boolean;
+    playlistDiscovery: boolean;
+    epkPromotionContext: boolean;
+  };
+  providers: {
+    spotify: boolean;
+    apple_music: boolean;
+    youtube_music: boolean;
+  };
+  cacheTtlMinutes: number;
+  updatedAt?: string;
+  updatedBy?: string;
+}
+
+export interface MusicIntelligenceHomeCue {
+  id: string;
+  kind: 'identity_review' | 'link_attention' | 'discovered_destination' | 'playlist_match';
+  title: string;
+  summary: string;
+  targetSection: 'profile' | 'releases' | 'opportunities';
+  releaseId?: string;
+  provider?: MusicProviderId;
+  tone: 'amber' | 'emerald' | 'sky';
+}
+
+export interface ReleaseDestinationCandidateView {
+  provider: MusicProviderId;
+  platform: ReleaseDestinationPlatform;
+  externalId: string;
+  title: string;
+  artistName: string;
+  url: string;
+  releaseDate?: string;
+  coverUrl?: string;
+  isrc?: string;
+  upc?: string;
+  trackCount?: number;
+  confidenceScore: number;
+  verificationStatus: ReleaseDestinationIntelligenceStatus;
+  mismatchReason?: string;
+}
+
+export interface ReleaseIntelligenceReport {
+  releaseId: string;
+  artistName: string;
+  title: string;
+  verifiedCount: number;
+  attentionCount: number;
+  destinations: Partial<Record<ReleaseDestinationPlatform, ReleaseDestinationEntry>>;
+  discoveredCandidates: ReleaseDestinationCandidateView[];
+  optionalMetadataSuggestions: {
+    isrc?: string;
+    upc?: string;
+    releaseDate?: string;
+    trackCount?: number;
+    artworkUrl?: string;
+    sourceLabel?: string;
+  };
+  groundedBriefContext: {
+    verifiedDestinationUrls: Array<{ platform: string; url: string; status: string }>;
+    confirmedArtistProfiles: Array<{ provider: MusicProviderId; displayName: string; url: string }>;
+    isrc?: string;
+    upc?: string;
+    spotifyComplianceNote: string;
+  };
+  checkedAt: string;
+  staleFallbackUsed?: boolean;
+  providerNotices: Array<{ provider: MusicProviderId; message: string; code?: string }>;
+}
+
+export interface MusicIntelligencePlaylistResult {
+  provider: MusicProviderId;
+  externalPlaylistId: string;
+  title: string;
+  curatorName: string;
+  description?: string;
+  url: string;
+  coverUrl?: string;
+  trackCount?: number;
+  provenance: 'provider_discovered';
+  relevanceReason?: string;
+  matchedGenreOrKeyword?: string;
+  containsTrack?: boolean | null;
+  trackCheckNote?: string;
+  disclaimer: string;
+}
+
+export interface MusicIntelligenceWorkspaceSummary {
+  capabilities: MusicIntelligenceConfigView['capabilities'];
+  platformReadiness: Array<{
+    provider: MusicProviderId;
+    displayName: string;
+    publicLookupReady: boolean;
+    authModeLabel: string;
+    restrictionNote?: string;
+  }>;
+  identities: MusicIntelligenceIdentityView[];
+  homeCues: MusicIntelligenceHomeCue[];
+  generatedAt: string;
+}
+
+export interface MusicIntelligenceAdminOverview {
+  config: MusicIntelligenceConfigView;
+  providerCapabilities: Array<{
+    provider: MusicProviderId;
+    displayName: string;
+    publicLookupReady: boolean;
+    mode: string;
+    restrictionNote?: string;
+  }>;
+  conflictQueue: Array<
+    MusicIntelligenceIdentityView & {
+      workspaceName?: string;
+      artistStageName?: string;
+    }
+  >;
+  metrics: {
+    totalIdentities: number;
+    confirmedOrVerified: number;
+    needsReviewCount: number;
+    rejectedCount: number;
+    recentEventsCount: number;
+    recentErrorsCount: number;
+    cacheEntries: number;
+    cacheHits: number;
+    cacheMisses: number;
+    staleFallbacks: number;
+  };
+  recentEvents: Array<{
+    id: string;
+    workspaceId: string;
+    provider: MusicProviderId | 'system';
+    capability: string;
+    action: string;
+    status: 'success' | 'error' | 'info' | 'stale';
+    message: string;
+    createdAt: string;
+  }>;
 }
 
 // ==========================================

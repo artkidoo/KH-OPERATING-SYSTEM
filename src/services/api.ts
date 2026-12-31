@@ -91,6 +91,12 @@ import {
   ConnectedMusicProviderReadiness,
   MusicProviderId,
   ReleaseDestinationPlatform,
+  MusicIntelligenceWorkspaceSummary,
+  MusicIntelligenceIdentityView,
+  ReleaseIntelligenceReport,
+  MusicIntelligencePlaylistResult,
+  MusicIntelligenceAdminOverview,
+  MusicIntelligenceConfigView,
   ClientBriefDirectionAssist,
   AdminJobIntelligenceReport,
   WorkspaceNotificationPreferences,
@@ -4894,6 +4900,39 @@ export const api = {
       }>("/api/admin/connected-music/diagnostics");
     },
 
+    musicIntelligence: {
+      getOverview: async () => {
+        return request<{ success: boolean } & MusicIntelligenceAdminOverview>(
+          "/api/admin/music-intelligence/overview"
+        );
+      },
+      updateConfig: async (payload: Partial<MusicIntelligenceConfigView>) => {
+        return request<{ success: boolean; config: MusicIntelligenceConfigView }>(
+          "/api/admin/music-intelligence/config",
+          {
+            method: "PUT",
+            body: JSON.stringify(payload),
+          }
+        );
+      },
+      reviewIdentity: async (
+        identityId: string,
+        payload: {
+          action: "verify" | "reject" | "override_url";
+          overrideUrl?: string;
+          notes?: string;
+        }
+      ) => {
+        return request<{ success: boolean; identity: MusicIntelligenceIdentityView }>(
+          `/api/admin/music-intelligence/identities/${encodeURIComponent(identityId)}/review`,
+          {
+            method: "POST",
+            body: JSON.stringify(payload),
+          }
+        );
+      },
+    },
+
     cms: {
       listBlog: async () => {
         return request<{ success: boolean; posts: CmsBlogPost[]; total: number }>("/api/admin/cms/blog");
@@ -8441,6 +8480,117 @@ export const api = {
       return request<{ success: boolean; drafts: ContentItem[] }>(
         `/api/workspaces/${encodeURIComponent(workspaceId)}/connected-music/releases/${encodeURIComponent(releaseId)}/campaign-drafts`,
         { method: "POST" }
+      );
+    },
+  },
+
+  musicIntelligence: {
+    getSummary: async (workspaceId: string) => {
+      return request<{ success: boolean } & MusicIntelligenceWorkspaceSummary>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/music-intelligence/summary`
+      );
+    },
+
+    matchArtist: async (
+      workspaceId: string,
+      payload?: { providers?: MusicProviderId[]; forceRefresh?: boolean }
+    ) => {
+      return request<{
+        success: boolean;
+        identities: MusicIntelligenceIdentityView[];
+        notices: Array<{ provider: MusicProviderId; message: string; code?: string }>;
+        staleFallbackUsed: boolean;
+      }>(`/api/workspaces/${encodeURIComponent(workspaceId)}/music-intelligence/artist-match`, {
+        method: "POST",
+        body: JSON.stringify(payload || {}),
+      });
+    },
+
+    respondIdentity: async (
+      workspaceId: string,
+      provider: MusicProviderId,
+      payload: { action: "confirm" | "flag_mismatch"; reason?: string }
+    ) => {
+      return request<{ success: boolean; identity: MusicIntelligenceIdentityView }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/music-intelligence/identities/${encodeURIComponent(provider)}/respond`,
+        {
+          method: "POST",
+          body: JSON.stringify(payload),
+        }
+      );
+    },
+
+    getReleaseReport: async (workspaceId: string, releaseId: string) => {
+      return request<{ success: boolean; report: ReleaseIntelligenceReport }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/music-intelligence/releases/${encodeURIComponent(releaseId)}`
+      );
+    },
+
+    verifyReleaseLinks: async (
+      workspaceId: string,
+      releaseId: string,
+      payload?: { forceRefresh?: boolean }
+    ) => {
+      return request<{ success: boolean; report: ReleaseIntelligenceReport }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/music-intelligence/releases/${encodeURIComponent(releaseId)}/verify-links`,
+        {
+          method: "POST",
+          body: JSON.stringify(payload || {}),
+        }
+      );
+    },
+
+    applyReleaseSuggestions: async (
+      workspaceId: string,
+      releaseId: string,
+      payload: {
+        links?: Array<{
+          platform: ReleaseDestinationPlatform;
+          url: string;
+          externalId?: string;
+          titleMatched?: string;
+          source?: "artist_supplied" | "provider_verified";
+        }>;
+        metadata?: { isrc?: string; upc?: string; releaseDate?: string };
+      }
+    ) => {
+      return request<{
+        success: boolean;
+        release: Release;
+        appliedFields: string[];
+        report: ReleaseIntelligenceReport;
+      }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/music-intelligence/releases/${encodeURIComponent(releaseId)}/apply`,
+        {
+          method: "POST",
+          body: JSON.stringify(payload),
+        }
+      );
+    },
+
+    discoverPlaylists: async (
+      workspaceId: string,
+      params: {
+        q?: string;
+        genre?: string;
+        releaseId?: string;
+        playlistUrl?: string;
+        provider?: MusicProviderId | "all";
+      }
+    ) => {
+      const sp = new URLSearchParams();
+      if (params.q) sp.set("q", params.q);
+      if (params.genre) sp.set("genre", params.genre);
+      if (params.releaseId) sp.set("releaseId", params.releaseId);
+      if (params.playlistUrl) sp.set("playlistUrl", params.playlistUrl);
+      if (params.provider) sp.set("provider", params.provider);
+      return request<{
+        success: boolean;
+        results: MusicIntelligencePlaylistResult[];
+        notices: Array<{ provider: MusicProviderId; message: string; code?: string }>;
+        disclaimer: string;
+      }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/music-intelligence/playlists/discover?${sp.toString()}`
       );
     },
   },

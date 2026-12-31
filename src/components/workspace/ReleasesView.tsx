@@ -39,6 +39,7 @@ import {
   ReleasesListGridSkeleton,
 } from "../skeletons/ModuleSkeletons";
 import { ReleaseCampaignKitPanel } from "./ReleaseCampaignKitPanel";
+import { ReleaseStreamingVerificationPanel } from "./ReleaseStreamingVerificationPanel";
 import { resolveCanonicalReleaseCover } from "../../utils/canonicalCover";
 import { GenreSelector } from "./GenreSelector";
 import {
@@ -2596,6 +2597,19 @@ export function ReleasesView({
                   if (!showDistributionForm) openDistributionDrawer();
                   window.scrollTo({ top: 0, behavior: "smooth" });
                 }}
+                onNotify={onNotify}
+                onUpdated={async () => {
+                  await refreshWorkspace();
+                  await loadReleaseWorkspaceData();
+                }}
+              />
+            )}
+
+            {activeWorkspace?.id && (
+              <ReleaseStreamingVerificationPanel
+                key={`dest_${selectedRelease.id}`}
+                workspaceId={activeWorkspace.id}
+                release={selectedRelease}
                 onNotify={onNotify}
                 onUpdated={async () => {
                   await refreshWorkspace();

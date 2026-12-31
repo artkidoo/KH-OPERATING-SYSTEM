@@ -11,6 +11,7 @@ import {
   musicConnectionManager,
 } from "./musicConnectionManager";
 import { MusicProviderError } from "./types";
+import { db } from "../db";
 
 interface MusicRouteDeps {
   requireAuth: any;
@@ -342,7 +343,7 @@ export function registerConnectedMusicRoutes(apiRouter: Router, deps: MusicRoute
     requireAuth,
     requireWorkspaceAccess,
     requireWorkspaceIdentity("artist"),
-    (req: AuthenticatedRequest, res: Response) => {
+    async (req: AuthenticatedRequest, res: Response) => {
       try {
         const { workspaceId, releaseId } = req.params;
         if (!canEditWorkspaceContent(req.user!, workspaceId)) {
@@ -366,6 +367,7 @@ export function registerConnectedMusicRoutes(apiRouter: Router, deps: MusicRoute
           externalId: req.body?.externalId,
           titleMatched: req.body?.titleMatched,
         });
+        await db.flushPersistence();
         return res.json({ success: true, release });
       } catch (err: any) {
         return sendProviderError(res, err);
@@ -379,7 +381,7 @@ export function registerConnectedMusicRoutes(apiRouter: Router, deps: MusicRoute
     requireAuth,
     requireWorkspaceAccess,
     requireWorkspaceIdentity("artist"),
-    (req: AuthenticatedRequest, res: Response) => {
+    async (req: AuthenticatedRequest, res: Response) => {
       try {
         const { workspaceId, releaseId } = req.params;
         if (!canEditWorkspaceContent(req.user!, workspaceId)) {
@@ -392,6 +394,7 @@ export function registerConnectedMusicRoutes(apiRouter: Router, deps: MusicRoute
           userId: req.user!.id,
           releaseId,
         });
+        await db.flushPersistence();
         return res.status(201).json({ success: true, drafts });
       } catch (err: any) {
         return sendProviderError(res, err);

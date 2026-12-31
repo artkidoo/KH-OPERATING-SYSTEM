@@ -4,6 +4,8 @@ import type {
   CollaborationRequestItem,
   CuratorProfile,
   DiscoveryPlaylist,
+  MusicIntelligencePlaylistResult,
+  MusicProviderId,
   PlaylistSubmission,
   Release,
 } from "../../types";
@@ -14,6 +16,8 @@ import {
   Handshake,
   ListMusic,
   Mail,
+  RefreshCw,
+  Search,
   Send,
   ShieldCheck,
   Sparkles,
@@ -120,7 +124,48 @@ export const ArtistDiscoveryNetworkPanel: React.FC<{
   const [reportReason, setReportReason] = useState("");
   const [reportBusy, setReportBusy] = useState(false);
 
+  // Centralized Music Intelligence external playlist discovery
+  const [extSearchQuery, setExtSearchQuery] = useState("");
+  const [extPlaylistUrl, setExtPlaylistUrl] = useState("");
+  const [extProvider, setExtProvider] = useState<MusicProviderId | "all">("all");
+  const [extReleaseId, setExtReleaseId] = useState("");
+  const [extBusy, setExtBusy] = useState(false);
+  const [extResults, setExtResults] = useState<MusicIntelligencePlaylistResult[]>([]);
+  const [extNotices, setExtNotices] = useState<Array<{ provider: string; message: string }>>([]);
+  const [extDisclaimer, setExtDisclaimer] = useState<string>("");
+
   const activeReleases = releases.filter((r) => !r.archived && r.status !== "cancelled");
+
+  const handleDiscoverExternalPlaylists = async (mode: "search" | "url") => {
+    if (!workspaceId) return;
+    if (mode === "url" && !extPlaylistUrl.trim()) {
+      onNotify("Paste a Spotify, Apple Music, or YouTube playlist URL to check.", "error");
+      return;
+    }
+    setExtBusy(true);
+    try {
+      const targetRelId = extReleaseId || activeReleases[0]?.id || undefined;
+      const res = await api.musicIntelligence.discoverPlaylists(workspaceId, {
+        ...(mode === "url"
+          ? { playlistUrl: extPlaylistUrl.trim() }
+          : {
+              q: extSearchQuery.trim() || activeReleases[0]?.genre || undefined,
+              provider: extProvider,
+            }),
+        releaseId: targetRelId,
+      });
+      setExtResults(res.results || []);
+      setExtNotices(res.notices || []);
+      setExtDisclaimer(res.disclaimer || "");
+      if ((res.results || []).length === 0) {
+        onNotify("No public playlists returned for this lookup.", "info");
+      }
+    } catch (err: any) {
+      onNotify(err?.message || "External playlist lookup failed.", "error");
+    } finally {
+      setExtBusy(false);
+    }
+  };
 
   const loadPlaylistsAndCurators = useCallback(async () => {
     if (!workspaceId) return;
@@ -609,6 +654,154 @@ export const ArtistDiscoveryNetworkPanel: React.FC<{
                             </div>
                           );
                         })}
+                      </div>
+                    )}
+                  </section>
+
+                  {/* Provider-Discovered Public Playlists & Track Verification */}
+                  <section className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-4 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h3 className="text-sm font-bold text-[var(--bento-text)] flex items-center gap-2">
+                          <Search className="w-4 h-4 text-sky-400" />
+                          <span>Discover &amp; Verify External Playlists</span>
+                        </h3>
+                        <p className="text-[11px] text-[var(--bento-muted)]">
+                          Search public Spotify, Apple Music, or YouTube playlists by mood/genre or verify whether your release appears in a playlist URL.
+                        </p>
+                      </div>
+                      <span className="font-mono text-[10px] uppercase px-2 py-0.5 rounded border border-sky-500/30 bg-sky-500/10 text-sky-300">
+                        Provider Discovered
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-2.5 text-xs">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <input
+                          type="text"
+                          value={extSearchQuery}
+                          onChange={(e) => setExtSearchQuery(e.target.value)}
+                          placeholder="Search genre, mood, or scene (e.g. Afro-Fusion Night)"
+                          className="flex-1 min-w-[180px] rounded-xl border border-[var(--bento-border)] bg-[var(--bento-input)] px-3 py-2 text-[var(--bento-text)]"
+                        />
+                        <select
+                          aria-label="Provider filter"
+                          value={extProvider}
+                          onChange={(e) => setExtProvider(e.target.value as any)}
+                          className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-input)] px-2.5 py-2 text-[var(--bento-text)]"
+                        >
+                          <option value="all">All Platforms</option>
+                          <option value="spotify">Spotify</option>
+                          <option value="apple_music">Apple Music</option>
+                          <option value="youtube_music">YouTube</option>
+                        </select>
+                        <button
+                          type="button"
+                          disabled={extBusy}
+                          onClick={() => void handleDiscoverExternalPlaylists("search")}
+                          className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl bg-theme-accent px-3.5 text-xs font-bold text-white cursor-pointer disabled:opacity-50"
+                        >
+                          {extBusy ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Search className="w-3.5 h-3.5" />}
+                          <span>Search</span>
+                        </button>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <input
+                          type="url"
+                          value={extPlaylistUrl}
+                          onChange={(e) => setExtPlaylistUrl(e.target.value)}
+                          placeholder="Paste playlist URL to check release inclusion..."
+                          className="flex-1 min-w-[180px] rounded-xl border border-[var(--bento-border)] bg-[var(--bento-input)] px-3 py-2 text-[var(--bento-text)]"
+                        />
+                        {activeReleases.length > 0 && (
+                          <select
+                            aria-label="Release to check inside playlist"
+                            value={extReleaseId || activeReleases[0]?.id || ""}
+                            onChange={(e) => setExtReleaseId(e.target.value)}
+                            className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-input)] px-2.5 py-2 text-[var(--bento-text)] max-w-[150px]"
+                          >
+                            {activeReleases.map((r) => (
+                              <option key={r.id} value={r.id}>
+                                {r.title}
+                              </option>
+                            ))}
+                          </select>
+                        )}
+                        <button
+                          type="button"
+                          disabled={extBusy}
+                          onClick={() => void handleDiscoverExternalPlaylists("url")}
+                          className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-3 text-xs font-bold text-[var(--bento-text)] cursor-pointer disabled:opacity-50"
+                        >
+                          <span>Check URL</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {extNotices.length > 0 && (
+                      <div className="text-[11px] text-[var(--bento-muted)] space-y-0.5">
+                        {extNotices.map((n, i) => (
+                          <div key={`${n.provider}_${i}`}>
+                            <span className="font-mono uppercase text-[10px] mr-1">{n.provider}:</span>
+                            {n.message}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {extResults.length > 0 && (
+                      <div className="space-y-2.5 pt-1">
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                          {extResults.map((pl) => (
+                            <article
+                              key={`${pl.provider}_${pl.externalPlaylistId}`}
+                              className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-3 flex flex-col justify-between gap-2 text-xs"
+                            >
+                              <div className="space-y-1">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="font-mono text-[10px] uppercase font-bold text-sky-300">
+                                    {pl.provider.replace("_", " ")} · Public API
+                                  </span>
+                                  {pl.containsTrack === true && (
+                                    <span className="font-mono text-[10px] text-emerald-400 font-bold">
+                                      Track Detected
+                                    </span>
+                                  )}
+                                  {pl.containsTrack === false && (
+                                    <span className="font-mono text-[10px] text-[var(--bento-muted)]">
+                                      Not in Top Items
+                                    </span>
+                                  )}
+                                </div>
+                                <h4 className="font-bold text-[var(--bento-text)] truncate">{pl.title}</h4>
+                                <p className="text-[11px] text-[var(--bento-muted)] truncate">
+                                  Curator: {pl.curatorName}
+                                  {typeof pl.trackCount === "number" ? ` · ${pl.trackCount} tracks` : ""}
+                                </p>
+                                {pl.trackCheckNote && (
+                                  <p className="text-[10.5px] text-[var(--bento-subtle)]">{pl.trackCheckNote}</p>
+                                )}
+                              </div>
+                              <div className="flex items-center justify-between pt-2 border-t border-[var(--bento-border)]">
+                                <span className="text-[10px] text-[var(--bento-subtle)] truncate">
+                                  {pl.relevanceReason}
+                                </span>
+                                <a
+                                  href={pl.url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 font-bold text-[var(--accent-pill-text)] shrink-0 ml-2"
+                                >
+                                  Open <ExternalLink className="w-3 h-3" />
+                                </a>
+                              </div>
+                            </article>
+                          ))}
+                        </div>
+                        {extDisclaimer && (
+                          <p className="text-[10.5px] text-[var(--bento-subtle)]">{extDisclaimer}</p>
+                        )}
                       </div>
                     )}
                   </section>

@@ -1066,7 +1066,9 @@ export const musicConnectionManager = {
       });
     }
 
-    if (params.platform === "spotify" && !parsedHost.includes("spotify.com")) {
+    const hostMatches = (domain: string) => parsedHost === domain || parsedHost.endsWith(`.${domain}`);
+
+    if (params.platform === "spotify" && !hostMatches("spotify.com")) {
       throw new MusicProviderError({
         message: "Spotify destination link must point to open.spotify.com.",
         code: "VALIDATION_ERROR",
@@ -1074,7 +1076,11 @@ export const musicConnectionManager = {
         provider: "spotify",
       });
     }
-    if (params.platform === "appleMusic" && !parsedHost.includes("music.apple.com") && !parsedHost.includes("itunes.apple.com")) {
+    if (
+      params.platform === "appleMusic" &&
+      !hostMatches("music.apple.com") &&
+      !hostMatches("itunes.apple.com")
+    ) {
       throw new MusicProviderError({
         message: "Apple Music destination link must point to music.apple.com.",
         code: "VALIDATION_ERROR",
@@ -1084,9 +1090,9 @@ export const musicConnectionManager = {
     }
     if (
       params.platform === "youtubeMusic" &&
-      !parsedHost.includes("music.youtube.com") &&
-      !parsedHost.includes("youtube.com") &&
-      !parsedHost.includes("youtu.be")
+      !hostMatches("music.youtube.com") &&
+      !hostMatches("youtube.com") &&
+      !hostMatches("youtu.be")
     ) {
       throw new MusicProviderError({
         message: "YouTube Music destination link must point to music.youtube.com, youtube.com, or youtu.be.",

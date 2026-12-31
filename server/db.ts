@@ -401,6 +401,24 @@ export interface PlatformSettingsRecord {
     maxActiveReturnNudges: number;
     updatedAt?: string;
   };
+  musicIntelligenceConfig?: MusicIntelligenceConfigRecord;
+}
+
+export interface MusicIntelligenceConfigRecord {
+  capabilities: {
+    artistMatching: boolean;
+    releaseVerification: boolean;
+    playlistDiscovery: boolean;
+    epkPromotionContext: boolean;
+  };
+  providers: {
+    spotify: boolean;
+    apple_music: boolean;
+    youtube_music: boolean;
+  };
+  cacheTtlMinutes: number;
+  updatedAt?: string;
+  updatedBy?: string;
 }
 
 export interface GrowthEngineConfigRecord {
@@ -761,8 +779,19 @@ export interface ReleaseRecord {
     url: string;
     source: "artist_supplied" | "provider_verified";
     verificationStatus: "unverified" | "verified" | "mismatch";
+    intelligenceStatus?: "supplied" | "resolved" | "verified" | "unavailable" | "mismatch" | "needs_review";
+    linkRole?: "distributor" | "streaming_destination" | "release_discovery" | "campaign_listening_link";
+    confidenceScore?: number;
     externalId?: string;
     titleMatched?: string;
+    artistMatched?: string;
+    mismatchReason?: string;
+    releaseDateDiscovered?: string;
+    isrcDiscovered?: string;
+    upcDiscovered?: string;
+    trackCountDiscovered?: number;
+    artworkUrlDiscovered?: string;
+    checkedVia?: string;
     lastCheckedAt?: string;
   }>;
   referenceImages?: string[];
@@ -2921,6 +2950,9 @@ export interface DiscoveryPlaylistRecord {
   coverUrl?: string;
   visibility: "private" | "public";
   playlistKind: "artist_curated" | "curator_editorial" | "keedohub_editorial";
+  sourceType?: "keedohub_editorial" | "curator_verified" | "artist_curated" | "provider_discovered" | "sponsored_disclosed";
+  externalPlaylistId?: string;
+  externalProvider?: ConnectedMusicProviderId;
   acceptingSubmissions?: boolean;
   featured?: boolean;
   sponsored?: boolean;
@@ -3148,6 +3180,47 @@ export interface ConnectedMusicEventRecord {
   createdAt: string;
 }
 
+export type MusicIdentityStatus =
+  | "suggested"
+  | "needs_review"
+  | "artist_confirmed"
+  | "admin_verified"
+  | "rejected";
+
+export interface MusicIntelligenceIdentityRecord {
+  id: string;
+  workspaceId: string;
+  provider: ConnectedMusicProviderId;
+  externalId: string;
+  externalUrl: string;
+  displayName: string;
+  handle?: string;
+  avatarUrl?: string;
+  genres?: string[];
+  confidenceScore: number;
+  confidenceLevel: "high" | "medium" | "low";
+  ambiguityFlag: boolean;
+  matchBasis: string[];
+  status: MusicIdentityStatus;
+  mismatchReason?: string;
+  matchedByUserId?: string;
+  verifiedByAdminId?: string;
+  lastCheckedAt: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface MusicIntelligenceEventRecord {
+  id: string;
+  workspaceId: string;
+  provider: ConnectedMusicProviderId | "system";
+  capability: "artist_matching" | "release_verification" | "playlist_discovery" | "epk_context" | "admin_config";
+  action: string;
+  status: "success" | "error" | "info" | "stale";
+  message: string;
+  createdAt: string;
+}
+
 export interface DatabaseSchema {
   users: UserRecord[];
   sessions: SessionRecord[];
@@ -3239,6 +3312,8 @@ export interface DatabaseSchema {
   moderation_reports: ModerationReportRecord[];
   connected_music_connections: ConnectedMusicConnectionRecord[];
   connected_music_events: ConnectedMusicEventRecord[];
+  music_intelligence_identities: MusicIntelligenceIdentityRecord[];
+  music_intelligence_events: MusicIntelligenceEventRecord[];
   distribution_submissions: DistributionSubmissionRecord[];
   distribution_events: DistributionEventRecord[];
   kh_session_episodes: KhSessionEpisodeRecord[];
@@ -19435,6 +19510,162 @@ export class Database {
 
   public getConnectedMusicEvents(workspaceId?: string, limit = 50): ConnectedMusicEventRecord[] {
     const items = this.data.connected_music_events || [];
+    const filtered = workspaceId ? items.filter((e) => e.workspaceId === workspaceId) : items;
+    return filtered.slice(0, limit);
+  }
+
+  // --- Centralized Music Intelligence Identities, Config & Audit ---
+  public getMusicIntelligenceConfig(): MusicIntelligenceConfigRecord {
+    const saved = this.getPlatformSettings().musicIntelligenceConfig;
+    const rawTtl = Number(saved?.cacheTtlMinutes);
+    return {
+      capabilities: {
+        artistMatching: saved?.capabilities?.artistMatching !== false,
+        releaseVerification: saved?.capabilities?.releaseVerification !== false,
+        playlistDiscovery: saved?.capabilities?.playlistDiscovery !== false,
+        epkPromotionContext: saved?.capabilities?.epkPromotionContext !== false,
+      },
+      providers: {
+        spotify: saved?.providers?.spotify !== false,
+        apple_music: saved?.providers?.apple_music !== false,
+        youtube_music: saved?.providers?.youtube_music !== false,
+      },
+      cacheTtlMinutes:
+        Number.isFinite(rawTtl) && rawTtl >= 1 && rawTtl <= 1440 ? Math.floor(rawTtl) : 60,
+      ...(saved?.updatedAt ? { updatedAt: saved.updatedAt } : {}),
+      ...(saved?.updatedBy ? { updatedBy: saved.updatedBy } : {}),
+    };
+  }
+
+  public updateMusicIntelligenceConfig(
+    updates: Partial<MusicIntelligenceConfigRecord>,
+    updatedBy?: string
+  ): MusicIntelligenceConfigRecord {
+    const current = this.getMusicIntelligenceConfig();
+    const next: MusicIntelligenceConfigRecord = {
+      capabilities: {
+        artistMatching:
+          updates.capabilities?.artistMatching !== undefined
+            ? Boolean(updates.capabilities.artistMatching)
+            : current.capabilities.artistMatching,
+        releaseVerification:
+          updates.capabilities?.releaseVerification !== undefined
+            ? Boolean(updates.capabilities.releaseVerification)
+            : current.capabilities.releaseVerification,
+        playlistDiscovery:
+          updates.capabilities?.playlistDiscovery !== undefined
+            ? Boolean(updates.capabilities.playlistDiscovery)
+            : current.capabilities.playlistDiscovery,
+        epkPromotionContext:
+          updates.capabilities?.epkPromotionContext !== undefined
+            ? Boolean(updates.capabilities.epkPromotionContext)
+            : current.capabilities.epkPromotionContext,
+      },
+      providers: {
+        spotify:
+          updates.providers?.spotify !== undefined
+            ? Boolean(updates.providers.spotify)
+            : current.providers.spotify,
+        apple_music:
+          updates.providers?.apple_music !== undefined
+            ? Boolean(updates.providers.apple_music)
+            : current.providers.apple_music,
+        youtube_music:
+          updates.providers?.youtube_music !== undefined
+            ? Boolean(updates.providers.youtube_music)
+            : current.providers.youtube_music,
+      },
+      cacheTtlMinutes:
+        updates.cacheTtlMinutes !== undefined && Number.isFinite(Number(updates.cacheTtlMinutes))
+          ? Math.max(1, Math.min(1440, Math.floor(Number(updates.cacheTtlMinutes))))
+          : current.cacheTtlMinutes,
+      updatedAt: new Date().toISOString(),
+      ...(updatedBy ? { updatedBy } : current.updatedBy ? { updatedBy: current.updatedBy } : {}),
+    };
+    this.updatePlatformSettings({ musicIntelligenceConfig: next, updatedBy });
+    return next;
+  }
+
+  public getMusicIntelligenceIdentities(workspaceId?: string): MusicIntelligenceIdentityRecord[] {
+    if (!Array.isArray(this.data.music_intelligence_identities)) {
+      this.data.music_intelligence_identities = [];
+    }
+    const items = workspaceId
+      ? this.data.music_intelligence_identities.filter((r) => r.workspaceId === workspaceId)
+      : this.data.music_intelligence_identities;
+    return [...items].sort((a, b) => String(b.updatedAt || "").localeCompare(String(a.updatedAt || "")));
+  }
+
+  public getMusicIntelligenceIdentity(
+    workspaceId: string,
+    provider: ConnectedMusicProviderId
+  ): MusicIntelligenceIdentityRecord | undefined {
+    return this.getMusicIntelligenceIdentities(workspaceId).find((r) => r.provider === provider);
+  }
+
+  public upsertMusicIntelligenceIdentity(
+    workspaceId: string,
+    provider: ConnectedMusicProviderId,
+    payload: Omit<MusicIntelligenceIdentityRecord, "id" | "workspaceId" | "provider" | "createdAt" | "updatedAt"> & {
+      id?: string;
+    }
+  ): MusicIntelligenceIdentityRecord {
+    if (!Array.isArray(this.data.music_intelligence_identities)) {
+      this.data.music_intelligence_identities = [];
+    }
+    const now = new Date().toISOString();
+    const idx = this.data.music_intelligence_identities.findIndex(
+      (r) => r.workspaceId === workspaceId && r.provider === provider
+    );
+    if (idx >= 0) {
+      const existing = this.data.music_intelligence_identities[idx];
+      const next: MusicIntelligenceIdentityRecord = {
+        ...existing,
+        ...payload,
+        id: existing.id,
+        workspaceId,
+        provider,
+        createdAt: existing.createdAt,
+        updatedAt: now,
+      };
+      this.data.music_intelligence_identities[idx] = next;
+      this.persist();
+      return next;
+    }
+    const created: MusicIntelligenceIdentityRecord = {
+      id: payload.id || `mii_${provider}_${crypto.randomUUID().slice(0, 8)}`,
+      workspaceId,
+      provider,
+      ...payload,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.data.music_intelligence_identities.unshift(created);
+    this.persist();
+    return created;
+  }
+
+  public recordMusicIntelligenceEvent(
+    event: Omit<MusicIntelligenceEventRecord, "id" | "createdAt">
+  ): MusicIntelligenceEventRecord {
+    if (!Array.isArray(this.data.music_intelligence_events)) {
+      this.data.music_intelligence_events = [];
+    }
+    const item: MusicIntelligenceEventRecord = {
+      id: `mie_${crypto.randomUUID().slice(0, 10)}`,
+      ...event,
+      createdAt: new Date().toISOString(),
+    };
+    this.data.music_intelligence_events.unshift(item);
+    if (this.data.music_intelligence_events.length > 500) {
+      this.data.music_intelligence_events = this.data.music_intelligence_events.slice(0, 500);
+    }
+    this.persist();
+    return item;
+  }
+
+  public getMusicIntelligenceEvents(workspaceId?: string, limit = 80): MusicIntelligenceEventRecord[] {
+    const items = this.data.music_intelligence_events || [];
     const filtered = workspaceId ? items.filter((e) => e.workspaceId === workspaceId) : items;
     return filtered.slice(0, limit);
   }

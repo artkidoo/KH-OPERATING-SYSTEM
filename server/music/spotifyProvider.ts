@@ -4,6 +4,7 @@ import {
   MusicProviderError,
   NormalizedArtistProfile,
   NormalizedCatalogItem,
+  NormalizedPlaylistDiscoveryItem,
   NormalizedPlaylistResult,
   ProviderEnvironmentReadiness,
 } from "./types";
@@ -353,7 +354,7 @@ export async function fetchSpotifyProfile(accessToken: string): Promise<Normaliz
 export async function searchSpotifyCatalog(
   accessToken: string,
   query: string,
-  kind: "track" | "album" | "artist" = "track"
+  kind: "track" | "album" | "artist" | "playlist" = "track"
 ): Promise<NormalizedCatalogItem[]> {
   const url = new URL("https://api.spotify.com/v1/search");
   url.searchParams.set("q", query.trim().slice(0, 120));
@@ -365,6 +366,7 @@ export async function searchSpotifyCatalog(
 
   if (kind === "track" && Array.isArray(res?.tracks?.items)) {
     for (const t of res.tracks.items) {
+      if (!t?.id) continue;
       results.push({
         provider: "spotify",
         kind: "track",
@@ -372,6 +374,7 @@ export async function searchSpotifyCatalog(
         uri: t.uri,
         title: String(t.name || "Untitled Track"),
         artistName: Array.isArray(t.artists) ? t.artists.map((a: any) => a.name).join(", ") : "",
+        artistId: Array.isArray(t.artists) && t.artists[0]?.id ? String(t.artists[0].id) : undefined,
         url: String(t.external_urls?.spotify || `https://open.spotify.com/track/${t.id}`),
         releaseDate: t.album?.release_date,
         coverUrl: t.album?.images?.[0]?.url,
@@ -380,6 +383,7 @@ export async function searchSpotifyCatalog(
     }
   } else if (kind === "album" && Array.isArray(res?.albums?.items)) {
     for (const a of res.albums.items) {
+      if (!a?.id) continue;
       results.push({
         provider: "spotify",
         kind: a.album_type === "single" ? "single" : "album",
@@ -387,14 +391,18 @@ export async function searchSpotifyCatalog(
         uri: a.uri,
         title: String(a.name || "Untitled Release"),
         artistName: Array.isArray(a.artists) ? a.artists.map((ar: any) => ar.name).join(", ") : "",
+        artistId: Array.isArray(a.artists) && a.artists[0]?.id ? String(a.artists[0].id) : undefined,
         url: String(a.external_urls?.spotify || `https://open.spotify.com/album/${a.id}`),
         releaseDate: a.release_date,
         coverUrl: a.images?.[0]?.url,
+        upc: a.external_ids?.upc,
         trackCount: a.total_tracks,
+        albumType: a.album_type,
       });
     }
   } else if (kind === "artist" && Array.isArray(res?.artists?.items)) {
     for (const ar of res.artists.items) {
+      if (!ar?.id) continue;
       results.push({
         provider: "spotify",
         kind: "artist",
@@ -402,13 +410,286 @@ export async function searchSpotifyCatalog(
         uri: ar.uri,
         title: String(ar.name || "Artist"),
         artistName: String(ar.name || "Artist"),
+        artistId: String(ar.id),
         url: String(ar.external_urls?.spotify || `https://open.spotify.com/artist/${ar.id}`),
         coverUrl: ar.images?.[0]?.url,
+        genres: Array.isArray(ar.genres) ? ar.genres.slice(0, 5).map(String) : undefined,
+      });
+    }
+  } else if (kind === "playlist" && Array.isArray(res?.playlists?.items)) {
+    for (const pl of res.playlists.items) {
+      if (!pl?.id) continue;
+      results.push({
+        provider: "spotify",
+        kind: "playlist",
+        externalId: String(pl.id),
+        uri: pl.uri,
+        title: String(pl.name || "Spotify Playlist"),
+        artistName: String(pl.owner?.display_name || pl.owner?.id || "Spotify Curator"),
+        url: String(pl.external_urls?.spotify || `https://open.spotify.com/playlist/${pl.id}`),
+        coverUrl: pl.images?.[0]?.url,
+        trackCount: typeof pl.tracks?.total === "number" ? pl.tracks.total : undefined,
       });
     }
   }
 
   return results;
+}
+
+const spotifyAppTokenCache = new Map<string, { accessToken: string; expiresAtMs: number }>();
+
+export function clearSpotifyAppTokenCacheForTest(): void {
+  spotifyAppTokenCache.clear();
+}
+
+export async function getSpotifyAppAccessToken(
+  env: NodeJS.ProcessEnv = process.env
+): Promise<string> {
+  const cfg = getSpotifyConfig(env);
+  if (!cfg.configured) {
+    throw new MusicProviderError({
+      message: "Spotify platform credentials (SPOTIFY_CLIENT_ID / SPOTIFY_CLIENT_SECRET) are not configured.",
+      code: "PROVIDER_NOT_CONFIGURED",
+      statusCode: 503,
+      provider: "spotify",
+    });
+  }
+
+  const cached = spotifyAppTokenCache.get(cfg.clientId);
+  if (cached && cached.expiresAtMs > Date.now() + 60_000) {
+    return cached.accessToken;
+  }
+
+  const basic = Buffer.from(`${cfg.clientId}:${cfg.clientSecret}`).toString("base64");
+  const resp = await fetch("https://accounts.spotify.com/api/token", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/x-www-form-urlencoded",
+      Authorization: `Basic ${basic}`,
+    },
+    body: new URLSearchParams({ grant_type: "client_credentials" }).toString(),
+  });
+
+  const data: any = await resp.json().catch(() => ({}));
+  if (!resp.ok || !data?.access_token) {
+    throw new MusicProviderError({
+      message: data?.error_description || data?.error || "Spotify platform client credentials authentication failed.",
+      code: resp.status === 401 ? "AUTH_EXPIRED" : "UPSTREAM_ERROR",
+      statusCode: resp.status >= 400 && resp.status < 500 ? resp.status : 502,
+      provider: "spotify",
+    });
+  }
+
+  const expiresInSec = Math.max(60, Number(data.expires_in) || 3600);
+  spotifyAppTokenCache.set(cfg.clientId, {
+    accessToken: String(data.access_token),
+    expiresAtMs: Date.now() + expiresInSec * 1000,
+  });
+  return String(data.access_token);
+}
+
+export function resolveSpotifyUrlOrUri(rawInput: string): {
+  type: "track" | "album" | "artist" | "playlist";
+  id: string;
+} | null {
+  const raw = String(rawInput || "").trim();
+  if (!raw) return null;
+
+  const uriMatch = /^spotify:(track|album|artist|playlist):([A-Za-z0-9]{10,40})$/.exec(raw);
+  if (uriMatch) {
+    return {
+      type: uriMatch[1] as "track" | "album" | "artist" | "playlist",
+      id: uriMatch[2],
+    };
+  }
+
+  try {
+    const parsed = new URL(raw);
+    const host = parsed.hostname.toLowerCase();
+    if (host !== "open.spotify.com" && !host.endsWith(".spotify.com")) {
+      return null;
+    }
+    const parts = parsed.pathname.split("/").filter(Boolean);
+    // Support optional intl-xx prefix e.g. /intl-en/track/{id}
+    const cleaned = parts[0]?.startsWith("intl-") ? parts.slice(1) : parts;
+    if (cleaned.length >= 2 && ["track", "album", "artist", "playlist"].includes(cleaned[0])) {
+      const id = cleaned[1];
+      if (/^[A-Za-z0-9]{10,40}$/.test(id)) {
+        return {
+          type: cleaned[0] as "track" | "album" | "artist" | "playlist",
+          id,
+        };
+      }
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+export async function searchSpotifyPublicCatalog(params: {
+  query: string;
+  kind?: "track" | "album" | "artist" | "playlist";
+  accessToken?: string;
+  env?: NodeJS.ProcessEnv;
+}): Promise<NormalizedCatalogItem[]> {
+  const token = params.accessToken || (await getSpotifyAppAccessToken(params.env));
+  return await searchSpotifyCatalog(token, params.query, params.kind || "track");
+}
+
+export async function lookupSpotifyResourceByUrl(params: {
+  urlOrUri: string;
+  accessToken?: string;
+  env?: NodeJS.ProcessEnv;
+}): Promise<{
+  item: NormalizedCatalogItem | null;
+  playlist?: NormalizedPlaylistDiscoveryItem;
+}> {
+  const parsed = resolveSpotifyUrlOrUri(params.urlOrUri);
+  if (!parsed) {
+    throw new MusicProviderError({
+      message: "Unrecognized Spotify URL or URI.",
+      code: "VALIDATION_ERROR",
+      statusCode: 400,
+      provider: "spotify",
+    });
+  }
+
+  const token = params.accessToken || (await getSpotifyAppAccessToken(params.env));
+  const endpoint = `https://api.spotify.com/v1/${parsed.type}s/${encodeURIComponent(parsed.id)}`;
+  const res: any = await spotifyApiFetch(endpoint, token);
+
+  if (parsed.type === "track") {
+    return {
+      item: {
+        provider: "spotify",
+        kind: "track",
+        externalId: String(res.id || parsed.id),
+        uri: res.uri,
+        title: String(res.name || "Untitled Track"),
+        artistName: Array.isArray(res.artists) ? res.artists.map((a: any) => a.name).join(", ") : "",
+        artistId: Array.isArray(res.artists) && res.artists[0]?.id ? String(res.artists[0].id) : undefined,
+        url: String(res.external_urls?.spotify || `https://open.spotify.com/track/${parsed.id}`),
+        releaseDate: res.album?.release_date,
+        coverUrl: res.album?.images?.[0]?.url,
+        isrc: res.external_ids?.isrc,
+      },
+    };
+  }
+
+  if (parsed.type === "album") {
+    return {
+      item: {
+        provider: "spotify",
+        kind: res.album_type === "single" ? "single" : "album",
+        externalId: String(res.id || parsed.id),
+        uri: res.uri,
+        title: String(res.name || "Untitled Release"),
+        artistName: Array.isArray(res.artists) ? res.artists.map((a: any) => a.name).join(", ") : "",
+        artistId: Array.isArray(res.artists) && res.artists[0]?.id ? String(res.artists[0].id) : undefined,
+        url: String(res.external_urls?.spotify || `https://open.spotify.com/album/${parsed.id}`),
+        releaseDate: res.release_date,
+        coverUrl: res.images?.[0]?.url,
+        upc: res.external_ids?.upc,
+        trackCount: res.total_tracks,
+        albumType: res.album_type,
+      },
+    };
+  }
+
+  if (parsed.type === "artist") {
+    return {
+      item: {
+        provider: "spotify",
+        kind: "artist",
+        externalId: String(res.id || parsed.id),
+        uri: res.uri,
+        title: String(res.name || "Artist"),
+        artistName: String(res.name || "Artist"),
+        artistId: String(res.id || parsed.id),
+        url: String(res.external_urls?.spotify || `https://open.spotify.com/artist/${parsed.id}`),
+        coverUrl: res.images?.[0]?.url,
+        genres: Array.isArray(res.genres) ? res.genres.slice(0, 5).map(String) : undefined,
+      },
+    };
+  }
+
+  const playlist: NormalizedPlaylistDiscoveryItem = {
+    provider: "spotify",
+    externalPlaylistId: String(res.id || parsed.id),
+    title: String(res.name || "Spotify Playlist"),
+    curatorName: String(res.owner?.display_name || res.owner?.id || "Spotify Curator"),
+    description: typeof res.description === "string" ? res.description.replace(/<[^>]*>/g, "").slice(0, 280) : undefined,
+    url: String(res.external_urls?.spotify || `https://open.spotify.com/playlist/${parsed.id}`),
+    coverUrl: res.images?.[0]?.url,
+    trackCount: typeof res.tracks?.total === "number" ? res.tracks.total : undefined,
+    provenance: "provider_discovered",
+  };
+  return {
+    item: {
+      provider: "spotify",
+      kind: "playlist",
+      externalId: playlist.externalPlaylistId,
+      title: playlist.title,
+      artistName: playlist.curatorName,
+      url: playlist.url,
+      coverUrl: playlist.coverUrl,
+      trackCount: playlist.trackCount,
+    },
+    playlist,
+  };
+}
+
+export async function checkSpotifyTrackInPlaylist(params: {
+  playlistId: string;
+  trackIdOrTitle: { trackId?: string; trackTitle?: string; artistName?: string };
+  accessToken?: string;
+  env?: NodeJS.ProcessEnv;
+}): Promise<{ found: boolean | null; note: string }> {
+  const token = params.accessToken || (await getSpotifyAppAccessToken(params.env));
+  try {
+    let data: any;
+    try {
+      data = await spotifyApiFetch(
+        `https://api.spotify.com/v1/playlists/${encodeURIComponent(params.playlistId)}/items?limit=50`,
+        token
+      );
+    } catch (err: any) {
+      // Fallback for older API payloads if /items is unavailable while /tracks exists
+      if (err instanceof MusicProviderError && (err.statusCode === 404 || err.statusCode === 410)) {
+        data = await spotifyApiFetch(
+          `https://api.spotify.com/v1/playlists/${encodeURIComponent(params.playlistId)}/tracks?limit=50`,
+          token
+        );
+      } else {
+        throw err;
+      }
+    }
+    const items = Array.isArray(data?.items) ? data.items : [];
+    const targetId = params.trackIdOrTitle.trackId?.trim();
+    const targetTitle = params.trackIdOrTitle.trackTitle?.trim().toLowerCase();
+    const matched = items.some((row: any) => {
+      const tr = row?.item || row?.track;
+      if (!tr) return false;
+      if (targetId && String(tr.id || "") === targetId) return true;
+      if (targetTitle && String(tr.name || "").trim().toLowerCase() === targetTitle) return true;
+      return false;
+    });
+    return {
+      found: matched,
+      note: matched
+        ? "Track found within the first 50 items of this Spotify playlist."
+        : `Not detected within the first ${items.length} fetched playlist items.`,
+    };
+  } catch (err: any) {
+    return {
+      found: null,
+      note:
+        err instanceof MusicProviderError
+          ? `Track check unavailable for this Spotify playlist (${err.message})`
+          : "Track inclusion check unavailable for this Spotify playlist.",
+    };
+  }
 }
 
 export async function createSpotifyPlaylist(

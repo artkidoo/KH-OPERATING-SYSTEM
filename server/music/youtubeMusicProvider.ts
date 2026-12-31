@@ -4,6 +4,7 @@ import {
   MusicProviderError,
   NormalizedArtistProfile,
   NormalizedCatalogItem,
+  NormalizedPlaylistDiscoveryItem,
   NormalizedPlaylistResult,
   ProviderEnvironmentReadiness,
 } from "./types";
@@ -37,9 +38,15 @@ export type YouTubeCredentialSource = "youtube_env" | "google_fallback" | "mixed
 export interface YouTubeEnvConfig {
   clientId: string;
   clientSecret: string;
+  apiKey: string;
   configured: boolean;
+  publicLookupReady: boolean;
   credentialSource: YouTubeCredentialSource;
   deprecatedFallbackActive: boolean;
+}
+
+export function getYouTubePublicApiKey(env: NodeJS.ProcessEnv = process.env): string {
+  return (env.YOUTUBE_API_KEY || "").trim();
 }
 
 export function getYouTubeConfig(env: NodeJS.ProcessEnv = process.env): YouTubeEnvConfig {
@@ -47,6 +54,7 @@ export function getYouTubeConfig(env: NodeJS.ProcessEnv = process.env): YouTubeE
   const ytSecret = (env.YOUTUBE_CLIENT_SECRET || "").trim();
   const gId = (env.GOOGLE_CLIENT_ID || "").trim();
   const gSecret = (env.GOOGLE_CLIENT_SECRET || "").trim();
+  const apiKey = getYouTubePublicApiKey(env);
 
   const clientId = ytId || gId;
   const clientSecret = ytSecret || gSecret;
@@ -65,7 +73,9 @@ export function getYouTubeConfig(env: NodeJS.ProcessEnv = process.env): YouTubeE
   return {
     clientId,
     clientSecret,
+    apiKey,
     configured: Boolean(clientId && clientSecret),
+    publicLookupReady: Boolean(apiKey),
     credentialSource,
     deprecatedFallbackActive: credentialSource === "google_fallback" || credentialSource === "mixed",
   };
@@ -365,26 +375,137 @@ export function clearYouTubeSearchCacheForTest(): void {
   ytSearchCache.clear();
 }
 
-export async function searchYouTubeMusicCatalog(
-  accessToken: string,
-  query: string,
-  kind: "track" | "album" | "artist" = "track",
-  options?: { workspaceId?: string; bypassCache?: boolean }
-): Promise<NormalizedCatalogItem[]> {
-  const cleanQuery = query.trim().slice(0, 120);
-  const ytType = kind === "artist" ? "channel" : "video";
-  const cacheKey = options?.workspaceId
-    ? `${options.workspaceId}:${ytType}:${cleanQuery.toLowerCase()}`
-    : null;
+export async function youtubePublicApiFetch<T = any>(
+  url: string,
+  options: { accessToken?: string; apiKey?: string }
+): Promise<T> {
+  if (options.accessToken) {
+    return await youtubeApiFetch<T>(url, options.accessToken);
+  }
+  if (!options.apiKey) {
+    throw new MusicProviderError({
+      message: "YouTube public search requires YOUTUBE_API_KEY or a connected Google/YouTube account.",
+      code: "PROVIDER_NOT_CONFIGURED",
+      statusCode: 503,
+      provider: "youtube_music",
+    });
+  }
+  const u = new URL(url);
+  u.searchParams.set("key", options.apiKey);
+  const resp = await fetch(u.toString(), {
+    headers: { "Content-Type": "application/json" },
+  });
+  if (resp.status === 429) {
+    const retryAfter = Number(resp.headers.get("retry-after") || "60") || 60;
+    throw new MusicProviderError({
+      message: `YouTube API rate limit reached. Retry after ${retryAfter}s.`,
+      code: "RATE_LIMITED",
+      statusCode: 429,
+      provider: "youtube_music",
+      retryAfterSeconds: retryAfter,
+    });
+  }
+  const data: any = await resp.json().catch(() => ({}));
+  if (resp.status === 403) {
+    const reasons: string[] = Array.isArray(data?.error?.errors)
+      ? data.error.errors.map((e: any) => String(e.reason || ""))
+      : [];
+    const isQuota = reasons.some((r) => /quota|dailyLimit|rateLimit/i.test(r));
+    throw new MusicProviderError({
+      message: isQuota
+        ? "YouTube Data API daily quota exceeded for this Google Cloud project."
+        : data?.error?.message || "YouTube Data API key rejected request.",
+      code: isQuota ? "QUOTA_EXCEEDED" : "UPSTREAM_ERROR",
+      statusCode: isQuota ? 429 : 403,
+      provider: "youtube_music",
+    });
+  }
+  if (!resp.ok) {
+    throw new MusicProviderError({
+      message: data?.error?.message || `YouTube API error (${resp.status})`,
+      code: "UPSTREAM_ERROR",
+      statusCode: resp.status >= 400 && resp.status < 500 ? resp.status : 502,
+      provider: "youtube_music",
+    });
+  }
+  return data as T;
+}
 
-  if (cacheKey && !options?.bypassCache) {
+export function resolveYouTubeUrl(rawUrl: string): {
+  hostKind: "youtube_music" | "youtube";
+  kind: "video" | "playlist" | "channel";
+  id: string;
+  handle?: string;
+} | null {
+  try {
+    const parsed = new URL(String(rawUrl || "").trim());
+    const host = parsed.hostname.toLowerCase();
+    const isYtMusic = host === "music.youtube.com";
+    const isYtMain = host === "youtube.com" || host === "www.youtube.com" || host === "m.youtube.com" || host === "youtu.be";
+    if (!isYtMusic && !isYtMain) return null;
+
+    const hostKind: "youtube_music" | "youtube" = isYtMusic ? "youtube_music" : "youtube";
+
+    if (host === "youtu.be") {
+      const vid = parsed.pathname.split("/").filter(Boolean)[0];
+      if (vid && /^[A-Za-z0-9_-]{6,20}$/.test(vid)) {
+        return { hostKind, kind: "video", id: vid };
+      }
+      return null;
+    }
+
+    const vParam = parsed.searchParams.get("v");
+    const listParam = parsed.searchParams.get("list");
+    if (parsed.pathname === "/playlist" && listParam && /^[A-Za-z0-9_-]{6,80}$/.test(listParam)) {
+      return { hostKind, kind: "playlist", id: listParam };
+    }
+    if (vParam && /^[A-Za-z0-9_-]{6,20}$/.test(vParam)) {
+      return { hostKind, kind: "video", id: vParam };
+    }
+    if (listParam && /^[A-Za-z0-9_-]{6,80}$/.test(listParam)) {
+      return { hostKind, kind: "playlist", id: listParam };
+    }
+
+    const parts = parsed.pathname.split("/").filter(Boolean);
+    if (parts[0] === "shorts" && parts[1] && /^[A-Za-z0-9_-]{6,20}$/.test(parts[1])) {
+      return { hostKind, kind: "video", id: parts[1] };
+    }
+    if (parts[0] === "channel" && parts[1] && /^[A-Za-z0-9_-]{6,60}$/.test(parts[1])) {
+      return { hostKind, kind: "channel", id: parts[1] };
+    }
+    if (parts[0]?.startsWith("@") && /^@[A-Za-z0-9_.-]{2,50}$/.test(parts[0])) {
+      return { hostKind, kind: "channel", id: parts[0], handle: parts[0] };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export async function searchYouTubePublicCatalog(params: {
+  query: string;
+  kind?: "track" | "album" | "artist" | "playlist";
+  accessToken?: string;
+  workspaceId?: string;
+  bypassCache?: boolean;
+  env?: NodeJS.ProcessEnv;
+}): Promise<NormalizedCatalogItem[]> {
+  const apiKey = getYouTubePublicApiKey(params.env);
+  const cleanQuery = params.query.trim().slice(0, 120);
+  const ytType =
+    params.kind === "artist"
+      ? "channel"
+      : params.kind === "playlist"
+      ? "playlist"
+      : "video";
+
+  const cacheKey = `${params.workspaceId || "platform"}:${ytType}:${cleanQuery.toLowerCase()}`;
+  if (!params.bypassCache) {
     const cached = ytSearchCache.get(cacheKey);
     if (cached && cached.expiresAtMs > Date.now()) {
       return cached.items;
     }
-    if (cached) {
-      ytSearchCache.delete(cacheKey);
-    }
+    if (cached) ytSearchCache.delete(cacheKey);
   }
 
   const url = new URL("https://www.googleapis.com/youtube/v3/search");
@@ -393,10 +514,14 @@ export async function searchYouTubeMusicCatalog(
   url.searchParams.set("type", ytType);
   url.searchParams.set("maxResults", "8");
   if (ytType === "video") {
-    url.searchParams.set("videoCategoryId", "10"); // Music category
+    url.searchParams.set("videoCategoryId", "10");
   }
 
-  const data: any = await youtubeApiFetch(url.toString(), accessToken);
+  const data: any = await youtubePublicApiFetch(url.toString(), {
+    accessToken: params.accessToken,
+    apiKey,
+  });
+
   const out: NormalizedCatalogItem[] = [];
   for (const item of data?.items || []) {
     const sn = item.snippet || {};
@@ -407,9 +532,22 @@ export async function searchYouTubeMusicCatalog(
         externalId: String(item.id.channelId),
         title: String(sn.title || "Channel"),
         artistName: String(sn.channelTitle || sn.title || ""),
+        artistId: String(item.id.channelId),
         url: `https://music.youtube.com/channel/${item.id.channelId}`,
         secondaryUrl: `https://www.youtube.com/channel/${item.id.channelId}`,
         coverUrl: sn.thumbnails?.high?.url || sn.thumbnails?.default?.url,
+      });
+    } else if (ytType === "playlist" && item.id?.playlistId) {
+      const pid = String(item.id.playlistId);
+      out.push({
+        provider: "youtube_music",
+        kind: "playlist",
+        externalId: pid,
+        title: String(sn.title || "YouTube Playlist"),
+        artistName: String(sn.channelTitle || "YouTube Curator"),
+        url: `https://music.youtube.com/playlist?list=${pid}`,
+        secondaryUrl: `https://www.youtube.com/playlist?list=${pid}`,
+        coverUrl: sn.thumbnails?.high?.url || sn.thumbnails?.medium?.url || sn.thumbnails?.default?.url,
       });
     } else if (item.id?.videoId) {
       const videoId = String(item.id.videoId);
@@ -419,6 +557,7 @@ export async function searchYouTubeMusicCatalog(
         externalId: videoId,
         title: String(sn.title || "Music Video"),
         artistName: String(sn.channelTitle || ""),
+        artistId: sn.channelId ? String(sn.channelId) : undefined,
         url: `https://music.youtube.com/watch?v=${videoId}`,
         secondaryUrl: `https://www.youtube.com/watch?v=${videoId}`,
         releaseDate: sn.publishedAt ? String(sn.publishedAt).slice(0, 10) : undefined,
@@ -427,14 +566,253 @@ export async function searchYouTubeMusicCatalog(
     }
   }
 
-  if (cacheKey) {
-    if (ytSearchCache.size >= YT_SEARCH_CACHE_MAX_ENTRIES) {
-      const firstKey = ytSearchCache.keys().next().value;
-      if (firstKey) ytSearchCache.delete(firstKey);
-    }
-    ytSearchCache.set(cacheKey, { expiresAtMs: Date.now() + YT_SEARCH_CACHE_TTL_MS, items: out });
+  if (ytSearchCache.size >= YT_SEARCH_CACHE_MAX_ENTRIES) {
+    const firstKey = ytSearchCache.keys().next().value;
+    if (firstKey) ytSearchCache.delete(firstKey);
   }
+  ytSearchCache.set(cacheKey, { expiresAtMs: Date.now() + YT_SEARCH_CACHE_TTL_MS, items: out });
   return out;
+}
+
+export async function searchYouTubeMusicCatalog(
+  accessToken: string,
+  query: string,
+  kind: "track" | "album" | "artist" = "track",
+  options?: { workspaceId?: string; bypassCache?: boolean }
+): Promise<NormalizedCatalogItem[]> {
+  return await searchYouTubePublicCatalog({
+    query,
+    kind,
+    accessToken,
+    workspaceId: options?.workspaceId,
+    bypassCache: options?.bypassCache,
+  });
+}
+
+export async function lookupYouTubeResourceByUrl(params: {
+  url: string;
+  accessToken?: string;
+  env?: NodeJS.ProcessEnv;
+}): Promise<{
+  item: NormalizedCatalogItem | null;
+  playlist?: NormalizedPlaylistDiscoveryItem;
+  resolvedVia: "youtube_data_api" | "public_oembed";
+  hostKind: "youtube_music" | "youtube";
+}> {
+  const parsed = resolveYouTubeUrl(params.url);
+  if (!parsed) {
+    throw new MusicProviderError({
+      message: "Unrecognized YouTube or YouTube Music URL.",
+      code: "VALIDATION_ERROR",
+      statusCode: 400,
+      provider: "youtube_music",
+    });
+  }
+
+  const apiKey = getYouTubePublicApiKey(params.env);
+  if (params.accessToken || apiKey) {
+    if (parsed.kind === "video") {
+      const data: any = await youtubePublicApiFetch(
+        `https://www.googleapis.com/youtube/v3/videos?part=snippet&id=${encodeURIComponent(parsed.id)}`,
+        { accessToken: params.accessToken, apiKey }
+      );
+      const vid = data?.items?.[0];
+      if (!vid) {
+        return { item: null, resolvedVia: "youtube_data_api", hostKind: parsed.hostKind };
+      }
+      const sn = vid.snippet || {};
+      return {
+        resolvedVia: "youtube_data_api",
+        hostKind: parsed.hostKind,
+        item: {
+          provider: "youtube_music",
+          kind: "video",
+          externalId: String(vid.id),
+          title: String(sn.title || "YouTube Track"),
+          artistName: String(sn.channelTitle || ""),
+          artistId: sn.channelId ? String(sn.channelId) : undefined,
+          url:
+            parsed.hostKind === "youtube_music"
+              ? `https://music.youtube.com/watch?v=${vid.id}`
+              : `https://www.youtube.com/watch?v=${vid.id}`,
+          secondaryUrl: `https://music.youtube.com/watch?v=${vid.id}`,
+          releaseDate: sn.publishedAt ? String(sn.publishedAt).slice(0, 10) : undefined,
+          coverUrl: sn.thumbnails?.high?.url || sn.thumbnails?.medium?.url || sn.thumbnails?.default?.url,
+        },
+      };
+    }
+
+    if (parsed.kind === "playlist") {
+      const data: any = await youtubePublicApiFetch(
+        `https://www.googleapis.com/youtube/v3/playlists?part=snippet,contentDetails&id=${encodeURIComponent(parsed.id)}`,
+        { accessToken: params.accessToken, apiKey }
+      );
+      const pl = data?.items?.[0];
+      if (!pl) {
+        return { item: null, resolvedVia: "youtube_data_api", hostKind: parsed.hostKind };
+      }
+      const sn = pl.snippet || {};
+      const plUrl =
+        parsed.hostKind === "youtube_music"
+          ? `https://music.youtube.com/playlist?list=${pl.id}`
+          : `https://www.youtube.com/playlist?list=${pl.id}`;
+      const playlist: NormalizedPlaylistDiscoveryItem = {
+        provider: "youtube_music",
+        externalPlaylistId: String(pl.id),
+        title: String(sn.title || "YouTube Playlist"),
+        curatorName: String(sn.channelTitle || "YouTube Curator"),
+        description: sn.description ? String(sn.description).slice(0, 280) : undefined,
+        url: plUrl,
+        coverUrl: sn.thumbnails?.high?.url || sn.thumbnails?.medium?.url || sn.thumbnails?.default?.url,
+        trackCount:
+          typeof pl.contentDetails?.itemCount === "number" ? pl.contentDetails.itemCount : undefined,
+        provenance: "provider_discovered",
+      };
+      return {
+        resolvedVia: "youtube_data_api",
+        hostKind: parsed.hostKind,
+        playlist,
+        item: {
+          provider: "youtube_music",
+          kind: "playlist",
+          externalId: playlist.externalPlaylistId,
+          title: playlist.title,
+          artistName: playlist.curatorName,
+          url: playlist.url,
+          coverUrl: playlist.coverUrl,
+          trackCount: playlist.trackCount,
+        },
+      };
+    }
+
+    const chUrl = parsed.handle
+      ? `https://www.googleapis.com/youtube/v3/channels?part=snippet&forHandle=${encodeURIComponent(parsed.handle.replace(/^@/, ""))}`
+      : `https://www.googleapis.com/youtube/v3/channels?part=snippet&id=${encodeURIComponent(parsed.id)}`;
+    const chData: any = await youtubePublicApiFetch(chUrl, {
+      accessToken: params.accessToken,
+      apiKey,
+    });
+    const ch = chData?.items?.[0];
+    if (!ch) {
+      return { item: null, resolvedVia: "youtube_data_api", hostKind: parsed.hostKind };
+    }
+    const sn = ch.snippet || {};
+    return {
+      resolvedVia: "youtube_data_api",
+      hostKind: parsed.hostKind,
+      item: {
+        provider: "youtube_music",
+        kind: "artist",
+        externalId: String(ch.id),
+        title: String(sn.title || "YouTube Channel"),
+        artistName: String(sn.title || "YouTube Channel"),
+        artistId: String(ch.id),
+        url: `https://music.youtube.com/channel/${ch.id}`,
+        secondaryUrl: `https://www.youtube.com/channel/${ch.id}`,
+        coverUrl: sn.thumbnails?.high?.url || sn.thumbnails?.default?.url,
+      },
+    };
+  }
+
+  // Fallback without API key or OAuth: official YouTube public oEmbed for videos/playlists
+  const canonicalWatch =
+    parsed.kind === "video"
+      ? `https://www.youtube.com/watch?v=${encodeURIComponent(parsed.id)}`
+      : parsed.kind === "playlist"
+      ? `https://www.youtube.com/playlist?list=${encodeURIComponent(parsed.id)}`
+      : `https://www.youtube.com/${parsed.handle ? parsed.handle : `channel/${parsed.id}`}`;
+
+  const oembedResp = await fetch(
+    `https://www.youtube.com/oembed?url=${encodeURIComponent(canonicalWatch)}&format=json`
+  );
+  if (oembedResp.status === 404 || oembedResp.status === 400) {
+    return { item: null, resolvedVia: "public_oembed", hostKind: parsed.hostKind };
+  }
+  if (!oembedResp.ok) {
+    throw new MusicProviderError({
+      message: `YouTube public oEmbed resolution returned HTTP ${oembedResp.status}.`,
+      code: "UPSTREAM_ERROR",
+      statusCode: 502,
+      provider: "youtube_music",
+    });
+  }
+  const oembed: any = await oembedResp.json().catch(() => ({}));
+  const title = String(oembed.title || "").trim();
+  const authorName = String(oembed.author_name || "").trim();
+  if (!title) {
+    return { item: null, resolvedVia: "public_oembed", hostKind: parsed.hostKind };
+  }
+  const item: NormalizedCatalogItem = {
+    provider: "youtube_music",
+    kind: parsed.kind === "playlist" ? "playlist" : parsed.kind === "channel" ? "artist" : "video",
+    externalId: parsed.id,
+    title,
+    artistName: authorName,
+    url: String(params.url).trim(),
+    coverUrl: typeof oembed.thumbnail_url === "string" ? oembed.thumbnail_url : undefined,
+  };
+  return {
+    resolvedVia: "public_oembed",
+    hostKind: parsed.hostKind,
+    item,
+    ...(parsed.kind === "playlist"
+      ? {
+          playlist: {
+            provider: "youtube_music",
+            externalPlaylistId: parsed.id,
+            title,
+            curatorName: authorName || "YouTube Creator",
+            url: String(params.url).trim(),
+            coverUrl: item.coverUrl,
+            provenance: "provider_discovered" as const,
+          },
+        }
+      : {}),
+  };
+}
+
+export async function checkYouTubeVideoInPlaylist(params: {
+  playlistId: string;
+  videoId?: string;
+  accessToken?: string;
+  env?: NodeJS.ProcessEnv;
+}): Promise<{ found: boolean | null; note: string }> {
+  const apiKey = getYouTubePublicApiKey(params.env);
+  if (!params.videoId) {
+    return { found: null, note: "No YouTube video ID available on this release to verify inclusion." };
+  }
+  if (!params.accessToken && !apiKey) {
+    return {
+      found: null,
+      note: "Checking whether a video is inside a YouTube playlist requires YOUTUBE_API_KEY or a connected YouTube account.",
+    };
+  }
+  try {
+    const url = new URL("https://www.googleapis.com/youtube/v3/playlistItems");
+    url.searchParams.set("part", "snippet");
+    url.searchParams.set("playlistId", params.playlistId);
+    url.searchParams.set("videoId", params.videoId);
+    url.searchParams.set("maxResults", "5");
+    const data: any = await youtubePublicApiFetch(url.toString(), {
+      accessToken: params.accessToken,
+      apiKey,
+    });
+    const found = Array.isArray(data?.items) && data.items.length > 0;
+    return {
+      found,
+      note: found
+        ? "Verified via YouTube Data API v3: this release video appears in the playlist."
+        : "Verified via YouTube Data API v3: video ID not found in this playlist.",
+    };
+  } catch (err: any) {
+    return {
+      found: null,
+      note:
+        err instanceof MusicProviderError
+          ? `Playlist inclusion check unavailable (${err.message})`
+          : "Playlist inclusion check unavailable.",
+    };
+  }
 }
 
 export async function createYouTubePlaylist(

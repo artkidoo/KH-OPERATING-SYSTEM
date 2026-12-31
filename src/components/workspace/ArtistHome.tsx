@@ -19,6 +19,7 @@ import {
 import type {
   ArtistOpportunityItem,
   ArtistReleasePlan,
+  MusicIntelligenceHomeCue,
   Release,
 } from "../../types";
 import { BrandLogoPreloader } from "../skeletons/ModuleSkeletons";
@@ -96,6 +97,7 @@ export function ArtistHome({
   const [activePlan, setActivePlan] = useState<ArtistReleasePlan | null>(null);
   const [catalogProducts, setCatalogProducts] = useState<CatalogProductItem[]>([]);
   const [opportunities, setOpportunities] = useState<ArtistOpportunityItem[]>([]);
+  const [musicIntelCues, setMusicIntelCues] = useState<MusicIntelligenceHomeCue[]>([]);
   const [onboardingIncomplete, setOnboardingIncomplete] = useState(false);
 
   const [initialLoading, setInitialLoading] = useState(true);
@@ -148,7 +150,7 @@ export function ArtistHome({
     if (!activeWorkspace?.id) return;
     setInitialLoading(true);
     try {
-      const [dna, catRes, oppRes, lifecycleRes, planRes] = await Promise.all([
+      const [dna, catRes, oppRes, lifecycleRes, planRes, musicIntelRes] = await Promise.all([
         loadArtistDNA().catch(() => null),
         api.creativeCatalog.get(activeWorkspace.id).catch(() => null),
         api.opportunities.list(activeWorkspace.id, { type: "all" }).catch(() => null),
@@ -156,6 +158,7 @@ export function ArtistHome({
         currentRelease?.id
           ? api.releases.getPlan(activeWorkspace.id, currentRelease.id).catch(() => null)
           : Promise.resolve(null),
+        api.musicIntelligence.getSummary(activeWorkspace.id).catch(() => null),
       ]);
 
       if (dna) setLoadedArtistDNA(dna);
@@ -167,6 +170,7 @@ export function ArtistHome({
           .filter((o) => o.status === "published" && o.applicationState?.status !== "archived")
           .slice(0, 1)
       );
+      setMusicIntelCues(musicIntelRes?.homeCues || []);
       setOnboardingIncomplete(
         !isDemo && Boolean(lifecycleRes?.summary) && !lifecycleRes!.summary.onboarding.completed
       );
@@ -478,6 +482,26 @@ export function ArtistHome({
             cta: "Complete",
             tone: "amber",
             onClick: () => handleNavigateTarget("profile"),
+          });
+        }
+
+        for (const cue of musicIntelCues) {
+          attentionItems.push({
+            key: cue.id,
+            label: cue.title,
+            meta: "Music Intelligence",
+            cta: cue.targetSection === "profile" ? "Review Profile" : "Check Links",
+            tone: cue.tone === "amber" ? "amber" : undefined,
+            onClick: () =>
+              handleNavigateTarget(
+                cue.targetSection === "profile"
+                  ? "profile"
+                  : cue.targetSection === "opportunities"
+                  ? "opportunities"
+                  : "releases",
+                cue.targetSection === "releases" ? "creative" : undefined,
+                cue.releaseId
+              ),
           });
         }
 
