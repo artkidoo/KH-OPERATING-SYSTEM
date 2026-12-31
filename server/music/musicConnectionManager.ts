@@ -7,9 +7,12 @@ import {
   consumePendingOAuthState,
   createPendingOAuthState,
   decryptTokenPayload,
+  decryptTokenPayloadWithMeta,
   encryptTokenPayload,
+  getEncryptionReadiness,
+  getOAuthStateStoreReadiness,
   isMusicTokenEncryptionKeyConfigured,
-  resolveAppOrigin,
+  resolveCanonicalMusicOrigin,
   toPublicMusicConnection,
 } from "./cryptoStore";
 import {
@@ -30,6 +33,7 @@ import {
   generateAppleDeveloperToken,
   getAppleMusicConfig,
   getAppleMusicReadiness,
+  normalizeVerifiedStorefront,
   searchAppleMusicCatalog,
   verifyAppleMusicUserToken,
 } from "./appleMusicProvider";
@@ -39,9 +43,11 @@ import {
   exchangeYouTubeCode,
   fetchYouTubeChannelProfile,
   getYouTubeMusicReadiness,
+  hasYouTubePlaylistWriteScope,
   refreshYouTubeToken,
   revokeYouTubeToken,
   searchYouTubeMusicCatalog,
+  YOUTUBE_ALLOWED_SCOPES,
   YOUTUBE_DEFAULT_SCOPES,
 } from "./youtubeMusicProvider";
 import {
@@ -50,6 +56,7 @@ import {
   MusicProviderId,
   NormalizedCatalogItem,
   NormalizedPlaylistResult,
+  PlaylistPrivacyStatus,
   ProviderEnvironmentReadiness,
 } from "./types";
 
@@ -124,7 +131,7 @@ export const musicConnectionManager = {
     };
   },
 
-  initiateOAuthFlow(params: {
+  async initiateOAuthFlow(params: {
     workspaceId: string;
     userId: string;
     userEmail: string;
@@ -138,6 +145,18 @@ export const musicConnectionManager = {
         code: "VALIDATION_ERROR",
         statusCode: 400,
         provider: "apple_music",
+      });
+    }
+
+    const encReadiness = getEncryptionReadiness();
+    if (!encReadiness.canEncryptNew) {
+      throw new MusicProviderError({
+        message:
+          encReadiness.issue ||
+          "CONNECTED_MUSIC_TOKEN_ENCRYPTION_KEY must be configured before connecting streaming accounts.",
+        code: "PROVIDER_NOT_CONFIGURED",
+        statusCode: 503,
+        provider: params.provider,
       });
     }
 
@@ -174,7 +193,7 @@ export const musicConnectionManager = {
       const readiness = getYouTubeMusicReadiness(params.req);
       if (!readiness.configured) {
         throw new MusicProviderError({
-          message: "YouTube Music OAuth is not configured on this server (missing YOUTUBE_CLIENT_ID / YOUTUBE_CLIENT_SECRET).",
+          message: "YouTube OAuth is not configured on this server (missing YOUTUBE_CLIENT_ID / YOUTUBE_CLIENT_SECRET).",
           code: "PROVIDER_NOT_CONFIGURED",
           statusCode: 503,
           provider: "youtube_music",
@@ -188,7 +207,7 @@ export const musicConnectionManager = {
     const allowedScopes =
       params.provider === "spotify"
         ? [...SPOTIFY_DEFAULT_SCOPES, ...SPOTIFY_OPTIONAL_SCOPES]
-        : YOUTUBE_DEFAULT_SCOPES;
+        : YOUTUBE_ALLOWED_SCOPES;
     const allowedScopeSet = new Set(allowedScopes);
     const scopes =
       Array.isArray(params.requestedScopes) && params.requestedScopes.length > 0
@@ -196,7 +215,7 @@ export const musicConnectionManager = {
         : defaultScopes;
     const effectiveScopes = scopes.length > 0 ? scopes : defaultScopes;
 
-    const pending = createPendingOAuthState({
+    const pending = await createPendingOAuthState({
       provider: params.provider,
       workspaceId: params.workspaceId,
       userId: params.userId,
@@ -233,7 +252,16 @@ export const musicConnectionManager = {
     state: string;
     nonceCookie?: string;
   }) {
-    const entry = consumePendingOAuthState({
+    if (params.provider === "apple_music") {
+      throw new MusicProviderError({
+        message: "Apple Music uses MusicKit web authorization rather than OAuth callback.",
+        code: "VALIDATION_ERROR",
+        statusCode: 400,
+        provider: "apple_music",
+      });
+    }
+
+    const entry = await consumePendingOAuthState({
       provider: params.provider,
       state: params.state,
       nonceCookie: params.nonceCookie,
@@ -366,11 +394,26 @@ export const musicConnectionManager = {
     } catch (err: any) {
       const errCode = err instanceof MusicProviderError ? err.code : "UPSTREAM_ERROR";
       const errMsg = err?.message || "OAuth completion failed.";
+      const existing = db.getConnectedMusicConnection(entry.workspaceId, params.provider);
+
+      // Safe reconnect: NEVER overwrite or downgrade an already-working connection on a failed reconnect attempt.
+      if (existing && existing.status === "connected" && existing.encryptedPayload) {
+        db.recordConnectedMusicEvent({
+          workspaceId: entry.workspaceId,
+          userId: entry.userId,
+          provider: params.provider,
+          action: "oauth_reconnect_failed",
+          status: "error",
+          message: `Reconnect attempt failed (${errCode}); existing active connection was preserved. ${errMsg}`,
+        });
+        throw err;
+      }
+
       db.upsertConnectedMusicConnection(entry.workspaceId, params.provider, {
         userId: entry.userId,
         status: "error",
         authMethod: params.provider === "spotify" ? "oauth2_pkce" : "google_oauth2",
-        grantedScopes: [],
+        grantedScopes: existing?.grantedScopes || [],
         lastErrorCode: errCode,
         lastErrorMessage: errMsg,
       });
@@ -401,7 +444,20 @@ export const musicConnectionManager = {
     userId: string;
     musicUserToken: string;
     storefront?: string;
+    developerTokenExpiresAt?: string;
   }) {
+    const encReadiness = getEncryptionReadiness();
+    if (!encReadiness.canEncryptNew) {
+      throw new MusicProviderError({
+        message:
+          encReadiness.issue ||
+          "CONNECTED_MUSIC_TOKEN_ENCRYPTION_KEY must be configured before connecting Apple Music.",
+        code: "PROVIDER_NOT_CONFIGURED",
+        statusCode: 503,
+        provider: "apple_music",
+      });
+    }
+
     const mut = String(params.musicUserToken || "").trim();
     if (!mut || mut.length < 16 || mut.length > 2048) {
       throw new MusicProviderError({
@@ -412,8 +468,35 @@ export const musicConnectionManager = {
       });
     }
 
-    const profile = await verifyAppleMusicUserToken(mut);
+    const existing = db.getConnectedMusicConnection(params.workspaceId, "apple_music");
+    let profile;
+    try {
+      profile = await verifyAppleMusicUserToken(mut);
+    } catch (err: any) {
+      if (existing && existing.status === "connected" && existing.encryptedPayload) {
+        db.recordConnectedMusicEvent({
+          workspaceId: params.workspaceId,
+          userId: params.userId,
+          provider: "apple_music",
+          action: "musickit_reconnect_failed",
+          status: "error",
+          message: `Apple MusicKit reconnect verification failed; existing active connection was preserved.`,
+        });
+      }
+      throw err;
+    }
+
+    // Strictly use Apple's verified storefront from /v1/me/storefront; ignore arbitrary caller overrides.
+    const verifiedStorefront = normalizeVerifiedStorefront(profile.countryOrStorefront) || "us";
+    const clientHintRaw = params.storefront ? String(params.storefront).trim().toLowerCase() : "";
+    const ignoredOverride = Boolean(clientHintRaw && clientHintRaw !== verifiedStorefront);
+
     const nowIso = new Date().toISOString();
+    const devExpiry =
+      params.developerTokenExpiresAt && !Number.isNaN(new Date(params.developerTokenExpiresAt).getTime())
+        ? new Date(params.developerTokenExpiresAt).toISOString()
+        : undefined;
+
     const encryptedPayload = encryptTokenPayload({
       musicUserToken: mut,
     });
@@ -424,7 +507,7 @@ export const musicConnectionManager = {
       accountDisplayName: profile.name,
       externalAccountId: profile.externalId,
       externalProfileUrl: profile.url,
-      countryOrStorefront: params.storefront || profile.countryOrStorefront,
+      countryOrStorefront: verifiedStorefront,
       grantedScopes: ["musickit-catalog-read", "musickit-library-playlist"],
       encryptedPayload,
       hasRefreshToken: false,
@@ -432,6 +515,15 @@ export const musicConnectionManager = {
       lastVerifiedAt: nowIso,
       lastErrorCode: undefined,
       lastErrorMessage: undefined,
+      metadata: {
+        ...(existing?.metadata || {}),
+        ...(devExpiry ? { developerTokenExpiresAt: devExpiry } : {}),
+        musicUserTokenAuthorizedAt: nowIso,
+        musicUserTokenLastVerifiedAt: nowIso,
+        musicUserTokenExpiryKnown: false,
+        storefrontSource: "apple_verified_api",
+        ...(ignoredOverride ? { clientStorefrontHintIgnored: true } : {}),
+      },
     });
     db.recordConnectedMusicEvent({
       workspaceId: params.workspaceId,
@@ -439,13 +531,15 @@ export const musicConnectionManager = {
       provider: "apple_music",
       action: "musickit_connected",
       status: "success",
-      message: `Connected Apple Music via MusicKit (${(profile.countryOrStorefront || "us").toUpperCase()} storefront).`,
+      message: ignoredOverride
+        ? `Connected Apple Music via MusicKit using Apple-verified ${verifiedStorefront.toUpperCase()} storefront (client override ignored).`
+        : `Connected Apple Music via MusicKit (${verifiedStorefront.toUpperCase()} verified storefront).`,
     });
     db.emitOperationalNotification(params.workspaceId, {
       eventType: "lifecycleUpdates",
       fingerprint: `music_connected:apple_music:${params.workspaceId}`,
       title: "Apple Music Connected",
-      message: `Authorized Apple Music via MusicKit (${(profile.countryOrStorefront || "us").toUpperCase()} storefront).`,
+      message: `Authorized Apple Music via MusicKit (${verifiedStorefront.toUpperCase()} verified storefront).`,
       category: "system",
       severity: "low",
       type: "success",
@@ -458,10 +552,18 @@ export const musicConnectionManager = {
 
   async disconnectProvider(workspaceId: string, userId: string, provider: MusicProviderId) {
     const existing = db.getConnectedMusicConnection(workspaceId, provider);
-    if (existing?.encryptedPayload && provider === "youtube_music") {
-      const dec = decryptTokenPayload(existing.encryptedPayload);
-      if (dec?.refreshToken || dec?.accessToken) {
-        await revokeYouTubeToken(dec.refreshToken || dec.accessToken || "");
+    let revocationNote = "No official server-side revocation endpoint exists for this provider; revoke access in your provider account settings if desired.";
+    if (provider === "youtube_music") {
+      if (existing?.encryptedPayload) {
+        const dec = decryptTokenPayload(existing.encryptedPayload);
+        if (dec?.refreshToken || dec?.accessToken) {
+          await revokeYouTubeToken(dec.refreshToken || dec.accessToken || "");
+          revocationNote = "Attempted upstream Google OAuth token revocation.";
+        } else {
+          revocationNote = "Local credentials cleared (no readable upstream token present to revoke).";
+        }
+      } else {
+        revocationNote = "Local connection cleared (no stored token present).";
       }
     }
 
@@ -488,7 +590,7 @@ export const musicConnectionManager = {
       provider,
       action: "provider_disconnected",
       status: "info",
-      message: `Disconnected ${provider} and cleared stored server tokens.`,
+      message: `Disconnected ${provider} and cleared this workspace's stored server tokens. ${revocationNote}`,
     });
 
     return toPublicMusicConnection(updated);
@@ -508,8 +610,8 @@ export const musicConnectionManager = {
       });
     }
 
-    const tokens = decryptTokenPayload(conn.encryptedPayload);
-    if (!tokens) {
+    const decResult = decryptTokenPayloadWithMeta(conn.encryptedPayload);
+    if (!decResult) {
       db.upsertConnectedMusicConnection(workspaceId, provider, {
         userId: conn.userId,
         status: "expired",
@@ -524,6 +626,24 @@ export const musicConnectionManager = {
         statusCode: 401,
         provider,
       });
+    }
+
+    const tokens = decResult.payload;
+
+    // Transparently upgrade legacy enc:v1:gcm / fallback-key payloads when dedicated key is ready
+    if (decResult.needsReencrypt && getEncryptionReadiness().canEncryptNew) {
+      try {
+        const reencrypted = encryptTokenPayload(tokens);
+        db.upsertConnectedMusicConnection(workspaceId, provider, {
+          userId: conn.userId,
+          status: conn.status,
+          authMethod: conn.authMethod,
+          grantedScopes: conn.grantedScopes,
+          encryptedPayload: reencrypted,
+        });
+      } catch {
+        // Non-fatal: keep existing readable payload intact
+      }
     }
 
     // Auto-refresh OAuth2 access tokens if expiring within 60s
@@ -546,6 +666,10 @@ export const musicConnectionManager = {
             refreshToken: refreshed.refreshToken || tokens.refreshToken,
             expiresAt: nextExpires,
           };
+          const latestBeforeWrite = db.getConnectedMusicConnection(workspaceId, provider);
+          if (latestBeforeWrite && latestBeforeWrite.updatedAt !== conn.updatedAt) {
+            return { connection: latestBeforeWrite, tokens: nextPayload };
+          }
           db.upsertConnectedMusicConnection(workspaceId, provider, {
             userId: conn.userId,
             status: "connected",
@@ -560,14 +684,17 @@ export const musicConnectionManager = {
           });
           return { connection: conn, tokens: nextPayload };
         } catch (err: any) {
-          db.upsertConnectedMusicConnection(workspaceId, provider, {
-            userId: conn.userId,
-            status: "expired",
-            authMethod: conn.authMethod,
-            grantedScopes: conn.grantedScopes,
-            lastErrorCode: "AUTH_EXPIRED",
-            lastErrorMessage: err?.message || "Refresh token expired.",
-          });
+          const latestOnFail = db.getConnectedMusicConnection(workspaceId, provider);
+          if (!latestOnFail || latestOnFail.updatedAt === conn.updatedAt) {
+            db.upsertConnectedMusicConnection(workspaceId, provider, {
+              userId: conn.userId,
+              status: "expired",
+              authMethod: conn.authMethod,
+              grantedScopes: conn.grantedScopes,
+              lastErrorCode: "AUTH_EXPIRED",
+              lastErrorMessage: err?.message || "Refresh token expired.",
+            });
+          }
           throw err;
         }
       }
@@ -624,6 +751,11 @@ export const musicConnectionManager = {
         } catch (refreshErr: any) {
           const msg = String(refreshErr?.message || err?.message || "Authorization expired or revoked.");
           const isRevoked = /revok|invalid_grant/i.test(msg);
+          const latestOnFail = db.getConnectedMusicConnection(workspaceId, provider);
+          // Do not clobber a newer successful reconnect that completed while this refresh was in flight
+          if (latestOnFail && latestOnFail.updatedAt !== initial.connection.updatedAt) {
+            throw refreshErr;
+          }
           db.upsertConnectedMusicConnection(workspaceId, provider, {
             userId: initial.connection.userId,
             status: isRevoked ? "revoked" : "expired",
@@ -709,16 +841,23 @@ export const musicConnectionManager = {
 
       if (provider === "apple_music") {
         const profile = await verifyAppleMusicUserToken(tokens.musicUserToken || "");
+        const verifiedSf = normalizeVerifiedStorefront(profile.countryOrStorefront) || connection.countryOrStorefront || "us";
         const updated = db.upsertConnectedMusicConnection(workspaceId, "apple_music", {
           userId: connection.userId,
           status: "connected",
           authMethod: "musickit_jwt",
           accountDisplayName: profile.name,
-          countryOrStorefront: profile.countryOrStorefront,
+          countryOrStorefront: verifiedSf,
           grantedScopes: connection.grantedScopes,
           lastVerifiedAt: nowIso,
           lastErrorCode: undefined,
           lastErrorMessage: undefined,
+          metadata: {
+            ...(connection.metadata || {}),
+            musicUserTokenLastVerifiedAt: nowIso,
+            musicUserTokenExpiryKnown: false,
+            storefrontSource: "apple_verified_api",
+          },
         });
         return toPublicMusicConnection(updated);
       }
@@ -782,7 +921,12 @@ export const musicConnectionManager = {
       if (params.provider === "spotify") {
         return await searchSpotifyCatalog(tokens.accessToken || "", cleanQuery, params.kind || "track");
       }
-      return await searchYouTubeMusicCatalog(tokens.accessToken || "", cleanQuery, params.kind || "track");
+      return await searchYouTubeMusicCatalog(
+        tokens.accessToken || "",
+        cleanQuery,
+        params.kind || "track",
+        { workspaceId: params.workspaceId }
+      );
     });
   },
 
@@ -793,6 +937,7 @@ export const musicConnectionManager = {
     title: string;
     description?: string;
     isPublic?: boolean;
+    privacyStatus?: PlaylistPrivacyStatus;
     itemIds?: string[];
   }): Promise<NormalizedPlaylistResult> {
     const cleanTitle = String(params.title || "").trim();
@@ -822,18 +967,10 @@ export const musicConnectionManager = {
 
     const result = await this.runWithTokenRecovery(params.workspaceId, params.provider, async ({ connection, tokens }) => {
       if (params.provider === "spotify") {
-        if (!connection.externalAccountId) {
-          throw new MusicProviderError({
-            message: "Spotify account ID missing; reconnect Spotify to create playlists.",
-            code: "AUTH_EXPIRED",
-            statusCode: 401,
-            provider: "spotify",
-          });
-        }
         return await createSpotifyPlaylist(tokens.accessToken || "", connection.externalAccountId, {
           name: cleanTitle,
           description: params.description,
-          isPublic: params.isPublic !== false,
+          isPublic: params.privacyStatus ? params.privacyStatus === "public" : params.isPublic !== false,
           trackUris: params.itemIds,
         });
       }
@@ -845,10 +982,20 @@ export const musicConnectionManager = {
           trackIds: params.itemIds,
         });
       }
+      if (!hasYouTubePlaylistWriteScope(connection.grantedScopes)) {
+        throw new MusicProviderError({
+          message:
+            "This YouTube connection is read-only. Reconnect with playlist write permission (youtube.force-ssl) to create playlists.",
+          code: "INSUFFICIENT_SCOPE",
+          statusCode: 403,
+          provider: "youtube_music",
+        });
+      }
       return await createYouTubePlaylist(tokens.accessToken || "", {
         title: cleanTitle,
         description: params.description,
         isPublic: params.isPublic !== false,
+        privacyStatus: params.privacyStatus,
         videoIds: params.itemIds,
       });
     });
@@ -859,7 +1006,7 @@ export const musicConnectionManager = {
       provider: params.provider,
       action: "playlist_created",
       status: "success",
-      message: `Created ${params.provider} playlist "${result.title}" (${result.addedCount} items added).`,
+      message: `Created ${params.provider} playlist "${result.title}" (${result.privacyStatus || (result.isPublic ? "public" : "private")}, ${result.addedCount} items added).`,
       details: { playlistId: result.playlistId, url: result.url },
     });
 
@@ -1115,6 +1262,9 @@ export const musicConnectionManager = {
     const providers = getAllProviderReadiness(req);
     const allConnections = db.getAllConnectedMusicConnections();
     const recentEvents = db.getConnectedMusicEvents(undefined, 60);
+    const originInfo = resolveCanonicalMusicOrigin(req);
+    const encryption = getEncryptionReadiness();
+    const oauthStateStore = getOAuthStateStoreReadiness();
 
     const providerStats = providers.map((p) => {
       const conns = allConnections.filter((c) => c.provider === p.provider);
@@ -1133,8 +1283,20 @@ export const musicConnectionManager = {
 
     return {
       generatedAt: new Date().toISOString(),
-      appOrigin: resolveAppOrigin(req),
+      appOrigin: originInfo.origin || "(unconfigured/conflict)",
+      appOriginSource: originInfo.source,
+      appOriginValid: originInfo.valid,
+      appOriginConflict: originInfo.conflict,
+      ...(originInfo.issue ? { appOriginIssue: originInfo.issue } : {}),
       encryptionKeyConfigured: isMusicTokenEncryptionKeyConfigured(),
+      encryption,
+      oauthStateStore,
+      csp: {
+        appleMusicKitScriptAllowed: true,
+        appleMusicKitFrameAllowed: true,
+        scriptOrigins: ["https://js-cdn.music.apple.com"],
+        frameOrigins: ["https://authorize.music.apple.com", "https://idmsa.apple.com"],
+      },
       providers: providerStats,
       recentEvents: sanitizedEvents,
     };

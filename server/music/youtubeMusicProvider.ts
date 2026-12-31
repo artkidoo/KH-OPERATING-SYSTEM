@@ -8,24 +8,66 @@ import {
   ProviderEnvironmentReadiness,
 } from "./types";
 
-export const YOUTUBE_DEFAULT_SCOPES = [
+export const YOUTUBE_READ_SCOPES = [
   "https://www.googleapis.com/auth/youtube.readonly",
-  "https://www.googleapis.com/auth/youtube",
 ];
+
+// Official Google minimum scope supporting channels.list, search.list, playlists.insert,
+// and playlistItems.insert over SSL without requesting legacy umbrella `youtube` scope.
+export const YOUTUBE_DEFAULT_SCOPES = [
+  "https://www.googleapis.com/auth/youtube.force-ssl",
+];
+
+export const YOUTUBE_ALLOWED_SCOPES = [
+  ...YOUTUBE_DEFAULT_SCOPES,
+  ...YOUTUBE_READ_SCOPES,
+];
+
+export function hasYouTubePlaylistWriteScope(grantedScopes: string[] = []): boolean {
+  const set = new Set(grantedScopes.map((s) => String(s || "").trim()));
+  return (
+    set.has("https://www.googleapis.com/auth/youtube.force-ssl") ||
+    set.has("https://www.googleapis.com/auth/youtube") ||
+    set.has("https://www.googleapis.com/auth/youtubepartner")
+  );
+}
+
+export type YouTubeCredentialSource = "youtube_env" | "google_fallback" | "mixed" | "unset";
 
 export interface YouTubeEnvConfig {
   clientId: string;
   clientSecret: string;
   configured: boolean;
+  credentialSource: YouTubeCredentialSource;
+  deprecatedFallbackActive: boolean;
 }
 
 export function getYouTubeConfig(env: NodeJS.ProcessEnv = process.env): YouTubeEnvConfig {
-  const clientId = (env.YOUTUBE_CLIENT_ID || env.GOOGLE_CLIENT_ID || "").trim();
-  const clientSecret = (env.YOUTUBE_CLIENT_SECRET || env.GOOGLE_CLIENT_SECRET || "").trim();
+  const ytId = (env.YOUTUBE_CLIENT_ID || "").trim();
+  const ytSecret = (env.YOUTUBE_CLIENT_SECRET || "").trim();
+  const gId = (env.GOOGLE_CLIENT_ID || "").trim();
+  const gSecret = (env.GOOGLE_CLIENT_SECRET || "").trim();
+
+  const clientId = ytId || gId;
+  const clientSecret = ytSecret || gSecret;
+
+  let credentialSource: YouTubeCredentialSource = "unset";
+  if (ytId && ytSecret) {
+    credentialSource = "youtube_env";
+  } else if (!ytId && !ytSecret && (gId || gSecret)) {
+    credentialSource = "google_fallback";
+  } else if ((ytId || ytSecret) && (gId || gSecret)) {
+    credentialSource = "mixed";
+  } else if (ytId || ytSecret) {
+    credentialSource = "youtube_env";
+  }
+
   return {
     clientId,
     clientSecret,
     configured: Boolean(clientId && clientSecret),
+    credentialSource,
+    deprecatedFallbackActive: credentialSource === "google_fallback" || credentialSource === "mixed",
   };
 }
 
@@ -38,26 +80,46 @@ export function getYouTubeMusicReadiness(
   if (!cfg.clientId) missingEnvVars.push("YOUTUBE_CLIENT_ID");
   if (!cfg.clientSecret) missingEnvVars.push("YOUTUBE_CLIENT_SECRET");
 
+  let redirectUri: string | undefined;
+  try {
+    redirectUri = buildProviderCallbackUri("youtube_music", req, env);
+  } catch {
+    redirectUri = undefined;
+  }
+
   return {
     provider: "youtube_music",
-    displayName: "YouTube Music",
+    displayName: "YouTube (Data API v3)",
     configured: cfg.configured,
     authMethod: "google_oauth2",
     publicProductionAllowed: cfg.configured,
     missingEnvVars,
-    redirectUri: buildProviderCallbackUri("youtube_music", req, env),
+    redirectUri,
+    credentialSource: cfg.credentialSource,
+    deprecatedFallbackActive: cfg.deprecatedFallbackActive,
+    approvalStatus: cfg.deprecatedFallbackActive
+      ? "Using deprecated GOOGLE_CLIENT_* fallback; migrate to YOUTUBE_CLIENT_ID / YOUTUBE_CLIENT_SECRET. Google OAuth Testing mode expires refresh tokens in 7 days."
+      : "Google OAuth Consent Screen verification required for public multi-user rollout (Testing mode expires refresh tokens in 7 days)",
+    featureSupport: {
+      catalogueSearch: true,
+      profileOrChannelRead: true,
+      playlistWrite: true,
+      playback: false,
+    },
     capabilities: [
-      "Google OAuth 2.0 + PKCE with AES-256-GCM encrypted refresh tokens and upstream token revocation",
-      "Official YouTube Data API v3 channel & Music-category video search returning both youtube.com and music.youtube.com URLs",
-      "User-initiated YouTube / YouTube Music playlist creation and video additions",
+      "Google OAuth 2.0 + PKCE with versioned AES-256-GCM encrypted refresh tokens and upstream token revocation",
+      "Official YouTube Data API v3 channel read & Music-category video search returning youtube.com and music.youtube.com links",
+      "User-initiated YouTube playlist creation (public, unlisted, or private) and video additions via youtube.force-ssl scope",
     ],
     limitations: [
-      "No official public YouTube Music listening-history, Content ID partner reporting, or private YouTube Music Analytics API exists via YouTube Data API v3.",
-      "Default Google Cloud quota allocates 10,000 units/day general operations and a separate search.list daily call cap (~100 calls/day). Public multi-user rollout of restricted youtube playlist write scope requires Google OAuth verification.",
+      "There is NO public official YouTube Music API. KeedoHub uses YouTube Data API v3 only — no YouTube Music listening history, audio-only catalogue distinction, Content ID partner reporting, or YouTube Music Analytics.",
+      "Default Google Cloud quota is 10,000 units/day (search.list costs 100 units, playlistItems.insert costs 50 units). Repeated identical searches are briefly cached per workspace.",
+      "Google OAuth apps in Testing mode cap test users at 100 and expire refresh tokens after 7 days; public rollout of youtube.force-ssl requires Google OAuth verification.",
     ],
-    honestDisclosure:
-      "Powered strictly by official Google OAuth 2.0 & YouTube Data API v3 (channel check, Music video search, and user-initiated playlists). Does not scrape listening history or provide Content ID partner access.",
-    quotaStatus: "normal",
+    honestDisclosure: cfg.deprecatedFallbackActive
+      ? "Powered strictly by Google OAuth 2.0 & YouTube Data API v3 (NOT a full YouTube Music API). Currently reading deprecated GOOGLE_CLIENT_* fallback env vars — migrate to YOUTUBE_CLIENT_ID / YOUTUBE_CLIENT_SECRET."
+      : "Powered strictly by official Google OAuth 2.0 & YouTube Data API v3 (channel check, Music-category video search, and user-initiated YouTube playlists linked as music.youtube.com). No playback, listening history, or Content ID access.",
+    quotaStatus: cfg.deprecatedFallbackActive ? "warning" : "normal",
   };
 }
 
@@ -295,15 +357,39 @@ export async function fetchYouTubeChannelProfile(accessToken: string): Promise<N
   };
 }
 
+const YT_SEARCH_CACHE_TTL_MS = 2 * 60 * 1000;
+const YT_SEARCH_CACHE_MAX_ENTRIES = 100;
+const ytSearchCache = new Map<string, { expiresAtMs: number; items: NormalizedCatalogItem[] }>();
+
+export function clearYouTubeSearchCacheForTest(): void {
+  ytSearchCache.clear();
+}
+
 export async function searchYouTubeMusicCatalog(
   accessToken: string,
   query: string,
-  kind: "track" | "album" | "artist" = "track"
+  kind: "track" | "album" | "artist" = "track",
+  options?: { workspaceId?: string; bypassCache?: boolean }
 ): Promise<NormalizedCatalogItem[]> {
+  const cleanQuery = query.trim().slice(0, 120);
   const ytType = kind === "artist" ? "channel" : "video";
+  const cacheKey = options?.workspaceId
+    ? `${options.workspaceId}:${ytType}:${cleanQuery.toLowerCase()}`
+    : null;
+
+  if (cacheKey && !options?.bypassCache) {
+    const cached = ytSearchCache.get(cacheKey);
+    if (cached && cached.expiresAtMs > Date.now()) {
+      return cached.items;
+    }
+    if (cached) {
+      ytSearchCache.delete(cacheKey);
+    }
+  }
+
   const url = new URL("https://www.googleapis.com/youtube/v3/search");
   url.searchParams.set("part", "snippet");
-  url.searchParams.set("q", query.trim().slice(0, 120));
+  url.searchParams.set("q", cleanQuery);
   url.searchParams.set("type", ytType);
   url.searchParams.set("maxResults", "8");
   if (ytType === "video") {
@@ -340,13 +426,34 @@ export async function searchYouTubeMusicCatalog(
       });
     }
   }
+
+  if (cacheKey) {
+    if (ytSearchCache.size >= YT_SEARCH_CACHE_MAX_ENTRIES) {
+      const firstKey = ytSearchCache.keys().next().value;
+      if (firstKey) ytSearchCache.delete(firstKey);
+    }
+    ytSearchCache.set(cacheKey, { expiresAtMs: Date.now() + YT_SEARCH_CACHE_TTL_MS, items: out });
+  }
   return out;
 }
 
 export async function createYouTubePlaylist(
   accessToken: string,
-  params: { title: string; description?: string; isPublic: boolean; videoIds?: string[] }
+  params: {
+    title: string;
+    description?: string;
+    isPublic?: boolean;
+    privacyStatus?: "public" | "unlisted" | "private";
+    videoIds?: string[];
+  }
 ): Promise<NormalizedPlaylistResult> {
+  const effectivePrivacy: "public" | "unlisted" | "private" =
+    params.privacyStatus === "public" || params.privacyStatus === "unlisted" || params.privacyStatus === "private"
+      ? params.privacyStatus
+      : params.isPublic
+      ? "public"
+      : "private";
+
   const created: any = await youtubeApiFetch(
     "https://www.googleapis.com/youtube/v3/playlists?part=snippet,status",
     accessToken,
@@ -358,7 +465,7 @@ export async function createYouTubePlaylist(
           description: (params.description || "Created with KeedoHub Connected Music").trim().slice(0, 1000),
         },
         status: {
-          privacyStatus: params.isPublic ? "public" : "unlisted",
+          privacyStatus: effectivePrivacy,
         },
       }),
     }
@@ -399,7 +506,8 @@ export async function createYouTubePlaylist(
     title: String(created.snippet?.title || params.title),
     description: created.snippet?.description,
     url: playlistId ? `https://music.youtube.com/playlist?list=${playlistId}` : undefined,
-    isPublic: Boolean(params.isPublic),
+    isPublic: effectivePrivacy === "public",
+    privacyStatus: effectivePrivacy,
     addedCount,
   };
 }

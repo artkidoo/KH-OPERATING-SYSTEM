@@ -418,6 +418,25 @@ export function sanitizeDatabase(data: DatabaseSchema): DatabaseSchema {
   return result;
 }
 
+export interface OAuthTransactionRecord {
+  id: string; // sha256 hex of opaque state token
+  stateHash: string;
+  nonceHash: string;
+  provider: "spotify" | "youtube_music";
+  workspaceId: string;
+  userId: string;
+  codeVerifier: string;
+  redirectUri: string;
+  scopes: string[];
+  createdAtMs: number;
+  expiresAtMs: number;
+  consumedAt?: string;
+}
+
+export type ConsumeOAuthTransactionResult =
+  | { status: "consumed"; record: OAuthTransactionRecord }
+  | { status: "missing" | "consumed" | "expired" | "provider_mismatch" };
+
 // -----------------------------------------------------------------------------
 // Store interface
 // -----------------------------------------------------------------------------
@@ -436,6 +455,14 @@ export interface DatabaseStore {
   getLastInitStage?(): InitStage;
   isDbConnected?(): boolean;
   healthCheck?(): Promise<{ ok: boolean; engine: DbEngine; latencyMs: number; details?: string }>;
+  insertOAuthTransaction?(record: OAuthTransactionRecord): Promise<void>;
+  consumeOAuthTransaction?(params: {
+    stateHash: string;
+    provider: "spotify" | "youtube_music";
+    nowMs: number;
+  }): Promise<ConsumeOAuthTransactionResult>;
+  clearOAuthTransactionsForTest?(): Promise<void>;
+  expireOAuthTransactionForTest?(stateHash: string, expiresAtMs: number): Promise<void>;
 }
 
 const getJsonDbPath = (): string => {
@@ -578,6 +605,86 @@ export class JsonStore implements DatabaseStore {
   save(data: DatabaseSchema): void {
     this.data = sanitizeDatabase(data);
     this.ensureWritableWrite(JSON.stringify(this.data, null, 2));
+  }
+
+  private getOAuthTxFilePath(): string {
+    return `${this.filePath}.oauth_tx.json`;
+  }
+
+  private readOAuthTxMap(): Record<string, OAuthTransactionRecord> {
+    const p = this.getOAuthTxFilePath();
+    try {
+      if (!fs.existsSync(p)) return {};
+      const parsed = JSON.parse(fs.readFileSync(p, "utf-8"));
+      return parsed && typeof parsed === "object" ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+
+  private writeOAuthTxMap(map: Record<string, OAuthTransactionRecord>): void {
+    const p = this.getOAuthTxFilePath();
+    const dir = path.dirname(p);
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+    const tmp = `${p}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(map), "utf-8");
+    fs.renameSync(tmp, p);
+  }
+
+  async insertOAuthTransaction(record: OAuthTransactionRecord): Promise<void> {
+    const nowMs = Date.now();
+    const map = this.readOAuthTxMap();
+    for (const [k, v] of Object.entries(map)) {
+      if (!v || v.expiresAtMs <= nowMs - 60_000 || (v.consumedAt && v.expiresAtMs <= nowMs)) {
+        delete map[k];
+      }
+    }
+    const keys = Object.keys(map);
+    if (keys.length >= 500) {
+      keys
+        .sort((a, b) => (map[a]?.createdAtMs || 0) - (map[b]?.createdAtMs || 0))
+        .slice(0, keys.length - 499)
+        .forEach((k) => delete map[k]);
+    }
+    map[record.id] = { ...record };
+    this.writeOAuthTxMap(map);
+  }
+
+  async consumeOAuthTransaction(params: {
+    stateHash: string;
+    provider: "spotify" | "youtube_music";
+    nowMs: number;
+  }): Promise<ConsumeOAuthTransactionResult> {
+    const map = this.readOAuthTxMap();
+    const entry = map[params.stateHash];
+    if (!entry) return { status: "missing" };
+    if (entry.consumedAt) return { status: "consumed" };
+    if (entry.provider !== params.provider) return { status: "provider_mismatch" };
+    if (entry.expiresAtMs <= params.nowMs) return { status: "expired" };
+    const consumed: OAuthTransactionRecord = {
+      ...entry,
+      consumedAt: new Date(params.nowMs).toISOString(),
+    };
+    map[params.stateHash] = consumed;
+    this.writeOAuthTxMap(map);
+    return { status: "consumed", record: consumed };
+  }
+
+  async clearOAuthTransactionsForTest(): Promise<void> {
+    const p = this.getOAuthTxFilePath();
+    try {
+      if (fs.existsSync(p)) fs.unlinkSync(p);
+    } catch {
+      // ignore cleanup failure in tests
+    }
+  }
+
+  async expireOAuthTransactionForTest(stateHash: string, expiresAtMs: number): Promise<void> {
+    const map = this.readOAuthTxMap();
+    if (map[stateHash]) {
+      map[stateHash] = { ...map[stateHash], expiresAtMs };
+      this.writeOAuthTxMap(map);
+    }
   }
 
   async shutdown(): Promise<void> {
@@ -1135,6 +1242,7 @@ export class PostgresStore implements DatabaseStore {
   }): Promise<ManagedCollectionKey[] | null> {
     const expectedTableNames = [
       "kh_sync_state",
+      "kh_connected_music_oauth_states",
       ...ALL_MANAGED_COLLECTIONS.map((key) => this.table(key)),
     ];
     const res = await client.query(
@@ -1149,7 +1257,43 @@ export class PostgresStore implements DatabaseStore {
       return null;
     }
     const existing = new Set<string>(rows.map((r: any) => String(r?.table_name || "")));
+    this.oauthStateTableMissing = !existing.has("kh_connected_music_oauth_states");
     return ALL_MANAGED_COLLECTIONS.filter((key) => !existing.has(this.table(key)));
+  }
+
+  private oauthStateTableMissing = false;
+
+  private async ensureOAuthStateTable(client: {
+    query: (sql: string, params?: any[]) => Promise<any>;
+  }): Promise<void> {
+    const tbl = "kh_connected_music_oauth_states";
+    await client.query(
+      `CREATE TABLE IF NOT EXISTS "${tbl}" (
+        id TEXT PRIMARY KEY,
+        workspace_id TEXT NOT NULL,
+        payload JSONB NOT NULL,
+        expires_at TIMESTAMPTZ NOT NULL,
+        consumed_at TIMESTAMPTZ,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`
+    );
+    await client.query(
+      `CREATE INDEX IF NOT EXISTS "idx_${tbl}_workspace_id" ON "${tbl}" (workspace_id)`
+    );
+    await client.query(
+      `CREATE INDEX IF NOT EXISTS "idx_${tbl}_expires_at" ON "${tbl}" (expires_at)`
+    );
+    await this.ensureRlsHelpers(client);
+    await client.query(`ALTER TABLE "${tbl}" ENABLE ROW LEVEL SECURITY`);
+    await client.query(`DROP POLICY IF EXISTS rls_all_connected_music_oauth_states ON "${tbl}"`);
+    await client.query(
+      `CREATE POLICY rls_all_connected_music_oauth_states ON "${tbl}"
+         FOR ALL
+         USING (kh_is_workspace_member(workspace_id))
+         WITH CHECK (kh_is_workspace_member(workspace_id))`
+    );
+    this.oauthStateTableMissing = false;
   }
 
   private async ensureRlsHelpers(client: {
@@ -1223,15 +1367,18 @@ export class PostgresStore implements DatabaseStore {
       const currentVersion = await this.readSchemaVersion(fastClient);
       if (currentVersion >= KH_SCHEMA_VERSION) {
         const missing = await this.findMissingManagedKeys(fastClient);
-        if (!missing || missing.length === 0) {
+        if ((!missing || missing.length === 0) && !this.oauthStateTableMissing) {
           return true;
         }
         console.warn(
           JSON.stringify({
             level: "warn",
             type: "db_schema_missing_tables",
-            count: missing.length,
-            missingTables: missing.map((k) => this.table(k)),
+            count: (missing?.length || 0) + (this.oauthStateTableMissing ? 1 : 0),
+            missingTables: [
+              ...(missing || []).map((k) => this.table(k)),
+              ...(this.oauthStateTableMissing ? ["kh_connected_music_oauth_states"] : []),
+            ],
           })
         );
       }
@@ -1254,14 +1401,16 @@ export class PostgresStore implements DatabaseStore {
       // Double-check after acquiring the lock so queued concurrent instances skip redundant DDL.
       const lockedVersion = await this.readSchemaVersion(client);
       let keysToEnsure: readonly ManagedCollectionKey[] = ALL_MANAGED_COLLECTIONS;
+      let needOAuthTable = true;
       if (lockedVersion >= KH_SCHEMA_VERSION) {
         const missingAfterLock = await this.findMissingManagedKeys(client);
-        if (!missingAfterLock || missingAfterLock.length === 0) {
+        needOAuthTable = this.oauthStateTableMissing;
+        if ((!missingAfterLock || missingAfterLock.length === 0) && !needOAuthTable) {
           await client.query("COMMIT");
           return true;
         }
         // Additive repair only: create missing tables without touching existing tables or rows.
-        keysToEnsure = missingAfterLock;
+        keysToEnsure = missingAfterLock || [];
       }
 
       await client.query(
@@ -1272,7 +1421,12 @@ export class PostgresStore implements DatabaseStore {
         )`
       );
 
-      await this.ensureManagedTables(client, keysToEnsure);
+      if (keysToEnsure.length > 0) {
+        await this.ensureManagedTables(client, keysToEnsure);
+      }
+      if (needOAuthTable) {
+        await this.ensureOAuthStateTable(client);
+      }
 
       await client.query(
         `INSERT INTO "kh_sync_state" (collection, version, updated_at)
@@ -1816,6 +1970,65 @@ export class PostgresStore implements DatabaseStore {
         details: sanitizeDiagnosticMessage(err?.message || "PostgreSQL query check failed"),
       };
     }
+  }
+
+  async insertOAuthTransaction(record: OAuthTransactionRecord): Promise<void> {
+    const tbl = "kh_connected_music_oauth_states";
+    const nowIso = new Date().toISOString();
+    const expiresIso = new Date(record.expiresAtMs).toISOString();
+    // Best-effort cleanup of expired/consumed transactions without a background worker
+    await this.pool
+      .query(
+        `DELETE FROM "${tbl}"
+          WHERE expires_at <= $1::timestamptz
+             OR (consumed_at IS NOT NULL AND consumed_at <= ($1::timestamptz - INTERVAL '10 minutes'))`,
+        [nowIso]
+      )
+      .catch(() => undefined);
+
+    await this.pool.query(
+      `INSERT INTO "${tbl}" (id, workspace_id, payload, expires_at, consumed_at, created_at, updated_at)
+       VALUES ($1, $2, $3::jsonb, $4::timestamptz, NULL, NOW(), NOW())`,
+      [record.id, record.workspaceId, JSON.stringify(record), expiresIso]
+    );
+  }
+
+  async consumeOAuthTransaction(params: {
+    stateHash: string;
+    provider: "spotify" | "youtube_music";
+    nowMs: number;
+  }): Promise<ConsumeOAuthTransactionResult> {
+    const tbl = "kh_connected_music_oauth_states";
+    const nowIso = new Date(params.nowMs).toISOString();
+    // Atomic single-use consumption across concurrent Vercel serverless instances
+    const updateRes = await this.pool.query(
+      `UPDATE "${tbl}"
+          SET consumed_at = $3::timestamptz,
+              payload = jsonb_set(payload, '{consumedAt}', to_jsonb($3::text), true),
+              updated_at = NOW()
+        WHERE id = $1
+          AND consumed_at IS NULL
+          AND expires_at > $3::timestamptz
+          AND (payload->>'provider') = $2
+        RETURNING payload`,
+      [params.stateHash, params.provider, nowIso]
+    );
+    if (updateRes?.rows?.length === 1) {
+      const payload = updateRes.rows[0].payload as OAuthTransactionRecord;
+      return { status: "consumed", record: payload };
+    }
+
+    const checkRes = await this.pool.query(
+      `SELECT payload, consumed_at, expires_at FROM "${tbl}" WHERE id = $1 LIMIT 1`,
+      [params.stateHash]
+    );
+    if (!checkRes?.rows?.length) return { status: "missing" };
+    const row = checkRes.rows[0];
+    if (row.consumed_at || row.payload?.consumedAt) return { status: "consumed" };
+    if (row.payload?.provider !== params.provider) return { status: "provider_mismatch" };
+    const expMs = Number(row.payload?.expiresAtMs || 0);
+    if (expMs <= params.nowMs) return { status: "expired" };
+    return { status: "consumed" };
   }
 
   async shutdown(): Promise<void> {

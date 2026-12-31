@@ -4459,6 +4459,8 @@ export interface IntegrationsHealthOverview {
   lastGlobalSyncAt?: string;
 }
 
+export type PlaylistPrivacyStatus = 'public' | 'unlisted' | 'private';
+
 export interface ConnectedMusicProviderReadiness {
   provider: MusicProviderId;
   displayName: string;
@@ -4468,10 +4470,67 @@ export interface ConnectedMusicProviderReadiness {
   publicProductionAllowed: boolean;
   missingEnvVars: string[];
   redirectUri?: string;
+  credentialSource?: 'spotify_env' | 'apple_music_env' | 'youtube_env' | 'google_fallback' | 'mixed' | 'unset';
+  deprecatedFallbackActive?: boolean;
+  approvalStatus?: string;
+  featureSupport?: {
+    catalogueSearch: boolean;
+    profileOrChannelRead: boolean;
+    playlistWrite: boolean;
+    playback: boolean;
+  };
   capabilities: string[];
   limitations: string[];
   honestDisclosure: string;
   quotaStatus: 'normal' | 'limited' | 'warning';
+}
+
+export interface ConnectedMusicAdminDiagnostics {
+  generatedAt: string;
+  appOrigin: string;
+  appOriginSource?: 'APP_BASE_URL' | 'APP_URL_DEV' | 'request_host_dev' | 'localhost_dev' | 'unset' | 'conflict';
+  appOriginValid?: boolean;
+  appOriginConflict?: boolean;
+  appOriginIssue?: string;
+  encryptionKeyConfigured: boolean;
+  encryption?: {
+    configured: boolean;
+    canEncryptNew: boolean;
+    state: 'ready' | 'missing_dedicated_key' | 'invalid_key' | 'ephemeral_dev';
+    activeKeyId: string | null;
+    activeKeyFormat: 'hex32' | 'base64_32' | 'sha256_passphrase' | 'none' | 'invalid';
+    previousKeysCount: number;
+    legacyFallbackDecryptReady: boolean;
+    legacySourcesAvailable: string[];
+    issue?: string;
+  };
+  oauthStateStore?: {
+    durable: boolean;
+    mode: 'postgres' | 'json_dev' | 'unavailable';
+    ready: boolean;
+    issue?: string;
+  };
+  csp?: {
+    appleMusicKitScriptAllowed: boolean;
+    appleMusicKitFrameAllowed: boolean;
+    scriptOrigins: string[];
+    frameOrigins: string[];
+  };
+  providers: Array<
+    ConnectedMusicProviderReadiness & {
+      connectedWorkspacesCount: number;
+      errorOrExpiredCount: number;
+    }
+  >;
+  recentEvents: Array<{
+    id: string;
+    workspaceId: string;
+    provider: MusicProviderId | 'system';
+    action: string;
+    status: 'success' | 'error' | 'info';
+    message: string;
+    createdAt: string;
+  }>;
 }
 
 export interface ConnectedMusicConnectionView {

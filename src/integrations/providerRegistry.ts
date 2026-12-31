@@ -72,11 +72,11 @@ export const INTEGRATION_PROVIDERS: IntegrationProviderDefinition[] = [
     capabilitiesSummary: [
       'Server-side Authorization Code + PKCE token exchange & refresh',
       'Official catalogue search & release link verification',
-      'User-initiated public/private playlist creation & track addition',
+      'User-initiated public/private playlist creation & item addition (/v1/me/playlists & /v1/playlists/{id}/items)',
     ],
     limitationsSummary: [
-      'Does not grant private Spotify for Artists stream analytics.',
-      'Personal Development Mode apps are limited to up to 5 allowlisted accounts; public rollout requires Spotify Business quota approval.',
+      'Does not grant private Spotify for Artists stream analytics or audio playback.',
+      'Personal Development Mode apps require a Premium owner account and max 5 allowlisted Spotify accounts; SPOTIFY_PERSONAL_ALLOWLIST_EMAILS independently gates KeedoHub login emails.',
     ],
   },
   {
@@ -96,38 +96,32 @@ export const INTEGRATION_PROVIDERS: IntegrationProviderDefinition[] = [
       {
         id: 'musickit-catalog-read',
         name: 'Apple Music Catalogue Lookup',
-        description: 'Search official Apple Music albums, songs, and artist pages by storefront.',
+        description: 'Search official Apple Music albums, songs, and artist pages by storefront (uses server Developer Token).',
         isDefault: true,
       },
       {
         id: 'musickit-library-playlist',
         name: 'Library & Playlists',
-        description: 'Create playlists and add tracks inside the authorized Apple Music library.',
+        description: 'Create private playlists and add tracks inside the authorized Apple Music library (requires Music User Token).',
         isDefault: true,
-      },
-      {
-        id: 'musickit-recent-played',
-        name: 'Recently Played (Authorized User)',
-        description: 'Read recently played Apple Music tracks when Music User Token is authorized.',
-        isDefault: false,
       },
     ],
     capabilitiesSummary: [
       'Server-side ES256 Developer Token signing using your Apple private key',
-      'MusicKit JS web authorization storing Music User Token securely on the server',
       'Storefront-aware Apple Music catalogue search & official link resolution',
+      'MusicKit JS web authorization storing Music User Token encrypted on the server for library playlists',
     ],
     limitationsSummary: [
       'Requires an Apple Developer Program MusicKit Key ID, Team ID, and .p8 private key.',
-      'User library and recently played endpoints require active Apple Music authorization; does not import Apple Music for Artists payout/stream reports.',
+      'MusicKit storefront verification does NOT return Apple ID email, name, artist identity, Apple Music for Artists streams/payouts, recently played history, or audio playback.',
     ],
   },
   {
     id: 'youtube_music',
-    name: 'YouTube Music',
+    name: 'YouTube (Data API v3)',
     category: 'music_dsp',
     description:
-      'Connect via Google OAuth 2.0 + official YouTube Data API v3 for channel discovery, official release link matching, and YouTube playlists.',
+      'Connect via Google OAuth 2.0 + official YouTube Data API v3 for channel discovery, Music-category video matching, and YouTube playlists linked as music.youtube.com.',
     icon: 'Disc',
     accentColor: '#FF1E1E',
     authType: 'oauth2',
@@ -137,26 +131,26 @@ export const INTEGRATION_PROVIDERS: IntegrationProviderDefinition[] = [
     badge: 'YouTube Data API v3',
     availableScopes: [
       {
-        id: 'https://www.googleapis.com/auth/youtube.readonly',
-        name: 'YouTube Channel & Video Discovery',
-        description: 'Read your YouTube channel identity and search official videos/releases.',
+        id: 'https://www.googleapis.com/auth/youtube.force-ssl',
+        name: 'Channel Read, Search & Playlist Management (SSL)',
+        description: 'Minimum Google OAuth scope supporting channel reads, Music-category search, and creating public, unlisted, or private YouTube playlists over SSL.',
         isDefault: true,
       },
       {
-        id: 'https://www.googleapis.com/auth/youtube',
-        name: 'Manage YouTube Playlists',
-        description: 'Create user-initiated YouTube / YouTube Music playlists and add release videos.',
-        isDefault: true,
+        id: 'https://www.googleapis.com/auth/youtube.readonly',
+        name: 'Read-Only Channel & Video Discovery (Optional)',
+        description: 'Use instead of youtube.force-ssl when playlist creation is not required.',
+        isDefault: false,
       },
     ],
     capabilitiesSummary: [
-      'Google OAuth 2.0 authorization with refresh and revocation support',
-      'Official YouTube channel & video search returning both youtube.com and music.youtube.com destination links',
-      'User-initiated playlist creation and video additions via YouTube Data API v3',
+      'Google OAuth 2.0 authorization with refresh and upstream revocation support',
+      'Official YouTube Data API v3 channel & Music-category video search returning youtube.com and music.youtube.com links',
+      'User-initiated public, unlisted, or private playlist creation and video additions via YouTube Data API v3',
     ],
     limitationsSummary: [
-      'No official public YouTube Music listening-history or private YouTube Music Analytics API exists; KeedoHub uses official YouTube Data API v3 only.',
-      'Subject to Google project YouTube Data API daily quota (manual destination links always remain available as fallback).',
+      'There is NO official public YouTube Music API; KeedoHub uses YouTube Data API v3 only (no listening history, audio-only catalogue, Content ID, YouTube Music Analytics, or playback).',
+      'Subject to Google Cloud YouTube Data API daily quota (10,000 units/day default; search.list = 100 units). Testing mode expires refresh tokens in 7 days.',
     ],
   },
 ];

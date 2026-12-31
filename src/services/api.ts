@@ -4879,21 +4879,7 @@ export const api = {
           aiProvider: { configured: boolean; activeTextModel: string };
           emailHealth: any;
           outboxRecords: any[];
-          connectedMusic?: {
-            generatedAt: string;
-            appOrigin: string;
-            encryptionKeyConfigured: boolean;
-            providers: Array<ConnectedMusicProviderReadiness & { connectedWorkspacesCount: number; errorOrExpiredCount: number }>;
-            recentEvents: Array<{
-              id: string;
-              workspaceId: string;
-              provider: MusicProviderId | "system";
-              action: string;
-              status: "success" | "error" | "info";
-              message: string;
-              createdAt: string;
-            }>;
-          };
+          connectedMusic?: import('../types').ConnectedMusicAdminDiagnostics;
           socialAutoPublishSupported: boolean;
           socialAutoPublishNote: string;
         };
@@ -4903,7 +4889,7 @@ export const api = {
     getConnectedMusicDiagnostics: async () => {
       return request<{
         success: boolean;
-        diagnostics: any;
+        diagnostics: import('../types').ConnectedMusicAdminDiagnostics;
         expectedCallbacks: Record<string, string>;
       }>("/api/admin/connected-music/diagnostics");
     },
@@ -8362,7 +8348,7 @@ export const api = {
 
     completeAppleMusicKit: async (
       workspaceId: string,
-      payload: { musicUserToken: string; storefront?: string }
+      payload: { musicUserToken: string; storefront?: string; developerTokenExpiresAt?: string }
     ) => {
       return request<{ success: boolean; connection: ConnectedMusicConnectionView }>(
         `/api/workspaces/${encodeURIComponent(workspaceId)}/connected-music/apple_music/musickit-complete`,
@@ -8402,7 +8388,13 @@ export const api = {
     createPlaylist: async (
       workspaceId: string,
       provider: MusicProviderId,
-      payload: { title: string; description?: string; isPublic?: boolean; itemIds?: string[] }
+      payload: {
+        title: string;
+        description?: string;
+        isPublic?: boolean;
+        privacyStatus?: import('../types').PlaylistPrivacyStatus;
+        itemIds?: string[];
+      }
     ) => {
       return request<{
         success: boolean;
@@ -8413,6 +8405,7 @@ export const api = {
           description?: string;
           url?: string;
           isPublic: boolean;
+          privacyStatus?: import('../types').PlaylistPrivacyStatus;
           addedCount: number;
         };
       }>(

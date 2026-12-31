@@ -2,7 +2,7 @@ import crypto from "crypto";
 import type { Router, Response, Request } from "express";
 type AuthenticatedRequest = Request & { user?: any };
 import {
-  buildProviderCallbackUri,
+  buildProviderCallbackUriSafe,
   OAUTH_NONCE_COOKIE_NAME,
   parseCookies,
 } from "./cryptoStore";
@@ -119,7 +119,7 @@ export function registerConnectedMusicRoutes(apiRouter: Router, deps: MusicRoute
     requireAuth,
     requireWorkspaceAccess,
     requireWorkspaceIdentity("artist"),
-    (req: AuthenticatedRequest, res: Response) => {
+    async (req: AuthenticatedRequest, res: Response) => {
       try {
         const { workspaceId } = req.params;
         if (!canManageWorkspace(req.user!, workspaceId)) {
@@ -133,7 +133,7 @@ export function registerConnectedMusicRoutes(apiRouter: Router, deps: MusicRoute
           ? req.body.scopes.map((s: any) => String(s))
           : undefined;
 
-        const started = musicConnectionManager.initiateOAuthFlow({
+        const started = await musicConnectionManager.initiateOAuthFlow({
           workspaceId,
           userId: req.user!.id,
           userEmail: req.user!.email,
@@ -208,6 +208,7 @@ export function registerConnectedMusicRoutes(apiRouter: Router, deps: MusicRoute
           userId: req.user!.id,
           musicUserToken: req.body?.musicUserToken,
           storefront: req.body?.storefront,
+          developerTokenExpiresAt: req.body?.developerTokenExpiresAt,
         });
         return res.json({ success: true, connection });
       } catch (err: any) {
@@ -243,7 +244,7 @@ export function registerConnectedMusicRoutes(apiRouter: Router, deps: MusicRoute
     }
   );
 
-  // Verify / refresh token health
+  // Verify / refresh token health (editors/owners only to prevent quota abuse by viewers)
   apiRouter.post(
     "/workspaces/:workspaceId/connected-music/:provider/verify",
     requireAuth,
@@ -251,6 +252,11 @@ export function registerConnectedMusicRoutes(apiRouter: Router, deps: MusicRoute
     requireWorkspaceIdentity("artist"),
     async (req: AuthenticatedRequest, res: Response) => {
       try {
+        if (!canEditWorkspaceContent(req.user!, req.params.workspaceId)) {
+          return res.status(403).json({
+            error: "Forbidden: Insufficient permissions to verify connected platform tokens.",
+          });
+        }
         const provider = assertValidMusicProvider(req.params.provider);
         const connection = await musicConnectionManager.verifyConnection(
           req.params.workspaceId,
@@ -263,7 +269,7 @@ export function registerConnectedMusicRoutes(apiRouter: Router, deps: MusicRoute
     }
   );
 
-  // Search catalogue on connected provider
+  // Search catalogue on connected provider (editors/owners only to protect YouTube/DSP daily quotas)
   apiRouter.get(
     "/workspaces/:workspaceId/connected-music/:provider/search",
     requireAuth,
@@ -271,6 +277,11 @@ export function registerConnectedMusicRoutes(apiRouter: Router, deps: MusicRoute
     requireWorkspaceIdentity("artist"),
     async (req: AuthenticatedRequest, res: Response) => {
       try {
+        if (!canEditWorkspaceContent(req.user!, req.params.workspaceId)) {
+          return res.status(403).json({
+            error: "Forbidden: Insufficient permissions to run upstream catalogue searches.",
+          });
+        }
         const provider = assertValidMusicProvider(req.params.provider);
         const q = String(req.query.q || "").trim();
         const kindRaw = String(req.query.kind || "track").trim().toLowerCase();
@@ -303,6 +314,11 @@ export function registerConnectedMusicRoutes(apiRouter: Router, deps: MusicRoute
           });
         }
         const provider = assertValidMusicProvider(req.params.provider);
+        const rawPrivacy = String(req.body?.privacyStatus || "").trim().toLowerCase();
+        const privacyStatus =
+          rawPrivacy === "public" || rawPrivacy === "unlisted" || rawPrivacy === "private"
+            ? rawPrivacy
+            : undefined;
         const playlist = await musicConnectionManager.createPlaylist({
           workspaceId,
           userId: req.user!.id,
@@ -310,6 +326,7 @@ export function registerConnectedMusicRoutes(apiRouter: Router, deps: MusicRoute
           title: req.body?.title,
           description: req.body?.description,
           isPublic: req.body?.isPublic,
+          privacyStatus,
           itemIds: Array.isArray(req.body?.itemIds) ? req.body.itemIds : undefined,
         });
         return res.status(201).json({ success: true, playlist });
@@ -495,8 +512,8 @@ export function registerConnectedMusicRoutes(apiRouter: Router, deps: MusicRoute
           success: true,
           diagnostics,
           expectedCallbacks: {
-            spotify: buildProviderCallbackUri("spotify", req),
-            youtube_music: buildProviderCallbackUri("youtube_music", req),
+            spotify: buildProviderCallbackUriSafe("spotify", req) || null,
+            youtube_music: buildProviderCallbackUriSafe("youtube_music", req) || null,
           },
         });
       } catch (err: any) {

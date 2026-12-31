@@ -235,7 +235,7 @@ describe("KeedoHub Connected Music Ecosystem (Spotify, Apple Music & YouTube Mus
     };
     const enc1 = encryptTokenPayload(sample);
     const enc2 = encryptTokenPayload(sample);
-    assert.ok(enc1.startsWith("enc:v1:gcm:"));
+    assert.ok(enc1.startsWith("enc:v2:gcm:"));
     assert.notEqual(enc1, enc2, "Random IV must produce unique ciphertext each call");
     assert.ok(!enc1.includes("sp_secret_access_12345"));
 

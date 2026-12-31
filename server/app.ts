@@ -184,8 +184,15 @@ export function createApiApp(options: CreateApiAppOptions = {}) {
   app.use((req: Request, res: Response, next: NextFunction) => {
     const isProd = process.env.NODE_ENV === "production";
     const scriptSrc = isProd
-      ? ["'self'", ...INDEX_INLINE_SCRIPT_HASHES, "https://www.googletagmanager.com"].filter(Boolean).join(" ")
-      : "'self' 'unsafe-inline' 'unsafe-eval' https://www.googletagmanager.com";
+      ? [
+          "'self'",
+          ...INDEX_INLINE_SCRIPT_HASHES,
+          "https://www.googletagmanager.com",
+          "https://js-cdn.music.apple.com",
+        ]
+          .filter(Boolean)
+          .join(" ")
+      : "'self' 'unsafe-inline' 'unsafe-eval' https://www.googletagmanager.com https://js-cdn.music.apple.com";
 
     const csp = [
       "default-src 'self'",
@@ -194,6 +201,7 @@ export function createApiApp(options: CreateApiAppOptions = {}) {
       "font-src 'self' data: https://fonts.gstatic.com",
       "img-src 'self' data: blob: https:",
       "media-src 'self' data: blob: https:",
+      "frame-src 'self' https://authorize.music.apple.com https://idmsa.apple.com",
       isProd ? "connect-src 'self' https:" : "connect-src 'self' https: wss: ws:",
       "object-src 'none'",
       "base-uri 'self'",

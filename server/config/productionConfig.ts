@@ -244,7 +244,7 @@ export function validateProductionConfig(env: NodeJS.ProcessEnv = process.env): 
   );
   if (isProd && hasMusicCreds && !isStrongSecret(env.CONNECTED_MUSIC_TOKEN_ENCRYPTION_KEY, 32)) {
     warnings.push(
-      "CONNECTED_MUSIC_TOKEN_ENCRYPTION_KEY is not configured (>= 32 chars); Connected Music token vault will reject or fall back to SESSION_SECRET."
+      "CONNECTED_MUSIC_TOKEN_ENCRYPTION_KEY is not configured (>= 32 chars); new Connected Music connections will be rejected in production (legacy fallback keys are decrypt-only)."
     );
   }
 

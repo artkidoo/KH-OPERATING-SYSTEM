@@ -27,6 +27,7 @@ import {
   ConnectedMusicDashboardState,
   ConnectedMusicProviderReadiness,
   MusicProviderId,
+  PlaylistPrivacyStatus,
   Release,
   ReleaseDestinationPlatform,
 } from '../../types';
@@ -123,6 +124,7 @@ export const IntegrationsHub: React.FC<IntegrationsHubProps> = ({
   const [playlistTitle, setPlaylistTitle] = useState('');
   const [playlistDescription, setPlaylistDescription] = useState('');
   const [playlistIsPublic, setPlaylistIsPublic] = useState(true);
+  const [youtubePrivacyStatus, setYoutubePrivacyStatus] = useState<PlaylistPrivacyStatus>('unlisted');
   const [selectedTrackIds, setSelectedTrackIds] = useState<string[]>([]);
   const [creatingPlaylist, setCreatingPlaylist] = useState(false);
   const [createdPlaylistResult, setCreatedPlaylistResult] = useState<{
@@ -288,6 +290,7 @@ export const IntegrationsHub: React.FC<IntegrationsHubProps> = ({
       await api.connectedMusic.completeAppleMusicKit(workspaceId, {
         musicUserToken,
         storefront: instance.storefrontId || config.storefront || 'us',
+        developerTokenExpiresAt: config.expiresAt,
       });
       onNotify('Apple Music connected cleanly via MusicKit.', 'success');
       await loadData();
@@ -396,10 +399,19 @@ export const IntegrationsHub: React.FC<IntegrationsHubProps> = ({
     }
     setCreatingPlaylist(true);
     try {
+      const resolvedPrivacy: PlaylistPrivacyStatus =
+        playlistProvider === 'youtube_music'
+          ? youtubePrivacyStatus
+          : playlistProvider === 'apple_music'
+          ? 'private'
+          : playlistIsPublic
+          ? 'public'
+          : 'private';
       const res = await api.connectedMusic.createPlaylist(workspaceId, playlistProvider, {
         title: playlistTitle.trim(),
         description: playlistDescription.trim() || undefined,
-        isPublic: playlistIsPublic,
+        isPublic: resolvedPrivacy === 'public',
+        privacyStatus: resolvedPrivacy,
         itemIds: selectedTrackIds.length > 0 ? selectedTrackIds : undefined,
       });
       setCreatedPlaylistResult({
@@ -447,10 +459,18 @@ export const IntegrationsHub: React.FC<IntegrationsHubProps> = ({
         </span>
       );
     }
+    if (conn.status === 'expired' || conn.status === 'revoked') {
+      return (
+        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[11px] font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/30">
+          <AlertTriangle size={11} />
+          Reconnect Required
+        </span>
+      );
+    }
     return (
       <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[11px] font-semibold bg-red-500/15 text-red-400 border border-red-500/30">
         <AlertTriangle size={11} />
-        {conn.status === 'expired' ? 'Expired' : 'Attention Required'}
+        Connection Attention
       </span>
     );
   };
@@ -475,9 +495,9 @@ export const IntegrationsHub: React.FC<IntegrationsHubProps> = ({
               Connected Music
             </h1>
             <p className="text-sm text-[var(--bento-muted)] leading-relaxed">
-              Connect your official Spotify, Apple Music, and YouTube Music accounts to verify release links,
-              search DSP catalogues, and build fan playlists. Every KeedoHub release workflow still operates
-              cleanly with zero connected accounts.
+              Connect your official Spotify, Apple Music, and YouTube (Data API v3) accounts to verify release links,
+              search catalogues, and build fan playlists. Connections are scoped to this artist workspace and require
+              your own platform consent. Every KeedoHub release workflow still operates cleanly with zero connected accounts.
             </p>
           </div>
 
@@ -609,6 +629,36 @@ export const IntegrationsHub: React.FC<IntegrationsHubProps> = ({
                   {readiness.honestDisclosure}
                 </div>
 
+                {/* Compact honest feature matrix */}
+                {readiness.featureSupport && (
+                  <div className="grid grid-cols-2 gap-1.5 text-[10px]">
+                    <div className="rounded-lg bg-[var(--bento-bg)] border border-[var(--bento-border)] px-2 py-1 flex items-center justify-between">
+                      <span className="text-[var(--bento-muted)]">Catalogue Search</span>
+                      <span className={readiness.featureSupport.catalogueSearch ? 'text-emerald-400 font-semibold' : 'text-[var(--bento-muted)]'}>
+                        {readiness.featureSupport.catalogueSearch ? 'Supported' : 'No'}
+                      </span>
+                    </div>
+                    <div className="rounded-lg bg-[var(--bento-bg)] border border-[var(--bento-border)] px-2 py-1 flex items-center justify-between">
+                      <span className="text-[var(--bento-muted)]">
+                        {providerId === 'youtube_music' ? 'Channel Read' : 'Profile Read'}
+                      </span>
+                      <span className={readiness.featureSupport.profileOrChannelRead ? 'text-emerald-400 font-semibold' : 'text-[var(--bento-muted)]'}>
+                        {readiness.featureSupport.profileOrChannelRead ? 'Supported' : 'Storefront only'}
+                      </span>
+                    </div>
+                    <div className="rounded-lg bg-[var(--bento-bg)] border border-[var(--bento-border)] px-2 py-1 flex items-center justify-between">
+                      <span className="text-[var(--bento-muted)]">Playlist Write</span>
+                      <span className={readiness.featureSupport.playlistWrite ? 'text-emerald-400 font-semibold' : 'text-[var(--bento-muted)]'}>
+                        {readiness.featureSupport.playlistWrite ? 'Supported' : 'No'}
+                      </span>
+                    </div>
+                    <div className="rounded-lg bg-[var(--bento-bg)] border border-[var(--bento-border)] px-2 py-1 flex items-center justify-between">
+                      <span className="text-[var(--bento-muted)]">Playback</span>
+                      <span className="text-[var(--bento-muted)] font-semibold">Not supported</span>
+                    </div>
+                  </div>
+                )}
+
                 {!readiness.configured && readiness.missingEnvVars.length > 0 && (
                   <div className="rounded-xl bg-amber-500/10 border border-amber-500/25 p-2.5 text-[11px] text-amber-300">
                     Missing server configuration: {readiness.missingEnvVars.join(', ')}
@@ -625,7 +675,9 @@ export const IntegrationsHub: React.FC<IntegrationsHubProps> = ({
                     </div>
                     {conn.countryOrStorefront && (
                       <div className="flex items-center justify-between">
-                        <span className="text-[var(--bento-muted)]">Region / Storefront</span>
+                        <span className="text-[var(--bento-muted)]">
+                          {providerId === 'apple_music' ? 'Verified Storefront' : 'Region / Storefront'}
+                        </span>
                         <span className="font-mono uppercase text-[var(--bento-text)]">
                           {conn.countryOrStorefront}
                         </span>
@@ -770,7 +822,7 @@ export const IntegrationsHub: React.FC<IntegrationsHubProps> = ({
             >
               <option value="spotify">Spotify</option>
               <option value="apple_music">Apple Music</option>
-              <option value="youtube_music">YouTube Music</option>
+              <option value="youtube_music">YouTube (Data API v3)</option>
             </select>
             <select
               value={searchKind}
@@ -899,7 +951,7 @@ export const IntegrationsHub: React.FC<IntegrationsHubProps> = ({
               >
                 <option value="spotify">Spotify</option>
                 <option value="apple_music">Apple Music</option>
-                <option value="youtube_music">YouTube Music</option>
+                <option value="youtube_music">YouTube (Data API v3)</option>
               </select>
             </div>
 
@@ -926,19 +978,58 @@ export const IntegrationsHub: React.FC<IntegrationsHubProps> = ({
               />
             </div>
 
-            <div className="flex items-center justify-between pt-1">
-              <label className="flex items-center gap-2 text-[var(--bento-muted)] cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={playlistIsPublic}
-                  onChange={(e) => setPlaylistIsPublic(e.target.checked)}
-                />
-                <span>Public playlist</span>
-              </label>
-              <span className="font-mono text-[11px] text-[var(--bento-muted)]">
-                {selectedTrackIds.length} queued track(s)
-              </span>
-            </div>
+            {playlistProvider === 'youtube_music' ? (
+              <div className="space-y-1.5 pt-1">
+                <div className="flex items-center justify-between">
+                  <label className="font-semibold text-[var(--bento-text)]">YouTube Playlist Visibility</label>
+                  <span className="font-mono text-[11px] text-[var(--bento-muted)]">
+                    {selectedTrackIds.length} queued item(s)
+                  </span>
+                </div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {([
+                    { value: 'public', label: 'Public' },
+                    { value: 'unlisted', label: 'Unlisted' },
+                    { value: 'private', label: 'Private' },
+                  ] as const).map((opt) => (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => setYoutubePrivacyStatus(opt.value)}
+                      className={`py-1.5 px-2 rounded-lg border text-[11px] font-semibold cursor-pointer ${
+                        youtubePrivacyStatus === opt.value
+                          ? 'bg-[var(--accent-light)] text-[var(--accent-pill-text)] border-[var(--accent-border)]'
+                          : 'bg-[var(--bento-bg)] text-[var(--bento-muted)] border-[var(--bento-border)]'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+                <p className="text-[10px] text-[var(--bento-muted)] leading-relaxed">
+                  Public playlists appear in search. Unlisted playlists are accessible only via direct link. Private playlists are visible only to your authorized YouTube channel.
+                </p>
+              </div>
+            ) : playlistProvider === 'apple_music' ? (
+              <div className="flex items-center justify-between pt-1 text-[11px] text-[var(--bento-muted)]">
+                <span>Created in your private Apple Music library (Apple API limit).</span>
+                <span className="font-mono shrink-0">{selectedTrackIds.length} queued</span>
+              </div>
+            ) : (
+              <div className="flex items-center justify-between pt-1">
+                <label className="flex items-center gap-2 text-[var(--bento-muted)] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={playlistIsPublic}
+                    onChange={(e) => setPlaylistIsPublic(e.target.checked)}
+                  />
+                  <span>Public playlist</span>
+                </label>
+                <span className="font-mono text-[11px] text-[var(--bento-muted)]">
+                  {selectedTrackIds.length} queued track(s)
+                </span>
+              </div>
+            )}
 
             <button
               type="submit"

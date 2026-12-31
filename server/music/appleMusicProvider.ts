@@ -37,6 +37,11 @@ export function getAppleMusicConfig(env: NodeJS.ProcessEnv = process.env): Apple
   };
 }
 
+export function normalizeVerifiedStorefront(raw?: string): string | null {
+  const clean = String(raw || "").trim().toLowerCase();
+  return /^[a-z]{2}$/.test(clean) ? clean : null;
+}
+
 export function getAppleMusicReadiness(env: NodeJS.ProcessEnv = process.env): ProviderEnvironmentReadiness {
   const cfg = getAppleMusicConfig(env);
   const missingEnvVars: string[] = [];
@@ -51,18 +56,30 @@ export function getAppleMusicReadiness(env: NodeJS.ProcessEnv = process.env): Pr
     authMethod: "musickit_jwt",
     publicProductionAllowed: cfg.configured,
     missingEnvVars,
+    credentialSource: cfg.configured ? "apple_music_env" : "unset",
+    deprecatedFallbackActive: false,
+    approvalStatus: cfg.configured
+      ? "Apple Developer MusicKit key configured (verify key active in Apple Developer Portal)"
+      : "Requires Apple Developer Program MusicKit Key ID, Team ID, and .p8 private key",
+    featureSupport: {
+      catalogueSearch: true,
+      profileOrChannelRead: false, // Only storefront code is returned by /v1/me/storefront
+      playlistWrite: true,
+      playback: false,
+    },
     capabilities: [
       "Server-signed ES256 Developer Token JWT (private key never leaves server)",
-      "MusicKit JS web authorization storing user-granted Music User Token securely",
-      "Storefront-aware Apple Music catalogue lookup (albums, songs, artists)",
-      "Authorized library playlist creation & track addition",
+      "Storefront-aware Apple Music catalogue lookup (songs, albums, artists) using Developer Token",
+      "MusicKit JS web authorization storing Music User Token encrypted on the server for personal library playlists",
     ],
     limitations: [
       "Requires Apple Developer Program MusicKit key (.p8), Key ID, and Team ID.",
-      "Personal library/playlist actions require an authorized Music User Token; does not pull Apple Music for Artists streaming revenue analytics.",
+      "MusicKit /v1/me/storefront verifies only the subscriber's region storefront — it does NOT return Apple ID email, name, or artist identity.",
+      "Does not provide Apple Music for Artists streams, payouts, listener analytics, recently played history, or audio playback.",
+      "Apple does not provide an exact Music User Token expiry timestamp or a server-side revocation endpoint; expiry is detected on verify/API calls.",
     ],
     honestDisclosure: cfg.configured
-      ? `Apple MusicKit configured (storefront: ${cfg.storefront.toUpperCase()}). Private key stays strictly server-side.`
+      ? `Apple MusicKit configured (default storefront: ${cfg.storefront.toUpperCase()}). Catalogue search uses your server Developer Token; library playlists require an authorized Music User Token. No Apple Music for Artists analytics or playback.`
       : "Apple Music requires APPLE_MUSIC_TEAM_ID, APPLE_MUSIC_KEY_ID, and APPLE_MUSIC_PRIVATE_KEY for live catalogue/MusicKit auth.",
     quotaStatus: "normal",
   };
@@ -186,14 +203,14 @@ export async function verifyAppleMusicUserToken(
     musicUserToken,
   });
   const sf = res?.data?.[0];
-  const sfId = String(sf?.id || dev.storefront || "us").toLowerCase();
+  const verifiedSf = normalizeVerifiedStorefront(sf?.id) || normalizeVerifiedStorefront(dev.storefront) || "us";
   const sfName = sf?.attributes?.name ? ` (${sf.attributes.name})` : "";
   return {
     provider: "apple_music",
-    externalId: `am_${sfId}`,
+    externalId: `am_${verifiedSf}`,
     name: `Apple Music Member${sfName}`,
-    countryOrStorefront: sfId,
-    url: `https://music.apple.com/${sfId}`,
+    countryOrStorefront: verifiedSf,
+    url: `https://music.apple.com/${verifiedSf}`,
   };
 }
 
@@ -294,6 +311,7 @@ export async function createAppleMusicPlaylist(params: {
     description: created?.attributes?.description?.standard || params.description,
     url: "https://music.apple.com/library/playlists",
     isPublic: false,
+    privacyStatus: "private",
     addedCount: validTrackIds.length,
   };
 }

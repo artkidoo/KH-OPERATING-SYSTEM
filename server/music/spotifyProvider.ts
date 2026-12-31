@@ -60,14 +60,14 @@ export function isSpotifyUserAllowedInCurrentTier(
     return {
       allowed: false,
       reason:
-        "Spotify is currently running in Personal Development Mode and is restricted to allowlisted developer/tester accounts (up to 5 users). Add the artist email to SPOTIFY_PERSONAL_ALLOWLIST_EMAILS or switch SPOTIFY_APP_TIER=business once Spotify Extended Quota approval is granted.",
+        "Spotify is running in Personal Development Mode. This KeedoHub login email is not listed in SPOTIFY_PERSONAL_ALLOWLIST_EMAILS. Note: KeedoHub's app allowlist controls which KeedoHub accounts may initiate OAuth, while Spotify Developer Dashboard User Management independently allowlists the Spotify account email (max 5 users; the two emails do not need to match). Switch SPOTIFY_APP_TIER=business only after Spotify Extended Quota approval.",
     };
   }
   if ((env.NODE_ENV || "").toLowerCase().trim() === "production") {
     return {
       allowed: false,
       reason:
-        "Spotify is set to Personal Development Mode in production without an allowlist. Configure SPOTIFY_PERSONAL_ALLOWLIST_EMAILS for internal QA or enable SPOTIFY_APP_TIER=business after Spotify Business approval.",
+        "Spotify is set to Personal Development Mode in production without an allowlist. Configure SPOTIFY_PERSONAL_ALLOWLIST_EMAILS with the permitted KeedoHub login emails for internal QA (and separately allowlist each Spotify account email in Spotify Developer Dashboard), or enable SPOTIFY_APP_TIER=business after Spotify Extended Quota approval.",
     };
   }
   return { allowed: true };
@@ -79,6 +79,13 @@ export function getSpotifyReadiness(req?: Request, env: NodeJS.ProcessEnv = proc
   if (!cfg.clientId) missingEnvVars.push("SPOTIFY_CLIENT_ID");
   if (!cfg.clientSecret) missingEnvVars.push("SPOTIFY_CLIENT_SECRET");
 
+  let redirectUri: string | undefined;
+  try {
+    redirectUri = buildProviderCallbackUri("spotify", req, env);
+  } catch {
+    redirectUri = undefined;
+  }
+
   return {
     provider: "spotify",
     displayName: "Spotify",
@@ -87,23 +94,36 @@ export function getSpotifyReadiness(req?: Request, env: NodeJS.ProcessEnv = proc
     tierMode: cfg.tierMode,
     publicProductionAllowed: cfg.configured && cfg.tierMode === "business",
     missingEnvVars,
-    redirectUri: buildProviderCallbackUri("spotify", req, env),
+    redirectUri,
+    credentialSource: cfg.configured ? "spotify_env" : "unset",
+    deprecatedFallbackActive: false,
+    approvalStatus:
+      cfg.tierMode === "business"
+        ? "Configured as Business / Extended Quota (verify approval in Spotify Dashboard)"
+        : "Development Mode (Personal Tier — max 5 allowlisted Spotify accounts, Premium owner required)",
+    featureSupport: {
+      catalogueSearch: true,
+      profileOrChannelRead: true,
+      playlistWrite: true,
+      playback: false,
+    },
     capabilities: [
-      "Server-side Authorization Code + PKCE OAuth with AES-256-GCM encrypted refresh tokens",
-      "Official Spotify catalogue lookup for albums, singles, tracks, and artists (capped at 8–10 results per query)",
-      "Public & private Spotify playlist creation and track additions",
+      "Server-side Authorization Code + PKCE OAuth with versioned AES-256-GCM encrypted refresh tokens",
+      "Official Spotify catalogue lookup for albums, singles, tracks, and artists (capped at 8 results per query)",
+      "User-initiated public & private Spotify playlist creation (POST /v1/me/playlists) and item additions (POST /v1/playlists/{id}/items) — requires live test-account verification",
       "Optional user-top-read scope for personal top tracks/artists (never Spotify for Artists streams)",
     ],
     limitations: [
-      "Does not provide Spotify for Artists stream counts, listener demographics, or payout reports.",
+      "Does not provide Spotify for Artists stream counts, listener demographics, payout reports, or audio playback.",
+      "SPOTIFY_PERSONAL_ALLOWLIST_EMAILS gates KeedoHub login emails; Spotify Developer Dashboard User Management separately gates the Spotify account email (the two emails do not have to match).",
       cfg.tierMode === "personal"
-        ? "Personal Tier (Development Mode): requires an active Spotify Premium developer account, limits access to max 5 allowlisted users, caps search results, and restricts bulk metadata/artist top tracks endpoints until KYB-verified Business Tier approval."
-        : "Business Tier active: public rollout subject to Spotify KYB terms and per-account Web API rate/quota limits.",
+        ? "Personal Tier (Development Mode): requires an active Spotify Premium owner account, limits access to max 5 allowlisted Spotify users, and restricts public rollout until Spotify Extended Quota approval."
+        : "Business Tier configured: public rollout remains subject to Spotify KYB terms and per-account Web API rate/quota limits.",
     ],
     honestDisclosure:
       cfg.tierMode === "personal"
-        ? "Spotify Personal Tier (Development Mode): restricted to allowlisted accounts (max 5 users, active Spotify Premium developer account required) and blocked from public multi-user rollout until Spotify Business Tier approval."
-        : "Spotify Business Tier configured; OAuth tokens remain scoped and AES-256-GCM encrypted per workspace.",
+        ? "Spotify Personal Tier (Development Mode): restricted to allowlisted accounts (max 5 users, active Spotify Premium owner account required). Playlist endpoints use /v1/me/playlists and /v1/playlists/{id}/items; live verification with an authorized account is required before rollout."
+        : "Spotify Business Tier configured; OAuth tokens remain scoped and AES-256-GCM encrypted per workspace. No playback or Spotify for Artists analytics access.",
     quotaStatus: cfg.tierMode === "personal" ? "limited" : "normal",
   };
 }
@@ -158,11 +178,11 @@ export async function exchangeSpotifyCode(params: {
     });
   }
 
+  // RFC 6749 §2.3.1: authenticate confidential client via HTTP Basic only (do not duplicate client_id in body)
   const body = new URLSearchParams({
     grant_type: "authorization_code",
     code: params.code,
     redirect_uri: params.redirectUri,
-    client_id: cfg.clientId,
     code_verifier: params.codeVerifier,
   });
 
@@ -214,10 +234,10 @@ export async function refreshSpotifyToken(
     });
   }
 
+  // RFC 6749 §2.3.1: authenticate confidential client via HTTP Basic only (do not duplicate client_id in body)
   const body = new URLSearchParams({
     grant_type: "refresh_token",
     refresh_token: refreshToken,
-    client_id: cfg.clientId,
   });
   const basic = Buffer.from(`${cfg.clientId}:${cfg.clientSecret}`).toString("base64");
   const resp = await fetch("https://accounts.spotify.com/api/token", {
@@ -287,11 +307,20 @@ export async function spotifyApiFetch<T = any>(
     });
   }
   if (resp.status === 403) {
-    const msg = String(body?.error?.message || "Spotify rejected this request (insufficient scope or Personal Development Mode allowlist restriction).");
+    const msg = String(body?.error?.message || "Spotify rejected this request (insufficient scope, unavailable endpoint, or Personal Development Mode allowlist restriction).");
+    const isAllowlist = /developer|registered|allowlist|user not|premium/i.test(msg);
     throw new MusicProviderError({
       message: msg,
-      code: msg.toLowerCase().includes("developer") || msg.toLowerCase().includes("registered") ? "ALLOWLIST_RESTRICTED" : "INSUFFICIENT_SCOPE",
+      code: isAllowlist ? "ALLOWLIST_RESTRICTED" : "INSUFFICIENT_SCOPE",
       statusCode: 403,
+      provider: "spotify",
+    });
+  }
+  if (resp.status === 404 || resp.status === 410) {
+    throw new MusicProviderError({
+      message: body?.error?.message || `Spotify Web API endpoint unavailable (${resp.status}). This resource or endpoint may have been deprecated or restricted for your app tier.`,
+      code: "UPSTREAM_ERROR",
+      statusCode: resp.status,
       provider: "spotify",
     });
   }
@@ -384,11 +413,12 @@ export async function searchSpotifyCatalog(
 
 export async function createSpotifyPlaylist(
   accessToken: string,
-  spotifyUserId: string,
+  _spotifyUserId: string | undefined,
   params: { name: string; description?: string; isPublic: boolean; trackUris?: string[] }
 ): Promise<NormalizedPlaylistResult> {
+  // Spotify Web API (Feb 2026+): POST /v1/users/{user_id}/playlists was removed; use POST /v1/me/playlists
   const created: any = await spotifyApiFetch(
-    `https://api.spotify.com/v1/users/${encodeURIComponent(spotifyUserId)}/playlists`,
+    "https://api.spotify.com/v1/me/playlists",
     accessToken,
     {
       method: "POST",
@@ -406,8 +436,9 @@ export async function createSpotifyPlaylist(
     .slice(0, 50);
 
   if (validUris.length > 0 && created?.id) {
+    // Spotify Web API (Feb 2026+): POST /v1/playlists/{playlist_id}/items replaces deprecated /tracks
     await spotifyApiFetch(
-      `https://api.spotify.com/v1/playlists/${encodeURIComponent(created.id)}/tracks`,
+      `https://api.spotify.com/v1/playlists/${encodeURIComponent(created.id)}/items`,
       accessToken,
       {
         method: "POST",
@@ -416,13 +447,15 @@ export async function createSpotifyPlaylist(
     );
   }
 
+  const isPublic = Boolean(created.public ?? params.isPublic);
   return {
     provider: "spotify",
     playlistId: String(created.id),
     title: String(created.name || params.name),
     description: created.description,
     url: created.external_urls?.spotify,
-    isPublic: Boolean(created.public ?? params.isPublic),
+    isPublic,
+    privacyStatus: isPublic ? "public" : "private",
     addedCount: validUris.length,
   };
 }

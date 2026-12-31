@@ -399,6 +399,7 @@ describe("Serverless initialization recovery, diagnostics & Neon pooler safety",
       "kh_storage_delete_queue",
       "kh_email_templates",
       "kh_email_template_versions",
+      "kh_connected_music_oauth_states",
     ]);
 
     const existingUsers = [
@@ -415,7 +416,7 @@ describe("Serverless initialization recovery, diagnostics & Neon pooler safety",
       { id: "tx_live_1", workspace_id: "ws_live_1", payload: { id: "tx_live_1", workspaceId: "ws_live_1", amount: 15000, currency: "NGN", status: "succeeded" } },
     ];
 
-    // Seed catalog with every known table EXCEPT the 15 post-v2 tables
+    // Seed catalog with every known table EXCEPT the 16 post-v2 tables
     const allTables = new Set<string>(["kh_sync_state", "kh_platform_settings"]);
     const persistenceSrc = fs.readFileSync("server/db/persistence.ts", "utf8");
     const arrMatch = persistenceSrc.match(/const ARRAY_COLLECTIONS = \[([\s\S]*?)\] as const;/);
@@ -513,7 +514,7 @@ describe("Serverless initialization recovery, diagnostics & Neon pooler safety",
     const storeB = new PostgresStore("postgresql://u:p@ep-test-pooler.us-east-2.aws.neon.tech/neondb?sslmode=require", makeClusterPool(), { NODE_ENV: "production", VERCEL: "1" });
     await Promise.all([storeA.initialize(), storeB.initialize()]);
 
-    // Only the 15 missing post-v2 tables were created/altered — zero DDL on existing core tables
+    // Only the 16 missing post-v2 tables were created/altered — zero DDL on existing core tables
     assert.deepEqual(new Set(createdTables), postV2Missing);
     assert.deepEqual(new Set(alteredTables), postV2Missing);
     assert.equal(createdTables.includes("kh_users"), false);

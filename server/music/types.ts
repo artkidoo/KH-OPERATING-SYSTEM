@@ -2,6 +2,7 @@ export type MusicProviderId = "spotify" | "apple_music" | "youtube_music";
 
 export type MusicErrorCode =
   | "PROVIDER_NOT_CONFIGURED"
+  | "OAUTH_STATE_STORE_UNAVAILABLE"
   | "AUTH_EXPIRED"
   | "INSUFFICIENT_SCOPE"
   | "RATE_LIMITED"
@@ -69,6 +70,8 @@ export interface NormalizedCatalogItem {
   trackCount?: number;
 }
 
+export type PlaylistPrivacyStatus = "public" | "unlisted" | "private";
+
 export interface NormalizedPlaylistResult {
   provider: MusicProviderId;
   playlistId: string;
@@ -76,6 +79,7 @@ export interface NormalizedPlaylistResult {
   description?: string;
   url?: string;
   isPublic: boolean;
+  privacyStatus?: PlaylistPrivacyStatus;
   addedCount: number;
 }
 
@@ -88,6 +92,15 @@ export interface ProviderEnvironmentReadiness {
   publicProductionAllowed: boolean;
   missingEnvVars: string[];
   redirectUri?: string;
+  credentialSource?: "spotify_env" | "apple_music_env" | "youtube_env" | "google_fallback" | "mixed" | "unset";
+  deprecatedFallbackActive?: boolean;
+  approvalStatus?: string;
+  featureSupport?: {
+    catalogueSearch: boolean;
+    profileOrChannelRead: boolean;
+    playlistWrite: boolean;
+    playback: boolean;
+  };
   capabilities: string[];
   limitations: string[];
   honestDisclosure: string;
