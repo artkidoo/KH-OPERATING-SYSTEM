@@ -381,4 +381,225 @@ describe("Serverless initialization recovery, diagnostics & Neon pooler safety",
       /JSON persistence \(DB_ENGINE=json\) is forbidden/i
     );
   });
+
+  it("reproduces 42P01 with __kh_schema_version__=2 and additively creates ONLY missing post-v2 tables while preserving all existing records", async () => {
+    const postV2Missing = new Set([
+      "kh_product_research_records",
+      "kh_product_opportunities",
+      "kh_product_roadmap_items",
+      "kh_character_profiles",
+      "kh_character_versions",
+      "kh_marketing_brand_governance",
+      "kh_marketing_templates",
+      "kh_marketing_carousels",
+      "kh_marketing_motion_assets",
+      "kh_marketing_publish_jobs",
+      "kh_marketing_generated_media",
+      "kh_pending_audio_uploads",
+      "kh_storage_delete_queue",
+      "kh_email_templates",
+      "kh_email_template_versions",
+    ]);
+
+    const existingUsers = [
+      { id: "usr_admin_live", workspace_id: null, payload: { id: "usr_admin_live", email: "admin@keedohub.com", fullName: "Owner Admin", systemRole: "super_admin", status: "active" } },
+      { id: "usr_artist_live", workspace_id: null, payload: { id: "usr_artist_live", email: "artist@keedohub.com", fullName: "Aria Vance", systemRole: "user", status: "active" } },
+    ];
+    const existingReleases = [
+      { id: "rel_live_1", workspace_id: "ws_live_1", payload: { id: "rel_live_1", workspaceId: "ws_live_1", title: "Live Single", type: "single", status: "released" } },
+    ];
+    const existingSubs = [
+      { id: "sub_live_1", workspace_id: "ws_live_1", payload: { id: "sub_live_1", workspaceId: "ws_live_1", tier: "pro", status: "active" } },
+    ];
+    const existingTx = [
+      { id: "tx_live_1", workspace_id: "ws_live_1", payload: { id: "tx_live_1", workspaceId: "ws_live_1", amount: 15000, currency: "NGN", status: "succeeded" } },
+    ];
+
+    // Seed catalog with every known table EXCEPT the 15 post-v2 tables
+    const allTables = new Set<string>(["kh_sync_state", "kh_platform_settings"]);
+    const persistenceSrc = fs.readFileSync("server/db/persistence.ts", "utf8");
+    const arrMatch = persistenceSrc.match(/const ARRAY_COLLECTIONS = \[([\s\S]*?)\] as const;/);
+    assert.ok(arrMatch);
+    for (const m of arrMatch[1].matchAll(/"([^"]+)"/g)) {
+      const tbl = `kh_${m[1]}`;
+      if (!postV2Missing.has(tbl)) {
+        allTables.add(tbl);
+      }
+    }
+
+    const createdTables: string[] = [];
+    const alteredTables: string[] = [];
+    let advisoryLockChain = Promise.resolve();
+    let advisoryLockAcquisitions = 0;
+
+    const makeClusterPool = (): any => {
+      const exec = async (sqlRaw: string, params: any[] = [], lockState?: { release?: () => void }) => {
+        const sql = sqlRaw.trim();
+        if (sql === "BEGIN") return { rows: [] };
+        if (sql === "COMMIT" || sql === "ROLLBACK") {
+          lockState?.release?.();
+          if (lockState) lockState.release = undefined;
+          return { rows: [] };
+        }
+        if (sql.startsWith("SET LOCAL ")) return { rows: [] };
+        if (sql.startsWith("SELECT pg_advisory_xact_lock")) {
+          advisoryLockAcquisitions++;
+          const prev = advisoryLockChain;
+          let rel!: () => void;
+          advisoryLockChain = new Promise<void>((r) => (rel = r));
+          await prev;
+          if (lockState) lockState.release = rel;
+          else rel();
+          return { rows: [] };
+        }
+        if (/SELECT version FROM "kh_sync_state"/i.test(sql)) {
+          return { rows: [{ version: String(KH_SCHEMA_VERSION) }] };
+        }
+        if (/FROM information_schema\.tables/i.test(sql)) {
+          const wanted: string[] = params[0] || [];
+          const rows = wanted.filter((t) => allTables.has(t)).map((table_name) => ({ table_name }));
+          return { rows };
+        }
+        const createTbl = /^CREATE TABLE IF NOT EXISTS "([^"]+)"/i.exec(sql);
+        if (createTbl) {
+          if (createTbl[1] !== "kh_sync_state") {
+            createdTables.push(createTbl[1]);
+          }
+          allTables.add(createTbl[1]);
+          return { rows: [] };
+        }
+        const alterTbl = /^ALTER TABLE "([^"]+)" ENABLE ROW LEVEL SECURITY/i.exec(sql);
+        if (alterTbl) {
+          alteredTables.push(alterTbl[1]);
+          return { rows: [] };
+        }
+        if (/SELECT collection, version FROM "kh_sync_state"/i.test(sql)) {
+          return { rows: [{ collection: SCHEMA_VERSION_KEY, version: String(KH_SCHEMA_VERSION) }] };
+        }
+        const selMatch = /^SELECT id, workspace_id, payload FROM "([^"]+)"/i.exec(sql);
+        if (selMatch) {
+          const tbl = selMatch[1];
+          if (!allTables.has(tbl)) {
+            throw Object.assign(new Error(`relation "${tbl}" does not exist`), { code: "42P01" });
+          }
+          if (tbl === "kh_users") return { rows: existingUsers };
+          if (tbl === "kh_releases") return { rows: existingReleases };
+          if (tbl === "kh_subscriptions") return { rows: existingSubs };
+          if (tbl === "kh_payment_transactions") return { rows: existingTx };
+          return { rows: [] };
+        }
+        return { rows: [] };
+      };
+
+      return {
+        on() { return this; },
+        async query(sql: string, params?: any[]) { return exec(sql, params); },
+        async connect() {
+          const lockState: { release?: () => void } = {};
+          return {
+            query: (sql: string, params?: any[]) => exec(sql, params, lockState),
+            release: () => {
+              lockState.release?.();
+              lockState.release = undefined;
+            },
+          };
+        },
+        async end() {},
+      };
+    };
+
+    // Simulate two concurrent Vercel cold starts hitting the inconsistent v2 DB simultaneously
+    const storeA = new PostgresStore("postgresql://u:p@ep-test-pooler.us-east-2.aws.neon.tech/neondb?sslmode=require", makeClusterPool(), { NODE_ENV: "production", VERCEL: "1" });
+    const storeB = new PostgresStore("postgresql://u:p@ep-test-pooler.us-east-2.aws.neon.tech/neondb?sslmode=require", makeClusterPool(), { NODE_ENV: "production", VERCEL: "1" });
+    await Promise.all([storeA.initialize(), storeB.initialize()]);
+
+    // Only the 15 missing post-v2 tables were created/altered — zero DDL on existing core tables
+    assert.deepEqual(new Set(createdTables), postV2Missing);
+    assert.deepEqual(new Set(alteredTables), postV2Missing);
+    assert.equal(createdTables.includes("kh_users"), false);
+    assert.equal(createdTables.includes("kh_releases"), false);
+    assert.equal(createdTables.includes("kh_subscriptions"), false);
+    assert.equal(createdTables.includes("kh_payment_transactions"), false);
+    assert.equal(createdTables.length, postV2Missing.size, "Concurrent second instance must re-check catalog inside lock and skip duplicate DDL");
+
+    const skippedCount = [storeA, storeB].filter((s) => s.getLastInitMetrics()?.schemaSkipped).length;
+    assert.equal(skippedCount, 1, "Exactly one concurrent instance skips DDL after lock re-check");
+    assert.ok(advisoryLockAcquisitions >= 1);
+
+    // Verify all existing records remain intact and loaded
+    const loadedA = storeA.load();
+    assert.equal(loadedA.users.length, 2);
+    assert.equal(loadedA.users[0].email, "admin@keedohub.com");
+    assert.equal(loadedA.users[1].email, "artist@keedohub.com");
+    assert.equal(loadedA.releases.length, 1);
+    assert.equal(loadedA.releases[0].title, "Live Single");
+    assert.equal(loadedA.subscriptions.length, 1);
+    assert.equal(loadedA.payment_transactions.length, 1);
+
+    // Next cold start skips DDL and advisory locks completely
+    const locksBeforeWarm = advisoryLockAcquisitions;
+    const storeWarm = new PostgresStore("postgresql://u:p@ep-test-pooler.us-east-2.aws.neon.tech/neondb?sslmode=require", makeClusterPool(), { NODE_ENV: "production", VERCEL: "1" });
+    await storeWarm.initialize();
+    assert.equal(storeWarm.getLastInitMetrics()?.schemaSkipped, true);
+    assert.equal(advisoryLockAcquisitions, locksBeforeWarm);
+  });
+
+  it("exposes allowlisted kh_* missingRelation in diagnostics and /api/ready when db_load encounters 42P01", async () => {
+    const missingPool: any = {
+      on() { return this; },
+      async connect() {
+        return {
+          async query(sql: string) {
+            if (/SELECT version FROM "kh_sync_state"/i.test(sql)) {
+              return { rows: [{ version: String(KH_SCHEMA_VERSION) }] };
+            }
+            // Simulate schema-unaware catalog response so db_load hits the raw 42P01 directly
+            return { rows: [] };
+          },
+          release() {},
+        };
+      },
+      async query(sql: string) {
+        if (/SELECT collection, version FROM "kh_sync_state"/i.test(sql)) {
+          return { rows: [{ collection: SCHEMA_VERSION_KEY, version: String(KH_SCHEMA_VERSION) }] };
+        }
+        if (/FROM "kh_email_templates"/i.test(sql)) {
+          throw Object.assign(
+            new Error('relation "kh_email_templates" does not exist'),
+            { code: "42P01" }
+          );
+        }
+        return { rows: [] };
+      },
+      async end() {},
+    };
+
+    const store = new PostgresStore("postgresql://u:p@ep-test-pooler.neon.tech/neondb", missingPool, { VERCEL: "1" });
+    setActiveStore(store);
+
+    const readyMock = createMockResponse();
+    await serverlessHandler(createMockRequest("GET", "/api/ready"), readyMock.res);
+    assert.equal(readyMock.getStatus(), 503);
+    const json = readyMock.getJson();
+    assert.equal(json.init.stage, "db_load");
+    assert.equal(json.init.pgCode, "42P01");
+    assert.equal(json.init.missingRelation, "kh_email_templates");
+
+    // Ensure unsafe/non-kh relation names are never emitted
+    const unsafeMock = createMockResponse();
+    resetServerlessAppCache();
+    setActiveStore({
+      kind: "postgres",
+      label: "unsafe-42p01",
+      async initialize() {
+        throw Object.assign(new Error('relation "secret_user_table; DROP TABLE" does not exist'), { code: "42P01" });
+      },
+      load: () => createEmptyDatabase(),
+      save: () => {},
+      async shutdown() {},
+    });
+    await serverlessHandler(createMockRequest("GET", "/api/ready"), unsafeMock.res);
+    assert.equal(unsafeMock.getStatus(), 503);
+    assert.equal(unsafeMock.getJson().init.missingRelation, undefined);
+  });
 });

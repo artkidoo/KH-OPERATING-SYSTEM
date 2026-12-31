@@ -39,6 +39,7 @@ export interface InitDiagnostic {
   category: InitErrorCategory;
   errorName: string;
   pgCode?: string;
+  missingRelation?: string;
   sanitizedMessage: string;
   durationMs: number;
   engine?: "postgres" | "json";
@@ -105,6 +106,25 @@ export function sanitizeDiagnosticMessage(raw: unknown, maxLength = 240): string
     msg = `${msg.slice(0, maxLength - 3)}...`;
   }
   return msg;
+}
+
+const SAFE_KH_RELATION_RE = /^kh_[a-z0-9_]{1,60}$/;
+
+export function extractSafeMissingRelation(err: unknown): string | undefined {
+  const attached = (err as any)?.__khMissingRelation;
+  if (typeof attached === "string" && SAFE_KH_RELATION_RE.test(attached)) {
+    return attached;
+  }
+  const pgTable = (err as any)?.table;
+  if (typeof pgTable === "string" && SAFE_KH_RELATION_RE.test(pgTable)) {
+    return pgTable;
+  }
+  const msg = String((err as any)?.message || (err as any)?.cause?.message || "");
+  const m = /relation\s+"?(?:[a-z0-9_]+\.)?(kh_[a-z0-9_]{1,60})"?\s+does not exist/i.exec(msg);
+  if (m && SAFE_KH_RELATION_RE.test(m[1])) {
+    return m[1].toLowerCase();
+  }
+  return undefined;
 }
 
 export function extractPgErrorCode(err: unknown): string | undefined {
@@ -257,6 +277,7 @@ export function buildInitDiagnostic(
   const env = extras.env || process.env;
   const { category, retryable } = classifyInitError(err, stage);
   const pgCode = extractPgErrorCode(err);
+  const missingRelation = pgCode === "42P01" ? extractSafeMissingRelation(err) : undefined;
   const errorName =
     err instanceof Error && err.name
       ? err.name
@@ -278,6 +299,7 @@ export function buildInitDiagnostic(
     category,
     errorName,
     ...(pgCode ? { pgCode } : {}),
+    ...(missingRelation ? { missingRelation } : {}),
     sanitizedMessage: sanitizeDiagnosticMessage(err),
     durationMs: Math.max(0, Math.round(extras.durationMs)),
     ...(extras.engine ? { engine: extras.engine } : {}),

@@ -153,6 +153,9 @@ const ARRAY_COLLECTIONS = [
 
 export type ArrayCollectionKey = (typeof ARRAY_COLLECTIONS)[number];
 
+const ALL_MANAGED_COLLECTIONS = [...ARRAY_COLLECTIONS, "platform_settings"] as const;
+type ManagedCollectionKey = (typeof ALL_MANAGED_COLLECTIONS)[number];
+
 // -----------------------------------------------------------------------------
 // Empty baseline database (no demo data, no credentials, no automatic logins).
 // -----------------------------------------------------------------------------
@@ -1121,14 +1124,116 @@ export class PostgresStore implements DatabaseStore {
     }
   }
 
+  /**
+   * Checks PostgreSQL catalog for any expected `kh_*` collection tables missing
+   * from the active search_path schemas. Returns `null` only if the catalog
+   * returned zero rows (e.g. schema-unaware unit test mock pools) so healthy
+   * mock tests do not trigger spurious DDL.
+   */
+  private async findMissingManagedKeys(client: {
+    query: (sql: string, params?: any[]) => Promise<any>;
+  }): Promise<ManagedCollectionKey[] | null> {
+    const expectedTableNames = [
+      "kh_sync_state",
+      ...ALL_MANAGED_COLLECTIONS.map((key) => this.table(key)),
+    ];
+    const res = await client.query(
+      `SELECT DISTINCT table_name
+       FROM information_schema.tables
+       WHERE table_schema = ANY(current_schemas(false))
+         AND table_name = ANY($1::text[])`,
+      [expectedTableNames]
+    );
+    const rows = res?.rows || [];
+    if (rows.length === 0) {
+      return null;
+    }
+    const existing = new Set<string>(rows.map((r: any) => String(r?.table_name || "")));
+    return ALL_MANAGED_COLLECTIONS.filter((key) => !existing.has(this.table(key)));
+  }
+
+  private async ensureRlsHelpers(client: {
+    query: (sql: string, params?: any[]) => Promise<any>;
+  }): Promise<void> {
+    // RLS helpers. The server connects as the table owner and therefore
+    // bypasses RLS for persistence maintenance; the policies below
+    // additionally enforce workspace-membership isolation for any
+    // non-owner role (e.g. service accounts or read replicas).
+    await client.query(`
+      CREATE OR REPLACE FUNCTION kh_current_user_id() RETURNS TEXT
+      LANGUAGE sql STABLE AS $$
+        SELECT NULLIF(current_setting('app.current_user_id', true), '')::text;
+      $$
+    `);
+    await client.query(`
+      CREATE OR REPLACE FUNCTION kh_is_workspace_member(ws_id TEXT) RETURNS BOOLEAN
+      LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+        SELECT EXISTS (
+          SELECT 1 FROM kh_workspace_members m
+          WHERE m.workspace_id = ws_id AND (m.payload->>'userId')::text = kh_current_user_id()
+        ) OR EXISTS (
+          SELECT 1 FROM kh_workspaces w
+          WHERE w.id = ws_id AND (w.payload->>'ownerId')::text = kh_current_user_id()
+        );
+      $$
+    `);
+  }
+
+  private async ensureManagedTables(
+    client: { query: (sql: string, params?: any[]) => Promise<any> },
+    keys: readonly ManagedCollectionKey[]
+  ): Promise<void> {
+    for (const key of keys) {
+      const tbl = this.table(key);
+      await client.query(
+        `CREATE TABLE IF NOT EXISTS "${tbl}" (
+          id TEXT PRIMARY KEY,
+          workspace_id TEXT,
+          payload JSONB NOT NULL,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )`
+      );
+      await client.query(
+        `CREATE INDEX IF NOT EXISTS "idx_${tbl}_workspace_id" ON "${tbl}" (workspace_id)`
+      );
+    }
+
+    await this.ensureRlsHelpers(client);
+
+    for (const key of keys) {
+      const tableName = this.table(key);
+      await client.query(`ALTER TABLE "${tableName}" ENABLE ROW LEVEL SECURITY`);
+      await client.query(`DROP POLICY IF EXISTS rls_all_${key} ON "${tableName}"`);
+      await client.query(
+        `CREATE POLICY rls_all_${key} ON "${tableName}"
+           FOR ALL
+           USING (workspace_id IS NULL OR kh_is_workspace_member(workspace_id))
+           WITH CHECK (workspace_id IS NULL OR kh_is_workspace_member(workspace_id))`
+      );
+    }
+  }
+
   private async ensureSchema(): Promise<boolean> {
-    // Fast path: check schema sentinel without acquiring any advisory lock or running DDL.
+    // Fast path: verify BOTH schema sentinel AND presence of every expected kh_* table
+    // before skipping DDL (prevents 42P01 when new collections are added without bumping KH_SCHEMA_VERSION).
     this.lastInitStage = "db_schema_check";
     const fastClient = await this.connectWithRetry();
     try {
       const currentVersion = await this.readSchemaVersion(fastClient);
       if (currentVersion >= KH_SCHEMA_VERSION) {
-        return true;
+        const missing = await this.findMissingManagedKeys(fastClient);
+        if (!missing || missing.length === 0) {
+          return true;
+        }
+        console.warn(
+          JSON.stringify({
+            level: "warn",
+            type: "db_schema_missing_tables",
+            count: missing.length,
+            missingTables: missing.map((k) => this.table(k)),
+          })
+        );
       }
     } finally {
       fastClient.release();
@@ -1148,9 +1253,15 @@ export class PostgresStore implements DatabaseStore {
 
       // Double-check after acquiring the lock so queued concurrent instances skip redundant DDL.
       const lockedVersion = await this.readSchemaVersion(client);
+      let keysToEnsure: readonly ManagedCollectionKey[] = ALL_MANAGED_COLLECTIONS;
       if (lockedVersion >= KH_SCHEMA_VERSION) {
-        await client.query("COMMIT");
-        return true;
+        const missingAfterLock = await this.findMissingManagedKeys(client);
+        if (!missingAfterLock || missingAfterLock.length === 0) {
+          await client.query("COMMIT");
+          return true;
+        }
+        // Additive repair only: create missing tables without touching existing tables or rows.
+        keysToEnsure = missingAfterLock;
       }
 
       await client.query(
@@ -1161,56 +1272,7 @@ export class PostgresStore implements DatabaseStore {
         )`
       );
 
-      for (const key of [...ARRAY_COLLECTIONS, "platform_settings"]) {
-        const tbl = this.table(key);
-        await client.query(
-          `CREATE TABLE IF NOT EXISTS "${tbl}" (
-            id TEXT PRIMARY KEY,
-            workspace_id TEXT,
-            payload JSONB NOT NULL,
-            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-          )`
-        );
-        await client.query(
-          `CREATE INDEX IF NOT EXISTS "idx_${tbl}_workspace_id" ON "${tbl}" (workspace_id)`
-        );
-      }
-
-      // RLS helpers. The server connects as the table owner and therefore
-      // bypasses RLS for persistence maintenance; the policies below
-      // additionally enforce workspace-membership isolation for any
-      // non-owner role (e.g. service accounts or read replicas).
-      await client.query(`
-        CREATE OR REPLACE FUNCTION kh_current_user_id() RETURNS TEXT
-        LANGUAGE sql STABLE AS $$
-          SELECT NULLIF(current_setting('app.current_user_id', true), '')::text;
-        $$
-      `);
-      await client.query(`
-        CREATE OR REPLACE FUNCTION kh_is_workspace_member(ws_id TEXT) RETURNS BOOLEAN
-        LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
-          SELECT EXISTS (
-            SELECT 1 FROM kh_workspace_members m
-            WHERE m.workspace_id = ws_id AND (m.payload->>'userId')::text = kh_current_user_id()
-          ) OR EXISTS (
-            SELECT 1 FROM kh_workspaces w
-            WHERE w.id = ws_id AND (w.payload->>'ownerId')::text = kh_current_user_id()
-          );
-        $$
-      `);
-
-      for (const key of [...ARRAY_COLLECTIONS, "platform_settings"]) {
-        const tableName = this.table(key);
-        await client.query(`ALTER TABLE "${tableName}" ENABLE ROW LEVEL SECURITY`);
-        await client.query(`DROP POLICY IF EXISTS rls_all_${key} ON "${tableName}"`);
-        await client.query(
-          `CREATE POLICY rls_all_${key} ON "${tableName}"
-             FOR ALL
-             USING (workspace_id IS NULL OR kh_is_workspace_member(workspace_id))
-             WITH CHECK (workspace_id IS NULL OR kh_is_workspace_member(workspace_id))`
-        );
-      }
+      await this.ensureManagedTables(client, keysToEnsure);
 
       await client.query(
         `INSERT INTO "kh_sync_state" (collection, version, updated_at)
@@ -1229,6 +1291,13 @@ export class PostgresStore implements DatabaseStore {
     } finally {
       client.release();
     }
+  }
+
+  private annotateMissingRelation(err: any, collectionKey: string): never {
+    if (err && typeof err === "object" && err.code === "42P01") {
+      err.__khMissingRelation = this.table(collectionKey);
+    }
+    throw err;
   }
 
   private async loadAll(): Promise<DatabaseSchema> {
@@ -1259,7 +1328,9 @@ export class PostgresStore implements DatabaseStore {
       }
 
       const loadCollection = async (key: ArrayCollectionKey) => {
-        const res = await queryFn(`SELECT id, workspace_id, payload FROM "${this.table(key)}"`);
+        const res = await queryFn(
+          `SELECT id, workspace_id, payload FROM "${this.table(key)}"`
+        ).catch((err: any) => this.annotateMissingRelation(err, key));
         const rows = (res.rows || []).map((r: any) => normalizeRowForComparison(key, r.payload));
         const rowMap = new Map<string, string>();
         for (const r of rows) {
@@ -1286,7 +1357,7 @@ export class PostgresStore implements DatabaseStore {
 
       const ps = await queryFn(
         `SELECT id, workspace_id, payload FROM "${this.table("platform_settings")}" ORDER BY created_at DESC LIMIT 1`
-      );
+      ).catch((err: any) => this.annotateMissingRelation(err, "platform_settings"));
       if (ps.rows && ps.rows.length > 0 && ps.rows[0]?.payload) {
         data.platform_settings = ps.rows[0].payload;
         committed.set("platform_settings", JSON.stringify(ps.rows[0].payload));
@@ -1312,9 +1383,9 @@ export class PostgresStore implements DatabaseStore {
         }
 
         for (const key of ARRAY_COLLECTIONS) {
-          const res = await client.query(
-            `SELECT id, workspace_id, payload FROM "${this.table(key)}"`
-          );
+          const res = await client
+            .query(`SELECT id, workspace_id, payload FROM "${this.table(key)}"`)
+            .catch((err: any) => this.annotateMissingRelation(err, key));
           const rows = (res.rows || []).map((r) => normalizeRowForComparison(key, r.payload));
           (data as any)[key] = rows;
           const rowMap = new Map<string, string>();
@@ -1330,9 +1401,11 @@ export class PostgresStore implements DatabaseStore {
           committed.set(key, JSON.stringify(rows));
         }
 
-        const ps = await client.query(
-          `SELECT id, workspace_id, payload FROM "${this.table("platform_settings")}" ORDER BY created_at DESC LIMIT 1`
-        );
+        const ps = await client
+          .query(
+            `SELECT id, workspace_id, payload FROM "${this.table("platform_settings")}" ORDER BY created_at DESC LIMIT 1`
+          )
+          .catch((err: any) => this.annotateMissingRelation(err, "platform_settings"));
         if (ps.rows && ps.rows.length > 0 && ps.rows[0]?.payload) {
           data.platform_settings = ps.rows[0].payload;
           committed.set("platform_settings", JSON.stringify(ps.rows[0].payload));
