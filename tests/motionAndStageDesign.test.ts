@@ -243,11 +243,6 @@ describe("Stage Artboard Designs, Split-Audio Cuts, and Motion Studio", () => {
   });
 
   it("1. Renders distinct music-native stage artboards across Foundation, Pre-Release, Release Day, Streaming & Motion, and Post-Release", async () => {
-    if (!hasImageMagick) {
-      console.warn("ImageMagick convert not available; skipping raster artboard assertion");
-      return;
-    }
-
     const { renderCampaignVariantPngBuffer } = await import("../server/domain/releaseCampaignEngine");
     const release = db.getReleases(workspaceId, { includeArchived: true }).find((r) => r.id === releaseId)!;
     assert.ok(release);
@@ -261,6 +256,11 @@ describe("Stage Artboard Designs, Split-Audio Cuts, and Motion Studio", () => {
 
     const pkg = db.getReleases(workspaceId, { includeArchived: true }).find((r) => r.id === releaseId)!.campaignPackage as any;
     assert.ok(pkg && Array.isArray(pkg.deliverables));
+
+    if (!hasImageMagick) {
+      console.warn("ImageMagick convert not available; skipping imagemagick_native raster artboard assertion");
+      return;
+    }
 
     const targetKeys = [
       "cover_art_direction",          // Foundation

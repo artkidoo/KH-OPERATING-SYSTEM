@@ -1341,29 +1341,52 @@ async function renderPromoPackPosterInternal(
 
       const discSrc = secondaryImageSource || primaryImageSource;
       const circlePlatePath = path.join(tmpDir, "plate_circle.png");
-      if (discSrc && await prepPlate(discSrc, coverPlatePath, 408, 408, "full_color_grade", accentHex)) {
-        const maskOk = (await execConv([
-          coverPlatePath,
-          "(",
-          "-size",
-          "408x408",
-          "xc:black",
-          "-fill",
-          "white",
-          "-draw",
-          "circle 204,204 204,6",
-          ")",
-          "-alpha",
-          "off",
-          "-compose",
-          "CopyOpacity",
-          "-composite",
-          "PNG32:" + circlePlatePath,
-        ])).ok;
-        if (maskOk && fs.existsSync(circlePlatePath)) {
+      if (discSrc) {
+        let circleReady = false;
+        if (asyncMode) {
+          try {
+            const circleBuf = await renderPlateBufferWithSharp({
+              sourcePath: discSrc,
+              width: 408,
+              height: 408,
+              treatment: "full_color_grade",
+              accentHex,
+              circularMask: true,
+            });
+            fs.writeFileSync(circlePlatePath, circleBuf);
+            circleReady = fs.existsSync(circlePlatePath);
+          } catch (circleErr: any) {
+            rendererNotes.push(`promo_08_circle_sharp_failed: ${circleErr?.message || "unknown"}`);
+          }
+        }
+        if (!circleReady && !asyncMode && (await prepPlate(discSrc, coverPlatePath, 408, 408, "full_color_grade", accentHex))) {
+          const maskOk = (await execConv([
+            coverPlatePath,
+            "(",
+            "-size",
+            "408x408",
+            "xc:black",
+            "-fill",
+            "white",
+            "-draw",
+            "circle 204,204 204,6",
+            ")",
+            "-alpha",
+            "off",
+            "-compose",
+            "CopyOpacity",
+            "-composite",
+            "PNG32:" + circlePlatePath,
+          ])).ok;
+          circleReady = maskOk && fs.existsSync(circlePlatePath);
+        }
+        if (circleReady) {
           usedCoverArt = hasCover;
           usedArtistPhoto = !hasCover && hasPhoto;
           compositeArgs.push(circlePlatePath, "-geometry", "+578+130", "-composite");
+        } else {
+          overlayMvg.push(`fill ${panelMuted} stroke ${accentHex} stroke-width 4 circle 782,334 986,334`);
+          overlayMvg.push(buildSilhouettePortraitMvg(782, 334, 0.72, panelMuted, primaryHex, "#FFFFFF"));
         }
       } else {
         overlayMvg.push(`fill ${panelMuted} stroke ${accentHex} stroke-width 4 circle 782,334 986,334`);

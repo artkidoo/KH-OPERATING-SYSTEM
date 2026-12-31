@@ -6,9 +6,13 @@ on:
   pull_request:
     branches: [main, master]
 
+permissions:
+  contents: read
+
 concurrency:
-  group: keedohub-ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.ref }}
+  queue: max
+  cancel-in-progress: false
 
 jobs:
   verify:
@@ -23,17 +27,21 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Setup Node.js 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v6
         with:
           node-version: "22"
+          package-manager-cache: false
 
-      - name: Setup Bun (matches repository bun.lock)
+      - name: Setup Bun (matches repository bun.lock lockfileVersion 2)
         uses: oven-sh/setup-bun@v2
         with:
-          bun-version: "1.2.x"
+          bun-version: "1.4.5"
+
+      - name: Verify Bun version
+        run: bun --version
 
       - name: Install dependencies (frozen lockfile)
         run: bun install --frozen-lockfile

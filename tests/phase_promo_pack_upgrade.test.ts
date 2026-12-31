@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import http from "node:http";
 import crypto from "node:crypto";
-import { execFileSync } from "node:child_process";
+import { Resvg } from "@resvg/resvg-js";
 import type { AddressInfo } from "node:net";
 
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "keedohub-promo-pack-test-"));
@@ -40,61 +40,38 @@ function readPngDimensions(buf: Buffer): { width: number; height: number } {
   };
 }
 
-function buildRichTestPlate(kind: "cover" | "portrait"): Buffer {
-  const outPath = path.join(tempDir, `${kind}_${Date.now()}.png`);
-  if (kind === "cover") {
-    execFileSync("convert", [
-      "-size",
-      "1080x1080",
-      "radial-gradient:#2A0810-#0A0B0F",
-      "-fill",
-      "#E63946",
-      "-draw",
-      "circle 540,520 540,260",
-      "-fill",
-      "#F4A261",
-      "-draw",
-      "circle 540,520 540,390",
-      "-fill",
-      "#111218",
-      "-draw",
-      "rectangle 210,740 870,860",
-      "-fill",
-      "#F8FAFC",
-      "-font",
-      "Liberation-Sans-Narrow-Bold",
-      "-pointsize",
-      "72",
-      "-gravity",
-      "south",
-      "-annotate",
-      "+0+235",
-      "AFTER HOURS",
-      outPath,
-    ]);
-  } else {
-    execFileSync("convert", [
-      "-size",
-      "900x1100",
-      "gradient:#242936-#0D0F14",
-      "-fill",
-      "#D9D9E0",
-      "-draw",
-      "ellipse 450,360 170,210 0,360",
-      "-fill",
-      "#C2B8B2",
-      "-draw",
-      "polygon 180,1100 280,620 450,560 620,620 720,1100",
-      "-fill",
-      "#E63946",
-      "-draw",
-      "rectangle 340,700 560,760",
-      outPath,
-    ]);
-  }
-  const buf = fs.readFileSync(outPath);
-  fs.unlinkSync(outPath);
-  return buf;
+async function buildRichTestPlate(kind: "cover" | "portrait"): Promise<Buffer> {
+  const svg =
+    kind === "cover"
+      ? `<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1080" viewBox="0 0 1080 1080">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="50%" r="70%">
+      <stop offset="0%" stop-color="#2A0810" />
+      <stop offset="100%" stop-color="#0A0B0F" />
+    </radialGradient>
+  </defs>
+  <rect width="1080" height="1080" fill="url(#bg)" />
+  <circle cx="540" cy="520" r="260" fill="#E63946" />
+  <circle cx="540" cy="520" r="130" fill="#F4A261" />
+  <rect x="210" y="740" width="660" height="120" fill="#111218" />
+  <rect x="260" y="786" width="560" height="28" fill="#F8FAFC" />
+</svg>`
+      : `<svg xmlns="http://www.w3.org/2000/svg" width="900" height="1100" viewBox="0 0 900 1100">
+  <defs>
+    <linearGradient id="pbg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#242936" />
+      <stop offset="100%" stop-color="#0D0F14" />
+    </linearGradient>
+  </defs>
+  <rect width="900" height="1100" fill="url(#pbg)" />
+  <ellipse cx="450" cy="360" rx="170" ry="210" fill="#D9D9E0" />
+  <polygon points="180,1100 280,620 450,560 620,620 720,1100" fill="#C2B8B2" />
+  <rect x="340" y="700" width="220" height="60" fill="#E63946" />
+</svg>`;
+  const resvg = new Resvg(svg, {
+    fitTo: { mode: "width", value: kind === "cover" ? 1080 : 900 },
+  });
+  return Buffer.from(resvg.render().asPng());
 }
 
 async function apiFetch(
@@ -200,8 +177,8 @@ describe("10-Post Premium Artist Promo Pack Upgrade", () => {
     const artist = await signupArtist("zara-nova@test.dev", "Zara Nova");
 
     // Seed Press Portrait photo + Master Cover art + full Artist DNA
-    const coverBuf = buildRichTestPlate("cover");
-    const portraitBuf = buildRichTestPlate("portrait");
+    const coverBuf = await buildRichTestPlate("cover");
+    const portraitBuf = await buildRichTestPlate("portrait");
     const coverUpload = storeCoverImageBuffer({
       workspaceId: artist.workspace.id,
       releaseId: "rel_seed",
