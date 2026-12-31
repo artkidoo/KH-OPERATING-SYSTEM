@@ -16,6 +16,12 @@ import path from "path";
 import { Pool, type PoolConfig } from "pg";
 import type { DatabaseSchema } from "../db";
 import { isServerlessRuntime, resolveWritableStorageDir } from "../config/runtime";
+import {
+  attachInitStage,
+  isTransientPgConnectError,
+  sanitizeDiagnosticMessage,
+  type InitStage,
+} from "./initDiagnostics";
 
 export type DbEngine = "postgres" | "json";
 
@@ -423,6 +429,9 @@ export interface DatabaseStore {
   hasPendingWrites?(): boolean;
   syncIfChanged?(): Promise<boolean>;
   shutdown(): Promise<void>;
+  resetForRetry?(): void;
+  getLastInitStage?(): InitStage;
+  isDbConnected?(): boolean;
   healthCheck?(): Promise<{ ok: boolean; engine: DbEngine; latencyMs: number; details?: string }>;
 }
 
@@ -582,6 +591,40 @@ const UNNEST_BATCH_SIZE = 2000;
 export const KH_SCHEMA_VERSION = 2;
 export const SCHEMA_VERSION_KEY = "__kh_schema_version__";
 
+export function isPooledPgConnection(
+  databaseUrl: string,
+  env: NodeJS.ProcessEnv = process.env
+): boolean {
+  if ((env.PG_DISABLE_STARTUP_STATEMENT_TIMEOUT || "").toLowerCase().trim() === "true") {
+    return true;
+  }
+  try {
+    const parsed = new URL(databaseUrl);
+    const host = parsed.hostname.toLowerCase();
+    const pgbouncerFlag = (parsed.searchParams.get("pgbouncer") || "").toLowerCase();
+    if (pgbouncerFlag === "true" || pgbouncerFlag === "1") {
+      return true;
+    }
+    // Neon PgBouncer pooler endpoints use `-pooler.<region>.aws.neon.tech` and
+    // reject unsupported startup parameters like `statement_timeout` in the startup packet.
+    if (host.includes("-pooler.")) {
+      return true;
+    }
+  } catch {
+    // Non-standard connection string; rely on explicit env flags.
+  }
+  return false;
+}
+
+export function resolveStatementTimeoutMs(env: NodeJS.ProcessEnv = process.env): number | undefined {
+  const serverless = isServerlessRuntime(env);
+  const stmtTimeoutEnv = Number(env.PG_STATEMENT_TIMEOUT_MS);
+  if (Number.isInteger(stmtTimeoutEnv) && stmtTimeoutEnv >= 1000 && stmtTimeoutEnv <= 120_000) {
+    return stmtTimeoutEnv;
+  }
+  return serverless ? 30_000 : undefined;
+}
+
 export function buildPgPoolConfig(
   databaseUrl: string,
   env: NodeJS.ProcessEnv = process.env
@@ -589,7 +632,6 @@ export function buildPgPoolConfig(
   const serverless = isServerlessRuntime(env);
   const maxEnv = Number(env.PG_POOL_MAX);
   const connTimeoutEnv = Number(env.PG_CONNECTION_TIMEOUT_MS);
-  const stmtTimeoutEnv = Number(env.PG_STATEMENT_TIMEOUT_MS);
   const queryTimeoutEnv = Number(env.PG_QUERY_TIMEOUT_MS);
 
   const max =
@@ -604,12 +646,8 @@ export function buildPgPoolConfig(
       ? connTimeoutEnv
       : 10_000; // Accommodate Neon scale-to-zero cold start resume
 
-  const statementTimeout =
-    Number.isInteger(stmtTimeoutEnv) && stmtTimeoutEnv >= 1000 && stmtTimeoutEnv <= 120_000
-      ? stmtTimeoutEnv
-      : serverless
-      ? 30_000
-      : undefined;
+  const statementTimeout = resolveStatementTimeoutMs(env);
+  const pooledHost = isPooledPgConnection(databaseUrl, env);
 
   const queryTimeout =
     Number.isInteger(queryTimeoutEnv) && queryTimeoutEnv >= 1000 && queryTimeoutEnv <= 120_000
@@ -636,7 +674,9 @@ export function buildPgPoolConfig(
     idleTimeoutMillis: serverless ? 10_000 : 30_000,
     connectionTimeoutMillis,
     allowExitOnIdle: serverless,
-    ...(statementTimeout ? { statement_timeout: statementTimeout } : {}),
+    // Omit startup `statement_timeout` on PgBouncer / Neon `-pooler` endpoints;
+    // enforced instead via transaction-scoped `SET LOCAL statement_timeout` + client `query_timeout`.
+    ...(statementTimeout && !pooledHost ? { statement_timeout: statementTimeout } : {}),
     ...(queryTimeout ? { query_timeout: queryTimeout } : {}),
     ...(ssl ? { ssl } : {}),
   };
@@ -926,6 +966,10 @@ export class PostgresStore implements DatabaseStore {
   private syncInFlight: Promise<boolean> | null = null;
   private initPromise: Promise<void> | null = null;
   private initialized = false;
+  private lastInitStage: InitStage = "store_init";
+  private dbConnected = false;
+  private txStatementTimeoutMs: number | null;
+  private connectRetryAttempts: number;
   private loadConcurrency: number;
   private lastInitMetrics: {
     ensureSchemaMs: number;
@@ -934,13 +978,35 @@ export class PostgresStore implements DatabaseStore {
     totalMs: number;
   } | null = null;
 
-  constructor(databaseUrl: string, poolOverride?: Pool, env: NodeJS.ProcessEnv = process.env) {
+  constructor(
+    databaseUrl: string,
+    poolOverride?: Pool,
+    env: NodeJS.ProcessEnv = process.env,
+    options?: { connectRetryAttempts?: number }
+  ) {
     if (!databaseUrl && !poolOverride) {
       throw new Error(
         "DATABASE_URL is required when DB_ENGINE=postgres. Refusing to run with unpersisted data."
       );
     }
     const poolConfig = buildPgPoolConfig(databaseUrl, env);
+    this.txStatementTimeoutMs = resolveStatementTimeoutMs(env) ?? null;
+    const retryEnv = Number(env.PG_CONNECT_RETRY_ATTEMPTS);
+    if (
+      options?.connectRetryAttempts !== undefined &&
+      Number.isInteger(options.connectRetryAttempts) &&
+      options.connectRetryAttempts >= 1 &&
+      options.connectRetryAttempts <= 5
+    ) {
+      this.connectRetryAttempts = options.connectRetryAttempts;
+    } else if (Number.isInteger(retryEnv) && retryEnv >= 1 && retryEnv <= 5) {
+      this.connectRetryAttempts = retryEnv;
+    } else if (poolOverride) {
+      // Keep injected mock-pool tests deterministic unless retry attempts are explicitly requested.
+      this.connectRetryAttempts = 1;
+    } else {
+      this.connectRetryAttempts = isServerlessRuntime(env) ? 3 : 2;
+    }
     this.loadConcurrency = Math.max(1, Math.min(Number(poolConfig.max) || 3, isServerlessRuntime(env) ? 3 : 4));
     this.pool = poolOverride || new Pool(poolConfig);
     if (typeof (this.pool as any)?.on === "function") {
@@ -955,6 +1021,50 @@ export class PostgresStore implements DatabaseStore {
     return this.lastInitMetrics;
   }
 
+  public getLastInitStage(): InitStage {
+    return this.lastInitStage;
+  }
+
+  public isDbConnected(): boolean {
+    return this.dbConnected;
+  }
+
+  /**
+   * Resets cached initialization and latched write-error state after a failed
+   * post-load startup step so the next retry reloads clean state from PostgreSQL.
+   */
+  public resetForRetry(): void {
+    this.initPromise = null;
+    this.initialized = false;
+    if (!this.writeInFlight) {
+      this.lastWriteError = null;
+      this.pendingSnapshot = null;
+    }
+    this.dbConnected = false;
+  }
+
+  private async connectWithRetry() {
+    const maxAttempts = Math.max(1, this.connectRetryAttempts);
+    let lastErr: unknown;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        const client = await this.pool.connect();
+        this.dbConnected = true;
+        return client;
+      } catch (err) {
+        lastErr = err;
+        const canRetry = attempt < maxAttempts && isTransientPgConnectError(err);
+        if (!canRetry) {
+          throw err;
+        }
+        const baseDelay = attempt === 1 ? 200 : attempt === 2 ? 500 : 900;
+        const jitter = Math.floor(Math.random() * 120);
+        await new Promise((resolve) => setTimeout(resolve, baseDelay + jitter));
+      }
+    }
+    throw lastErr;
+  }
+
   private table(collection: string): string {
     return `kh_${collection}`;
   }
@@ -964,10 +1074,13 @@ export class PostgresStore implements DatabaseStore {
     if (!this.initPromise) {
       const startedAt = Date.now();
       this.initPromise = (async () => {
+        this.lastInitStage = "db_schema_check";
+        this.lastWriteError = null;
         const schemaStart = Date.now();
         const schemaSkipped = await this.ensureSchema();
         const ensureSchemaMs = Date.now() - schemaStart;
 
+        this.lastInitStage = "db_load";
         const loadStart = Date.now();
         const loaded = await this.loadAll();
         const loadAllMs = Date.now() - loadStart;
@@ -984,7 +1097,7 @@ export class PostgresStore implements DatabaseStore {
         // Clear cached rejection so transient Neon/pool errors can recover on retry.
         this.initPromise = null;
         this.initialized = false;
-        throw err;
+        throw attachInitStage(err, this.lastInitStage, this.dbConnected);
       });
     }
     return this.initPromise;
@@ -1010,7 +1123,8 @@ export class PostgresStore implements DatabaseStore {
 
   private async ensureSchema(): Promise<boolean> {
     // Fast path: check schema sentinel without acquiring any advisory lock or running DDL.
-    const fastClient = await this.pool.connect();
+    this.lastInitStage = "db_schema_check";
+    const fastClient = await this.connectWithRetry();
     try {
       const currentVersion = await this.readSchemaVersion(fastClient);
       if (currentVersion >= KH_SCHEMA_VERSION) {
@@ -1020,10 +1134,14 @@ export class PostgresStore implements DatabaseStore {
       fastClient.release();
     }
 
-    const client = await this.pool.connect();
+    this.lastInitStage = "db_schema_ddl";
+    const client = await this.connectWithRetry();
     try {
       await client.query("BEGIN");
       await client.query("SET LOCAL lock_timeout = '10s'");
+      if (this.txStatementTimeoutMs) {
+        await client.query(`SET LOCAL statement_timeout = '${this.txStatementTimeoutMs}'`);
+      }
       // Transaction-scoped advisory lock prevents concurrent cold-start DDL races
       // and is compatible with Neon PgBouncer transaction pooling.
       await client.query("SELECT pg_advisory_xact_lock($1)", [PG_ADVISORY_LOCK_SCHEMA]);
@@ -1126,7 +1244,12 @@ export class PostgresStore implements DatabaseStore {
 
     if (queryFn) {
       const verRes = await queryFn(`SELECT collection, version FROM "kh_sync_state"`).catch(
-        () => ({ rows: [] as any[] })
+        (err: any) => {
+          if (err?.code === "42P01" || /does not exist/i.test(String(err?.message || ""))) {
+            return { rows: [] as any[] };
+          }
+          throw err;
+        }
       );
       for (const row of verRes.rows || []) {
         const col = String(row?.collection || "");
@@ -1175,7 +1298,12 @@ export class PostgresStore implements DatabaseStore {
       try {
         const verRes = await client
           .query(`SELECT collection, version FROM "kh_sync_state"`)
-          .catch(() => ({ rows: [] as any[] }));
+          .catch((err: any) => {
+            if (err?.code === "42P01" || /does not exist/i.test(String(err?.message || ""))) {
+              return { rows: [] as any[] };
+            }
+            throw err;
+          });
         for (const row of verRes.rows || []) {
           const col = String(row?.collection || "");
           if (col && col !== SCHEMA_VERSION_KEY) {
@@ -1399,6 +1527,9 @@ export class PostgresStore implements DatabaseStore {
     try {
       await client.query("BEGIN");
       await client.query("SET LOCAL lock_timeout = '10s'");
+      if (this.txStatementTimeoutMs) {
+        await client.query(`SET LOCAL statement_timeout = '${this.txStatementTimeoutMs}'`);
+      }
       // Transaction-scoped lock serializes concurrent serverless commits without
       // breaking Neon PgBouncer transaction pooling.
       await client.query("SELECT pg_advisory_xact_lock($1)", [PG_ADVISORY_LOCK_COMMIT]);
@@ -1609,7 +1740,7 @@ export class PostgresStore implements DatabaseStore {
         ok: false,
         engine: "postgres",
         latencyMs: Date.now() - start,
-        details: err?.message || "PostgreSQL query check failed",
+        details: sanitizeDiagnosticMessage(err?.message || "PostgreSQL query check failed"),
       };
     }
   }

@@ -1,8 +1,17 @@
+import crypto from "node:crypto";
 import type { Express, NextFunction, Request, Response } from "express";
 import dotenv from "dotenv";
 import { createApiApp } from "./app";
 import { validateProductionConfig } from "./config/productionConfig";
 import { db } from "./db";
+import {
+  attachInitDiagnostic,
+  buildInitDiagnostic,
+  readAttachedInitDiagnostic,
+  sanitizeDiagnosticMessage,
+  type InitDiagnostic,
+  type InitStage,
+} from "./db/initDiagnostics";
 
 dotenv.config();
 
@@ -13,6 +22,7 @@ const COLD_START_FRESHNESS_MS = 500;
 
 let cachedAppPromise: Promise<Express> | null = null;
 let lastColdStartCompletedAt = 0;
+let lastInitDiagnostic: InitDiagnostic | null = null;
 
 function validateStartupConfig(): void {
   const isProduction = (process.env.NODE_ENV || "").toLowerCase().trim() === "production";
@@ -29,12 +39,16 @@ function validateStartupConfig(): void {
       configReport.strictValidationEnabled || (isProduction && !allowEphemeralPreview);
     const levelPrefix = mustFail ? "[Keedohub Config Error]" : "[Keedohub Config Notice]";
     for (const msg of configReport.errors) {
-      console.warn(`${levelPrefix} ${msg}`);
+      console.warn(`${levelPrefix} ${sanitizeDiagnosticMessage(msg, 240)}`);
     }
     if (mustFail) {
-      throw new Error(
-        `Production configuration validation failed with ${configReport.errors.length} error(s): ${configReport.errors.join(" | ")}`
+      const sanitizedErrors = configReport.errors.map((m) => sanitizeDiagnosticMessage(m, 160));
+      const err = new Error(
+        `Production configuration validation failed with ${configReport.errors.length} error(s): ${sanitizedErrors.join(" | ")}`
       );
+      (err as any).__khInitStage = "config_validation";
+      (err as any).__khDbConnected = false;
+      throw err;
     }
   }
 }
@@ -128,7 +142,10 @@ function createServerlessPersistenceMiddleware() {
             if (settled) return;
             settled = true;
             clearTimeout(flushTimer);
-            console.error("[Keedohub Serverless] Persistence flush failed:", err?.message || err);
+            console.error(
+              "[Keedohub Serverless] Persistence flush failed:",
+              sanitizeDiagnosticMessage(err?.message || err)
+            );
             if (!res.headersSent) {
               res.statusCode = 503;
               res.setHeader("Content-Type", "application/json; charset=utf-8");
@@ -159,13 +176,18 @@ function createServerlessPersistenceMiddleware() {
 export async function getServerlessApp(): Promise<Express> {
   if (!cachedAppPromise) {
     const initStartedAt = Date.now();
+    let currentStage: InitStage = "config_validation";
     cachedAppPromise = (async () => {
+      currentStage = "config_validation";
       validateStartupConfig();
+      currentStage = "store_init";
       await db.initialize();
       lastColdStartCompletedAt = Date.now();
+      currentStage = "express_app_init";
       const app = createApiApp({
         preApiMiddleware: createServerlessPersistenceMiddleware(),
       });
+      lastInitDiagnostic = null;
       console.log(
         JSON.stringify({
           level: "info",
@@ -176,22 +198,36 @@ export async function getServerlessApp(): Promise<Express> {
       );
       return app;
     })().catch((err) => {
+      const existing = readAttachedInitDiagnostic(err);
+      const diag =
+        existing ||
+        buildInitDiagnostic(currentStage, err, {
+          durationMs: Date.now() - initStartedAt,
+          dbConnected: false,
+        });
+      lastInitDiagnostic = diag;
       console.error(
         JSON.stringify({
           level: "error",
           type: "serverless_init",
           ok: false,
-          durationMs: Date.now() - initStartedAt,
-          errorName: err?.name || "InitError",
+          ...diag,
         })
       );
       // Clear cached rejection so transient DB cold-start errors can recover on retry.
       cachedAppPromise = null;
       lastColdStartCompletedAt = 0;
-      throw err;
+      throw attachInitDiagnostic(err, diag);
     });
   }
   return cachedAppPromise;
+}
+
+/**
+ * Returns the latest sanitized serverless initialization failure diagnostic (or null when healthy).
+ */
+export function getLastServerlessInitDiagnostic(): InitDiagnostic | null {
+  return lastInitDiagnostic;
 }
 
 /**
@@ -200,12 +236,21 @@ export async function getServerlessApp(): Promise<Express> {
 export function resetServerlessAppCache(): void {
   cachedAppPromise = null;
   lastColdStartCompletedAt = 0;
+  lastInitDiagnostic = null;
 }
 
 /**
  * Default Vercel Node Serverless Function handler.
  */
 export default async function handler(req: Request, res: Response): Promise<void> {
+  const incomingId =
+    typeof req.headers?.["x-request-id"] === "string"
+      ? req.headers["x-request-id"].trim()
+      : "";
+  const requestId = /^[a-zA-Z0-9._:-]{4,64}$/.test(incomingId) ? incomingId : crypto.randomUUID();
+  const isHealth = isPathMatch(req, "/api/health");
+  const isReady = isPathMatch(req, "/api/ready");
+
   try {
     const app = await getServerlessApp();
     await new Promise<void>((resolve, reject) => {
@@ -217,14 +262,76 @@ export default async function handler(req: Request, res: Response): Promise<void
       });
     });
   } catch (err: any) {
-    console.error("[Keedohub Serverless] Handler initialization error:", err?.message || err);
+    const diag =
+      readAttachedInitDiagnostic(err) ||
+      lastInitDiagnostic ||
+      buildInitDiagnostic("unknown", err, { durationMs: 0, dbConnected: false });
+
+    console.error(
+      JSON.stringify({
+        level: "error",
+        type: "serverless_handler_init_failed",
+        requestId,
+        stage: diag.stage,
+        category: diag.category,
+        errorName: diag.errorName,
+        ...(diag.pgCode ? { pgCode: diag.pgCode } : {}),
+        dbConnected: diag.dbConnected,
+        retryable: diag.retryable,
+        durationMs: diag.durationMs,
+        sanitizedMessage: diag.sanitizedMessage,
+      })
+    );
+
     if (!res.headersSent) {
-      res.statusCode = 503;
       res.setHeader("Content-Type", "application/json; charset=utf-8");
+      res.setHeader("X-Request-Id", requestId);
+      if (isHealth) {
+        res.statusCode = 200;
+        res.end(
+          JSON.stringify({
+            status: "online",
+            initialized: false,
+            degraded: true,
+            requestId,
+            init: {
+              stage: diag.stage,
+              category: diag.category,
+              retryable: diag.retryable,
+            },
+          })
+        );
+        return;
+      }
+      res.statusCode = 503;
+      if (isReady) {
+        res.end(
+          JSON.stringify({
+            status: "degraded",
+            initialized: false,
+            code: "SERVERLESS_INIT_FAILED",
+            requestId,
+            init: {
+              stage: diag.stage,
+              category: diag.category,
+              errorName: diag.errorName,
+              ...(diag.pgCode ? { pgCode: diag.pgCode } : {}),
+              dbConnected: diag.dbConnected,
+              retryable: diag.retryable,
+              durationMs: diag.durationMs,
+            },
+          })
+        );
+        return;
+      }
       res.end(
         JSON.stringify({
           error: "Service temporarily unavailable while initializing.",
           code: "SERVERLESS_INIT_FAILED",
+          stage: diag.stage,
+          category: diag.category,
+          retryable: diag.retryable,
+          requestId,
         })
       );
     }

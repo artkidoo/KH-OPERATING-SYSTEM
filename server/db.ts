@@ -3,6 +3,13 @@ import path from "path";
 import crypto from "crypto";
 import dotenv from "dotenv";
 import { createEmptyDatabase, getDatabaseStore, resolvePersistenceConfig } from "./db/persistence";
+import {
+  attachInitDiagnostic,
+  buildInitDiagnostic,
+  readAttachedInitStage,
+  type InitDiagnostic,
+  type InitStage,
+} from "./db/initDiagnostics";
 import { isStrongAdminPassword } from "./config/productionConfig";
 import { runDomainMigrations } from "./db/migrations";
 import { emitAdminNotificationChange, emitWorkspaceNotificationChange } from "./notifications/liveNotificationHub";
@@ -3438,30 +3445,60 @@ export class Database {
     };
   }
 
+  private lastInitDiagnostic: InitDiagnostic | null = null;
+
+  public getLastInitDiagnostic(): InitDiagnostic | null {
+    return this.lastInitDiagnostic;
+  }
+
   /**
    * Async bootstrap required for the PostgreSQL engine and startup configuration.
-   * Deduplicates concurrent callers per active store instance and clears rejected
-   * promises so transient DB cold-start errors recover cleanly on retry.
+   * Deduplicates concurrent callers per active store instance, resets poisoned
+   * store state on post-load failures, and records safe secret-free diagnostics.
    */
   public async initialize(): Promise<void> {
-    resolvePersistenceConfig();
+    const totalStart = Date.now();
+    let stage: InitStage = "persistence_config";
+    let engine: "postgres" | "json" | undefined;
+    let dbConnected = false;
+
+    try {
+      const resolved = resolvePersistenceConfig();
+      engine = resolved.engine;
+    } catch (err) {
+      const diag = buildInitDiagnostic(stage, err, {
+        durationMs: Date.now() - totalStart,
+        engine,
+        dbConnected: false,
+      });
+      this.lastInitDiagnostic = diag;
+      console.error(JSON.stringify({ level: "error", type: "db_init_error", ...diag }));
+      throw attachInitDiagnostic(err, diag);
+    }
+
     const store = getDatabaseStore();
+    engine = store.kind;
     if (this.initializedStore === store && this.initPromise) {
       return this.initPromise;
     }
 
-    const totalStart = Date.now();
+    let storeInitialized = false;
     this.initializedStore = store;
     const currentPromise = (async () => {
+      stage = "store_init";
       if (store.kind === "postgres") {
         console.log(`[DB] Initializing PostgreSQL store (${store.label})…`);
         await store.initialize();
+        storeInitialized = true;
+        dbConnected = store.isDbConnected?.() ?? true;
         this.data = store.load();
         console.log(
           `[DB] PostgreSQL store ready — ${this.data.users.length} user(s), ${this.data.workspaces.length} workspace(s).`
         );
       } else {
         store.initializeSync?.();
+        storeInitialized = true;
+        dbConnected = true;
         this.data = store.load();
         console.warn(`[DB] Active store: ${store.label}.`);
       }
@@ -3477,12 +3514,14 @@ export class Database {
       setCoverDeleteQueueHook(queueHook);
       setCampaignMediaDeleteQueueHook(queueHook);
 
+      stage = "admin_bootstrap";
       try {
         this.seedBootstrapAdmin();
       } catch (err: any) {
         console.warn("[DB] Admin bootstrap skipped:", err?.message || "invalid configuration");
       }
 
+      stage = "domain_migrations";
       const migrationStart = Date.now();
       const migrationReport = runDomainMigrations(this.data);
       const migrationsMs = Date.now() - migrationStart;
@@ -3492,14 +3531,19 @@ export class Database {
         );
         this.save();
       }
+
+      stage = "session_prune";
       this.pruneExpiredSessions();
+
       let flushMs = 0;
       if (store.kind === "postgres" && store.flush && (store.hasPendingWrites?.() ?? false)) {
+        stage = "db_flush";
         const flushStart = Date.now();
         await store.flush();
         flushMs = Date.now() - flushStart;
       }
 
+      this.lastInitDiagnostic = null;
       const metrics = (store as any).getLastInitMetrics?.();
       console.log(
         JSON.stringify({
@@ -3518,11 +3562,32 @@ export class Database {
         })
       );
     })().catch((err) => {
+      const attached = readAttachedInitStage(err);
+      const effectiveStage: InitStage =
+        attached.stage ||
+        (stage === "store_init" && store.getLastInitStage ? store.getLastInitStage() : stage);
+      const effectiveConnected =
+        attached.dbConnected !== undefined
+          ? attached.dbConnected
+          : store.isDbConnected?.() ?? dbConnected;
+
+      // Never leave a store marked initialized or latched with lastWriteError
+      // if a post-load bootstrap step (migrations, session prune, initial flush) fails.
+      if (storeInitialized) {
+        store.resetForRetry?.();
+      }
       if (this.initPromise === currentPromise) {
         this.initPromise = null;
         this.initializedStore = null;
       }
-      throw err;
+      const diag = buildInitDiagnostic(effectiveStage, err, {
+        durationMs: Date.now() - totalStart,
+        engine,
+        dbConnected: effectiveConnected,
+      });
+      this.lastInitDiagnostic = diag;
+      console.error(JSON.stringify({ level: "error", type: "db_init_error", ...diag }));
+      throw attachInitDiagnostic(err, diag);
     });
 
     this.initPromise = currentPromise;

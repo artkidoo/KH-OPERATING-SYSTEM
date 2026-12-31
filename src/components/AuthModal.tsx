@@ -832,7 +832,7 @@ export function AuthModal({
               {showDemoAccess && (
                 <div className="pt-2 border-t border-[var(--bento-border)] space-y-2.5">
                   <p className="text-[11px] font-semibold text-[var(--bento-subtle)]">
-                    Sandbox preview
+                    {showAdminDemo ? "Non-production sandbox preview" : "Sandbox preview"}
                   </p>
                   {showAdminDemo && (
                     <button
@@ -847,7 +847,7 @@ export function AuthModal({
                             Enter Admin Demo
                           </div>
                           <div className="text-[11px] text-[var(--bento-muted)] truncate">
-                            Temporary studio operations sandbox
+                            Isolated non-production Admin HQ sandbox
                           </div>
                         </div>
                       </div>
@@ -874,6 +874,15 @@ export function AuthModal({
                       <ArrowRight className="w-3.5 h-3.5 text-[var(--bento-muted)] shrink-0" />
                     </button>
                   )}
+                </div>
+              )}
+
+              {/* Honest notice on Team Sign In when Admin Demo is disabled (e.g. production) */}
+              {adminContext && mode === "login" && setupStatus && !setupStatus.adminDemoEnabled && (
+                <div className="pt-2 border-t border-[var(--bento-border)]">
+                  <p className="text-[11px] text-[var(--bento-muted)] leading-relaxed">
+                    Admin Demo sign-in is disabled in this environment to protect live studio data. Sign in with your authorized team account above.
+                  </p>
                 </div>
               )}
             </div>
