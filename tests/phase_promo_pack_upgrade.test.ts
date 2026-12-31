@@ -1,4 +1,5 @@
 import { describe, it, before, after, beforeEach } from "node:test";
+import { Resvg } from "@resvg/resvg-js";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
@@ -40,61 +41,25 @@ function readPngDimensions(buf: Buffer): { width: number; height: number } {
   };
 }
 
-function buildRichTestPlate(kind: "cover" | "portrait"): Buffer {
-  const outPath = path.join(tempDir, `${kind}_${Date.now()}.png`);
-  if (kind === "cover") {
-    execFileSync("convert", [
-      "-size",
-      "1080x1080",
-      "radial-gradient:#2A0810-#0A0B0F",
-      "-fill",
-      "#E63946",
-      "-draw",
-      "circle 540,520 540,260",
-      "-fill",
-      "#F4A261",
-      "-draw",
-      "circle 540,520 540,390",
-      "-fill",
-      "#111218",
-      "-draw",
-      "rectangle 210,740 870,860",
-      "-fill",
-      "#F8FAFC",
-      "-font",
-      "Liberation-Sans-Narrow-Bold",
-      "-pointsize",
-      "72",
-      "-gravity",
-      "south",
-      "-annotate",
-      "+0+235",
-      "AFTER HOURS",
-      outPath,
-    ]);
-  } else {
-    execFileSync("convert", [
-      "-size",
-      "900x1100",
-      "gradient:#242936-#0D0F14",
-      "-fill",
-      "#D9D9E0",
-      "-draw",
-      "ellipse 450,360 170,210 0,360",
-      "-fill",
-      "#C2B8B2",
-      "-draw",
-      "polygon 180,1100 280,620 450,560 620,620 720,1100",
-      "-fill",
-      "#E63946",
-      "-draw",
-      "rectangle 340,700 560,760",
-      outPath,
-    ]);
-  }
-  const buf = fs.readFileSync(outPath);
-  fs.unlinkSync(outPath);
-  return buf;
+async function buildRichTestPlate(kind: "cover" | "portrait"): Promise<Buffer> {
+  const width = kind === "cover" ? 1080 : 900;
+  const height = kind === "cover" ? 1080 : 1100;
+  const svg = `<svg width="${width}" height="${height}" xmlns="http://www.w3.org/2000/svg">
+    <defs>
+      <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stop-color="${kind === "cover" ? "#2A0810" : "#242936"}"/>
+        <stop offset="100%" stop-color="${kind === "cover" ? "#0A0B0F" : "#0D0F14"}"/>
+      </linearGradient>
+    </defs>
+    <rect width="${width}" height="${height}" fill="url(#bg)"/>
+    <circle cx="${width / 2}" cy="${height / 2}" r="260" fill="#E63946"/>
+    <circle cx="${width / 2}" cy="${height / 2}" r="130" fill="#F4A261"/>
+    <rect x="${width / 2 - 330}" y="${height - 340}" width="660" height="120" fill="#111218"/>
+    <text x="${width / 2}" y="${height - 255}" fill="#F8FAFC" font-size="72" font-weight="bold" text-anchor="middle" font-family="sans-serif">AFTER HOURS</text>
+  </svg>`;
+  const resvg = new Resvg(svg, { fitTo: { mode: "original" } });
+  const pngData = resvg.render().asPng();
+  return Buffer.from(pngData);
 }
 
 async function apiFetch(
@@ -200,8 +165,8 @@ describe("10-Post Premium Artist Promo Pack Upgrade", () => {
     const artist = await signupArtist("zara-nova@test.dev", "Zara Nova");
 
     // Seed Press Portrait photo + Master Cover art + full Artist DNA
-    const coverBuf = buildRichTestPlate("cover");
-    const portraitBuf = buildRichTestPlate("portrait");
+    const coverBuf = await buildRichTestPlate("cover");
+    const portraitBuf = await buildRichTestPlate("portrait");
     const coverUpload = storeCoverImageBuffer({
       workspaceId: artist.workspace.id,
       releaseId: "rel_seed",
