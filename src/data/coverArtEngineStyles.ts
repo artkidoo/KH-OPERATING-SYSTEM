@@ -4,8 +4,7 @@ export type CoverGenreFilter =
   | "all"
   | "afrobeats"
   | "rnb-soul"
-  | "hip-hop"
-  | "gospel";
+  | "hip-hop";
 
 export type CoverTitleLayout =
   | "golden-script-bottom"
@@ -83,8 +82,8 @@ export const COVER_ART_ENGINE_STYLES: CoverArtEngineStyle[] = [
     artistUseCase: "Lead R&B / Afrobeats single reveal & nocturnal Spotify Canvas suite",
     creativeDirectionId: "editorial_portrait",
     imageUrl: "/artwork-styles/golden-aura.jpg",
-    genres: ["afrobeats", "rnb-soul", "gospel"],
-    genreLabels: ["Afrobeats", "R&B / Soul", "Gospel"],
+    genres: ["afrobeats", "rnb-soul"],
+    genreLabels: ["Afrobeats", "R&B / Soul"],
     swatchHexes: ["#0B0704", "#F59E0B", "#B45309", "#FEF3C7"],
     layout: "golden-script-bottom",
     defaultTitle: "Aura",
@@ -348,8 +347,8 @@ export const COVER_ART_ENGINE_STYLES: CoverArtEngineStyle[] = [
     artistUseCase: "Worship / acoustic testimony release & YouTube lyric backdrop",
     creativeDirectionId: "sacred_horizon",
     imageUrl: "/artwork-styles/gospel-story.jpg",
-    genres: ["gospel", "rnb-soul"],
-    genreLabels: ["Gospel", "R&B / Soul"],
+    genres: ["rnb-soul"],
+    genreLabels: ["R&B / Soul"],
     swatchHexes: ["#0284C7", "#15803D", "#DC2626", "#F8FAFC"],
     layout: "gospel-script-corner",
     defaultTitle: "Walk Away",
@@ -381,8 +380,8 @@ export const COVER_ART_ENGINE_STYLES: CoverArtEngineStyle[] = [
     artistUseCase: "Soulful vocal showcase, live session single & holiday release",
     creativeDirectionId: "velvet_halo",
     imageUrl: "/artwork-styles/magenta-glow.jpg",
-    genres: ["gospel", "rnb-soul", "afrobeats"],
-    genreLabels: ["Gospel", "R&B / Soul", "Afrobeats"],
+    genres: ["rnb-soul", "afrobeats"],
+    genreLabels: ["R&B / Soul", "Afrobeats"],
     swatchHexes: ["#4A044E", "#DB2777", "#F472B6", "#FDF2F8"],
     layout: "magenta-halo-script",
     defaultTitle: "IYE (Life)",
@@ -405,140 +404,7 @@ export const COVER_ART_ENGINE_STYLES: CoverArtEngineStyle[] = [
       "Dreamy lush magenta-rose to violet backlit studio haze with soft floating white flower petals, poised young Black female singer seated gracefully center in satin rose-pink attire, clean expansive glowing upper backdrop for white brush-script title typography.",
   },
 
-  // ── 16 HAND-DRAWN LINE-ART & CARTOON ILLUSTRATION STYLES ─────────────────────
-  {
-    id: "cartoon-rubber-hose",
-    name: "1930s Rubber-Hose Ink",
-    medium: "cartoon",
-    family: "Vintage Pen-and-Ink Cartoon",
-    tagline:
-      "Hand-inked pie-eyed vintage mascot with flexible noodle limbs, white gloves, varsity jacket, and halftone sunburst drawing.",
-    artistUseCase: "Upbeat Afrobeats / bounce single & merch-ready mascot identity",
-    creativeDirectionId: "ink_linework",
-    imageUrl: "/artwork-styles/cartoon-rubber-hose.jpg",
-    genres: ["afrobeats", "hip-hop"],
-    genreLabels: ["Afrobeats", "Hip-Hop"],
-    swatchHexes: ["#F5EAD6", "#C2410C", "#18181B", "#EAB308"],
-    layout: "cartoon-vintage-banner",
-    defaultTitle: "BOUNCE!",
-    defaultArtist: "Kido Slim",
-    defaultCredit: "MONO EDITION · VOL. 01",
-    showAdvisoryByDefault: false,
-    lightingSetup:
-      "Flat retro ink spot-fill anchored with bold black brush contours and vintage screenprint dot shadows.",
-    compositingTechniques: [
-      "Variable-weight nib-pen outlines with classic curved limb gestures",
-      "Modern streetwear styling rendered purely in comic pen hatching",
-      "Radiating vermilion-and-cream sunburst backdrop with halftone dots",
-      "Archival edge wear & vintage cream paper tooth",
-    ],
-    textureStack: "Vintage screenprint halftone dots, cold-press cream paper tooth, ink bleed.",
-    typographySpec:
-      "Heavy condensed ink-black marquee title over the top cream margin paired with tiny vintage catalog label credits.",
-    exportSpecs: ["3000×3000 DSP Cover", "Merch Tee Vector", "1080×1920 Animated Loop"],
-    artDirectionPrompt:
-      "Hand-drawn 1930s rubber-hose pen-and-ink cartoon album cover, pie-eyed Black musician mascot in varsity jacket holding vintage mic on cream and vermilion sunburst halftone paper, zero 3D render, open upper margin for black retro ink title.",
-  },
-  {
-    id: "cartoon-vinyl-toy",
-    name: "Street Sketchbook Line Art",
-    medium: "cartoon",
-    family: "Fineliner Street Illustration",
-    tagline:
-      "Authentic nib-pen and India ink character drawing in puffer jacket & bucket hat over crisp hand-drawn Lagos street backdrop with muted watercolor.",
-    artistUseCase: "Afropop street anthem, artist avatar & tour tee illustration",
-    creativeDirectionId: "afro_zest_ink",
-    imageUrl: "/artwork-styles/cartoon-vinyl-toy.jpg",
-    genres: ["hip-hop", "afrobeats", "rnb-soul"],
-    genreLabels: ["Hip-Hop", "Afrobeats", "R&B / Soul"],
-    swatchHexes: ["#F5F0E6", "#18181B", "#C26D53", "#64748B"],
-    layout: "cartoon-vinyl-minimal",
-    defaultTitle: "STREET SOUND",
-    defaultArtist: "Tayo Luxe",
-    defaultCredit: "INK EDITION · SINGLE",
-    showAdvisoryByDefault: false,
-    showOutNowByDefault: true,
-    lightingSetup:
-      "Flat daylight wash defined entirely by dense hand-inked crosshatching on jacket baffles, brick walls, and sneakers.",
-    compositingTechniques: [
-      "Crisp India nib-pen character contours with fine parallel ink hatching",
-      "Hand-drawn neighborhood storefront & powerline background in perspective",
-      "Light muted slate & terracotta watercolor spot washes on cream paper",
-      "Open slate sky pocket framing bold black display wordmark cleanly",
-    ],
-    textureStack: "Heavy cold-press sketchbook paper tooth, raw waterproof India ink linework.",
-    typographySpec:
-      "Clean ink-black wide display title hovering in the soft upper slate-wash cloud pocket above the character hat.",
-    exportSpecs: ["3000×3000 DSP Cover", "Tour Merch Print", "1080×1350 Drop Teaser"],
-    artDirectionPrompt:
-      "Authentic hand-drawn pen-and-ink comic illustration album cover on warm cream sketchbook paper, stylized Afrobeats streetwear artist in quilted puffer jacket, bucket hat, and sneakers holding mic against hand-inked neighborhood streets, light muted watercolor wash, zero CGI.",
-  },
-  {
-    id: "cartoon-90s-anime",
-    name: "90s OVA Hand-Inked Line Art",
-    medium: "cartoon",
-    family: "G-Pen Animation Drawing",
-    tagline:
-      "Authentic G-pen & pencil animation drawing on a rainy city rooftop skyline with cassette prop, crosshatched buildings, and flat cel watercolor.",
-    artistUseCase: "Late-night R&B / Lo-Fi tape & anime-inspired music visualizer",
-    creativeDirectionId: "midnight_sketch",
-    imageUrl: "/artwork-styles/cartoon-90s-anime.jpg",
-    genres: ["rnb-soul", "hip-hop", "afrobeats"],
-    genreLabels: ["R&B / Soul", "Hip-Hop", "Afrobeats"],
-    swatchHexes: ["#3C4879", "#885B94", "#18181B", "#F8FAFC"],
-    layout: "cartoon-anime-neon",
-    defaultTitle: "NEON RAIN",
-    defaultArtist: "Naya V",
-    defaultCredit: "SIDE A · TWILIGHT TAPE",
-    showAdvisoryByDefault: false,
-    lightingSetup:
-      "Hand-drawn matte twilight watercolor sky framing crisp inked denim creases and warm rooftop window washes.",
-    compositingTechniques: [
-      "Crisp hand-drawn G-pen character linework with tactile pencil construction",
-      "Architectural pen hatching across rooftop pipes, fencing, and skyline buildings",
-      "Fine slanted rain strokes drawn lightly across twilight violet paper",
-      "Sharp hard-edged cel ink title floating in clean open upper sky",
-    ],
-    textureStack: "Matte 90s animation production paper tooth + crisp archival ink linework.",
-    typographySpec:
-      "Clean white sharp-edged display title with deep indigo ink offset shadow hovering cleanly across the open twilight sky.",
-    exportSpecs: ["3000×3000 DSP Cover", "1920×1080 YouTube Visual", "1080×1920 Canvas"],
-    artDirectionPrompt:
-      "Authentic 1990s hand-inked anime production G-pen and pencil line-art album cover on matte paper, braided Black female artist with headphones holding cassette on rainy city rooftop overlooking crosshatched skyline, flat twilight watercolor wash, zero blurry glow.",
-  },
-  {
-    id: "cartoon-pop-comic",
-    name: "Pop-Comic & Ben-Day Ink",
-    medium: "cartoon",
-    family: "Comic Book Brush-Ink",
-    tagline:
-      "Heavy weighted comic brush-ink outlines, radial hand-drawn speed lines, electric CMYK ink blocking, and crisp vintage Ben-Day halftone dots.",
-    artistUseCase: "High-energy punk/rap single, tour poster & viral release flyer",
-    creativeDirectionId: "bold_print",
-    imageUrl: "/artwork-styles/cartoon-pop-comic.jpg",
-    genres: ["hip-hop", "afrobeats"],
-    genreLabels: ["Hip-Hop", "Afrobeats"],
-    swatchHexes: ["#FACC15", "#EC4899", "#06B6D4", "#09090B"],
-    layout: "cartoon-comic-burst",
-    defaultTitle: "LOUDER!",
-    defaultArtist: "Zera",
-    defaultCredit: "ISSUE #04 · SINGLE",
-    showAdvisoryByDefault: true,
-    lightingSetup:
-      "Hard graphic comic brush-ink shadows blocked flat in deep India ink with pure CMYK newsprint primaries.",
-    compositingTechniques: [
-      "Heavy weighted black brush-ink contours with expressive inked sweat & facial lines",
-      "Hand-drawn radial speed-line bursts radiating from microphone",
-      "CMYK pop-art color separation layered with Ben-Day halftone screens",
-      "Bold tilted comic masthead box anchored cleanly in upper-left corner",
-    ],
-    textureStack: "Crisp vintage comic newsprint ink texture with offset registration accents.",
-    typographySpec:
-      "Slanted heavy condensed comic display title framed in solid black-and-white hard drop shadow for maximum streaming-thumbnail punch.",
-    exportSpecs: ["3000×3000 DSP Cover", "Poster & Merch Print", "1080×1350 Reveal Card"],
-    artDirectionPrompt:
-      "Hand-inked pop-art comic single cover, stylized punk/hip-hop singer shouting into mic with hand-drawn radial speed lines, heavy brush ink outlines, CMYK halftone newsprint blocking, zero 3D AI gloss, open top-left space for comic masthead.",
-  },
+  // ── 14 HAND-DRAWN CARICATURE, COMIC & ZINE-INK ILLUSTRATION STYLES ────────────
   {
     id: "cartoon-grime-drip",
     name: "Raw Sumi-Ink Street Portrait",
@@ -571,72 +437,6 @@ export const COVER_ART_ENGINE_STYLES: CoverArtEngineStyle[] = [
     exportSpecs: ["3000×3000 DSP Cover", "1080×1920 Visualizer", "Sticker & Avatar Pack"],
     artDirectionPrompt:
       "Raw hand-drawn sumi brush-pen and fineliner grime hip-hop portrait on matte dark charcoal paper, artist in rectangular sunglasses and chain with dense black-and-white crosshatching, raw flat lime and violet spot ink, zero AI gradient sheen.",
-  },
-  {
-    id: "cartoon-claymation",
-    name: "Hand-Inked Acoustic Storybook",
-    medium: "cartoon",
-    family: "Pen & Watercolor Illustration",
-    tagline:
-      "Expressive dip-pen and muted watercolor drawing of an acoustic session with boombox, mic stand, and vinyl walls framed on textured paper.",
-    artistUseCase: "Unplugged EP, acoustic folk/soul release & heartfelt songwriter tape",
-    creativeDirectionId: "folk_story",
-    imageUrl: "/artwork-styles/cartoon-claymation.jpg",
-    genres: ["rnb-soul", "gospel", "afrobeats"],
-    genreLabels: ["R&B / Soul", "Gospel", "Afrobeats"],
-    swatchHexes: ["#F5F0E6", "#18181B", "#B45309", "#0F766E"],
-    layout: "cartoon-clay-cozy",
-    defaultTitle: "Home Made",
-    defaultArtist: "Benji Cole",
-    defaultCredit: "UNPLUGGED SESSIONS",
-    showAdvisoryByDefault: false,
-    lightingSetup:
-      "Warm hand-painted desk lamp watercolor wash balanced by fine parallel pen hatching across wood floors and posters.",
-    compositingTechniques: [
-      "Broken dip-pen contour lines framing acoustic guitar, sleeping cat & tape boombox",
-      "Muted flat ochre, slate-blue, and burnt sienna watercolor spot fills",
-      "Hand-drawn ink frame border separating art from generous cream header paper",
-      "Editorial ink-black serif title centered cleanly in upper paper margin",
-    ],
-    textureStack: "Authentic cold-press cotton sketchbook tooth with ink splatter dots.",
-    typographySpec:
-      "Editorial black serif display title paired with burnt-sienna tracked artist credit resting cleanly inside the open upper cream paper margin.",
-    exportSpecs: ["3000×3000 DSP Cover", "1080×1920 Acoustic Teaser", "Vinyl Gatefold"],
-    artDirectionPrompt:
-      "Authentic hand-drawn dip-pen and ink storybook room illustration on warm cotton paper, beanie musician playing acoustic guitar beside vintage tape deck and microphone stand surrounded by vinyl posters, flat earth watercolor wash, clean open top cream border.",
-  },
-  {
-    id: "cartoon-chibi-sticker",
-    name: "Sketchbook Chibi Ink & Doodles",
-    medium: "cartoon",
-    family: "Brush-Pen Comic Sketch",
-    tagline:
-      "Joyful brush-pen chibi mascot surrounded by hand-inked vinyl, cassettes & music doodles with 2-color risograph shading on cream paper.",
-    artistUseCase: "Feel-good summer drop, merch sticker pack & playful fan community EP",
-    creativeDirectionId: "zine_pop",
-    imageUrl: "/artwork-styles/cartoon-chibi-sticker.jpg",
-    genres: ["afrobeats", "rnb-soul"],
-    genreLabels: ["Afrobeats", "R&B / Soul"],
-    swatchHexes: ["#F5EFE6", "#18181B", "#FB7185", "#0D9488"],
-    layout: "cartoon-chibi-bubble",
-    defaultTitle: "GOOD VIBES",
-    defaultArtist: "Mimi K",
-    defaultCredit: "FEEL-GOOD EP",
-    showAdvisoryByDefault: false,
-    lightingSetup:
-      "Pure crisp flat comic line art accented strictly by 2-color risograph halftone dot shadows on warm Bristol board.",
-    compositingTechniques: [
-      "Expressive Japanese brush-pen ink contours with bold comic motion arcs",
-      "Hand-inked music icons (vinyl, cassette, keyboard, headphones, notes)",
-      "2-color flat coral & teal screenprint spot fills with stipple dot shading",
-      "Open hand-inked comic header box waiting cleanly at top for cover title",
-    ],
-    textureStack: "Raw cold-press Bristol sketchbook board + crisp 2-tone risograph dot tooth.",
-    typographySpec:
-      "Bold condensed ink-black comic display title inside the top inked banner box with coral-red artist line.",
-    exportSpecs: ["3000×3000 DSP Cover", "Social Sticker Pack", "1080×1920 Reel Cover"],
-    artDirectionPrompt:
-      "Hand-drawn Japanese brush-pen comic sketchbook illustration on warm cream Bristol paper, joyful stylized chibi musician in hoodie and star shades leaping amidst hand-inked vinyl, cassette, and star doodles, flat 2-tone coral and teal screenprint ink, zero 3D glow.",
   },
   {
     id: "cartoon-psychedelic",
@@ -703,39 +503,6 @@ export const COVER_ART_ENGINE_STYLES: CoverArtEngineStyle[] = [
     exportSpecs: ["3000×3000 DSP Cover", "Zine Merch Graphic", "1080×1350 Drop Flyer"],
     artDirectionPrompt:
       "Raw underground punk-rap zine doodle album cover, chaotic black sharpie cartoon character with headphones, stars, lightning bolts, and soundwaves on crinkled cream photocopied paper with vermilion red screenprint highlights, open upper margin.",
-  },
-  {
-    id: "cartoon-lofi-cel",
-    name: "Cozy Lo-Fi Rainy Studio",
-    medium: "cartoon",
-    family: "Hand-Inked Cel Room Drawing",
-    tagline:
-      "Warm sunset bedroom studio drawing overlooking a rain-streaked city window, glowing desk lamp, turntable, and calm inked dusk skyline.",
-    artistUseCase: "Chill beats tape, acoustic night EP & 24/7 YouTube visual loop",
-    creativeDirectionId: "lofi_dusk",
-    imageUrl: "/artwork-styles/cartoon-lofi-cel.jpg",
-    genres: ["rnb-soul", "hip-hop", "gospel"],
-    genreLabels: ["R&B / Soul", "Hip-Hop", "Gospel"],
-    swatchHexes: ["#4C1D95", "#F59E0B", "#7C2D12", "#C4B5FD"],
-    layout: "cartoon-lofi-window",
-    defaultTitle: "2AM Notes",
-    defaultArtist: "Juno K",
-    defaultCredit: "CHILL BEATS & LYRICS",
-    showAdvisoryByDefault: false,
-    lightingSetup:
-      "Warm golden interior desk lamp contrasting peacefully against cool violet-amber rainy dusk outside the window.",
-    compositingTechniques: [
-      "Clean cel-shaded linework framing rich cozy studio props (turntable, monstera, coffee)",
-      "Rain-streaked panoramic city window reflecting blurred skyscraper glow",
-      "Warm radial amber lamp bloom anchoring character focus at the desk",
-      "Generous soft twilight sky pane providing crisp quiet negative space for type",
-    ],
-    textureStack: "Gentle matte paper wash + whisper-fine nostalgic anime film grain.",
-    typographySpec:
-      "Warm cream delicate serif or handwritten script resting peacefully inside the twilight sky window corner.",
-    exportSpecs: ["3000×3000 DSP Cover", "1920×1080 Lo-Fi Loop BG", "1080×1920 Story"],
-    artDirectionPrompt:
-      "Cozy lo-fi cel-shaded cartoon album cover, full-bleed warm sunset bedroom studio with huge rain-streaked city window, animated artist in sage headphones writing lyrics beside amber desk lamp, vinyl turntable and monstera plant, quiet twilight sky space for title.",
   },
   {
     id: "cartoon-trio-haze",
@@ -1099,170 +866,5 @@ export const COVER_ART_ENGINE_STYLES: CoverArtEngineStyle[] = [
     exportSpecs: ["3000×3000 DSP Cover", "Vinyl Collector Sleeve", "Stage Backdrop"],
     artDirectionPrompt:
       "Hand-drawn Photoshop deluxe comic-ink cover, dreadlocked rapper caricature in denim jacket and red tee crouched on wooden crate with giant foreshortened red-white sneakers and swirling cream-amber smoke ribbons on pure black void.",
-  },
-  {
-    id: "cartoon-charcoal-throne",
-    name: "Obsidian Charcoal Throne",
-    medium: "cartoon",
-    family: "Charcoal & Sumi-Ink Fine Art",
-    tagline:
-      "Tailored tuxedo silhouette seated in velvet charcoal shadow with head dissolving into billowing ink smoke and tangled branches on cold-press rag paper.",
-    artistUseCase: "Flagship moody album, dark R&B / soul ballad & alternative rap masterpiece",
-    creativeDirectionId: "charcoal_throne_ink",
-    imageUrl: "/artwork-styles/cartoon-charcoal-throne.jpg",
-    genres: ["hip-hop", "rnb-soul", "gospel"],
-    genreLabels: ["Hip-Hop", "R&B / Soul", "Gospel"],
-    swatchHexes: ["#F5F0E6", "#111111", "#78716C", "#09090B"],
-    layout: "cartoon-charcoal-throne",
-    defaultTitle: "SONG",
-    defaultArtist: "Artist",
-    defaultCredit: "INK EDITION",
-    showAdvisoryByDefault: true,
-    lightingSetup:
-      "Raw monochrome contrast pitting dense vine-charcoal black against luminous off-white cold-press cotton rag paper.",
-    compositingTechniques: [
-      "Hand-smudged vine charcoal drapery contrasted against crisp fine-liner ink tendrils",
-      "Loose diagonal graphite gesture marks guiding the eye across negative paper space",
-      "Flanking diagonal dry-brush title and artist signature echoing gallery poster balance",
-      "Optional vintage R-rated theatrical box and Parental Advisory stamp anchoring lower edge",
-    ],
-    textureStack: "Warm cold-press cotton rag paper + velvety vine charcoal + dry sumi-ink bleed.",
-    typographySpec:
-      "Expressive angled dry-brush ink wordmarks flanking left and right margins cleanly around the rising charcoal silhouette.",
-    exportSpecs: ["3000×3000 DSP Cover", "12-inch Matte Vinyl", "Gallery Print"],
-    artDirectionPrompt:
-      "Fine-art charcoal and sumi-ink album cover, seated tuxedo silhouette dissolving upward into billowing black charcoal smoke and tangled ink branches on warm cold-press rag paper with open diagonal margins for brush lettering.",
-  },
-  {
-    id: "cartoon-ink-halo-bust",
-    name: "Graphite Weeping Halo Bust",
-    medium: "cartoon",
-    family: "Charcoal & Sumi-Ink Fine Art",
-    tagline:
-      "High-collar trench coat portrait cut by radiating wet sumi-ink wash flares, delicate vertical ink drips, and smudged white chalk highlights on bone paper.",
-    artistUseCase: "Introspective single, dramatic vocal feature & cinematic soundtrack cue",
-    creativeDirectionId: "ink_halo_bust",
-    imageUrl: "/artwork-styles/cartoon-ink-halo-bust.jpg",
-    genres: ["rnb-soul", "hip-hop", "gospel"],
-    genreLabels: ["R&B / Soul", "Hip-Hop", "Gospel"],
-    swatchHexes: ["#EFE9DC", "#1C1917", "#57534E", "#09090B"],
-    layout: "cartoon-ink-halo-bust",
-    defaultTitle: "ECHO",
-    defaultArtist: "Artist",
-    defaultCredit: "SESSION III",
-    showAdvisoryByDefault: true,
-    lightingSetup:
-      "Stark high-contrast edge chalking against bleeding sepia-charcoal ink flares erupting behind the portrait.",
-    compositingTechniques: [
-      "Raw wet-on-dry sumi-ink washes exploding behind a razor-sharp graphite profile",
-      "Organic vertical India ink drips framing collar lapels and shoulder structure",
-      "Subtle architectural pencil construction lines anchoring both white flanks",
-      "Asymmetric diagonal ink-brush flanking wordmarks keeping the portrait unobstructed",
-    ],
-    textureStack: "Cold-press watercolor cotton tooth + wet sumi-ink bloom + smudged sepia graphite.",
-    typographySpec:
-      "Sharp tilted black dry-brush title balanced upper-left with tracked calligraphic artist credit upper-right.",
-    exportSpecs: ["3000×3000 DSP Cover", "1080×1350 Press Poster", "Vinyl Gatefold"],
-    artDirectionPrompt:
-      "Fine-art charcoal and sumi-ink portrait bust, artist in high-collar trench coat with radiating wet black sumi-ink halo flares and delicate drips on warm bone sketchbook paper.",
-  },
-  {
-    id: "cartoon-charcoal-wings",
-    name: "Ashen Ink Wings Silhouette",
-    medium: "cartoon",
-    family: "Charcoal & Sumi-Ink Fine Art",
-    tagline:
-      "Solitary overcoat figure framed by jagged wet charcoal ink wings erupting diagonally across torn warm parchment and raw graphite drafting strokes.",
-    artistUseCase: "Gospel-rap redemption single, soaring anthem & concept EP cover",
-    creativeDirectionId: "charcoal_wings_ink",
-    imageUrl: "/artwork-styles/cartoon-charcoal-wings.jpg",
-    genres: ["gospel", "hip-hop", "rnb-soul"],
-    genreLabels: ["Gospel", "Hip-Hop", "R&B / Soul"],
-    swatchHexes: ["#F4EDE0", "#09090B", "#A8A29E", "#D6C5A9"],
-    layout: "cartoon-charcoal-wings",
-    defaultTitle: "ARISE",
-    defaultArtist: "Artist",
-    defaultCredit: "MONOGRAPH",
-    showAdvisoryByDefault: false,
-    lightingSetup:
-      "Minimalist chiaroscuro silhouetting dark overcoat folds against jagged raw-splatter ink wings and sunlit parchment.",
-    compositingTechniques: [
-      "Expressive diagonal splatter wings painted in diluted sumi ink with dry-brush tips",
-      "Torn archival parchment paper split adding tactile collage depth behind the figure",
-      "Delicate straight graphite ruling lines creating subtle architectural tension",
-      "Open white top shoulders cleared specifically for sweeping ink script titles",
-    ],
-    textureStack: "Torn archival parchment rag + raw India ink splatter + matte vine charcoal.",
-    typographySpec:
-      "Wide dynamic tilted brush headline upper-left counterbalanced by refined artist signature across upper-right.",
-    exportSpecs: ["3000×3000 DSP Cover", "1080×1920 Motion Visual", "Tour Lithograph"],
-    artDirectionPrompt:
-      "Fine-art charcoal and sumi-ink cover illustration, standing overcoat figure with huge jagged abstract black ink wings erupting diagonally over torn cream parchment paper and pencil perspective marks.",
-  },
-  {
-    id: "cartoon-ink-grand-piano",
-    name: "Melancholic Charcoal Piano",
-    medium: "cartoon",
-    family: "Charcoal & Sumi-Ink Fine Art",
-    tagline:
-      "Hunched musician silhouette at a dissolving grand piano bleeding vertical India ink streaks and smoky charcoal plumes upward into open sketchbook space.",
-    artistUseCase: "Acoustic piano ballad, stripped-down live session & late-night soul EP",
-    creativeDirectionId: "ink_grand_piano",
-    imageUrl: "/artwork-styles/cartoon-ink-grand-piano.jpg",
-    genres: ["rnb-soul", "gospel", "hip-hop"],
-    genreLabels: ["R&B / Soul", "Gospel", "Hip-Hop"],
-    swatchHexes: ["#F7F1E3", "#111111", "#78716C", "#E7D7BC"],
-    layout: "cartoon-ink-grand-piano",
-    defaultTitle: "NOCTURNE",
-    defaultArtist: "Artist",
-    defaultCredit: "LIVE & UNCUT",
-    showAdvisoryByDefault: false,
-    lightingSetup:
-      "Soft cream cotton negative space carrying deep velvety black ink drips beneath an expressive hunched silhouette.",
-    compositingTechniques: [
-      "Vertical gravity-pulled India ink runs anchoring piano legs to raw sketchbook base",
-      "Billowing vine-charcoal smoke drifting smoothly from shoulders over raised piano lid",
-      "Hand-drawn diagonal pencil hatching softening raw cream edges without digital blur",
-      "Balanced open left/right upper corners keeping musical drama completely clean",
-    ],
-    textureStack: "Warm cream cold-press sketchbook paper + raw graphite smudge + wet ink drips.",
-    typographySpec:
-      "Angled dry-brush title sweeping into the open top-left margin paired with clean black mono edition label bottom-left.",
-    exportSpecs: ["3000×3000 DSP Cover", "1080×1920 Piano Loop", "Sheet Music Cover"],
-    artDirectionPrompt:
-      "Fine-art charcoal and sumi-ink album cover, solitary hunched musician at a grand piano with vertical dripping black ink streaks and rising charcoal smoke plumes on warm cream cold-press sketchbook paper.",
-  },
-  {
-    id: "cartoon-charcoal-mirror",
-    name: "Split Charcoal Echo Study",
-    medium: "cartoon",
-    family: "Charcoal & Sumi-Ink Fine Art",
-    tagline:
-      "Crouched figure in dark tailored charcoal casting a towering fractured sumi-ink shadow rising through faint perspective pencil geometry on ivory paper.",
-    artistUseCase: "Conceptual underground LP, spoken-word project & lyrical deluxe cover",
-    creativeDirectionId: "charcoal_mirror_ink",
-    imageUrl: "/artwork-styles/cartoon-charcoal-mirror.jpg",
-    genres: ["hip-hop", "rnb-soul", "gospel"],
-    genreLabels: ["Hip-Hop", "R&B / Soul", "Gospel"],
-    swatchHexes: ["#F5F2E9", "#09090B", "#78716C", "#D6CCC2"],
-    layout: "cartoon-charcoal-mirror",
-    defaultTitle: "ECHOES",
-    defaultArtist: "Artist",
-    defaultCredit: "STUDY 01",
-    showAdvisoryByDefault: true,
-    lightingSetup:
-      "Pure graphic ivory negative space highlighting raw ink fractures and delicate architectural pencil vanishing lines.",
-    compositingTechniques: [
-      "Minimalist low-horizon crouched figure grounded against dramatic vertical ink bloom",
-      "Faint pencil room perspective framing the soaring charcoal smoke column cleanly",
-      "Unblemished bright ivory flanks engineered for diagonal black brush typography",
-      "Optional vintage restricted rating box balancing Parental Advisory stamp cleanly",
-    ],
-    textureStack: "Textured ivory watercolor paper + smudged charcoal dust + wet India ink blooms.",
-    typographySpec:
-      "Dramatic upward-angled dry-brush song title left and artist signature right balancing the vertical ink column.",
-    exportSpecs: ["3000×3000 DSP Cover", "Vinyl Collector Sleeve", "Art Book Print"],
-    artDirectionPrompt:
-      "Fine-art charcoal and sumi-ink album cover, minimalist crouched figure in dark suit beneath towering fractured black ink-and-smoke column inside subtle pencil perspective room lines on warm ivory watercolor paper.",
   },
 ];

@@ -393,19 +393,25 @@ function buildTypographyOverlaySvg(
   }
 
   if (typo.explicitAdvisory) {
-    const boxW = Math.round(minDim * 0.155);
-    const boxH = Math.round(boxW * 0.62);
-    const margin = Math.round(minDim * 0.045);
+    const boxW = Math.round(minDim * 0.165);
+    const boxH = Math.round(boxW * 0.627);
+    const margin = Math.round(minDim * 0.042);
     const bx = outWidth - margin - boxW;
     const by = outHeight - margin - boxH;
-    const strokeW = Math.max(2, Math.round(minDim * 0.0035));
-    const labelFont = Math.max(10, Math.round(boxH * 0.2));
-    const subFont = Math.max(8, Math.round(labelFont * 0.78));
-    const cx = bx + Math.round(boxW / 2);
+    const sx = boxW / 220;
+    const sy = boxH / 138;
     els.push(
-      `<rect x="${bx}" y="${by}" width="${boxW}" height="${boxH}" fill="#09090B" stroke="#FFFFFF" stroke-width="${strokeW}"/>`,
-      `<text x="${cx}" y="${by + Math.round(boxH * 0.44)}" font-family="DejaVu Sans" font-size="${labelFont}" font-weight="700" fill="#FFFFFF" text-anchor="middle">PARENTAL ADVISORY</text>`,
-      `<text x="${cx}" y="${by + Math.round(boxH * 0.78)}" font-family="DejaVu Sans" font-size="${subFont}" font-weight="700" fill="#FFFFFF" text-anchor="middle">EXPLICIT CONTENT</text>`
+      `<g transform="translate(${bx}, ${by}) scale(${sx.toFixed(4)}, ${sy.toFixed(4)})">`,
+      `<path d="M22 14 L58 11 L96 15 L142 10 L186 14 L201 18 L198 42 L205 64 L199 88 L203 116 L174 119 L170 129 L166 119 L136 121 L133 132 L129 120 L94 122 L90 130 L86 121 L48 122 L44 131 L40 120 L18 117 L21 90 L14 66 L20 40 Z" fill="#060608" fill-opacity="0.94"/>`,
+      `<circle cx="11" cy="54" r="2.6" fill="#060608"/><circle cx="210" cy="48" r="2.4" fill="#060608"/>`,
+      `<circle cx="12" cy="60" r="2.1" fill="#FFFFFF" fill-opacity="0.85"/><circle cx="212" cy="56" r="2.3" fill="#FFFFFF" fill-opacity="0.85"/>`,
+      `<text x="110" y="34" font-family="DejaVu Sans" font-size="20" font-weight="900" letter-spacing="4" fill="#FFFFFF" text-anchor="middle">PARENTAL</text>`,
+      `<path d="M14 44 L36 41 L64 43 L92 39 L126 43 L164 40 L198 43 L207 49 L203 63 L209 73 L203 85 L178 88 L174 96 L170 88 L138 89 L134 94 L130 89 L96 89 L92 97 L88 89 L52 90 L46 96 L42 89 L15 86 L11 71 L16 58 Z" fill="#FFFFFF"/>`,
+      `<rect x="64" y="88" width="3" height="8" rx="1.5" fill="#FFFFFF"/><rect x="115" y="88" width="2.5" height="9" rx="1.2" fill="#FFFFFF"/><rect x="155" y="88" width="3" height="7" rx="1.5" fill="#FFFFFF"/>`,
+      `<text x="110" y="78" font-family="DejaVu Sans" font-size="35" font-weight="900" fill="#09090B" text-anchor="middle">ADVISORY</text>`,
+      `<text x="110" y="112" font-family="DejaVu Sans" font-size="15.5" font-weight="900" fill="#FFFFFF" text-anchor="middle">EXPLICIT CONTENT</text>`,
+      `<rect x="44" y="114" width="2.8" height="11" rx="1.4" fill="#FFFFFF" fill-opacity="0.88"/><rect x="114" y="114" width="2.8" height="13" rx="1.4" fill="#FFFFFF" fill-opacity="0.9"/><rect x="174" y="114" width="2.6" height="10" rx="1.3" fill="#FFFFFF" fill-opacity="0.85"/>`,
+      `</g>`
     );
   }
 

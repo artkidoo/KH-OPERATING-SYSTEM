@@ -125,7 +125,6 @@ const GENRE_FILTERS: Array<{ id: CoverGenreFilter; label: string }> = [
   { id: "afrobeats", label: "Afrobeats" },
   { id: "rnb-soul", label: "R&B / Soul" },
   { id: "hip-hop", label: "Hip-Hop" },
-  { id: "gospel", label: "Gospel" },
 ];
 
 function getArtistMonogram(artist: string): string {
@@ -139,17 +138,111 @@ function getArtistMonogram(artist: string): string {
 }
 
 const ParentalAdvisoryBadge: React.FC<{ compact?: boolean }> = ({ compact }) => (
-  <div
-    className={`inline-flex flex-col items-center justify-center border border-white bg-black text-white font-mono leading-none select-none ${
-      compact ? "px-1 py-[2px] text-[5.5px]" : "px-1.5 py-1 text-[7.5px]"
+  <svg
+    viewBox="0 0 220 138"
+    role="img"
+    aria-label="Parental Advisory Explicit Content"
+    className={`select-none shrink-0 drop-shadow-[0_2px_6px_rgba(0,0,0,0.85)] ${
+      compact ? "w-[58px] h-[36px]" : "w-[86px] h-[54px]"
     }`}
   >
-    <span className="font-bold tracking-wider">PARENTAL</span>
-    <span className="font-extrabold tracking-tight border-t border-b border-white/80 my-[1px] px-0.5">
+    {/* Distressed dark ink splatter backing */}
+    <path
+      d="M22 14 L58 11 L96 15 L142 10 L186 14 L201 18 L198 42 L205 64 L199 88 L203 116 L174 119 L170 129 L166 119 L136 121 L133 132 L129 120 L94 122 L90 130 L86 121 L48 122 L44 131 L40 120 L18 117 L21 90 L14 66 L20 40 Z"
+      fill="#060608"
+      fillOpacity="0.94"
+    />
+    {/* Subtle edge ink splatters */}
+    <circle cx="11" cy="54" r="2.6" fill="#060608" />
+    <circle cx="210" cy="48" r="2.4" fill="#060608" />
+    <circle cx="14" cy="96" r="2.1" fill="#060608" />
+    <circle cx="208" cy="94" r="2.2" fill="#060608" />
+    <circle cx="26" cy="18" r="2.2" fill="#FFFFFF" fillOpacity="0.72" />
+    <circle cx="192" cy="19" r="1.8" fill="#FFFFFF" fillOpacity="0.75" />
+    <circle cx="12" cy="60" r="2.1" fill="#FFFFFF" fillOpacity="0.85" />
+    <circle cx="212" cy="56" r="2.3" fill="#FFFFFF" fillOpacity="0.85" />
+    <circle cx="18" cy="98" r="1.8" fill="#FFFFFF" fillOpacity="0.75" />
+    <circle cx="202" cy="103" r="1.9" fill="#FFFFFF" fillOpacity="0.7" />
+    <circle cx="72" cy="11" r="1.7" fill="#FFFFFF" fillOpacity="0.65" />
+    <circle cx="148" cy="12" r="1.6" fill="#FFFFFF" fillOpacity="0.65" />
+
+    {/* Top white PARENTAL */}
+    <text
+      x="110"
+      y="34"
+      textAnchor="middle"
+      fill="#FFFFFF"
+      fontFamily="'Anton', 'Impact', 'Arial Black', sans-serif"
+      fontWeight="900"
+      fontSize="21"
+      letterSpacing="4.5"
+      textLength="156"
+      lengthAdjust="spacingAndGlyphs"
+    >
+      PARENTAL
+    </text>
+
+    {/* Center ragged paint-splashed white brush banner */}
+    <path
+      d="M14 44 L36 41 L64 43 L92 39 L126 43 L164 40 L198 43 L207 49 L203 63 L209 73 L203 85 L178 88 L174 96 L170 88 L138 89 L134 94 L130 89 L96 89 L92 97 L88 89 L52 90 L46 96 L42 89 L15 86 L11 71 L16 58 Z"
+      fill="#FFFFFF"
+    />
+    {/* Small white ink drips under banner */}
+    <rect x="64" y="88" width="3" height="8" rx="1.5" fill="#FFFFFF" />
+    <rect x="115" y="88" width="2.5" height="9" rx="1.2" fill="#FFFFFF" />
+    <rect x="155" y="88" width="3" height="7" rx="1.5" fill="#FFFFFF" />
+
+    {/* Bold black ADVISORY inside white brush banner */}
+    <text
+      x="110"
+      y="79"
+      textAnchor="middle"
+      fill="#09090B"
+      fontFamily="'Anton', 'Impact', 'Arial Black', sans-serif"
+      fontWeight="900"
+      fontSize="40"
+      textLength="168"
+      lengthAdjust="spacingAndGlyphs"
+    >
       ADVISORY
-    </span>
-    <span className="tracking-wider opacity-90">EXPLICIT CONTENT</span>
-  </div>
+    </text>
+    {/* Grunge distress flecks across banner */}
+    <path
+      d="M34 42 L36 52 M78 40 L79 49 M146 41 L145 50 M184 42 L183 51 M55 81 L54 89 M108 82 L109 89 M166 80 L165 89"
+      stroke="#060608"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      opacity="0.7"
+    />
+    <path
+      d="M44 69 L50 67 M94 74 L98 73 M138 66 L143 68 M174 75 L179 73"
+      stroke="#FFFFFF"
+      strokeWidth="1.4"
+      strokeLinecap="round"
+      opacity="0.75"
+    />
+
+    {/* Bottom white EXPLICIT CONTENT */}
+    <text
+      x="110"
+      y="112"
+      textAnchor="middle"
+      fill="#FFFFFF"
+      fontFamily="'Anton', 'Impact', 'Arial Black', sans-serif"
+      fontWeight="900"
+      fontSize="16.5"
+      textLength="164"
+      lengthAdjust="spacingAndGlyphs"
+    >
+      EXPLICIT CONTENT
+    </text>
+    {/* Ink drip streaks at bottom */}
+    <rect x="44" y="114" width="2.8" height="11" rx="1.4" fill="#FFFFFF" fillOpacity="0.88" />
+    <rect x="78" y="114" width="2.4" height="8" rx="1.2" fill="#FFFFFF" fillOpacity="0.8" />
+    <rect x="114" y="114" width="2.8" height="13" rx="1.4" fill="#FFFFFF" fillOpacity="0.9" />
+    <rect x="148" y="114" width="2.4" height="9" rx="1.2" fill="#FFFFFF" fillOpacity="0.8" />
+    <rect x="174" y="114" width="2.6" height="10" rx="1.3" fill="#FFFFFF" fillOpacity="0.85" />
+  </svg>
 );
 
 const DspOutNowStrip: React.FC<{ compact?: boolean }> = ({ compact }) => (
@@ -1643,6 +1736,7 @@ export const CoverArtEnginePanel: React.FC<CoverArtEnginePanelProps> = ({
   const [textureIntensity, setTextureIntensity] = useState<CoverTextureIntensity>("medium");
   const [inkMode, setInkMode] = useState<CoverInkMode>("natural");
   const [showSleeveMarks, setShowSleeveMarks] = useState(true);
+  const [showTextureInkControls, setShowTextureInkControls] = useState(false);
   const [showArtistGuide, setShowArtistGuide] = useState(false);
   const [exportingPng, setExportingPng] = useState(false);
   const [inspectedId, setInspectedId] = useState<string | null>(null);
@@ -2083,18 +2177,73 @@ export const CoverArtEnginePanel: React.FC<CoverArtEnginePanelProps> = ({
           ctx.fillText(`${effArtist}  ·  ${effCredit}`, size / 2, size - 86, size - 220);
 
           if (showAdvisory && styleDef.showAdvisoryByDefault) {
-            ctx.fillStyle = "#000000";
-            ctx.fillRect(size - 210, size - 118, 146, 62);
-            ctx.strokeStyle = "#FFFFFF";
-            ctx.lineWidth = 2;
-            ctx.strokeRect(size - 210, size - 118, 146, 62);
+            const bx = size - 236;
+            const by = size - 152;
+            const bw = 192;
+            const bh = 120;
+            const cx = bx + bw / 2;
+            ctx.save();
+            ctx.shadowColor = "rgba(0,0,0,0.85)";
+            ctx.shadowBlur = 12;
+            // Distressed dark ink backing
+            ctx.fillStyle = "rgba(6, 6, 8, 0.94)";
+            ctx.fillRect(bx + 12, by + 6, bw - 24, bh - 18);
+            const splatters: Array<[number, number, number, string]> = [
+              [bx + 8, by + 44, 3, "#060608"],
+              [bx + bw - 8, by + 40, 2.8, "#060608"],
+              [bx + 10, by + 84, 2.4, "#060608"],
+              [bx + bw - 10, by + 82, 2.4, "#060608"],
+              [bx + 10, by + 52, 2.5, "#FFFFFF"],
+              [bx + bw - 9, by + 48, 2.6, "#FFFFFF"],
+              [bx + 16, by + 86, 2.1, "#FFFFFF"],
+              [bx + bw - 16, by + 90, 2.1, "#FFFFFF"],
+            ];
+            for (const [sx, sy, sr, col] of splatters) {
+              ctx.fillStyle = col;
+              ctx.beginPath();
+              ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+              ctx.fill();
+            }
+            ctx.shadowBlur = 0;
+            ctx.textAlign = "center";
+            ctx.textBaseline = "alphabetic";
             ctx.fillStyle = "#FFFFFF";
-            ctx.font = "700 14px monospace";
-            ctx.fillText("PARENTAL", size - 137, size - 97);
-            ctx.font = "800 17px monospace";
-            ctx.fillText("ADVISORY", size - 137, size - 79);
-            ctx.font = "600 11px monospace";
-            ctx.fillText("EXPLICIT CONTENT", size - 137, size - 64);
+            ctx.font = "900 18px 'Anton', 'Impact', 'Arial Black', sans-serif";
+            ctx.fillText("PARENTAL", cx, by + 28, bw - 44);
+
+            // Ragged white brush banner
+            ctx.fillStyle = "#FFFFFF";
+            ctx.beginPath();
+            ctx.moveTo(bx + 10, by + 38);
+            ctx.lineTo(bx + 42, by + 34);
+            ctx.lineTo(bx + 96, by + 37);
+            ctx.lineTo(bx + 148, by + 34);
+            ctx.lineTo(bx + bw - 10, by + 39);
+            ctx.lineTo(bx + bw - 13, by + 62);
+            ctx.lineTo(bx + bw - 8, by + 76);
+            ctx.lineTo(bx + 144, by + 78);
+            ctx.lineTo(bx + 140, by + 85);
+            ctx.lineTo(bx + 136, by + 78);
+            ctx.lineTo(bx + 80, by + 79);
+            ctx.lineTo(bx + 76, by + 86);
+            ctx.lineTo(bx + 72, by + 78);
+            ctx.lineTo(bx + 12, by + 77);
+            ctx.lineTo(bx + 8, by + 57);
+            ctx.closePath();
+            ctx.fill();
+
+            ctx.fillStyle = "#09090B";
+            ctx.font = "900 34px 'Anton', 'Impact', 'Arial Black', sans-serif";
+            ctx.fillText("ADVISORY", cx, by + 69, bw - 34);
+
+            ctx.fillStyle = "#FFFFFF";
+            ctx.font = "900 14px 'Anton', 'Impact', 'Arial Black', sans-serif";
+            ctx.fillText("EXPLICIT CONTENT", cx, by + 99, bw - 38);
+            // Bottom drips
+            for (const dx of [38, 72, 102, 134, 156]) {
+              ctx.fillRect(bx + dx, by + 101, 2.5, dx === 102 ? 11 : 8);
+            }
+            ctx.restore();
           }
         }
 
@@ -2393,77 +2542,114 @@ export const CoverArtEnginePanel: React.FC<CoverArtEnginePanelProps> = ({
           </div>
         </div>
 
-        {/* Drawing Proof & Texture Finish Stack */}
-        <div className="space-y-2 pt-2 border-t border-white/[0.06]">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-white/60 mr-1">
+        {/* Drawing Proof & Texture Finish Stack (Collapsible) */}
+        <div className="pt-2 border-t border-white/[0.06]">
+          <button
+            type="button"
+            onClick={() => setShowTextureInkControls((v) => !v)}
+            aria-expanded={showTextureInkControls}
+            className="w-full flex flex-wrap items-center justify-between gap-2 text-left cursor-pointer group py-0.5"
+          >
+            <div className="flex flex-wrap items-center gap-2 min-w-0">
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-white/75 group-hover:text-white">
                 <Layers className="w-3.5 h-3.5 text-[#FF1E1E]" />
-                <span>Texture Finish:</span>
+                <span>Texture Finish &amp; Ink</span>
               </span>
-              {TEXTURE_FINISHES.map((tf) => (
-                <button
-                  key={tf.id}
-                  type="button"
-                  onClick={() => setTextureFinish(tf.id)}
-                  title={tf.note}
-                  className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold cursor-pointer whitespace-nowrap transition-colors ${
-                    textureFinish === tf.id
-                      ? "border-[#FF1E1E]/70 bg-[#FF1E1E]/15 text-white"
-                      : "border-white/10 bg-[#0B0B0E] text-white/55 hover:text-white"
-                  }`}
-                >
-                  {tf.label}
-                </button>
-              ))}
-            </div>
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
-              <div className="flex items-center gap-1 bg-[#0B0B0E] border border-white/10 rounded-lg p-0.5 shrink-0">
-                <span className="inline-flex items-center gap-1 text-[10px] font-mono uppercase text-white/45 px-1.5">
-                  <PenTool className="w-3 h-3 text-[#FF1E1E]" />
-                  <span>Ink</span>
+              <span className="inline-flex items-center gap-1.5 text-[10px] font-mono text-white/55">
+                <span className="rounded border border-white/10 bg-[#0B0B0E] px-1.5 py-0.5">
+                  {TEXTURE_FINISHES.find((t) => t.id === textureFinish)?.label || "35mm Film"}
                 </span>
-                {INK_MODES.map((im) => (
-                  <button
-                    key={im.id}
-                    type="button"
-                    onClick={() => setInkMode(im.id)}
-                    title={im.note}
-                    className={`rounded-md px-2 py-0.5 text-[10px] font-semibold cursor-pointer whitespace-nowrap transition-colors ${
-                      inkMode === im.id
-                        ? "bg-white text-black"
-                        : "text-white/55 hover:text-white"
-                    }`}
-                  >
-                    {im.label}
-                  </button>
-                ))}
-              </div>
-              <div className="flex items-center gap-1 bg-[#0B0B0E] border border-white/10 rounded-lg p-0.5 shrink-0">
-                <span className="text-[10px] font-mono uppercase text-white/40 px-1.5">
-                  Strength
+                <span className="rounded border border-white/10 bg-[#0B0B0E] px-1.5 py-0.5">
+                  {INK_MODES.find((m) => m.id === inkMode)?.label || "Full Color Ink"}
                 </span>
-                {TEXTURE_INTENSITIES.map((lvl) => (
-                  <button
-                    key={lvl.id}
-                    type="button"
-                    onClick={() => setTextureIntensity(lvl.id)}
-                    className={`rounded-md px-2 py-0.5 text-[10px] font-semibold cursor-pointer transition-colors ${
-                      textureIntensity === lvl.id
-                        ? "bg-[#FF1E1E] text-white"
-                        : "text-white/55 hover:text-white"
-                    }`}
-                  >
-                    {lvl.label}
-                  </button>
-                ))}
+                <span className="rounded border border-white/10 bg-[#0B0B0E] px-1.5 py-0.5">
+                  {TEXTURE_INTENSITIES.find((l) => l.id === textureIntensity)?.label || "Studio"}
+                </span>
+              </span>
+            </div>
+            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-white/50 group-hover:text-white shrink-0">
+              <span>{showTextureInkControls ? "Hide" : "Customize"}</span>
+              {showTextureInkControls ? (
+                <ChevronUp className="w-3.5 h-3.5" />
+              ) : (
+                <ChevronDown className="w-3.5 h-3.5" />
+              )}
+            </span>
+          </button>
+
+          {showTextureInkControls && (
+            <div className="space-y-2 pt-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-white/60 mr-1">
+                    <Layers className="w-3.5 h-3.5 text-[#FF1E1E]" />
+                    <span>Texture Finish:</span>
+                  </span>
+                  {TEXTURE_FINISHES.map((tf) => (
+                    <button
+                      key={tf.id}
+                      type="button"
+                      onClick={() => setTextureFinish(tf.id)}
+                      title={tf.note}
+                      className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold cursor-pointer whitespace-nowrap transition-colors ${
+                        textureFinish === tf.id
+                          ? "border-[#FF1E1E]/70 bg-[#FF1E1E]/15 text-white"
+                          : "border-white/10 bg-[#0B0B0E] text-white/55 hover:text-white"
+                      }`}
+                    >
+                      {tf.label}
+                    </button>
+                  ))}
+                </div>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <div className="flex items-center gap-1 bg-[#0B0B0E] border border-white/10 rounded-lg p-0.5 shrink-0">
+                    <span className="inline-flex items-center gap-1 text-[10px] font-mono uppercase text-white/45 px-1.5">
+                      <PenTool className="w-3 h-3 text-[#FF1E1E]" />
+                      <span>Ink</span>
+                    </span>
+                    {INK_MODES.map((im) => (
+                      <button
+                        key={im.id}
+                        type="button"
+                        onClick={() => setInkMode(im.id)}
+                        title={im.note}
+                        className={`rounded-md px-2 py-0.5 text-[10px] font-semibold cursor-pointer whitespace-nowrap transition-colors ${
+                          inkMode === im.id
+                            ? "bg-white text-black"
+                            : "text-white/55 hover:text-white"
+                        }`}
+                      >
+                        {im.label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="flex items-center gap-1 bg-[#0B0B0E] border border-white/10 rounded-lg p-0.5 shrink-0">
+                    <span className="text-[10px] font-mono uppercase text-white/40 px-1.5">
+                      Strength
+                    </span>
+                    {TEXTURE_INTENSITIES.map((lvl) => (
+                      <button
+                        key={lvl.id}
+                        type="button"
+                        onClick={() => setTextureIntensity(lvl.id)}
+                        className={`rounded-md px-2 py-0.5 text-[10px] font-semibold cursor-pointer transition-colors ${
+                          textureIntensity === lvl.id
+                            ? "bg-[#FF1E1E] text-white"
+                            : "text-white/55 hover:text-white"
+                        }`}
+                      >
+                        {lvl.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+              <div className="text-[11px] text-white/45">
+                {TEXTURE_FINISHES.find((t) => t.id === textureFinish)?.note} ·{" "}
+                {INK_MODES.find((m) => m.id === inkMode)?.note}
               </div>
             </div>
-          </div>
-          <div className="text-[11px] text-white/45">
-            {TEXTURE_FINISHES.find((t) => t.id === textureFinish)?.note} ·{" "}
-            {INK_MODES.find((m) => m.id === inkMode)?.note}
-          </div>
+          )}
         </div>
 
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 pt-2 border-t border-white/[0.06]">
