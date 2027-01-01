@@ -4277,6 +4277,124 @@ export interface PlatformSettings {
   updatedBy?: string;
 }
 
+export type AiProviderId = 'google_gemini' | 'openai';
+
+export type AiFailureCategory =
+  | 'request_rate_limit'
+  | 'token_rate_limit'
+  | 'daily_or_project_quota'
+  | 'billing_or_credit_exhausted'
+  | 'provider_auth_failed'
+  | 'invalid_request'
+  | 'model_unavailable'
+  | 'safety_refusal'
+  | 'provider_timeout'
+  | 'provider_unavailable'
+  | 'invalid_output'
+  | 'provider_unconfigured'
+  | 'cancelled'
+  | 'deadline_exhausted'
+  | 'provider_error';
+
+export type AiCircuitState = 'closed' | 'open' | 'half_open';
+
+export interface AiProviderGovernanceConfig {
+  openAiFallbackEnabled?: boolean;
+  allowFallbackOnQuotaExhausted: boolean;
+  allowFallbackOnBillingErrors: boolean;
+  allowedFallbackTaskIds?: string[];
+  disabledFallbackTaskIds?: string[];
+  maxPrimaryRetries: number;
+  cooldownSeconds: number;
+  requestTimeoutMs: number;
+  updatedAt?: string;
+  updatedBy?: string;
+  envFallbackFlag?: boolean;
+  effectiveOpenAiFallbackEnabled?: boolean;
+}
+
+export interface AiProviderRuntimeSnapshot {
+  provider: AiProviderId;
+  label: string;
+  role: 'primary' | 'optional_fallback';
+  configured: boolean;
+  enabled: boolean;
+  models: {
+    text: string;
+    reasoning?: string;
+    image?: string;
+  };
+  circuitState: AiCircuitState;
+  consecutiveFailures: number;
+  cooldownUntil: string | null;
+  cooldownRemainingSeconds: number;
+  lastErrorCategory: AiFailureCategory | null;
+  lastErrorAt: string | null;
+  lastSuccessAt: string | null;
+  lastVerifiedAt: string | null;
+  lastTestStatus: 'healthy' | 'error' | 'unconfigured' | 'untested';
+  lastTestLatencyMs: number | null;
+  lastTestMessage: string | null;
+  resetAt: string | null;
+}
+
+export interface AiTaskDefinitionView {
+  taskId: string;
+  label: string;
+  surface: string;
+  audience: 'artist_workspace' | 'admin_hq' | 'internal_engine';
+  modality: 'text' | 'structured_json' | 'image' | 'audio' | 'video';
+  responseFormat: 'text' | 'markdown' | 'json_object' | 'json_schema' | 'image_binary' | 'roadmap';
+  primaryProvider: 'google_gemini';
+  primaryModelKind: 'text' | 'reasoning' | 'image' | 'none';
+  openAiFallbackSupported: boolean;
+  defaultAllowedForFallback: boolean;
+  requiresSchemaValidation: boolean;
+  maxInputChars: number;
+  maxOutputTokens: number;
+  costRisk: 'low' | 'medium' | 'high';
+  eligibilityReason: string;
+  effectiveFallbackAllowed: boolean;
+  effectiveBlockReason?: string;
+}
+
+export interface AiExecutionTelemetryEvent {
+  id: string;
+  requestId: string;
+  workspaceId?: string;
+  taskId: string;
+  provider: AiProviderId | 'deterministic_fallback';
+  model: string;
+  outcome: 'success' | 'fallback_success' | 'failed' | 'skipped';
+  failureCategory?: AiFailureCategory;
+  usedFallback: boolean;
+  fallbackReasonCategory?: AiFailureCategory;
+  attempts: number;
+  durationMs: number;
+  inputTokens?: number;
+  outputTokens?: number;
+  estimatedCostUsd: number | null;
+  costBasis: 'estimated_from_reported_tokens' | 'estimated_from_chars' | 'not_reported' | 'zero_cost';
+  createdAt: string;
+}
+
+export interface AiProvidersStatusSnapshot {
+  config: AiProviderGovernanceConfig & {
+    envFallbackFlag: boolean;
+    effectiveOpenAiFallbackEnabled: boolean;
+  };
+  providers: AiProviderRuntimeSnapshot[];
+  tasks: AiTaskDefinitionView[];
+  telemetry: AiExecutionTelemetryEvent[];
+  summaryStats: {
+    totalEvents: number;
+    geminiSuccessCount: number;
+    openAiFallbackSuccessCount: number;
+    failureCount: number;
+    rateLimitCount: number;
+  };
+}
+
 export interface AdminOverviewStats {
   totalUsers: number;
   activeUsers: number;
@@ -8884,7 +9002,7 @@ export interface ContentStudioProductionJobRecord {
   aspectRatio: ArtistContentStudioAspectRatio;
   stage: 'queued' | 'running' | 'completed' | 'failed' | 'cancelled';
   attempts: number;
-  generationSource: 'ai_gemini' | 'deterministic_fallback' | 'admin_upload' | 'sharp_resvg';
+  generationSource: 'ai_gemini' | 'ai_openai' | 'deterministic_fallback' | 'admin_upload' | 'sharp_resvg';
   modelUsed?: string;
   estimatedCostUsd: number;
   resultAssetIds: string[];
@@ -8934,7 +9052,7 @@ export interface ArtistContentRequestRecord {
   internalProductionRationale?: string;
   productionMethod?: ContentStudioProductionMethod;
   assignedAdminUserId?: string;
-  briefGenerationSource?: 'ai_gemini' | 'deterministic_fallback';
+  briefGenerationSource?: 'ai_gemini' | 'ai_openai' | 'deterministic_fallback';
   briefModelUsed?: string;
   productionJobs?: ContentStudioProductionJobRecord[];
   createdAt: string;
@@ -9215,7 +9333,7 @@ export interface ArtistContentItemRecord {
   internalProductionRationale?: string;
   estimatedCostUsd?: number;
   assignedAdminUserId?: string;
-  generationSource?: 'ai_gemini' | 'deterministic_fallback' | 'admin_upload' | 'sharp_resvg';
+  generationSource?: 'ai_gemini' | 'ai_openai' | 'deterministic_fallback' | 'admin_upload' | 'sharp_resvg';
   productionJobs?: ContentStudioProductionJobRecord[];
   // Creative Brain metadata (stripped or safely summarized for artists)
   creativeBrainPlanId?: string;

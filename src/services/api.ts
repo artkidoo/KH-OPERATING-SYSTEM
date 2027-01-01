@@ -4883,6 +4883,7 @@ export const api = {
         summary: {
           paymentProviders: PaymentProviderStatusItem[];
           aiProvider: { configured: boolean; activeTextModel: string };
+          aiProviders?: import('../types').AiProvidersStatusSnapshot;
           emailHealth: any;
           outboxRecords: any[];
           connectedMusic?: import('../types').ConnectedMusicAdminDiagnostics;
@@ -4890,6 +4891,37 @@ export const api = {
           socialAutoPublishNote: string;
         };
       }>("/api/admin/integrations/summary");
+    },
+
+    aiProviders: {
+      getStatus: async () => {
+        return request<{ success: boolean } & import('../types').AiProvidersStatusSnapshot>(
+          "/api/admin/ai/providers/status"
+        );
+      },
+      updateConfig: async (payload: Partial<import('../types').AiProviderGovernanceConfig>) => {
+        return request<{ success: boolean } & import('../types').AiProvidersStatusSnapshot>(
+          "/api/admin/ai/providers/config",
+          {
+            method: "PUT",
+            body: JSON.stringify(payload),
+          }
+        );
+      },
+      testConnectivity: async (provider: "all" | "google_gemini" | "openai" = "all") => {
+        return request<
+          {
+            success: boolean;
+            results: {
+              google_gemini?: { ok: boolean; status: string; latencyMs: number | null; message: string };
+              openai?: { ok: boolean; status: string; latencyMs: number | null; message: string };
+            };
+          } & import('../types').AiProvidersStatusSnapshot
+        >("/api/admin/ai/providers/test", {
+          method: "POST",
+          body: JSON.stringify({ provider }),
+        });
+      },
     },
 
     getConnectedMusicDiagnostics: async () => {

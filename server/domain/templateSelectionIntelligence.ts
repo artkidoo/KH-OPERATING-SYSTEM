@@ -101,7 +101,7 @@ export interface ProductionAiExecutionEvent {
   productId: string;
   workspaceId: string;
   outcome: "success" | "fallback" | "failure" | "blocked";
-  provider: "gemini" | "deterministic";
+  provider: "gemini" | "openai" | "deterministic";
   durationMs?: number;
   retries?: number;
   estimatedTokens?: number;
@@ -640,7 +640,7 @@ export function recordProductionAiOutcome(params: {
   productId: string;
   workspaceId: string;
   outcome: "success" | "fallback" | "failure";
-  provider: "gemini" | "deterministic";
+  provider: "gemini" | "openai" | "deterministic";
   durationMs?: number;
   retries?: number;
   estimatedTokens?: number;

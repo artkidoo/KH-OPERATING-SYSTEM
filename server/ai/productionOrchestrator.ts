@@ -420,6 +420,8 @@ async function executeRunStages(runId: string, options?: { simulateFailureAtStag
       try {
         geminiCalls += 1;
         const aiRes = await generateGeminiContent({
+          taskId: "production_brief",
+          workspaceId: run.workspaceId,
           contents: [
             {
               role: "user",

@@ -2926,6 +2926,7 @@ async function maybeEnrichCopyWithGemini(params: {
       `Keys:\n${templateKeys}`,
     ].filter(Boolean);
     const response = await generateGeminiContent({
+      taskId: "release_campaign_hooks",
       contents: [
         {
           role: "user",
@@ -2944,7 +2945,7 @@ async function maybeEnrichCopyWithGemini(params: {
       return {
         aiUsed: true,
         fallbackUsed: false,
-        modelUsed: getGeminiTextModel(),
+        modelUsed: response._aiMeta?.model || getGeminiTextModel(),
         headlineHooks: parsed as Record<string, string>,
       };
     }
@@ -2953,7 +2954,7 @@ async function maybeEnrichCopyWithGemini(params: {
       aiUsed: false,
       fallbackUsed: true,
       modelUsed: getGeminiTextModel(),
-      note: `Gemini fallback triggered: ${err?.message || "model unavailable"}`,
+      note: "AI headline generation unavailable; using deterministic campaign hooks.",
     };
   }
 

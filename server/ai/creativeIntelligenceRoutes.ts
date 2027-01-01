@@ -64,6 +64,8 @@ export type BriefGeneratorFn = (params: {
   systemInstruction: string;
   input: string;
   schema: Record<string, any>;
+  taskId?: import("./aiTaskRegistry").AiTaskId;
+  workspaceId?: string;
 }) => ReturnType<typeof generateGeminiStructuredJson<CoverArtBrainBriefPayload>>;
 
 let briefGeneratorOverride: BriefGeneratorFn | null = null;
@@ -1196,6 +1198,8 @@ export function registerCreativeIntelligenceRoutes(
       })}\n</artist_context>`;
 
       const result = await getBriefGenerator()({
+        taskId: "cover_art_brief",
+        workspaceId,
         systemInstruction,
         input: inputPayload,
         schema: BRIEF_RESPONSE_SCHEMA,
@@ -1224,6 +1228,7 @@ export function registerCreativeIntelligenceRoutes(
         return res.status(fail.status).json({
           code: fail.code,
           error: fail.error,
+          ...(fail.artistSafeMessage ? { artistSafeMessage: fail.artistSafeMessage } : {}),
           jobId: run.id,
         });
       }

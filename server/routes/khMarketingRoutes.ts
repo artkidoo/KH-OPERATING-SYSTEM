@@ -816,7 +816,7 @@ export function registerKhMarketingRoutes(apiRouter: Router, deps: KhMarketingRo
       if (!existing) return res.status(404).json({ error: "Marketing content item not found." });
 
       const variantIndex = Number(req.body?.variantIndex || (existing.auditHistory || []).length || 0);
-      let source: "ai" | "demo_fallback" = "demo_fallback";
+      let source: "ai" | "openai" | "demo_fallback" = "demo_fallback";
       let prepared = buildAutoPreparedCopyFallback(existing, variantIndex);
 
       if (isGeminiConfigured()) {
@@ -833,6 +833,7 @@ export function registerKhMarketingRoutes(apiRouter: Router, deps: KhMarketingRo
           ].join("\n");
 
           const result = await generateGeminiContent({
+            taskId: "marketing_post_rewrite",
             contents: prompt,
             config: { responseMimeType: "application/json" },
           });
@@ -855,7 +856,7 @@ export function registerKhMarketingRoutes(apiRouter: Router, deps: KhMarketingRo
                       .slice(0, 6)
                   : prepared.hashtags,
               };
-              source = "ai";
+              source = result._aiMeta?.provider === "openai" ? "openai" : "ai";
             }
           }
         } catch {

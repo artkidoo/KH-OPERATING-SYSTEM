@@ -1,4 +1,6 @@
 import { getGeminiProviderSummary } from "./geminiClient";
+import { getOpenAiTextModel, isOpenAiConfigured } from "./openAiProvider";
+import { resolveAiGovernanceConfig } from "./aiOrchestrator";
 
 export type CanonicalDestinationId =
   | "home"
@@ -277,10 +279,12 @@ export function resolveIntelligenceQuotaPolicy(tier?: string | null): Intelligen
 
 export function getCreativeIntelligenceProviderCapabilities(): CreativeIntelligenceProviderCapability[] {
   const gemini = getGeminiProviderSummary();
+  const openAiConfigured = isOpenAiConfigured();
+  const gov = resolveAiGovernanceConfig();
   return [
     {
       id: "google_gemini",
-      label: "Google Gemini (Server-Side)",
+      label: "Google Gemini (Primary Server-Side)",
       role: "primary",
       configured: gemini.configured,
       models: {
@@ -298,6 +302,27 @@ export function getCreativeIntelligenceProviderCapabilities(): CreativeIntellige
       notes: gemini.configured
         ? "Server-side AI provider is active. Text, structured art-direction briefs, and controlled raster concept generation are enabled with explicit credit confirmation."
         : "AI generation is currently paused on this server. Endpoints report unavailable honestly without fabricating AI outputs.",
+    },
+    {
+      id: "openai_fallback",
+      label: "OpenAI (Optional Text/JSON Fallback)",
+      role: "roadmap",
+      configured: openAiConfigured,
+      models: {
+        text: getOpenAiTextModel(),
+      },
+      modalities: {
+        text: openAiConfigured && gov.effectiveOpenAiFallbackEnabled ? "available" : "unconfigured",
+        structuredJson: openAiConfigured && gov.effectiveOpenAiFallbackEnabled ? "available" : "unconfigured",
+        image: "roadmap",
+        audioAnalysis: "roadmap",
+        videoGeneration: "roadmap",
+      },
+      notes: !openAiConfigured
+        ? "Optional fallback is unconfigured (OPENAI_API_KEY unset). Primary remains Google Gemini."
+        : gov.effectiveOpenAiFallbackEnabled
+        ? "Optional fallback is enabled for eligible text and structured-JSON tasks only when Gemini is unavailable or rate-limited."
+        : "Optional fallback key is configured but disabled by Admin HQ governance.",
     },
   ];
 }

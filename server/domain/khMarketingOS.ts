@@ -825,7 +825,7 @@ export async function generateCampaignPlan(params: {
     "general_landscape_16x9",
   ];
 
-  // Try real server-side Gemini synthesis first when configured
+  // Try real server-side Gemini synthesis first when configured (with optional OpenAI fallback)
   if (isGeminiConfigured()) {
     const aiRes = await generateGeminiStructuredJson<{
       campaignName?: string;
@@ -844,6 +844,7 @@ export async function generateCampaignPlan(params: {
         storyAdaptation?: string;
       }>;
     }>({
+      taskId: "marketing_campaign_plan",
       systemInstruction:
         "You are KeedoHub's senior Marketing Strategist, Content Planner, and Copywriter. Write natural, sharp, grounded copy for independent music artists. NEVER invent user counts, testimonials, partnerships, stream guarantees, or fake statistics.",
       input: [
@@ -1078,7 +1079,7 @@ export async function runAiMarketingTeamRole(params: {
   allItems: MarketingContentItemRecord[];
 }): Promise<{
   role: MarketingAiAgentRole;
-  source: "ai" | "deterministic_fallback";
+  source: "ai" | "openai" | "deterministic_fallback";
   output: Record<string, any>;
 }> {
   const { role, item, brief, brand, allItems } = params;
@@ -1116,6 +1117,7 @@ export async function runAiMarketingTeamRole(params: {
     };
 
     const res = await generateGeminiStructuredJson<Record<string, any>>({
+      taskId: "marketing_agent_assist",
       systemInstruction: `You are part of KeedoHub's internal marketing department. Voice: ${brand.voiceAndTone.join("; ")}. Prohibited: ${brand.prohibitedClaims.join("; ")}.`,
       input: `${rolePrompts[role]}\n\nContext:\n${contextSummary}`,
       schema: {
@@ -1149,7 +1151,7 @@ export async function runAiMarketingTeamRole(params: {
       timeoutMs: 25_000,
     });
     if (res.ok && res.data) {
-      return { role, source: "ai", output: res.data };
+      return { role, source: res.provider === "openai" ? "openai" : "ai", output: res.data };
     }
   }
 

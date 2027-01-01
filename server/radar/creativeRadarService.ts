@@ -1056,6 +1056,8 @@ Please provide a structured, razor-sharp executive response with:
 Keep the response concise, authoritative, professional, and directly actionable. Avoid fluff.`;
 
         const response = await generateGeminiContent({
+          taskId: "creative_radar_diagnostic",
+          workspaceId,
           contents: prompt,
         });
 

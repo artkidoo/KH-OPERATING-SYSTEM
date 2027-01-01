@@ -863,9 +863,12 @@ export type ArtworkProviderGenerateResult =
         | "PROVIDER_UNCONFIGURED"
         | "PROVIDER_TIMEOUT"
         | "QUOTA_EXCEEDED"
+        | "BILLING_EXHAUSTED"
         | "MODEL_UNAVAILABLE"
         | "PROVIDER_AUTH_FAILED"
         | "PROVIDER_UNAVAILABLE"
+        | "INVALID_REQUEST"
+        | "SAFETY_REFUSAL"
         | "CANCELLED"
         | "PROVIDER_ERROR"
         | "INVALID_OUTPUT";

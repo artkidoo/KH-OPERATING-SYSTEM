@@ -6,6 +6,12 @@ import { db, sanitizeArtistDnaForClient, IdentityType, MemberRole, UserRecord, S
 import type { AdminAuditLogRecord, ArtistDnaCorrectionRequest, ContentPlatform, WorkspaceGoalCategory, WorkspaceGoalRecord, WorkspaceGoalStatus } from "./db";
 import { getGeminiClient, getGeminiProviderSummary, generateGeminiContent, isGeminiConfigured } from "./ai/geminiClient";
 import {
+  getAiProvidersStatusSnapshot,
+  getGeminiHealthCheckSnapshot,
+  testAiProviderConnectivity,
+} from "./ai/aiOrchestrator";
+import { isValidAiTaskId } from "./ai/aiTaskRegistry";
+import {
   PUBLIC_ROUTE_DEFAULTS,
   buildRobotsTxt,
   buildSitemapXml,
@@ -8594,6 +8600,9 @@ Return strictly valid JSON:
   "actionableSteps": ["string"]
 }`;
       const response = await generateGeminiContent({
+        taskId: "legacy_brand_ai_assist",
+        workspaceId,
+        allowOpenAiFallback: false,
         contents: [{ role: "user", parts: [{ text: prompt }] }],
         config: {
           responseMimeType: "application/json",
@@ -14562,6 +14571,8 @@ Analyze the brief and output strict JSON with:
 }`;
 
       const response = await generateGeminiContent({
+        taskId: "legacy_studio_brief_assist",
+        workspaceId: typeof req.body?.workspaceId === "string" ? req.body.workspaceId : undefined,
         contents: [{ role: "user", parts: [{ text: prompt }] }],
         config: {
           responseMimeType: "application/json",
@@ -14962,6 +14973,8 @@ Craft a comprehensive Brand Architecture for:
 Return ONLY valid JSON with keys: brandTagline, brandArchetype, voiceAndTone ({traits, doSay, dontSay}), colorPalette ([{name, hex, role}]), typographyPairing ({heading, body, monospace}), marketPositioningStatement, launchSprint ([{day, task}]).`;
 
       const response = await generateGeminiContent({
+        taskId: "legacy_brand_ai_assist",
+        allowOpenAiFallback: false,
         contents: [{ role: "user", parts: [{ text: brandPrompt }] }],
         config: {
           responseMimeType: "application/json",
@@ -15016,6 +15029,9 @@ Provide a clean JSON response with:
 }`;
 
     const response = await generateGeminiContent({
+      taskId: "legacy_brand_ai_assist",
+      workspaceId,
+      allowOpenAiFallback: false,
       contents: [{ role: "user", parts: [{ text: promptText }] }],
       config: {
         responseMimeType: "application/json",
@@ -15135,6 +15151,9 @@ Generate a complete, production-ready Campaign Plan JSON formatted as:
 }`;
 
     const response = await generateGeminiContent({
+      taskId: "legacy_brand_ai_assist",
+      workspaceId,
+      allowOpenAiFallback: false,
       contents: [{ role: "user", parts: [{ text: promptText }] }],
       config: {
         responseMimeType: "application/json",
@@ -17285,6 +17304,8 @@ Respond strictly in JSON format with this structure:
 }`;
 
           const response = await generateGeminiContent({
+            taskId: "review_feedback_summary",
+            workspaceId,
             contents: prompt,
             config: {
               responseMimeType: "application/json",
@@ -19008,36 +19029,11 @@ apiRouter.get(
     try {
       const stats = db.getAdminOverviewStats();
 
-      // Test live Gemini model connectivity if key is present
-      let aiLatency: number | null = null;
-      let aiStatus: "healthy" | "unconfigured" | "error" = "unconfigured";
+      // Report configured state + cached verification/circuit status without firing paid generation calls on page load
       const providerSummary = getGeminiProviderSummary();
-      const ai = getGeminiClient();
-
-      if (ai) {
-        const start = Date.now();
-        let timer: ReturnType<typeof setTimeout> | undefined;
-        try {
-          const timeoutPromise = new Promise<never>((_, reject) => {
-            timer = setTimeout(() => reject(new Error("AI ping timeout")), 4000);
-          });
-          const response = await Promise.race([
-            generateGeminiContent({
-              contents: "Ping check. Reply with PONG.",
-            }),
-            timeoutPromise,
-          ]);
-          if (response.text) {
-            aiLatency = Date.now() - start;
-            aiStatus = "healthy";
-          }
-        } catch {
-          aiStatus = "error";
-          aiLatency = Date.now() - start;
-        } finally {
-          if (timer) clearTimeout(timer);
-        }
-      }
+      const { aiStatus, aiLatencyMs: aiLatency } = getGeminiHealthCheckSnapshot(providerSummary.configured);
+      const aiProvidersStatus = getAiProvidersStatusSnapshot(providerSummary);
+      const openAiRuntime = aiProvidersStatus.providers.find((p) => p.provider === "openai");
 
       const store = getDatabaseStore();
       const prodConfig = validateProductionConfig();
@@ -19105,8 +19101,16 @@ apiRouter.get(
           label: "Gemini AI (GEMINI_API_KEY)",
           configured: prodConfig.summary.geminiConfigured,
           detail: prodConfig.summary.geminiConfigured
-            ? `Key present (${providerSummary.activeTextModel})`
+            ? `Key present (${providerSummary.activeTextModel}) — status=${aiStatus}`
             : "Unset — deterministic editorial engines handle AI workflows",
+        },
+        {
+          id: "openai_fallback",
+          label: "OpenAI Optional Fallback (OPENAI_API_KEY)",
+          configured: Boolean(openAiRuntime?.configured),
+          detail: openAiRuntime?.configured
+            ? `${openAiRuntime.enabled ? "Enabled" : "Disabled"} (${openAiRuntime.models.text}) — circuit=${openAiRuntime.circuitState}`
+            : "Unset — optional text/JSON fallback disabled",
         },
         {
           id: "transactional_email",
@@ -19369,6 +19373,7 @@ apiRouter.get(
     try {
       const paymentProviders = getPaymentProviderStatuses();
       const aiProvider = getGeminiProviderSummary();
+      const aiProviders = getAiProvidersStatusSnapshot(aiProvider);
       const emailHealth = notificationService.getAdminHealth();
       const outboxRecords = db.getAllNotificationOutboxRecords().slice(0, 100);
       const connectedMusic = musicConnectionManager.getAdminDiagnostics(req);
@@ -19377,6 +19382,7 @@ apiRouter.get(
         summary: {
           paymentProviders,
           aiProvider,
+          aiProviders,
           emailHealth,
           outboxRecords,
           connectedMusic,
@@ -19388,6 +19394,161 @@ apiRouter.get(
     } catch (err: any) {
       console.error("[Admin Integrations Summary Error]", err);
       res.status(500).json({ error: "Failed to load platform integrations summary" });
+    }
+  }
+);
+
+// Provider-Independent AI Governance (Admin HQ — Read for Support, Mutate for Admin/Super Admin)
+apiRouter.get(
+  "/admin/ai/providers/status",
+  requireAuth,
+  requireAdmin(["super_admin", "admin", "support"]),
+  (_req: AuthenticatedRequest, res: Response) => {
+    try {
+      const status = getAiProvidersStatusSnapshot(getGeminiProviderSummary());
+      res.json({ success: true, ...status });
+    } catch (err: any) {
+      console.error("[Admin AI Providers Status Error]", err?.name || "AIError");
+      res.status(500).json({ error: "Failed to load AI provider status" });
+    }
+  }
+);
+
+apiRouter.put(
+  "/admin/ai/providers/config",
+  requireAuth,
+  requireAdmin(["super_admin", "admin"]),
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const body = req.body || {};
+      const updates: Record<string, any> = {};
+
+      if (body.openAiFallbackEnabled !== undefined) {
+        if (typeof body.openAiFallbackEnabled !== "boolean") {
+          return res.status(400).json({ error: "openAiFallbackEnabled must be a boolean." });
+        }
+        updates.openAiFallbackEnabled = body.openAiFallbackEnabled;
+      }
+      if (body.allowFallbackOnQuotaExhausted !== undefined) {
+        if (typeof body.allowFallbackOnQuotaExhausted !== "boolean") {
+          return res.status(400).json({ error: "allowFallbackOnQuotaExhausted must be a boolean." });
+        }
+        updates.allowFallbackOnQuotaExhausted = body.allowFallbackOnQuotaExhausted;
+      }
+      if (body.allowFallbackOnBillingErrors !== undefined) {
+        if (typeof body.allowFallbackOnBillingErrors !== "boolean") {
+          return res.status(400).json({ error: "allowFallbackOnBillingErrors must be a boolean." });
+        }
+        updates.allowFallbackOnBillingErrors = body.allowFallbackOnBillingErrors;
+      }
+      if (body.allowedFallbackTaskIds !== undefined) {
+        if (!Array.isArray(body.allowedFallbackTaskIds)) {
+          return res.status(400).json({ error: "allowedFallbackTaskIds must be an array." });
+        }
+        updates.allowedFallbackTaskIds = body.allowedFallbackTaskIds
+          .map((t: unknown) => String(t || "").trim())
+          .filter((t: string) => isValidAiTaskId(t))
+          .slice(0, 60);
+      }
+      if (body.disabledFallbackTaskIds !== undefined) {
+        if (!Array.isArray(body.disabledFallbackTaskIds)) {
+          return res.status(400).json({ error: "disabledFallbackTaskIds must be an array." });
+        }
+        updates.disabledFallbackTaskIds = body.disabledFallbackTaskIds
+          .map((t: unknown) => String(t || "").trim())
+          .filter((t: string) => isValidAiTaskId(t))
+          .slice(0, 60);
+      }
+      if (body.maxPrimaryRetries !== undefined) {
+        const n = Number(body.maxPrimaryRetries);
+        if (!Number.isFinite(n) || n < 0 || n > 2) {
+          return res.status(400).json({ error: "maxPrimaryRetries must be between 0 and 2." });
+        }
+        updates.maxPrimaryRetries = Math.floor(n);
+      }
+      if (body.cooldownSeconds !== undefined) {
+        const n = Number(body.cooldownSeconds);
+        if (!Number.isFinite(n) || n < 15 || n > 600) {
+          return res.status(400).json({ error: "cooldownSeconds must be between 15 and 600." });
+        }
+        updates.cooldownSeconds = Math.floor(n);
+      }
+      if (body.requestTimeoutMs !== undefined) {
+        const n = Number(body.requestTimeoutMs);
+        if (!Number.isFinite(n) || n < 5000 || n > 45000) {
+          return res.status(400).json({ error: "requestTimeoutMs must be between 5000 and 45000." });
+        }
+        updates.requestTimeoutMs = Math.floor(n);
+      }
+
+      const config = db.updateAiProviderConfig(updates, req.user!.id);
+      await db.flushPersistence();
+
+      db.createAdminAuditLog({
+        adminUserId: req.user!.id,
+        adminEmail: req.user!.email,
+        adminName: req.user!.fullName,
+        adminRole: req.user!.systemRole === "super_admin" ? "super_admin" : "admin",
+        action: "AI_PROVIDER_CONFIG_UPDATED",
+        targetType: "system",
+        targetId: "ai_providers",
+        targetName: "AI Provider Governance",
+        details: {
+          openAiFallbackEnabled: config.openAiFallbackEnabled,
+          allowFallbackOnQuotaExhausted: config.allowFallbackOnQuotaExhausted,
+          allowFallbackOnBillingErrors: config.allowFallbackOnBillingErrors,
+          maxPrimaryRetries: config.maxPrimaryRetries,
+          cooldownSeconds: config.cooldownSeconds,
+          requestTimeoutMs: config.requestTimeoutMs,
+          allowedTaskCount: config.allowedFallbackTaskIds?.length ?? null,
+          disabledTaskCount: config.disabledFallbackTaskIds?.length ?? 0,
+        },
+        ipAddress: req.ip || "127.0.0.1",
+        result: "success",
+      });
+
+      const snapshot = getAiProvidersStatusSnapshot(getGeminiProviderSummary());
+      res.json({ success: true, ...snapshot });
+    } catch (err: any) {
+      console.error("[Admin AI Provider Config Error]", err?.name || "AIError");
+      res.status(500).json({ error: "Failed to update AI provider governance config" });
+    }
+  }
+);
+
+apiRouter.post(
+  "/admin/ai/providers/test",
+  requireAuth,
+  requireAdmin(["super_admin", "admin"]),
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const rawTarget = String(req.body?.provider || "all").trim();
+      const target: "all" | "google_gemini" | "openai" =
+        rawTarget === "google_gemini" || rawTarget === "openai" ? rawTarget : "all";
+      const results = await testAiProviderConnectivity(target);
+
+      db.createAdminAuditLog({
+        adminUserId: req.user!.id,
+        adminEmail: req.user!.email,
+        adminName: req.user!.fullName,
+        adminRole: req.user!.systemRole === "super_admin" ? "super_admin" : "admin",
+        action: "AI_PROVIDER_CONNECTIVITY_TEST",
+        targetType: "system",
+        targetId: target,
+        targetName: "AI Provider Connectivity Check",
+        details: {
+          geminiOk: results.google_gemini?.ok ?? null,
+          openAiOk: results.openai?.ok ?? null,
+        },
+        ipAddress: req.ip || "127.0.0.1",
+        result: "success",
+      });
+
+      const snapshot = getAiProvidersStatusSnapshot(getGeminiProviderSummary());
+      res.json({ success: true, results, ...snapshot });
+    } catch (err: any) {
+      console.error("[Admin AI Connectivity Test Error]", err?.name || "AIError");
+      res.status(500).json({ error: "Failed to run AI provider connectivity check" });
     }
   }
 );
@@ -20107,6 +20268,7 @@ apiRouter.post(
           ].join("\n");
 
           const response = await generateGeminiContent({
+            taskId: "brand_room_ai_compose",
             contents: prompt,
             config: { responseMimeType: "application/json" },
           });
@@ -23687,6 +23849,9 @@ apiRouter.post(
       ].join("\n");
 
       const response = await generateGeminiContent({
+        taskId: "legacy_brand_ai_assist",
+        workspaceId,
+        allowOpenAiFallback: false,
         contents: [{ role: "user", parts: [{ text: prompt }] }],
         config: { responseMimeType: "application/json" },
       });

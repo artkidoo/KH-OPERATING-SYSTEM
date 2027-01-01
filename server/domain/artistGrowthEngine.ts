@@ -10,7 +10,7 @@ export interface GrowthRecommendationItem {
   targetSection: string;
   actionLabel: string;
   dataBasis: string;
-  source: "gemini" | "deterministic";
+  source: "gemini" | "openai" | "deterministic";
   status: "active" | "snoozed" | "completed" | "dismissed";
 }
 
@@ -27,7 +27,7 @@ export interface PlatformTimingGuidance {
 export interface ArtistGrowthOverview {
   workspaceId: string;
   generatedAt: string;
-  intelligenceSource: "gemini" | "deterministic";
+  intelligenceSource: "gemini" | "openai" | "deterministic";
   releaseMomentum: {
     hasActiveRelease: boolean;
     activeReleaseId?: string;
@@ -453,7 +453,7 @@ export async function buildArtistGrowthOverview(
     });
   }
 
-  let intelligenceSource: "gemini" | "deterministic" = "deterministic";
+  let intelligenceSource: "gemini" | "openai" | "deterministic" = "deterministic";
   let finalRecs = deterministicRecs;
 
   if (options?.enhanceWithGemini && isGeminiConfigured() && deterministicRecs.length > 0) {
@@ -472,16 +472,24 @@ export async function buildArtistGrowthOverview(
       ].join("\n");
 
       const aiRes = await generateGeminiContent({
+        taskId: "growth_recommendations",
+        workspaceId,
         contents: [{ role: "user", parts: [{ text: prompt }] }],
         config: { temperature: 0.3, responseMimeType: "application/json" },
         modelOverride: DEFAULT_GEMINI_TEXT_MODEL,
       });
       const text = aiRes?.text || "";
       const parsed = JSON.parse(text);
-      if (Array.isArray(parsed)) {
-        const byId = new Map(parsed.filter((x: any) => x?.id && x?.title && x?.why).map((x: any) => [String(x.id), x]));
+      const list = Array.isArray(parsed)
+        ? parsed
+        : Array.isArray((parsed as any)?.recommendations)
+        ? (parsed as any).recommendations
+        : null;
+      if (Array.isArray(list)) {
+        const providerSource = aiRes?._aiMeta?.provider === "openai" ? ("openai" as const) : ("gemini" as const);
+        const byId = new Map(list.filter((x: any) => x?.id && x?.title && x?.why).map((x: any) => [String(x.id), x]));
         if (byId.size > 0) {
-          intelligenceSource = "gemini";
+          intelligenceSource = providerSource;
           finalRecs = deterministicRecs.map((rec) => {
             const enhanced = byId.get(rec.id);
             if (!enhanced) return rec;
@@ -489,7 +497,7 @@ export async function buildArtistGrowthOverview(
               ...rec,
               title: String(enhanced.title).slice(0, 120),
               why: String(enhanced.why).slice(0, 260),
-              source: "gemini" as const,
+              source: providerSource as any,
             };
           });
         }

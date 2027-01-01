@@ -360,6 +360,7 @@ export async function synthesizeOpportunityDraftWithAi(params: {
   ].join("\n\n");
 
   const result = await runner({
+    taskId: "product_intelligence_synthesis",
     systemInstruction,
     input,
     schema: SYNTHESIS_SCHEMA,
@@ -398,6 +399,8 @@ export async function synthesizeOpportunityDraftWithAi(params: {
   return {
     ok: true as const,
     model: result.model,
+    provider: (result as any).provider || "google_gemini",
+    usedFallback: Boolean((result as any).usedFallback),
     attempts: result.attempts,
     estimatedCostUsd,
     evidenceType: "ai_suggestion" as const,

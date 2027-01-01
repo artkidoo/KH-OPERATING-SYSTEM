@@ -3,7 +3,11 @@ import { db, IdentityType, ProjectRecord, ReleaseRecord, CampaignRecord, Product
 import { MemoryRetrievalService, MemoryRetrievalResponse } from "./memoryRetrievalService.js";
 import { canRequestReleaseAsset, extractReleaseAssetKeyFromInput, validateReleaseDateInput } from "../domain/artistReleaseOS.js";
 import { buildBrandCreativePlan } from "../domain/brandCreativeOS.js";
-import { generateGeminiContent, getGeminiClient } from "./geminiClient.js";
+import {
+  generateGeminiContent,
+  generateGeminiStructuredJson,
+  getGeminiClient,
+} from "./geminiClient.js";
 import { analyzeAntiRepetition, selectCompositionDirections } from "../domain/creativeIntelligence.js";
 import { deriveArtistStyleSignature, type ArtistStyleSignature, type StyleTypographyMood } from "../domain/artistStyleEngine.js";
 import {
@@ -2268,6 +2272,8 @@ CORE DIRECTIVES:
 6. Format answers in structured Markdown with clear headings and bullet points.`;
 
         const response = await generateGeminiContent({
+          taskId: "creative_brain_chat",
+          workspaceId,
           config: { systemInstruction },
           contents: [
             {
@@ -2703,42 +2709,15 @@ CORE DIRECTIVES:
           "You are KeedoHub Creative Brain's Senior Music Art Director. Synthesize a cohesive, artist-specific visual identity strictly from <verified_artist_signals>. Never invent biography history, venues, labels, collaborations, awards, or release titles not in the input. All hex colors must be exact #RRGGBB values with strong readability contrast between canvas and ink. Keep rules actionable, concrete, and tailored to album covers, social rollout frames, and Evergreen artist briefs.";
 
         let rawText = "";
-        try {
-          const interaction = await (ai as any).interactions.create({
-            model: "gemini-helium",
-            input: `<verified_artist_signals>\n${JSON.stringify(verifiedInput)}\n</verified_artist_signals>`,
-            system_instruction: systemInstruction,
-            response_format: responseSchema,
-            store: false,
-          });
-          rawText = interaction?.output_text || "";
-          if (!rawText && Array.isArray(interaction?.steps)) {
-            for (const step of interaction.steps) {
-              if (step?.type === "model_output" && Array.isArray(step.content)) {
-                for (const c of step.content) {
-                  if (c?.type === "text" && c.text) rawText += c.text;
-                }
-              }
-            }
-          }
-        } catch {
-          const fallbackResp = await generateGeminiContent({
-            config: {
-              systemInstruction,
-              responseMimeType: "application/json",
-            },
-            contents: [
-              {
-                role: "user",
-                parts: [
-                  {
-                    text: `<verified_artist_signals>\n${JSON.stringify(verifiedInput)}\n</verified_artist_signals>\nReturn JSON with keys: directionName, directionSummary, visualMood, themeMode, colorPalette{primary,secondary,accent,canvas,ink}, typographyDirection{headingFont,bodyFont,mood,treatmentNotes}, imageryRules, compositionRules, avoidRules.`,
-                  },
-                ],
-              },
-            ],
-          });
-          rawText = fallbackResp?.text || "";
+        const structuredRes = await generateGeminiStructuredJson<Record<string, any>>({
+          taskId: "artist_visual_identity",
+          workspaceId: params.workspaceId,
+          systemInstruction,
+          input: `<verified_artist_signals>\n${JSON.stringify(verifiedInput)}\n</verified_artist_signals>`,
+          schema: responseSchema,
+        });
+        if (structuredRes.ok) {
+          rawText = JSON.stringify(structuredRes.data);
         }
 
         const jsonMatch =

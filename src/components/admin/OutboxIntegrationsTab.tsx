@@ -12,9 +12,13 @@ import {
   ArrowUpRight,
   Radio,
   ShieldCheck,
+  Activity,
+  Lock,
 } from "lucide-react";
 import { api } from "../../services/api";
 import {
+  AiProviderGovernanceConfig,
+  AiProvidersStatusSnapshot,
   ConnectedMusicAdminDiagnostics,
   MusicIntelligenceAdminOverview,
   MusicIntelligenceConfigView,
@@ -47,9 +51,15 @@ export const OutboxIntegrationsTab: React.FC<OutboxIntegrationsTabProps> = ({
   const [savingIntelConfig, setSavingIntelConfig] = useState(false);
   const [reviewingIdentityId, setReviewingIdentityId] = useState<string | null>(null);
   const [overrideUrlByIdentity, setOverrideUrlByIdentity] = useState<Record<string, string>>({});
+  const [aiStatus, setAiStatus] = useState<AiProvidersStatusSnapshot | null>(null);
+  const [aiConfigDraft, setAiConfigDraft] = useState<Partial<AiProviderGovernanceConfig> | null>(null);
+  const [savingAiConfig, setSavingAiConfig] = useState(false);
+  const [testingAiConnectivity, setTestingAiConnectivity] = useState(false);
+  const [showAllAiTasks, setShowAllAiTasks] = useState(false);
   const [summary, setSummary] = useState<{
     paymentProviders: PaymentProviderStatusItem[];
     aiProvider: { configured: boolean; activeTextModel: string };
+    aiProviders?: AiProvidersStatusSnapshot;
     emailHealth: any;
     outboxRecords: any[];
     socialAutoPublishSupported: boolean;
@@ -60,10 +70,11 @@ export const OutboxIntegrationsTab: React.FC<OutboxIntegrationsTabProps> = ({
   const loadSummary = async () => {
     setLoading(true);
     try {
-      const [res, invRes, intelRes] = await Promise.all([
+      const [res, invRes, intelRes, aiRes] = await Promise.all([
         api.admin.getIntegrationsSummary(),
         api.admin.getConnectionsInventory().catch(() => null),
         api.admin.musicIntelligence.getOverview().catch(() => null),
+        api.admin.aiProviders.getStatus().catch(() => null),
       ]);
       setSummary(res.summary);
       if (invRes?.inventory?.totals) {
@@ -72,6 +83,22 @@ export const OutboxIntegrationsTab: React.FC<OutboxIntegrationsTabProps> = ({
       if (intelRes) {
         setMusicIntelOverview(intelRes);
         setMusicIntelDraft(intelRes.config);
+      }
+      const nextAi = aiRes || res.summary?.aiProviders || null;
+      if (nextAi) {
+        setAiStatus(nextAi);
+        setAiConfigDraft({
+          openAiFallbackEnabled:
+            nextAi.config.openAiFallbackEnabled !== undefined
+              ? nextAi.config.openAiFallbackEnabled
+              : nextAi.config.effectiveOpenAiFallbackEnabled,
+          allowFallbackOnQuotaExhausted: nextAi.config.allowFallbackOnQuotaExhausted,
+          allowFallbackOnBillingErrors: nextAi.config.allowFallbackOnBillingErrors,
+          disabledFallbackTaskIds: [...(nextAi.config.disabledFallbackTaskIds || [])],
+          maxPrimaryRetries: nextAi.config.maxPrimaryRetries,
+          cooldownSeconds: nextAi.config.cooldownSeconds,
+          requestTimeoutMs: nextAi.config.requestTimeoutMs,
+        });
       }
     } catch (err: any) {
       setNotice(err?.message || "Failed to load integration diagnostics.");
@@ -152,6 +179,77 @@ export const OutboxIntegrationsTab: React.FC<OutboxIntegrationsTabProps> = ({
     } finally {
       setReviewingIdentityId(null);
     }
+  };
+
+  const handleSaveAiConfig = async () => {
+    if (!canRetry || !aiConfigDraft) return;
+    setSavingAiConfig(true);
+    setNotice(null);
+    try {
+      const res = await api.admin.aiProviders.updateConfig({
+        openAiFallbackEnabled: Boolean(aiConfigDraft.openAiFallbackEnabled),
+        allowFallbackOnQuotaExhausted: Boolean(aiConfigDraft.allowFallbackOnQuotaExhausted),
+        allowFallbackOnBillingErrors: Boolean(aiConfigDraft.allowFallbackOnBillingErrors),
+        disabledFallbackTaskIds: aiConfigDraft.disabledFallbackTaskIds || [],
+        maxPrimaryRetries: Math.max(0, Math.min(2, Number(aiConfigDraft.maxPrimaryRetries ?? 1))),
+        cooldownSeconds: Math.max(15, Math.min(600, Number(aiConfigDraft.cooldownSeconds ?? 60))),
+        requestTimeoutMs: Math.max(5000, Math.min(45000, Number(aiConfigDraft.requestTimeoutMs ?? 25000))),
+      });
+      setAiStatus(res);
+      setAiConfigDraft({
+        openAiFallbackEnabled:
+          res.config.openAiFallbackEnabled !== undefined
+            ? res.config.openAiFallbackEnabled
+            : res.config.effectiveOpenAiFallbackEnabled,
+        allowFallbackOnQuotaExhausted: res.config.allowFallbackOnQuotaExhausted,
+        allowFallbackOnBillingErrors: res.config.allowFallbackOnBillingErrors,
+        disabledFallbackTaskIds: [...(res.config.disabledFallbackTaskIds || [])],
+        maxPrimaryRetries: res.config.maxPrimaryRetries,
+        cooldownSeconds: res.config.cooldownSeconds,
+        requestTimeoutMs: res.config.requestTimeoutMs,
+      });
+      setNotice("AI provider governance settings saved.");
+    } catch (err: any) {
+      setNotice(err?.message || "Failed to update AI provider governance settings.");
+    } finally {
+      setSavingAiConfig(false);
+    }
+  };
+
+  const handleTestAiConnectivity = async (provider: "all" | "google_gemini" | "openai" = "all") => {
+    if (!canRetry) return;
+    setTestingAiConnectivity(true);
+    setNotice(null);
+    try {
+      const res = await api.admin.aiProviders.testConnectivity(provider);
+      setAiStatus(res);
+      const parts: string[] = [];
+      if (res.results.google_gemini) {
+        parts.push(`Gemini: ${res.results.google_gemini.status}`);
+      }
+      if (res.results.openai) {
+        parts.push(`OpenAI: ${res.results.openai.status}`);
+      }
+      setNotice(`Connectivity check completed (${parts.join(" · ") || "no providers tested"}).`);
+    } catch (err: any) {
+      setNotice(err?.message || "AI provider connectivity check failed.");
+    } finally {
+      setTestingAiConnectivity(false);
+    }
+  };
+
+  const toggleAiTaskFallback = (taskId: string, currentlyAllowed: boolean) => {
+    if (!canRetry || !aiConfigDraft) return;
+    const currentDisabled = new Set(aiConfigDraft.disabledFallbackTaskIds || []);
+    if (currentlyAllowed) {
+      currentDisabled.add(taskId);
+    } else {
+      currentDisabled.delete(taskId);
+    }
+    setAiConfigDraft({
+      ...aiConfigDraft,
+      disabledFallbackTaskIds: Array.from(currentDisabled),
+    });
   };
 
   if (loading && !summary) {
@@ -238,21 +336,39 @@ export const OutboxIntegrationsTab: React.FC<OutboxIntegrationsTabProps> = ({
         <div className="rounded-2xl border border-theme-main bg-theme-card p-5 space-y-3">
           <h3 className="text-sm font-bold text-theme-main flex items-center gap-2">
             <Zap className="w-4 h-4 text-amber-400" />
-            <span>Creative AI Provider</span>
+            <span>Creative AI Providers</span>
           </h3>
           <div className="space-y-2 text-xs">
             <div className="flex items-center justify-between py-1.5 border-b border-theme-main/60">
-              <span className="text-theme-muted">Status</span>
+              <span className="text-theme-muted">Gemini (Primary)</span>
               <span
                 className={`font-mono font-bold text-[11px] ${
                   summary?.aiProvider?.configured ? "text-emerald-400" : "text-amber-400"
                 }`}
               >
-                {summary?.aiProvider?.configured ? "CONFIGURED" : "EDITORIAL ENGINE FALLBACK"}
+                {summary?.aiProvider?.configured ? "CONFIGURED" : "EDITORIAL FALLBACK"}
+              </span>
+            </div>
+            <div className="flex items-center justify-between py-1.5 border-b border-theme-main/60">
+              <span className="text-theme-muted">OpenAI Fallback</span>
+              <span
+                className={`font-mono font-bold text-[11px] ${
+                  aiStatus?.config?.effectiveOpenAiFallbackEnabled
+                    ? "text-sky-400"
+                    : aiStatus?.providers?.find((p) => p.provider === "openai")?.configured
+                    ? "text-zinc-300"
+                    : "text-theme-muted"
+                }`}
+              >
+                {aiStatus?.config?.effectiveOpenAiFallbackEnabled
+                  ? "ENABLED (OPT-IN)"
+                  : aiStatus?.providers?.find((p) => p.provider === "openai")?.configured
+                  ? "CONFIGURED · OFF"
+                  : "UNCONFIGURED"}
               </span>
             </div>
             <div className="flex items-center justify-between py-1.5">
-              <span className="text-theme-muted">Configured Model</span>
+              <span className="text-theme-muted">Primary Text Model</span>
               <span className="font-mono text-theme-main text-[11px]">
                 {summary?.aiProvider?.activeTextModel || "None"}
               </span>
@@ -277,6 +393,433 @@ export const OutboxIntegrationsTab: React.FC<OutboxIntegrationsTabProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Provider-Independent AI Governance & Fallback */}
+      {aiStatus && (
+        <div className="rounded-2xl border border-theme-main bg-theme-card p-5 space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-theme-main pb-3">
+            <div className="space-y-1">
+              <h3 className="text-sm font-bold text-theme-main flex items-center gap-2">
+                <Activity className="w-4 h-4 text-theme-accent" />
+                <span>AI Provider Governance &amp; Fallback</span>
+              </h3>
+              <p className="text-xs text-theme-muted">
+                Google Gemini remains primary for all AI tasks. OpenAI acts strictly as an optional opt-in fallback for compatible text and structured JSON tasks.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {canRetry && (
+                <button
+                  type="button"
+                  disabled={testingAiConnectivity}
+                  onClick={() => void handleTestAiConnectivity("all")}
+                  className="px-3.5 py-1.5 rounded-xl border border-theme-main text-xs font-semibold text-theme-main hover:border-theme-accent flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  <ShieldCheck className={`w-3.5 h-3.5 ${testingAiConnectivity ? "animate-pulse" : ""}`} />
+                  <span>{testingAiConnectivity ? "Testing…" : "Test Connectivity"}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => void loadSummary()}
+                className="px-3 py-1.5 rounded-xl border border-theme-main text-xs font-semibold text-theme-muted hover:text-theme-main flex items-center gap-1.5 cursor-pointer"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
+                <span>Refresh</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Runtime Provider Cards */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {aiStatus.providers.map((p) => {
+              const isCooldown = p.circuitState === "open";
+              const badgeClass = !p.configured
+                ? "bg-zinc-500/15 text-zinc-300"
+                : isCooldown
+                ? "bg-rose-500/15 text-rose-400"
+                : p.enabled
+                ? "bg-emerald-500/15 text-emerald-400"
+                : "bg-amber-500/15 text-amber-400";
+              const badgeText = !p.configured
+                ? "UNCONFIGURED"
+                : isCooldown
+                ? `COOLDOWN (${p.cooldownRemainingSeconds}s)`
+                : p.enabled
+                ? p.role === "primary"
+                  ? "ACTIVE PRIMARY"
+                  : "FALLBACK ENABLED"
+                : "DISABLED";
+              return (
+                <div
+                  key={p.provider}
+                  className="rounded-xl border border-theme-main/80 bg-theme-surface/40 p-4 space-y-2.5 text-xs"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="font-bold text-theme-main">{p.label}</div>
+                    <span className={`px-2 py-0.5 rounded font-mono text-[10px] font-bold uppercase ${badgeClass}`}>
+                      {badgeText}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-[11px]">
+                    <div className="text-theme-muted">Circuit State</div>
+                    <div className="font-mono text-theme-main text-right">{p.circuitState}</div>
+                    <div className="text-theme-muted">Text Model</div>
+                    <div className="font-mono text-theme-main text-right truncate" title={p.models.text}>
+                      {p.models.text || "—"}
+                    </div>
+                    {p.models.image && (
+                      <>
+                        <div className="text-theme-muted">Image Model</div>
+                        <div className="font-mono text-theme-main text-right truncate" title={p.models.image}>
+                          {p.models.image}
+                        </div>
+                      </>
+                    )}
+                    <div className="text-theme-muted">Last Metadata Probe</div>
+                    <div className="font-mono text-right">
+                      <span
+                        className={
+                          p.lastTestStatus === "healthy"
+                            ? "text-emerald-400"
+                            : p.lastTestStatus === "error"
+                            ? "text-rose-400"
+                            : "text-theme-muted"
+                        }
+                      >
+                        {p.lastTestStatus}
+                        {p.lastTestLatencyMs !== null ? ` (${p.lastTestLatencyMs}ms)` : ""}
+                      </span>
+                    </div>
+                    <div className="text-theme-muted">Last Error Category</div>
+                    <div className="font-mono text-theme-main text-right">
+                      {p.lastErrorCategory || "none"}
+                    </div>
+                    <div className="text-theme-muted">Last Success</div>
+                    <div className="font-mono text-theme-muted text-right">
+                      {p.lastSuccessAt ? new Date(p.lastSuccessAt).toLocaleTimeString() : "—"}
+                    </div>
+                  </div>
+                  {p.lastTestMessage && (
+                    <div className="text-[11px] text-theme-muted pt-1 border-t border-theme-main/50">
+                      {p.lastTestMessage}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Telemetry Summary Row */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+            <div className="rounded-xl border border-theme-main/60 p-3">
+              <div className="text-[10px] uppercase text-theme-muted">Recorded Events</div>
+              <div className="font-mono text-base font-bold text-theme-main tabular-nums">
+                {aiStatus.summaryStats.totalEvents}
+              </div>
+            </div>
+            <div className="rounded-xl border border-theme-main/60 p-3">
+              <div className="text-[10px] uppercase text-theme-muted">Gemini Primary OK</div>
+              <div className="font-mono text-base font-bold text-emerald-400 tabular-nums">
+                {aiStatus.summaryStats.geminiSuccessCount}
+              </div>
+            </div>
+            <div className="rounded-xl border border-theme-main/60 p-3">
+              <div className="text-[10px] uppercase text-theme-muted">OpenAI Fallbacks</div>
+              <div className="font-mono text-base font-bold text-sky-400 tabular-nums">
+                {aiStatus.summaryStats.openAiFallbackSuccessCount}
+              </div>
+            </div>
+            <div className="rounded-xl border border-theme-main/60 p-3">
+              <div className="text-[10px] uppercase text-theme-muted">Rate Limits / Fails</div>
+              <div className="font-mono text-base font-bold text-amber-400 tabular-nums">
+                {aiStatus.summaryStats.rateLimitCount} / {aiStatus.summaryStats.failureCount}
+              </div>
+            </div>
+          </div>
+
+          {/* Governance Controls */}
+          {aiConfigDraft && (
+            <div className="rounded-xl border border-theme-main/80 p-4 space-y-4 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="font-semibold text-theme-main flex items-center gap-1.5">
+                  {!canRetry && <Lock className="w-3.5 h-3.5 text-theme-muted" />}
+                  <span>Fallback Policy Controls {!canRetry ? "(Read-only for support role)" : ""}</span>
+                </div>
+                {canRetry && (
+                  <button
+                    type="button"
+                    disabled={savingAiConfig}
+                    onClick={() => void handleSaveAiConfig()}
+                    className="px-3.5 py-1.5 rounded-xl bg-theme-accent text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                  >
+                    {savingAiConfig ? "Saving…" : "Save AI Policy"}
+                  </button>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <label className="flex items-start gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    disabled={!canRetry}
+                    checked={Boolean(aiConfigDraft.openAiFallbackEnabled)}
+                    onChange={(e) =>
+                      setAiConfigDraft({ ...aiConfigDraft, openAiFallbackEnabled: e.target.checked })
+                    }
+                    className="mt-0.5 accent-blue-500"
+                  />
+                  <span>
+                    <span className="font-semibold text-theme-main block">Enable OpenAI Fallback</span>
+                    <span className="text-[11px] text-theme-muted">
+                      Requires server-side OPENAI_API_KEY. Env flag: {aiStatus.config.envFallbackFlag ? "true" : "false"}.
+                    </span>
+                  </span>
+                </label>
+
+                <label className="flex items-start gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    disabled={!canRetry}
+                    checked={Boolean(aiConfigDraft.allowFallbackOnQuotaExhausted)}
+                    onChange={(e) =>
+                      setAiConfigDraft({
+                        ...aiConfigDraft,
+                        allowFallbackOnQuotaExhausted: e.target.checked,
+                      })
+                    }
+                    className="mt-0.5 accent-blue-500"
+                  />
+                  <span>
+                    <span className="font-semibold text-theme-main block">Fallback on Quota / 429</span>
+                    <span className="text-[11px] text-theme-muted">
+                      Allows eligible text tasks to fail over when Gemini rate-limits or hits quota.
+                    </span>
+                  </span>
+                </label>
+
+                <label className="flex items-start gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    disabled={!canRetry}
+                    checked={Boolean(aiConfigDraft.allowFallbackOnBillingErrors)}
+                    onChange={(e) =>
+                      setAiConfigDraft({
+                        ...aiConfigDraft,
+                        allowFallbackOnBillingErrors: e.target.checked,
+                      })
+                    }
+                    className="mt-0.5 accent-blue-500"
+                  />
+                  <span>
+                    <span className="font-semibold text-theme-main block">Fallback on Billing Exhaustion</span>
+                    <span className="text-[11px] text-theme-muted">
+                      Off by default. Turn on only if approved to spend on OpenAI during billing stops.
+                    </span>
+                  </span>
+                </label>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
+                <label className="space-y-1">
+                  <span className="text-[11px] text-theme-muted block">Max Primary Retries (0–2)</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={2}
+                    disabled={!canRetry}
+                    value={aiConfigDraft.maxPrimaryRetries ?? 1}
+                    onChange={(e) =>
+                      setAiConfigDraft({
+                        ...aiConfigDraft,
+                        maxPrimaryRetries: Number(e.target.value),
+                      })
+                    }
+                    className="w-full rounded-lg border border-theme-main bg-theme-surface px-2.5 py-1.5 font-mono text-xs text-theme-main disabled:opacity-60"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="text-[11px] text-theme-muted block">Cooldown Seconds (15–600)</span>
+                  <input
+                    type="number"
+                    min={15}
+                    max={600}
+                    disabled={!canRetry}
+                    value={aiConfigDraft.cooldownSeconds ?? 60}
+                    onChange={(e) =>
+                      setAiConfigDraft({
+                        ...aiConfigDraft,
+                        cooldownSeconds: Number(e.target.value),
+                      })
+                    }
+                    className="w-full rounded-lg border border-theme-main bg-theme-surface px-2.5 py-1.5 font-mono text-xs text-theme-main disabled:opacity-60"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="text-[11px] text-theme-muted block">Request Timeout ms (5000–45000)</span>
+                  <input
+                    type="number"
+                    min={5000}
+                    max={45000}
+                    step={500}
+                    disabled={!canRetry}
+                    value={aiConfigDraft.requestTimeoutMs ?? 25000}
+                    onChange={(e) =>
+                      setAiConfigDraft({
+                        ...aiConfigDraft,
+                        requestTimeoutMs: Number(e.target.value),
+                      })
+                    }
+                    className="w-full rounded-lg border border-theme-main bg-theme-surface px-2.5 py-1.5 font-mono text-xs text-theme-main disabled:opacity-60"
+                  />
+                </label>
+              </div>
+            </div>
+          )}
+
+          {/* Task Compatibility Matrix */}
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-xs font-semibold text-theme-main">
+                Task Compatibility Matrix ({aiStatus.tasks.length} registered tasks)
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowAllAiTasks((prev) => !prev)}
+                className="text-[11px] font-semibold text-theme-accent hover:underline cursor-pointer"
+              >
+                {showAllAiTasks ? "Show Compact View" : "Show All Tasks"}
+              </button>
+            </div>
+            <div className="overflow-x-auto rounded-xl border border-theme-main/70">
+              <table className="w-full text-left text-[11px]">
+                <thead>
+                  <tr className="border-b border-theme-main text-[10px] uppercase text-theme-muted">
+                    <th className="py-2 px-3">Task &amp; Surface</th>
+                    <th className="py-2 px-2">Modality</th>
+                    <th className="py-2 px-2">OpenAI Compatibility</th>
+                    <th className="py-2 px-3 text-right">Fallback Allowed</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-theme-main/40">
+                  {(showAllAiTasks ? aiStatus.tasks : aiStatus.tasks.slice(0, 10)).map((task) => {
+                    const isDisabledInDraft = (aiConfigDraft?.disabledFallbackTaskIds || []).includes(task.taskId);
+                    const draftAllowed = task.openAiFallbackSupported && task.defaultAllowedForFallback && !isDisabledInDraft;
+                    return (
+                      <tr key={task.taskId}>
+                        <td className="py-2 px-3">
+                          <div className="font-semibold text-theme-main">{task.label}</div>
+                          <div className="text-[10px] text-theme-muted font-mono">
+                            {task.taskId} · {task.surface}
+                          </div>
+                        </td>
+                        <td className="py-2 px-2 font-mono text-theme-muted">{task.modality}</td>
+                        <td className="py-2 px-2">
+                          <span
+                            className={`px-1.5 py-0.5 rounded font-mono text-[10px] font-bold uppercase ${
+                              task.openAiFallbackSupported
+                                ? "bg-sky-500/15 text-sky-400"
+                                : "bg-zinc-500/15 text-zinc-400"
+                            }`}
+                          >
+                            {task.openAiFallbackSupported ? "COMPATIBLE" : "GEMINI ONLY"}
+                          </span>
+                        </td>
+                        <td className="py-2 px-3 text-right">
+                          {task.openAiFallbackSupported ? (
+                            <input
+                              type="checkbox"
+                              aria-label={`Allow OpenAI fallback for ${task.taskId}`}
+                              disabled={!canRetry}
+                              checked={draftAllowed}
+                              onChange={() => toggleAiTaskFallback(task.taskId, draftAllowed)}
+                              className="accent-blue-500"
+                            />
+                          ) : (
+                            <span className="text-[10px] text-theme-muted" title={task.eligibilityReason}>
+                              Locked
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {/* Sanitized Execution Telemetry */}
+          <div className="space-y-2">
+            <div className="text-xs font-semibold text-theme-main">
+              Recent Sanitized Execution Telemetry (no prompts, outputs, or secrets)
+            </div>
+            {aiStatus.telemetry.length === 0 ? (
+              <div className="py-6 text-center text-xs text-theme-muted border border-theme-main/50 rounded-xl">
+                No AI execution telemetry recorded yet.
+              </div>
+            ) : (
+              <div className="overflow-x-auto rounded-xl border border-theme-main/70">
+                <table className="w-full text-left text-[11px]">
+                  <thead>
+                    <tr className="border-b border-theme-main text-[10px] uppercase text-theme-muted">
+                      <th className="py-2 px-3">Task</th>
+                      <th className="py-2 px-2">Provider / Model</th>
+                      <th className="py-2 px-2">Outcome</th>
+                      <th className="py-2 px-2">Reason</th>
+                      <th className="py-2 px-2 text-right">Duration</th>
+                      <th className="py-2 px-2 text-right">Est. Cost</th>
+                      <th className="py-2 px-3 text-right">Time</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-theme-main/40">
+                    {aiStatus.telemetry.slice(0, 20).map((evt) => (
+                      <tr key={evt.id}>
+                        <td className="py-2 px-3 font-mono text-theme-main">{evt.taskId}</td>
+                        <td className="py-2 px-2">
+                          <div className="font-mono text-theme-main">{evt.provider}</div>
+                          <div className="text-[10px] font-mono text-theme-muted">{evt.model}</div>
+                        </td>
+                        <td className="py-2 px-2">
+                          <span
+                            className={`px-1.5 py-0.5 rounded font-mono text-[10px] font-bold uppercase ${
+                              evt.outcome === "success"
+                                ? "bg-emerald-500/15 text-emerald-400"
+                                : evt.outcome === "fallback_success"
+                                ? "bg-sky-500/15 text-sky-400"
+                                : evt.outcome === "failed"
+                                ? "bg-rose-500/15 text-rose-400"
+                                : "bg-zinc-500/15 text-zinc-300"
+                            }`}
+                          >
+                            {evt.outcome}
+                          </span>
+                        </td>
+                        <td className="py-2 px-2 font-mono text-theme-muted">
+                          {evt.fallbackReasonCategory || evt.failureCategory || "—"}
+                        </td>
+                        <td className="py-2 px-2 font-mono tabular-nums text-theme-muted text-right">
+                          {evt.durationMs}ms ({evt.attempts}x)
+                        </td>
+                        <td className="py-2 px-2 font-mono tabular-nums text-theme-muted text-right" title={evt.costBasis}>
+                          {evt.estimatedCostUsd !== null ? `$${evt.estimatedCostUsd.toFixed(5)}` : "n/a"}
+                        </td>
+                        <td className="py-2 px-3 font-mono text-theme-muted text-right">
+                          {new Date(evt.createdAt).toLocaleTimeString([], {
+                            hour: "2-digit",
+                            minute: "2-digit",
+                            second: "2-digit",
+                          })}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Connected Music Platform Readiness */}
       {summary?.connectedMusic && (() => {

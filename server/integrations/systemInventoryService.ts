@@ -1,6 +1,7 @@
 import { db } from "../db";
 import { getAudioStorageReadiness } from "../audio/audioStorage";
 import { getGeminiProviderSummary } from "../ai/geminiClient";
+import { getOpenAiTextModel, isOpenAiConfigured } from "../ai/openAiProvider";
 import { getPaymentProviderStatuses } from "../billing/paymentProviders";
 import { notificationService } from "../notifications/notificationService";
 import { INTEGRATION_PROVIDERS } from "../../src/integrations/providerRegistry";
@@ -658,31 +659,38 @@ export async function getSystemInventory(): Promise<SystemInventoryReport> {
       provider: "Google Gemini API",
       purpose:
         "Powers Creative Brain chat, Brand Room copy assistance, and domain AI copilots when GEMINI_API_KEY is present.",
-      configSource: "GEMINI_API_KEY / GEMINI_TEXT_MODEL",
-      backendModule: "server/ai/geminiClient.ts & server/ai/creativeBrainService.ts",
-      apiRoutes: ["/api/ai/creative-brain", "/api/admin/brand-room/ai-compose"],
-      frontendSurface: "Creative Brain + Admin Brand Room Studio",
-      persistence: "Explicit fallback to deterministic editorial engine when key missing",
+      configSource: "GEMINI_API_KEY / GEMINI_TEXT_MODEL (optional OPENAI_API_KEY / OPENAI_TEXT_MODEL fallback)",
+      backendModule: "server/ai/aiOrchestrator.ts, server/ai/geminiClient.ts & server/ai/openAiProvider.ts",
+      apiRoutes: [
+        "/api/ai/creative-brain",
+        "/api/admin/brand-room/ai-compose",
+        "/api/admin/ai/providers/status",
+        "/api/admin/ai/providers/config",
+        "/api/admin/ai/providers/test",
+      ],
+      frontendSurface: "Creative Brain, Admin Brand Room Studio & Admin HQ Integrations",
+      persistence: "Explicit fallback to deterministic editorial engine when unconfigured or blocked",
       status: ai.configured ? "Configured" : "Fallback Active",
       operationalState: ai.configured ? "Configured, Unverified" : "Fallback Mode",
       healthCheckMethod: "env_presence",
       capabilities: [
-        "Model routing via @google/genai when GEMINI_API_KEY configured",
-        "Seamless deterministic algorithmic fallback when key unset",
+        "Google Gemini primary routing with provider-independent task compatibility matrix",
+        "Optional opt-in OpenAI fallback for eligible text/structured-JSON tasks only",
+        "Seamless deterministic algorithmic fallback when providers are unavailable",
       ],
       remediationGuidance: ai.configured
-        ? "Use Admin System Health diagnostic ping to verify live latency against Gemini API."
+        ? "Use Admin HQ → Integrations → Test Connectivity for a zero-generation-cost metadata check."
         : "Set GEMINI_API_KEY in server environment secrets to unlock live Gemini synthesis.",
       canTestSafe: true,
       environmentMode: ai.configured ? "live" : "fallback",
       credentialPresence: ai.configured ? "Configured" : "Not Set",
       dependencies: ["ai_creative_memory", "brand_room_studio"],
       operationalLimitations: ai.configured
-        ? "External API latency & quota limits apply."
+        ? "External API latency & quota limits apply. Image/audio/video tasks remain Gemini-primary only."
         : "GEMINI_API_KEY is unset; deterministic server editorial engines handle requests cleanly.",
       lastVerifiedAt: checkedAt,
       honestNote: ai.configured
-        ? `Gemini key active (${ai.activeTextModel}).`
+        ? `Gemini primary (${ai.activeTextModel}); OpenAI optional fallback ${isOpenAiConfigured() ? `configured (${getOpenAiTextModel()})` : "not configured"}.`
         : "GEMINI_API_KEY not configured; Creative Brain & Brand Room disclose deterministic Editorial Engine fallback.",
     },
     {
@@ -1275,13 +1283,14 @@ export async function testSystemConnectionSafe(serviceId: string): Promise<{
     case "ai_gemini":
     case "ai_domain_routes": {
       const ai = getGeminiProviderSummary();
+      const openAiCfg = isOpenAiConfigured();
       return {
         ok: true,
         serviceId,
         checkedAt,
         status: ai.configured ? "Configured" : "Fallback Active",
         detail: ai.configured
-          ? `Gemini key present (${ai.activeTextModel}); unverified until live ping in System Health.`
+          ? `Gemini primary (${ai.activeTextModel}); optional OpenAI fallback=${openAiCfg ? `configured (${getOpenAiTextModel()})` : "unset"}.`
           : "GEMINI_API_KEY not configured; deterministic Editorial Engine fallback active.",
       };
     }

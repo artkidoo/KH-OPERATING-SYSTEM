@@ -806,7 +806,8 @@ const BRIEF_JSON_SCHEMA = {
 export interface BriefGenerationOutcome {
   ok: true;
   brief: ArtistContentStructuredBrief;
-  source: "ai_gemini" | "deterministic_fallback";
+  source: "ai_gemini" | "ai_openai" | "deterministic_fallback";
+  provider?: "google_gemini" | "openai";
   modelUsed: string;
   inputTokens: number;
   outputTokens: number;
@@ -970,6 +971,8 @@ export async function generateStructuredContentBrief(params: {
         schema: BRIEF_JSON_SCHEMA,
       })
     : await generateGeminiStructuredJson<Record<string, any>>({
+        taskId: "content_producer_brief",
+        workspaceId: params.workspaceId,
         systemInstruction,
         input: inputPayload,
         schema: BRIEF_JSON_SCHEMA,
@@ -978,7 +981,7 @@ export async function generateStructuredContentBrief(params: {
       });
 
   if (!aiRes.ok) {
-    const aiFail = aiRes as { ok: false; code: string; error: string; status: number };
+    const aiFail = aiRes as { ok: false; code: string; error: string; artistSafeMessage?: string; status: number };
     db.createArtistContentGenerationUsage({
       workspaceId: params.workspaceId,
       userId: params.userId,
@@ -995,7 +998,7 @@ export async function generateStructuredContentBrief(params: {
         ok: false,
         status: aiFail.status || 502,
         code: aiFail.code,
-        error: aiFail.error,
+        error: aiFail.artistSafeMessage || aiFail.error,
       };
     }
     return {
@@ -1006,7 +1009,7 @@ export async function generateStructuredContentBrief(params: {
       inputTokens: 0,
       outputTokens: 0,
       estimatedCostUsd: 0,
-      fallbackReason: aiFail.error,
+      fallbackReason: aiFail.artistSafeMessage || aiFail.error,
     };
   }
 
@@ -1094,10 +1097,13 @@ export async function generateStructuredContentBrief(params: {
 
   const estimatedCostUsd = estimateBriefCostUsd(aiRes.estimatedInputTokens, aiRes.estimatedOutputTokens);
 
+  const resolvedProvider: "google_gemini" | "openai" =
+    (aiRes as { provider?: string }).provider === "openai" ? "openai" : "google_gemini";
   return {
     ok: true,
     brief: mergedBrief,
-    source: "ai_gemini",
+    source: resolvedProvider === "openai" ? "ai_openai" : "ai_gemini",
+    provider: resolvedProvider,
     modelUsed: aiRes.model,
     inputTokens: aiRes.estimatedInputTokens,
     outputTokens: aiRes.estimatedOutputTokens,
@@ -1126,6 +1132,7 @@ export async function generateAiCopyForItem(params: {
       hashtags: string[];
       visualDirectionNote: string;
       modelUsed: string;
+      provider?: "google_gemini" | "openai";
       inputTokens: number;
       outputTokens: number;
       estimatedCostUsd: number;
@@ -1205,6 +1212,8 @@ export async function generateAiCopyForItem(params: {
   const aiRes = textGenHookForTesting
     ? await textGenHookForTesting({ systemInstruction, input, schema })
     : await generateGeminiStructuredJson<Record<string, any>>({
+        taskId: "content_producer_copy",
+        workspaceId: params.workspaceId,
         systemInstruction,
         input,
         schema,
@@ -1213,7 +1222,7 @@ export async function generateAiCopyForItem(params: {
       });
 
   if (!aiRes.ok) {
-    const aiFail = aiRes as { ok: false; code: string; error: string; status: number };
+    const aiFail = aiRes as { ok: false; code: string; error: string; artistSafeMessage?: string; status: number };
     db.createArtistContentGenerationUsage({
       workspaceId: params.workspaceId,
       userId: params.userId,
@@ -1229,12 +1238,14 @@ export async function generateAiCopyForItem(params: {
       ok: false,
       status: aiFail.status || 502,
       code: aiFail.code,
-      error: aiFail.error,
+      error: aiFail.artistSafeMessage || aiFail.error,
     };
   }
 
   const d = aiRes.data || {};
   const estimatedCostUsd = estimateBriefCostUsd(aiRes.estimatedInputTokens, aiRes.estimatedOutputTokens);
+  const resolvedProvider: "google_gemini" | "openai" =
+    (aiRes as { provider?: string }).provider === "openai" ? "openai" : "google_gemini";
   return {
     ok: true,
     headline: cleanText(d.headline, 90) || params.title,
@@ -1254,6 +1265,7 @@ export async function generateAiCopyForItem(params: {
       : [],
     visualDirectionNote: cleanText(d.visualDirectionNote, 280) || "",
     modelUsed: aiRes.model,
+    provider: resolvedProvider,
     inputTokens: aiRes.estimatedInputTokens,
     outputTokens: aiRes.estimatedOutputTokens,
     estimatedCostUsd,

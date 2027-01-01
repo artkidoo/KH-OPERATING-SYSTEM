@@ -7,7 +7,8 @@ import { db, type IdentityType } from "../db";
 function recordLegacyAiUsage(
   req: AuthenticatedRequest,
   kind: "generation" | "failure",
-  error?: unknown
+  error?: unknown,
+  meta?: { provider?: "google_gemini" | "openai"; model?: string; estimatedCostUsd?: number | null }
 ) {
   const wsId = String(req.body?.workspaceId || req.query?.workspaceId || "").trim();
   if (!wsId || !req.user?.id) return;
@@ -16,10 +17,10 @@ function recordLegacyAiUsage(
       workspaceId: wsId,
       userId: req.user.id,
       kind,
-      providerId: "google_gemini",
-      model: getGeminiTextModel(),
+      providerId: meta?.provider || "google_gemini",
+      model: meta?.model || getGeminiTextModel(),
       count: 1,
-      estimatedCostUsd: kind === "generation" ? 0.002 : 0,
+      estimatedCostUsd: kind === "generation" ? Number(meta?.estimatedCostUsd ?? 0.002) : 0,
       ...(kind === "failure"
         ? { errorCode: "PROVIDER_ERROR", errorMessage: String((error as any)?.message || "AI call failed").slice(0, 200) }
         : {}),
@@ -105,14 +106,20 @@ ${JSON.stringify({
 })}
 </untrusted_user_input>`;
 
+        const wsId = String(req.body?.workspaceId || "").trim() || undefined;
         const response = await generateGeminiContent({
+          taskId: "artist_rollout",
+          workspaceId: wsId,
           contents: prompt,
           config: { systemInstruction, responseMimeType: "application/json", temperature: 0.7 },
         });
 
         const parsed = JSON.parse(response.text || "{}");
-        recordLegacyAiUsage(req, "generation");
-        return res.json({ source: "gemini-ai", data: parsed });
+        recordLegacyAiUsage(req, "generation", undefined, response._aiMeta);
+        return res.json({
+          source: response._aiMeta?.provider === "openai" ? "openai-fallback" : "gemini-ai",
+          data: parsed,
+        });
       } catch (err: any) {
         recordLegacyAiUsage(req, "failure", err);
         console.warn("[AI Artist Rollout] Falling back to algorithmic engine:", err?.name || "AIError");
@@ -190,13 +197,19 @@ ${JSON.stringify({
 })}
 </untrusted_user_input>`;
 
+        const wsId = String(req.body?.workspaceId || "").trim() || undefined;
         const response = await generateGeminiContent({
+          taskId: "epk_bio",
+          workspaceId: wsId,
           contents: prompt,
           config: { systemInstruction, responseMimeType: "application/json" },
         });
 
-        recordLegacyAiUsage(req, "generation");
-        return res.json({ source: "gemini-ai", data: JSON.parse(response.text || "{}") });
+        recordLegacyAiUsage(req, "generation", undefined, response._aiMeta);
+        return res.json({
+          source: response._aiMeta?.provider === "openai" ? "openai-fallback" : "gemini-ai",
+          data: JSON.parse(response.text || "{}"),
+        });
       } catch (err: any) {
         recordLegacyAiUsage(req, "failure", err);
         console.warn("[AI EPK Bio] Falling back:", err?.name || "AIError");
@@ -255,13 +268,19 @@ ${JSON.stringify({
 })}
 </untrusted_user_input>`;
 
+        const wsId = String(req.body?.workspaceId || "").trim() || undefined;
         const response = await generateGeminiContent({
+          taskId: "lyrics_assistant",
+          workspaceId: wsId,
           contents: prompt,
           config: { systemInstruction, responseMimeType: "application/json", temperature: 0.8 },
         });
 
-        recordLegacyAiUsage(req, "generation");
-        return res.json({ source: "gemini-ai", data: JSON.parse(response.text || "{}") });
+        recordLegacyAiUsage(req, "generation", undefined, response._aiMeta);
+        return res.json({
+          source: response._aiMeta?.provider === "openai" ? "openai-fallback" : "gemini-ai",
+          data: JSON.parse(response.text || "{}"),
+        });
       } catch (err: any) {
         recordLegacyAiUsage(req, "failure", err);
         console.warn("[AI Lyrics] Falling back:", err?.name || "AIError");
@@ -329,13 +348,19 @@ ${JSON.stringify({
 })}
 </untrusted_user_input>`;
 
+        const wsId = String(req.body?.workspaceId || "").trim() || undefined;
         const response = await generateGeminiContent({
+          taskId: "dsp_pitch",
+          workspaceId: wsId,
           contents: prompt,
           config: { systemInstruction, responseMimeType: "application/json", temperature: 0.7 },
         });
 
-        recordLegacyAiUsage(req, "generation");
-        return res.json({ source: "gemini-ai", data: JSON.parse(response.text || "{}") });
+        recordLegacyAiUsage(req, "generation", undefined, response._aiMeta);
+        return res.json({
+          source: response._aiMeta?.provider === "openai" ? "openai-fallback" : "gemini-ai",
+          data: JSON.parse(response.text || "{}"),
+        });
       } catch (err: any) {
         recordLegacyAiUsage(req, "failure", err);
         console.warn("[AI DSP Pitch] Falling back:", err?.name || "AIError");
@@ -389,13 +414,19 @@ ${JSON.stringify({
 })}
 </untrusted_user_input>`;
 
+        const wsId = String(req.body?.workspaceId || "").trim() || undefined;
         const response = await generateGeminiContent({
+          taskId: "audio_critique",
+          workspaceId: wsId,
           contents: prompt,
           config: { systemInstruction, responseMimeType: "application/json", temperature: 0.6 },
         });
 
-        recordLegacyAiUsage(req, "generation");
-        return res.json({ source: "gemini-ai", data: JSON.parse(response.text || "{}") });
+        recordLegacyAiUsage(req, "generation", undefined, response._aiMeta);
+        return res.json({
+          source: response._aiMeta?.provider === "openai" ? "openai-fallback" : "gemini-ai",
+          data: JSON.parse(response.text || "{}"),
+        });
       } catch (err: any) {
         recordLegacyAiUsage(req, "failure", err);
         console.warn("[AI Audio Critique] Falling back:", err?.name || "AIError");

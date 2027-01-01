@@ -1328,6 +1328,7 @@ ${wrapUntrustedPromptBlock("untrusted_source", {
 Return strict JSON with keys: carouselSlides (array of 4-6 strings), shortFormScript (string), newsletterSummary (string), quoteCards (array of 2-3 strings), editorialExcerpts (array of 2 strings), discussionPrompts (array of 2 strings).`;
 
     const result = await generateGeminiContent({
+      taskId: "culture_repurpose",
       contents: [{ role: "user", parts: [{ text: prompt }] }],
       config: { responseMimeType: "application/json" },
     });
@@ -1343,7 +1344,7 @@ Return strict JSON with keys: carouselSlides (array of 4-6 strings), shortFormSc
       editorialExcerpts: Array.isArray(parsed.editorialExcerpts) && parsed.editorialExcerpts.length ? parsed.editorialExcerpts.map(String).slice(0, 3) : fallback.editorialExcerpts,
       discussionPrompts: Array.isArray(parsed.discussionPrompts) && parsed.discussionPrompts.length ? parsed.discussionPrompts.map(String).slice(0, 3) : fallback.discussionPrompts,
       generatedAt: now,
-      source: "gemini",
+      source: (result._aiMeta?.provider === "openai" ? "openai" : "gemini") as any,
     };
   } catch {
     return fallback;
@@ -1466,6 +1467,7 @@ STRICT RULES:
 - Return strict JSON with keys: headlines (array of 3), seoTitle (string <= 70 chars), seoDescription (string <= 160 chars), outline (array of 3), draftParagraphs (array of 2-3), takeaways (array of 3), socialExcerpts ({ instagram, xPost, newsletterLead }), verifiedFacts (array), editorialInterpretation (array), verificationChecksNeeded (array), qcNotes (array of 2-3).`;
 
     const result = await generateGeminiContent({
+      taskId: "culture_editorial_assist",
       contents: [{ role: "user", parts: [{ text: prompt }] }],
       config: { responseMimeType: "application/json" },
     });
@@ -1475,7 +1477,7 @@ STRICT RULES:
     const parsed = JSON.parse(jsonMatch[0]);
     return {
       mode: params.mode,
-      source: "gemini",
+      source: (result._aiMeta?.provider === "openai" ? "openai" : "gemini") as any,
       reviewRequired: true,
       autoPublishBlocked: true,
       output: {

@@ -1,4 +1,11 @@
 import { GoogleGenAI } from "@google/genai";
+import {
+  executeProviderIndependentAiTask,
+  extractTextFromGeminiContents,
+  type AiFailureCategory,
+  type AiProviderId,
+} from "./aiOrchestrator";
+import type { AiTaskId } from "./aiTaskRegistry";
 
 export const DEFAULT_GEMINI_TEXT_MODEL = "gemini-helium";
 export const DEFAULT_GEMINI_REASONING_MODEL = "gemini-4-neon";
@@ -9,6 +16,30 @@ const DEFAULT_MAX_RETRIES = 2;
 
 let cachedClient: GoogleGenAI | null = null;
 let cachedApiKey: string | undefined;
+
+export type GeminiTextExecutorFn = (params: {
+  model: string;
+  contents: any;
+  config?: Record<string, any>;
+}) => Promise<any>;
+
+export type GeminiStructuredExecutorFn = (params: {
+  model: string;
+  systemInstruction: string;
+  input: string;
+  schema: Record<string, any>;
+}) => Promise<any>;
+
+let geminiTextExecutorOverride: GeminiTextExecutorFn | null = null;
+let geminiStructuredExecutorOverride: GeminiStructuredExecutorFn | null = null;
+
+export function setGeminiTextExecutorForTesting(fn: GeminiTextExecutorFn | null): void {
+  geminiTextExecutorOverride = fn;
+}
+
+export function setGeminiStructuredExecutorForTesting(fn: GeminiStructuredExecutorFn | null): void {
+  geminiStructuredExecutorOverride = fn;
+}
 
 /**
  * Returns the configured Gemini model alias for text/creative workflows.
@@ -111,10 +142,13 @@ function extractHttpStatus(err: unknown): number | undefined {
 
 export type ClassifiedGeminiErrorCode =
   | "QUOTA_EXCEEDED"
+  | "BILLING_EXHAUSTED"
   | "MODEL_UNAVAILABLE"
   | "PROVIDER_AUTH_FAILED"
   | "PROVIDER_TIMEOUT"
   | "PROVIDER_UNAVAILABLE"
+  | "INVALID_REQUEST"
+  | "SAFETY_REFUSAL"
   | "PROVIDER_ERROR"
   | "INVALID_OUTPUT";
 
@@ -177,6 +211,20 @@ export function classifyGeminiError(err: unknown): {
       status: 503,
       retryable: false,
       message: "Gemini provider authentication failed. Verify GEMINI_API_KEY configuration.",
+    };
+  }
+
+  if (
+    status === 400 ||
+    status === 422 ||
+    codeRaw === "INVALID_INPUT" ||
+    codeRaw === "INVALID_ARGUMENT"
+  ) {
+    return {
+      code: "INVALID_REQUEST",
+      status: status || 400,
+      retryable: false,
+      message: msg || "AI provider rejected invalid request inputs.",
     };
   }
 
@@ -279,8 +327,25 @@ export async function executeWithTimeoutAndRetry<T>(
   throw lastError;
 }
 
+export interface GeminiContentResponseWithMeta {
+  text: string;
+  candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+  _aiMeta: {
+    provider: AiProviderId;
+    model: string;
+    usedFallback: boolean;
+    fallbackReasonCategory?: AiFailureCategory;
+    attempts: number;
+    durationMs: number;
+    inputTokens: number;
+    outputTokens: number;
+    estimatedCostUsd: number | null;
+  };
+}
+
 /**
- * Centralized wrapper for Gemini text/JSON generation across all KeedoHub server modules.
+ * Centralized provider-independent wrapper for text/JSON generation across KeedoHub server modules.
+ * Preserves Gemini primary priority and routes eligible tasks to optional OpenAI fallback when configured & enabled.
  */
 export async function generateGeminiContent(params: {
   contents: any;
@@ -288,34 +353,130 @@ export async function generateGeminiContent(params: {
   modelOverride?: string;
   timeoutMs?: number;
   maxRetries?: number;
-}) {
+  taskId?: AiTaskId;
+  workspaceId?: string;
+  allowOpenAiFallback?: boolean;
+  expectJson?: boolean;
+}): Promise<GeminiContentResponseWithMeta> {
   const ai = getGeminiClient();
-  if (!ai) {
+  if (!ai && !geminiTextExecutorOverride) {
     throw Object.assign(new Error("GEMINI_API_KEY is not configured"), {
       code: "PROVIDER_UNCONFIGURED",
       status: 503,
     });
   }
+
   const model = (params.modelOverride || "").trim() || getGeminiTextModel();
   const safeConfig = buildSafeGenerationConfig(model, params.config);
-  const { result } = await executeWithTimeoutAndRetry(
-    () =>
-      ai.models.generateContent({
+  const systemInstruction =
+    typeof safeConfig?.systemInstruction === "string"
+      ? safeConfig.systemInstruction
+      : typeof params.config?.systemInstruction === "string"
+      ? params.config.systemInstruction
+      : undefined;
+  const expectJson =
+    Boolean(params.expectJson) ||
+    String(safeConfig?.responseMimeType || params.config?.responseMimeType || "").toLowerCase() ===
+      "application/json";
+  const userContent = extractTextFromGeminiContents(params.contents);
+
+  const orchestrated = await executeProviderIndependentAiTask({
+    taskId: params.taskId,
+    workspaceId: params.workspaceId,
+    primaryModel: model,
+    systemInstruction,
+    userContent,
+    expectJson,
+    timeoutMs: params.timeoutMs,
+    maxRetries: params.maxRetries,
+    allowOpenAiFallback: params.allowOpenAiFallback,
+    executePrimary: async () => {
+      if (geminiTextExecutorOverride) {
+        return geminiTextExecutorOverride({
+          model,
+          contents: params.contents,
+          config: safeConfig,
+        });
+      }
+      return ai!.models.generateContent({
         model,
         contents: params.contents,
         ...(safeConfig ? { config: safeConfig } : {}),
-      }),
-    {
-      timeoutMs: params.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS,
-      maxRetries: params.maxRetries ?? 1,
-    }
-  );
-  return result;
+      });
+    },
+    extractPrimaryText: (res: any) => String(res?.text || ""),
+    extractPrimaryTokens: (res: any) => {
+      const promptTokens = Number(res?.usageMetadata?.promptTokenCount || 0);
+      const candTokens = Number(res?.usageMetadata?.candidatesTokenCount || 0);
+      if (promptTokens > 0 || candTokens > 0) {
+        return {
+          inputTokens: promptTokens,
+          outputTokens: candTokens,
+          basis: "estimated_from_reported_tokens" as const,
+        };
+      }
+      const rawLen = String(res?.text || "").length;
+      return {
+        inputTokens: Math.max(1, Math.ceil(((systemInstruction?.length || 0) + userContent.length) / 4)),
+        outputTokens: Math.max(1, Math.ceil(rawLen / 4)),
+        basis: "estimated_from_chars" as const,
+      };
+    },
+  });
+
+  if (orchestrated.ok === false) {
+    throw Object.assign(new Error(orchestrated.error), {
+      code: orchestrated.code,
+      status: orchestrated.status,
+      category: orchestrated.category,
+      artistSafeMessage: orchestrated.artistSafeMessage,
+    });
+  }
+
+  if (orchestrated.rawPrimaryResponse && !orchestrated.usedFallback) {
+    return Object.assign(orchestrated.rawPrimaryResponse, {
+      _aiMeta: {
+        provider: orchestrated.provider,
+        model: orchestrated.model,
+        usedFallback: false,
+        attempts: orchestrated.attempts,
+        durationMs: orchestrated.durationMs,
+        inputTokens: orchestrated.inputTokens,
+        outputTokens: orchestrated.outputTokens,
+        estimatedCostUsd: orchestrated.estimatedCostUsd,
+      },
+    });
+  }
+
+  return {
+    text: orchestrated.rawText,
+    candidates: [
+      {
+        content: {
+          parts: [{ text: orchestrated.rawText }],
+        },
+      },
+    ],
+    _aiMeta: {
+      provider: orchestrated.provider,
+      model: orchestrated.model,
+      usedFallback: orchestrated.usedFallback,
+      ...(orchestrated.fallbackReasonCategory
+        ? { fallbackReasonCategory: orchestrated.fallbackReasonCategory }
+        : {}),
+      attempts: orchestrated.attempts,
+      durationMs: orchestrated.durationMs,
+      inputTokens: orchestrated.inputTokens,
+      outputTokens: orchestrated.outputTokens,
+      estimatedCostUsd: orchestrated.estimatedCostUsd,
+    },
+  };
 }
 
 /**
- * Structured JSON generation using the Gemini Interactions API (store: false).
- * Fails honestly when GEMINI_API_KEY is absent — never simulates outputs.
+ * Structured JSON generation using Gemini Interactions API (store: false) as primary,
+ * with optional controlled OpenAI fallback for eligible structured text tasks.
+ * Fails honestly when unconfigured or blocked — never fabricates AI outputs.
  */
 export async function generateGeminiStructuredJson<T = Record<string, any>>(params: {
   systemInstruction: string;
@@ -325,32 +486,44 @@ export async function generateGeminiStructuredJson<T = Record<string, any>>(para
   useReasoningModel?: boolean;
   timeoutMs?: number;
   maxRetries?: number;
+  taskId?: AiTaskId;
+  workspaceId?: string;
+  allowOpenAiFallback?: boolean;
 }): Promise<
   | {
       ok: true;
       data: T;
       model: string;
+      provider: AiProviderId;
+      usedFallback: boolean;
+      fallbackReasonCategory?: AiFailureCategory;
       attempts: number;
       estimatedInputTokens: number;
       estimatedOutputTokens: number;
+      estimatedCostUsd: number | null;
     }
   | {
       ok: false;
       configured: boolean;
       code: "PROVIDER_UNCONFIGURED" | ClassifiedGeminiErrorCode;
+      category?: AiFailureCategory;
       error: string;
+      artistSafeMessage: string;
       status: number;
       attempts: number;
     }
 > {
   const ai = getGeminiClient();
-  if (!ai) {
+  if (!ai && !geminiStructuredExecutorOverride) {
     return {
       ok: false,
       configured: false,
       code: "PROVIDER_UNCONFIGURED",
+      category: "provider_unconfigured",
       error:
         "AI generation is unavailable because GEMINI_API_KEY is not configured on the server.",
+      artistSafeMessage:
+        "AI assistance is currently paused. Deterministic templates and manual uploads remain fully available.",
       status: 503,
       attempts: 0,
     };
@@ -360,78 +533,80 @@ export async function generateGeminiStructuredJson<T = Record<string, any>>(para
     (params.modelOverride || "").trim() ||
     (params.useReasoningModel ? getGeminiReasoningModel() : getGeminiTextModel());
 
-  let attemptsUsed = 1;
-  try {
-    const exec = await executeWithTimeoutAndRetry(
-      async (attempt) => {
-        attemptsUsed = attempt;
-        return ai.interactions.create({
+  const orchestrated = await executeProviderIndependentAiTask<any, T>({
+    taskId: params.taskId,
+    workspaceId: params.workspaceId,
+    primaryModel: model,
+    systemInstruction: params.systemInstruction,
+    userContent: params.input,
+    expectJson: true,
+    schema: params.schema,
+    timeoutMs: params.timeoutMs,
+    maxRetries: params.maxRetries,
+    allowOpenAiFallback: params.allowOpenAiFallback,
+    executePrimary: async () => {
+      if (geminiStructuredExecutorOverride) {
+        return geminiStructuredExecutorOverride({
           model,
-          store: false,
-          system_instruction: params.systemInstruction,
+          systemInstruction: params.systemInstruction,
           input: params.input,
-          response_format: {
-            type: "text",
-            mime_type: "application/json",
-            schema: params.schema,
-          },
+          schema: params.schema,
         });
-      },
-      {
-        timeoutMs: params.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS,
-        maxRetries: params.maxRetries ?? 1,
       }
-    );
+      return ai!.interactions.create({
+        model,
+        store: false,
+        system_instruction: params.systemInstruction,
+        input: params.input,
+        response_format: {
+          type: "text",
+          mime_type: "application/json",
+          schema: params.schema,
+        },
+      });
+    },
+    extractPrimaryText: (interaction: any) => {
+      let rawText = String(interaction?.output_text || "").trim();
+      if (!rawText && Array.isArray(interaction?.steps)) {
+        for (const step of interaction.steps) {
+          if (step?.type === "model_output" && Array.isArray(step.content)) {
+            for (const c of step.content) {
+              if (c?.type === "text" && c.text) rawText += c.text;
+            }
+          }
+        }
+      }
+      return rawText.trim();
+    },
+  });
 
-    const interaction = exec.result as any;
-    const rawText = String(interaction?.output_text || "").trim();
-    if (!rawText) {
-      return {
-        ok: false,
-        configured: true,
-        code: "INVALID_OUTPUT",
-        error: "AI provider returned an empty response.",
-        status: 502,
-        attempts: exec.attempts,
-      };
-    }
-
-    const parsed = JSON.parse(rawText) as T;
-    const estimatedInputTokens = Math.max(
-      1,
-      Math.ceil((params.systemInstruction.length + params.input.length) / 4)
-    );
-    const estimatedOutputTokens = Math.max(1, Math.ceil(rawText.length / 4));
-
-    return {
-      ok: true,
-      data: parsed,
-      model,
-      attempts: exec.attempts,
-      estimatedInputTokens,
-      estimatedOutputTokens,
-    };
-  } catch (err: any) {
-    if (err instanceof SyntaxError) {
-      return {
-        ok: false,
-        configured: true,
-        code: "INVALID_OUTPUT",
-        error: "AI provider returned malformed structured output.",
-        status: 502,
-        attempts: attemptsUsed,
-      };
-    }
-    const classified = classifyGeminiError(err);
+  if (orchestrated.ok === false) {
     return {
       ok: false,
-      configured: true,
-      code: classified.code,
-      error: classified.message,
-      status: classified.status,
-      attempts: attemptsUsed,
+      configured: orchestrated.configured,
+      code: orchestrated.code,
+      category: orchestrated.category,
+      error: orchestrated.error,
+      artistSafeMessage: orchestrated.artistSafeMessage,
+      status: orchestrated.status,
+      attempts: orchestrated.attempts,
     };
   }
+
+  return {
+    ok: true,
+    data: orchestrated.parsedJson as T,
+    model: orchestrated.model,
+    provider: orchestrated.provider,
+    usedFallback: orchestrated.usedFallback,
+    ...(orchestrated.fallbackReasonCategory
+      ? { fallbackReasonCategory: orchestrated.fallbackReasonCategory }
+      : {}),
+    attempts: orchestrated.attempts,
+    estimatedInputTokens: orchestrated.inputTokens,
+    estimatedOutputTokens: orchestrated.outputTokens,
+    estimatedCostUsd: orchestrated.estimatedCostUsd,
+  };
 }
 
 /**

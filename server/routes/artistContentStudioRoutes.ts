@@ -903,7 +903,12 @@ export function registerArtistContentStudioRoutes(
           userId: String(req.user?.id || "artist"),
           requestId: created.id,
           kind: "brief_generation",
-          providerId: briefRes.source === "ai_gemini" ? "google_gemini" : "deterministic_fallback",
+          providerId:
+            briefRes.source === "ai_openai"
+              ? "openai"
+              : briefRes.source === "ai_gemini"
+              ? "google_gemini"
+              : "deterministic_fallback",
           model: briefRes.modelUsed,
           inputTokens: briefRes.inputTokens,
           outputTokens: briefRes.outputTokens,
@@ -1018,7 +1023,12 @@ export function registerArtistContentStudioRoutes(
         userId: String(req.user?.id || "artist"),
         requestId: existing.id,
         kind: "brief_generation",
-        providerId: briefRes.source === "ai_gemini" ? "google_gemini" : "deterministic_fallback",
+        providerId:
+          briefRes.source === "ai_openai"
+            ? "openai"
+            : briefRes.source === "ai_gemini"
+            ? "google_gemini"
+            : "deterministic_fallback",
         model: briefRes.modelUsed,
         inputTokens: briefRes.inputTokens,
         outputTokens: briefRes.outputTokens,
@@ -3190,9 +3200,13 @@ export function registerArtistContentStudioRoutes(
           });
         }
 
+        const copyProviderId = copyRes.provider === "openai" ? "openai" : "google_gemini";
+        const copySource = copyRes.provider === "openai" ? "ai_openai" : "ai_gemini";
+
         const completedJob: ContentStudioProductionJobRecord = {
           ...job,
           stage: "completed",
+          generationSource: copySource,
           modelUsed: copyRes.modelUsed,
           estimatedCostUsd: copyRes.estimatedCostUsd,
           completedAt: new Date().toISOString(),
@@ -3205,7 +3219,7 @@ export function registerArtistContentStudioRoutes(
           requestId: item.requestId,
           contentItemId: item.id,
           kind: "copy_generation",
-          providerId: "google_gemini",
+          providerId: copyProviderId,
           model: copyRes.modelUsed,
           inputTokens: copyRes.inputTokens,
           outputTokens: copyRes.outputTokens,
@@ -3220,7 +3234,7 @@ export function registerArtistContentStudioRoutes(
           ctaText: copyRes.ctaText,
           hashtags: copyRes.hashtags,
           visualDirectionNote: copyRes.visualDirectionNote || item.visualDirectionNote,
-          generationSource: "ai_gemini",
+          generationSource: copySource,
           estimatedCostUsd: Number(((item.estimatedCostUsd || 0) + copyRes.estimatedCostUsd).toFixed(4)),
         });
 

@@ -62,6 +62,11 @@ import { isReleaseCoverPubliclyEligible, setCampaignMediaDeleteQueueHook } from 
 import { deleteObject, isObjectStorageConfigured } from "./audio/objectStorageClient";
 import { getGeminiTextModel } from "./ai/geminiClient";
 import {
+  registerAiOrchestratorStore,
+  type AiExecutionTelemetryEvent,
+  type AiProviderGovernanceConfig,
+} from "./ai/aiOrchestrator";
+import {
   sanitizeVisualIdentityForArtist,
   type CreativeIdentityRevisionEvent,
 } from "./domain/creativeIdentityGovernance";
@@ -402,6 +407,7 @@ export interface PlatformSettingsRecord {
     updatedAt?: string;
   };
   musicIntelligenceConfig?: MusicIntelligenceConfigRecord;
+  aiProviderConfig?: AiProviderGovernanceConfig;
 }
 
 export interface MusicIntelligenceConfigRecord {
@@ -3346,6 +3352,7 @@ export interface DatabaseSchema {
   storage_delete_queue: StorageDeleteQueueRecord[];
   email_templates: EmailTemplateOverrideRecord[];
   email_template_versions: EmailTemplateVersionRecord[];
+  ai_execution_events: AiExecutionTelemetryEvent[];
   platform_settings: PlatformSettingsRecord;
 }
 
@@ -19669,6 +19676,97 @@ export class Database {
     const filtered = workspaceId ? items.filter((e) => e.workspaceId === workspaceId) : items;
     return filtered.slice(0, limit);
   }
+
+  // --- Provider-Independent AI Governance & Sanitized Telemetry ---
+  public getAiProviderConfig(): AiProviderGovernanceConfig {
+    const saved = this.getPlatformSettings().aiProviderConfig;
+    const rawRetries = Number(saved?.maxPrimaryRetries);
+    const rawCooldown = Number(saved?.cooldownSeconds);
+    const rawTimeout = Number(saved?.requestTimeoutMs);
+    return {
+      ...(saved?.openAiFallbackEnabled !== undefined ? { openAiFallbackEnabled: Boolean(saved.openAiFallbackEnabled) } : {}),
+      allowFallbackOnQuotaExhausted: saved?.allowFallbackOnQuotaExhausted !== false,
+      allowFallbackOnBillingErrors: saved?.allowFallbackOnBillingErrors === true,
+      ...(Array.isArray(saved?.allowedFallbackTaskIds)
+        ? { allowedFallbackTaskIds: saved.allowedFallbackTaskIds.map(String) }
+        : {}),
+      ...(Array.isArray(saved?.disabledFallbackTaskIds)
+        ? { disabledFallbackTaskIds: saved.disabledFallbackTaskIds.map(String) }
+        : {}),
+      maxPrimaryRetries: Number.isFinite(rawRetries) ? Math.max(0, Math.min(2, Math.floor(rawRetries))) : 1,
+      cooldownSeconds: Number.isFinite(rawCooldown) ? Math.max(15, Math.min(600, Math.floor(rawCooldown))) : 60,
+      requestTimeoutMs: Number.isFinite(rawTimeout) ? Math.max(5000, Math.min(45000, Math.floor(rawTimeout))) : 25000,
+      ...(saved?.updatedAt ? { updatedAt: saved.updatedAt } : {}),
+      ...(saved?.updatedBy ? { updatedBy: saved.updatedBy } : {}),
+    };
+  }
+
+  public updateAiProviderConfig(
+    updates: Partial<AiProviderGovernanceConfig>,
+    updatedBy?: string
+  ): AiProviderGovernanceConfig {
+    const current = this.getAiProviderConfig();
+    const next: AiProviderGovernanceConfig = {
+      ...(updates.openAiFallbackEnabled !== undefined
+        ? { openAiFallbackEnabled: Boolean(updates.openAiFallbackEnabled) }
+        : current.openAiFallbackEnabled !== undefined
+        ? { openAiFallbackEnabled: current.openAiFallbackEnabled }
+        : {}),
+      allowFallbackOnQuotaExhausted:
+        updates.allowFallbackOnQuotaExhausted !== undefined
+          ? Boolean(updates.allowFallbackOnQuotaExhausted)
+          : current.allowFallbackOnQuotaExhausted,
+      allowFallbackOnBillingErrors:
+        updates.allowFallbackOnBillingErrors !== undefined
+          ? Boolean(updates.allowFallbackOnBillingErrors)
+          : current.allowFallbackOnBillingErrors,
+      ...(updates.allowedFallbackTaskIds !== undefined
+        ? { allowedFallbackTaskIds: updates.allowedFallbackTaskIds.map(String).slice(0, 60) }
+        : current.allowedFallbackTaskIds
+        ? { allowedFallbackTaskIds: current.allowedFallbackTaskIds }
+        : {}),
+      ...(updates.disabledFallbackTaskIds !== undefined
+        ? { disabledFallbackTaskIds: updates.disabledFallbackTaskIds.map(String).slice(0, 60) }
+        : current.disabledFallbackTaskIds
+        ? { disabledFallbackTaskIds: current.disabledFallbackTaskIds }
+        : {}),
+      maxPrimaryRetries:
+        updates.maxPrimaryRetries !== undefined && Number.isFinite(Number(updates.maxPrimaryRetries))
+          ? Math.max(0, Math.min(2, Math.floor(Number(updates.maxPrimaryRetries))))
+          : current.maxPrimaryRetries,
+      cooldownSeconds:
+        updates.cooldownSeconds !== undefined && Number.isFinite(Number(updates.cooldownSeconds))
+          ? Math.max(15, Math.min(600, Math.floor(Number(updates.cooldownSeconds))))
+          : current.cooldownSeconds,
+      requestTimeoutMs:
+        updates.requestTimeoutMs !== undefined && Number.isFinite(Number(updates.requestTimeoutMs))
+          ? Math.max(5000, Math.min(45000, Math.floor(Number(updates.requestTimeoutMs))))
+          : current.requestTimeoutMs,
+      updatedAt: new Date().toISOString(),
+      ...(updatedBy ? { updatedBy } : current.updatedBy ? { updatedBy: current.updatedBy } : {}),
+    };
+    this.updatePlatformSettings({ aiProviderConfig: next, updatedBy });
+    return next;
+  }
+
+  public recordAiExecutionEvent(event: AiExecutionTelemetryEvent): AiExecutionTelemetryEvent {
+    if (!Array.isArray(this.data.ai_execution_events)) {
+      this.data.ai_execution_events = [];
+    }
+    this.data.ai_execution_events.unshift(event);
+    if (this.data.ai_execution_events.length > 500) {
+      this.data.ai_execution_events = this.data.ai_execution_events.slice(0, 500);
+    }
+    this.persist();
+    return event;
+  }
+
+  public getAiExecutionEvents(limit = 50): AiExecutionTelemetryEvent[] {
+    if (!Array.isArray(this.data.ai_execution_events)) {
+      return [];
+    }
+    return this.data.ai_execution_events.slice(0, Math.max(1, Math.min(200, limit)));
+  }
 }
 
 function applyArtistDnaProfilePatch(dna: ArtistDNARecord, patch: Record<string, any>): ArtistDNARecord {
@@ -20613,4 +20711,12 @@ function buildDefaultDeliverables(serviceId: string, serviceName?: string): Prod
 }
 
 export const db = new Database();
+
+registerAiOrchestratorStore({
+  getConfig: () => db.getAiProviderConfig(),
+  recordEvent: (evt) => {
+    db.recordAiExecutionEvent(evt);
+  },
+  listEvents: (limit = 50) => db.getAiExecutionEvents(limit),
+});
 
