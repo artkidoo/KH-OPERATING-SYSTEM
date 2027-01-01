@@ -18,6 +18,11 @@ import {
   type ArtworkAspectRatio,
   type IllustratedVisualDirection,
 } from "./illustratedArtworkEngine";
+import {
+  evaluateArtworkQcReport,
+  getCanonicalDirectionOverrides,
+  getCanonicalStyleRegistry,
+} from "./coverArtBrainService";
 import { inspectCoverImageBuffer, storeCoverImageDurable } from "../audio/imageInspector";
 import {
   deletePrivateArtworkFile,
@@ -108,12 +113,12 @@ function getResolvedAdminArtworkConfig(): AdminArtworkStudioConfigRecord {
 }
 
 function getAllResolvedDirections(): IllustratedVisualDirection[] {
-  const overrides = db.getPlatformSettings()?.artistArtworkDirections;
+  const overrides = getCanonicalDirectionOverrides();
   return resolveArtworkDirections(overrides);
 }
 
 function getAllResolvedCoverAndIdentityDirections(): IllustratedVisualDirection[] {
-  const overrides = db.getPlatformSettings()?.artistArtworkDirections;
+  const overrides = getCanonicalDirectionOverrides();
   return [...resolveReleaseCoverDirections(overrides), ...resolveArtworkDirections(overrides)];
 }
 
@@ -1603,9 +1608,19 @@ export function registerArtistArtworkRoutes(
                 }
               : undefined,
           moderationStatus: "clear",
+          qcReport: evaluateArtworkQcReport({
+            width: result.width,
+            height: result.height,
+            format: result.format,
+            aspectRatio: aspectRatio || project.aspectRatio || "1:1",
+            hasBrief: Boolean(project.brief?.concept && project.brief.concept.trim().length >= 10),
+            hasApprovedIdentity: Boolean(getApprovedCreativeIdentity(db.getArtistDNA(workspaceId))),
+            usedReferenceCount: referenceImages.length,
+            textNote: result.textNote,
+          }),
           createdAt: new Date().toISOString(),
           createdBy: req.user!.id,
-        };
+        } as ArtistArtworkRevisionRecord;
 
         const nextStatus: ArtistArtworkProjectRecord["status"] =
           nextVersion === 1 ? "concept_review" : "refinement";
@@ -2280,13 +2295,21 @@ export function registerArtistArtworkRoutes(
         }
       }
 
+      const canonicalRegistry = getCanonicalStyleRegistry({
+        includeArchivedPhotoComposite: true,
+        includeDisabled: true,
+      });
+
       res.json({
         capabilities,
         config,
         directions,
-        coverDirections: resolveReleaseCoverDirections(
-          db.getPlatformSettings()?.artistArtworkDirections
-        ),
+        coverDirections: resolveReleaseCoverDirections(getCanonicalDirectionOverrides()),
+        canonicalRegistry: {
+          families: canonicalRegistry.families,
+          counts: canonicalRegistry.counts,
+          archivedPhotoCompositePresetIds: canonicalRegistry.archivedPhotoCompositePresetIds,
+        },
         stats: {
           totalProjects: allProjects.length,
           approvedProjects: allProjects.filter(

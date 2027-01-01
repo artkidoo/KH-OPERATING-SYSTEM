@@ -152,6 +152,7 @@ const ARRAY_COLLECTIONS = [
   "music_intelligence_identities",
   "music_intelligence_events",
   "ai_execution_events",
+  "artwork_reference_items",
 ] as const;
 
 export type ArrayCollectionKey = (typeof ARRAY_COLLECTIONS)[number];
@@ -290,6 +291,7 @@ export function createEmptyDatabase(): DatabaseSchema {
     music_intelligence_identities: [],
     music_intelligence_events: [],
     ai_execution_events: [],
+    artwork_reference_items: [],
     platform_settings: {
       id: "global",
       maintenanceMode: false,

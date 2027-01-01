@@ -69,6 +69,7 @@ export function CoverArtBrainPanel({
   const [releaseTitle, setReleaseTitle] = useState<string>("");
   const [moodOrTheme, setMoodOrTheme] = useState<string>("");
   const [directionId, setDirectionId] = useState<string>("");
+  const [visualFamilyFilter, setVisualFamilyFilter] = useState<string>("all");
   const [texturePreset, setTexturePreset] = useState<ArtworkTexturePreset>("bristol");
   const [previewWithType, setPreviewWithType] = useState<boolean>(true);
 
@@ -397,14 +398,53 @@ export function CoverArtBrainPanel({
               onChange={(e) => setDirectionId(e.target.value)}
               className="w-full rounded-lg border border-white/[0.12] bg-[#080808] px-3 py-2 text-xs text-white focus:border-[#FF1E1E] focus:outline-none"
             >
-              {(overview?.directions || []).map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.label} — {d.shortLabel}
-                </option>
-              ))}
+              {(overview?.directions || [])
+                .filter((d) => visualFamilyFilter === "all" || d.visualFamily === visualFamilyFilter)
+                .map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.label} — {d.visualFamilyName || d.shortLabel}
+                  </option>
+                ))}
             </select>
           </label>
         </div>
+
+        {(overview?.visualFamilies || []).length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-white/[0.06]">
+            <span className="text-[10px] font-mono uppercase tracking-wider text-zinc-500 mr-1">
+              Visual Family:
+            </span>
+            <button
+              type="button"
+              onClick={() => setVisualFamilyFilter("all")}
+              className={`rounded-md px-2.5 py-1 text-[11px] font-semibold cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
+                visualFamilyFilter === "all"
+                  ? "bg-[#FF1E1E] text-white"
+                  : "border border-white/[0.1] text-zinc-400 hover:text-white"
+              }`}
+            >
+              All Families
+            </button>
+            {(overview?.visualFamilies || []).map((fam) => (
+              <button
+                key={fam.id}
+                type="button"
+                onClick={() => {
+                  setVisualFamilyFilter(fam.id);
+                  const firstInFam = (overview?.directions || []).find((d) => d.visualFamily === fam.id);
+                  if (firstInFam) setDirectionId(firstInFam.id);
+                }}
+                className={`rounded-md px-2.5 py-1 text-[11px] font-semibold cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
+                  visualFamilyFilter === fam.id
+                    ? "bg-[#FF1E1E] text-white"
+                    : "border border-white/[0.1] text-zinc-400 hover:text-white"
+                }`}
+              >
+                {fam.name}
+              </button>
+            ))}
+          </div>
+        )}
 
         {(overview?.directions || []).length > 0 && (() => {
           const activeDir =
@@ -808,6 +848,24 @@ export function CoverArtBrainPanel({
                   {job.approvalNote && (
                     <div className="rounded-lg border border-white/[0.07] bg-white/[0.02] px-3 py-2 text-[11px] text-zinc-300">
                       <span className="font-bold text-zinc-200">Note:</span> {job.approvalNote}
+                    </div>
+                  )}
+
+                  {(job as any).qcReport && (
+                    <div className="border-t border-white/[0.07] pt-2.5 text-[11px] text-zinc-400 space-y-1">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-semibold text-zinc-200">
+                          Quality Review: {((job as any).qcReport.overallStatus || "needs_review").replace(/_/g, " ")}
+                        </span>
+                        <span className="tabular-nums text-[10px] text-zinc-500">
+                          {(job as any).qcReport.technicalSummary}
+                        </span>
+                      </div>
+                      {Array.isArray((job as any).matchedReferences) && (job as any).matchedReferences.length > 0 && (
+                        <div className="text-[10px] text-zinc-500">
+                          Reference guidance: {(job as any).matchedReferences.map((r: any) => r.title).join(" · ")} (technique only, never copied)
+                        </div>
+                      )}
                     </div>
                   )}
 

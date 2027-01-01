@@ -1,5 +1,13 @@
 import React from "react";
 import type { ArtworkAspectRatio, ArtworkPurpose } from "../../types";
+import {
+  CANONICAL_STYLE_MAPPINGS,
+  getVisualFamilyForDirection,
+  isPhotoCompositeArchivedId,
+  resolveCanonicalDirectionId,
+  type CanonicalStyleStatus,
+  type CanonicalVisualFamilyId,
+} from "../../data/canonicalArtworkRegistry";
 
 export interface ArtworkPurposeOption {
   id: ArtworkPurpose;
@@ -551,31 +559,10 @@ function renderCoverTypographySvg(opts: {
   );
 }
 
-const KNOWN_DIRECTION_IDS = [
-  "narrative-hip-hop-comic",
-  "hand-inked-comic-style",
-  "underground-hip-hop-art",
-  "indie-graphic-novel-line-art",
-  "editorial-panorama-line-art",
-  "surreal-comic-universe",
-  "illustrated-rap-character",
-  "graphic-novel-cinematic",
-  "psychedelic-fantasy",
-  "neo-graffiti-illustration",
-  "cartoon-pop-surrealism",
-  "dark-illustrated-mythology",
-  "experimental-afrofuturist",
-  "hand-inked-underground",
-  "dreamlike-illustrated-worlds",
-  "editorial-portrait-cover",
-  "minimalist-sleeve-typo",
-  "analog-35mm-film",
-  "sculptural-object-still-life",
-  "monochrome-noir-cover",
-  "chrome-modern-pop",
-  "tactile-mixtape-collage",
-  "inherit-artist-visual-identity",
-];
+const KNOWN_DIRECTION_IDS = CANONICAL_STYLE_MAPPINGS.filter(
+  (entry) => entry.isPrimaryDirection
+).map((entry) => entry.id);
+export { KNOWN_DIRECTION_IDS };
 
 export const DirectionArtworkPreview: React.FC<DirectionPreviewProps> = ({
   directionId,
@@ -1249,6 +1236,10 @@ export interface VisualIdentityDirectionCatalogItem {
   id: string;
   name: string;
   familyLabel: string;
+  visualFamily?: CanonicalVisualFamilyId;
+  visualFamilyName?: string;
+  status?: CanonicalStyleStatus;
+  artistFacing?: boolean;
   tagline: string;
   visualLanguage: string;
   lineworkAndShading: string;
@@ -1260,7 +1251,23 @@ export interface VisualIdentityDirectionCatalogItem {
   tierAccess: "free" | "pro";
 }
 
-export const ILLUSTRATED_IDENTITY_DIRECTIONS: VisualIdentityDirectionCatalogItem[] = [
+function enrichWithCanonicalRegistry(
+  item: VisualIdentityDirectionCatalogItem
+): VisualIdentityDirectionCatalogItem {
+  const family = getVisualFamilyForDirection(item.id);
+  const archived = isPhotoCompositeArchivedId(item.id);
+  const mapping = CANONICAL_STYLE_MAPPINGS.find((entry) => entry.id === item.id);
+  return {
+    ...item,
+    familyLabel: family.name,
+    visualFamily: family.id,
+    visualFamilyName: family.name,
+    status: mapping?.status ?? (archived ? "archived_photo_composite" : "active"),
+    artistFacing: mapping?.artistFacing ?? !archived,
+  };
+}
+
+const RAW_ILLUSTRATED_IDENTITY_DIRECTIONS: VisualIdentityDirectionCatalogItem[] = [
   {
     id: "narrative-hip-hop-comic",
     name: "Narrative Hip-Hop Comic Art",
@@ -1473,7 +1480,10 @@ export const ILLUSTRATED_IDENTITY_DIRECTIONS: VisualIdentityDirectionCatalogItem
   },
 ];
 
-export const RELEASE_COVER_DIRECTIONS_META: VisualIdentityDirectionCatalogItem[] = [
+export const ILLUSTRATED_IDENTITY_DIRECTIONS: VisualIdentityDirectionCatalogItem[] =
+  RAW_ILLUSTRATED_IDENTITY_DIRECTIONS.map(enrichWithCanonicalRegistry);
+
+const RAW_RELEASE_COVER_DIRECTIONS_META: VisualIdentityDirectionCatalogItem[] = [
   {
     id: "editorial-portrait-cover",
     name: "Editorial Portrait & Lighting",
@@ -1588,6 +1598,15 @@ export const RELEASE_COVER_DIRECTIONS_META: VisualIdentityDirectionCatalogItem[]
   },
 ];
 
+export const RELEASE_COVER_DIRECTIONS_META: VisualIdentityDirectionCatalogItem[] =
+  RAW_RELEASE_COVER_DIRECTIONS_META.map(enrichWithCanonicalRegistry);
+
+export const ACTIVE_RELEASE_COVER_DIRECTIONS_META: VisualIdentityDirectionCatalogItem[] =
+  RELEASE_COVER_DIRECTIONS_META.filter((dir) => dir.status !== "archived_photo_composite" && dir.artistFacing !== false);
+
+export const ARCHIVED_RELEASE_COVER_DIRECTIONS_META: VisualIdentityDirectionCatalogItem[] =
+  RELEASE_COVER_DIRECTIONS_META.filter((dir) => dir.status === "archived_photo_composite");
+
 export interface VisualIdentityPalette {
   primary: string;
   secondary: string;
@@ -1690,11 +1709,12 @@ export function resolveActiveArtistVisualIdentity(
         ? dna.preferences.visualIdentity
         : null;
 
-  const directionId = String(
+  const rawDirectionId = String(
     approvedVi?.visualDirectionId ||
       dna?.personalBrandSystem?.artist?.visualDirectionId ||
       ""
   ).trim();
+  const directionId = rawDirectionId ? resolveCanonicalDirectionId(rawDirectionId) : "";
   const styleItem = directionId
     ? ILLUSTRATED_IDENTITY_DIRECTIONS.find((d) => d.id === directionId) || null
     : null;

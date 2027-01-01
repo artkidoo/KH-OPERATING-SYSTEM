@@ -28,6 +28,22 @@ import {
   resolveArtworkDirections,
   resolveReleaseCoverDirections,
 } from "./illustratedArtworkEngine";
+import {
+  buildCentralCoverArtBrief,
+  evaluateArtworkQcReport,
+  getCanonicalDirectionOverrides,
+  getCanonicalStyleRegistry,
+  resolveCentralDirectionByIdOrAlias,
+  retrieveRelevantArtworkReferences,
+} from "./coverArtBrainService";
+import {
+  ARTWORK_REFERENCE_CATEGORIES,
+  CANONICAL_VISUAL_FAMILIES,
+  VISUAL_FAMILY_MAP,
+  resolveCanonicalDirectionId,
+  type ArtworkReferenceCategory,
+  type CanonicalVisualFamilyId,
+} from "../../src/data/canonicalArtworkRegistry";
 import { isEligibleDroppedMusicCoverAsset } from "../domain/artistReleaseOS";
 import { isSafeAssetUrl } from "../security/guards";
 import {
@@ -242,9 +258,13 @@ function serializeIntelligenceJob(run: BrainExecutionRunRecord, opts: { includeA
     respondedAt: approval.respondedAt || null,
     releaseId: artifact.releaseId || null,
     directionId: artifact.directionId || null,
+    visualFamily: artifact.visualFamily || null,
+    visualFamilyName: artifact.visualFamilyName || null,
     sourceRequestId: artifact.sourceRequestId || null,
     selectedReleaseCoverId: artifact.selectedReleaseCoverId || null,
     briefPayload: artifact.briefPayload || null,
+    qcReport: artifact.qcReport || null,
+    matchedReferences: Array.isArray(artifact.matchedReferences) ? artifact.matchedReferences : [],
     privateAsset,
     referenceAsset,
     ...(opts.includeAdminFields ? { internalAdminNotes: artifact.internalAdminNotes || "" } : {}),
@@ -321,9 +341,9 @@ export function registerCreativeIntelligenceRoutes(
       const gemini = getGeminiProviderSummary();
       const artworkProvider = getActiveArtworkProvider().getCapabilities();
       const storage = getPrivateArtworkStorageSummary();
-      const cfg = db.getPlatformSettings()?.artistArtworkConfig;
-      const directions = resolveReleaseCoverDirections((cfg as any)?.directionOverrides || null);
-      const visualIdentityDirections = resolveArtworkDirections((cfg as any)?.directionOverrides || null);
+      const registry = getCanonicalStyleRegistry({ includeArchivedPhotoComposite: false });
+      const directions = registry.releaseDirections;
+      const visualIdentityDirections = registry.identityDirections;
 
       const recentRuns = db
         .getBrainExecutionRuns(workspaceId)
@@ -399,28 +419,30 @@ export function registerCreativeIntelligenceRoutes(
           adminOnlyGeneration: true,
         },
         storage,
-        directions: directions
-          .filter((d) => d.enabled)
-          .map((d) => ({
-            id: d.id,
-            label: d.name,
-            shortLabel: d.familyLabel,
-            description: d.tagline,
-            paletteHint: d.swatchHexes,
-            lineworkNote: d.lineworkAndShading,
-            typographyPairing: d.typographyPairing,
-          })),
-        visualIdentityDirections: visualIdentityDirections
-          .filter((d) => d.enabled)
-          .map((d) => ({
-            id: d.id,
-            label: d.name,
-            shortLabel: d.familyLabel,
-            description: d.tagline,
-            paletteHint: d.swatchHexes,
-            lineworkNote: d.lineworkAndShading,
-            typographyPairing: d.typographyPairing,
-          })),
+        visualFamilies: registry.families,
+        canonicalCounts: registry.counts,
+        directions: directions.map((d) => ({
+          id: d.id,
+          label: d.name,
+          shortLabel: d.familyLabel,
+          visualFamily: d.visualFamily,
+          visualFamilyName: d.visualFamilyName,
+          description: d.tagline,
+          paletteHint: d.swatchHexes,
+          lineworkNote: d.lineworkAndShading,
+          typographyPairing: d.typographyPairing,
+        })),
+        visualIdentityDirections: visualIdentityDirections.map((d) => ({
+          id: d.id,
+          label: d.name,
+          shortLabel: d.familyLabel,
+          visualFamily: d.visualFamily,
+          visualFamilyName: d.visualFamilyName,
+          description: d.tagline,
+          paletteHint: d.swatchHexes,
+          lineworkNote: d.lineworkAndShading,
+          typographyPairing: d.typographyPairing,
+        })),
         releases,
         availableCoverAssets,
         recentJobs: recentRuns,
@@ -962,9 +984,9 @@ export function registerCreativeIntelligenceRoutes(
       const gemini = getGeminiProviderSummary();
       const artworkProvider = getActiveArtworkProvider().getCapabilities();
       const storage = getPrivateArtworkStorageSummary();
-      const cfg = db.getPlatformSettings()?.artistArtworkConfig;
-      const directions = resolveReleaseCoverDirections((cfg as any)?.directionOverrides || null);
-      const visualIdentityDirections = resolveArtworkDirections((cfg as any)?.directionOverrides || null);
+      const registry = getCanonicalStyleRegistry({ includeArchivedPhotoComposite: true });
+      const directions = registry.releaseDirections;
+      const visualIdentityDirections = registry.identityDirections;
 
       const runs = db
         .getBrainExecutionRuns(workspaceId)
@@ -1012,28 +1034,40 @@ export function registerCreativeIntelligenceRoutes(
           activeImageModel: artworkProvider.model,
         },
         storage,
-        directions: directions
-          .filter((d) => d.enabled)
-          .map((d) => ({
-            id: d.id,
-            label: d.name,
-            shortLabel: d.familyLabel,
-            description: d.tagline,
-            paletteHint: d.swatchHexes,
-            lineworkNote: d.lineworkAndShading,
-            typographyPairing: d.typographyPairing,
-          })),
-        visualIdentityDirections: visualIdentityDirections
-          .filter((d) => d.enabled)
-          .map((d) => ({
-            id: d.id,
-            label: d.name,
-            shortLabel: d.familyLabel,
-            description: d.tagline,
-            paletteHint: d.swatchHexes,
-            lineworkNote: d.lineworkAndShading,
-            typographyPairing: d.typographyPairing,
-          })),
+        visualFamilies: registry.families,
+        canonicalCounts: registry.counts,
+        archivedPhotoCompositeDirections: registry.archivedPhotoCompositeDirections.map((d) => ({
+          id: d.id,
+          label: d.name,
+          shortLabel: d.familyLabel,
+          visualFamily: d.visualFamily,
+          visualFamilyName: d.visualFamilyName,
+          description: d.tagline,
+          paletteHint: d.swatchHexes,
+          status: d.status,
+        })),
+        directions: directions.map((d) => ({
+          id: d.id,
+          label: d.name,
+          shortLabel: d.familyLabel,
+          visualFamily: d.visualFamily,
+          visualFamilyName: d.visualFamilyName,
+          description: d.tagline,
+          paletteHint: d.swatchHexes,
+          lineworkNote: d.lineworkAndShading,
+          typographyPairing: d.typographyPairing,
+        })),
+        visualIdentityDirections: visualIdentityDirections.map((d) => ({
+          id: d.id,
+          label: d.name,
+          shortLabel: d.familyLabel,
+          visualFamily: d.visualFamily,
+          visualFamilyName: d.visualFamilyName,
+          description: d.tagline,
+          paletteHint: d.swatchHexes,
+          lineworkNote: d.lineworkAndShading,
+          typographyPairing: d.typographyPairing,
+        })),
         releases,
         jobs: runs,
       });
@@ -1170,9 +1204,8 @@ export function registerCreativeIntelligenceRoutes(
         "Never invent awards, chart rankings, stream counts, or label affiliations.",
       ].join(" ");
 
-      const artCfg = db.getPlatformSettings()?.artistArtworkConfig;
       const selectedDirection = directionCheck.value
-        ? resolveAnyDirectionById(directionCheck.value, (artCfg as any)?.directionOverrides || null)
+        ? resolveCentralDirectionByIdOrAlias(directionCheck.value)
         : null;
 
       const inputPayload = `<artist_context>\n${JSON.stringify({
@@ -1442,50 +1475,19 @@ export function registerCreativeIntelligenceRoutes(
       const genre =
         String((linkedRelease as any)?.genre || artistDna?.primaryGenre || "").trim() || "Contemporary";
 
-      const artCfg = db.getPlatformSettings()?.artistArtworkConfig;
-      const chosenDirection = resolveAnyDirectionById(
-        directionCheck.value,
-        (artCfg as any)?.directionOverrides || null
-      );
-      const compiledPrompt = chosenDirection
-        ? compileIllustratedArtworkSpec({
-            direction: chosenDirection,
-            artistContext: {
-              artistName,
-              genre,
-              subgenre: artistDna?.subgenre ? String(artistDna.subgenre) : undefined,
-              visualMood: getApprovedCreativeIdentity(artistDna)?.visualMood || artistDna?.visualMood || undefined,
-              thingsToAvoid: Array.from(
-                new Set([
-                  ...(Array.isArray(artistDna?.thingsToAvoid) ? artistDna.thingsToAvoid : []),
-                  ...(Array.isArray(getApprovedCreativeIdentity(artistDna)?.avoidRules)
-                    ? getApprovedCreativeIdentity(artistDna)!.avoidRules
-                    : []),
-                ])
-              ),
-            },
-            releaseContext: linkedRelease
-              ? {
-                  releaseId: linkedRelease.id,
-                  releaseTitle: linkedRelease.title,
-                  releaseType: linkedRelease.releaseType,
-                }
-              : null,
-            brief: {
-              projectTitle: titleCheck.value,
-              artistName,
-              genre,
-              mood: promptCheck.value,
-              concept: promptCheck.value,
-              artworkPurpose: "cover_artwork",
-              aspectRatio,
-              reserveTypographyZone: true,
-              typographyPosition: "bottom",
-            },
-            blockedTerms: Array.isArray(artCfg?.blockedTerms) ? artCfg!.blockedTerms : [],
-            hasReferenceImages: referenceImages.length > 0,
-          }).providerPrompt
-        : promptCheck.value;
+      const centralBrief = buildCentralCoverArtBrief({
+        workspaceId,
+        directionId: directionCheck.value,
+        projectTitle: titleCheck.value,
+        mood: promptCheck.value,
+        concept: promptCheck.value,
+        artworkPurpose: "cover_artwork",
+        aspectRatio,
+        releaseId: linkedRelease?.id || null,
+        hasAttachedReferenceImages: referenceImages.length > 0,
+      });
+      const chosenDirection = centralBrief.direction;
+      const compiledPrompt = centralBrief.compiled.providerPrompt;
 
       const publishImmediately = req.body?.publishImmediately === true;
       const sourceRequestId = String(req.body?.sourceRequestId || "").trim() || null;
@@ -1616,6 +1618,17 @@ export function registerCreativeIntelligenceRoutes(
         estimatedCostUsd,
       });
 
+      const qcReport = evaluateArtworkQcReport({
+        width: genResult.width,
+        height: genResult.height,
+        format: genResult.format,
+        aspectRatio,
+        hasBrief: promptCheck.value.length >= 12,
+        hasApprovedIdentity: centralBrief.approvedIdentityUsed,
+        usedReferenceCount: referenceImages.length + centralBrief.references.length,
+        textNote: genResult.textNote,
+      });
+
       const updated = db.updateBrainExecutionRun(run.id, {
         status: "completed",
         currentStage: publishImmediately ? "review_ready" : "internal_qc",
@@ -1632,7 +1645,13 @@ export function registerCreativeIntelligenceRoutes(
           {
             stage: "asset_execution",
             status: "completed",
-            summary: `Generated ${genResult.width}×${genResult.height} proof (${stored.driver}).`,
+            summary: `Generated ${genResult.width}×${genResult.height} proof (${stored.driver}) via central Cover Art Brain (${chosenDirection.visualFamilyName}, ${centralBrief.references.length} matched ref(s)).`,
+            at: completedAt,
+          },
+          {
+            stage: "internal_qc",
+            status: "completed",
+            summary: `QC checklist recorded (${qcReport.overallStatus}) — never auto-approved.`,
             at: completedAt,
           },
         ],
@@ -1642,12 +1661,23 @@ export function registerCreativeIntelligenceRoutes(
           contextDigest: `${artistName} · ${titleCheck.value} · ${aspectRatio}`,
           compositionFamilyId: chosenDirection?.id || "editorial_portrait",
           compositionFamilyName: chosenDirection?.name || "Music Cover Art Brain",
+          visualFamily: chosenDirection.visualFamily,
+          visualFamilyName: chosenDirection.visualFamilyName,
           aspectRatio,
           executionMode: "ai_image_or_copy",
           checklist: [
             "Admin QA check for likeness & typography room",
             "Publish to artist for review and release cover selection",
           ],
+          qcReport,
+          matchedReferences: centralBrief.references.map((r) => ({
+            id: r.id,
+            title: r.title,
+            category: r.category,
+            visualFamily: r.visualFamily,
+            matchScore: r.matchScore,
+            matchReasons: r.matchReasons,
+          })),
           releaseId: linkedRelease?.id || null,
           directionId: chosenDirection?.id || null,
           sourceRequestId,
@@ -2292,6 +2322,530 @@ export function registerCreativeIntelligenceRoutes(
         status: requestRecord.status,
         alreadySent: false,
       });
+    }
+  );
+
+  // =========================================================================
+  // UNIFIED COVER ART BRAIN — CANONICAL REGISTRY, REFERENCE KNOWLEDGE &
+  // LYRIC VISUALS BRIEF HANDOFF (SINGLE ENGINE, STRICT RBAC)
+  // =========================================================================
+
+  const VALID_FAMILY_IDS = new Set<string>(CANONICAL_VISUAL_FAMILIES.map((f) => f.id));
+  const VALID_REF_CATEGORIES = new Set<string>(ARTWORK_REFERENCE_CATEGORIES.map((c) => c.id));
+
+  // Artist: inspect workspace-visible references (own refs + approved shared style examples ONLY)
+  router.get(
+    "/workspaces/:workspaceId/intelligence/artwork-references",
+    requireAuth,
+    requireWorkspaceAccess,
+    requireArtist,
+    (req: AuthenticatedRequest, res: Response) => {
+      const workspaceId = req.params.workspaceId;
+      const visualFamily =
+        typeof req.query.visualFamily === "string" && VALID_FAMILY_IDS.has(req.query.visualFamily)
+          ? req.query.visualFamily
+          : undefined;
+      const items = db.getArtworkReferences({
+        workspaceId,
+        includePlatformShared: true,
+        includeAdminOnly: false,
+        visualFamily,
+      });
+      res.json({
+        success: true,
+        categories: ARTWORK_REFERENCE_CATEGORIES,
+        families: CANONICAL_VISUAL_FAMILIES,
+        references: items,
+      });
+    }
+  );
+
+  // Artist: deterministic brief-matched reference retrieval (never random, never cross-tenant)
+  router.post(
+    "/workspaces/:workspaceId/intelligence/artwork-references/retrieve",
+    requireAuth,
+    requireWorkspaceAccess,
+    requireArtist,
+    (req: AuthenticatedRequest, res: Response) => {
+      const workspaceId = req.params.workspaceId;
+      const directionId = typeof req.body?.directionId === "string" ? req.body.directionId : undefined;
+      const visualFamily =
+        typeof req.body?.visualFamily === "string" && VALID_FAMILY_IDS.has(req.body.visualFamily)
+          ? (req.body.visualFamily as CanonicalVisualFamilyId)
+          : undefined;
+      const references = retrieveRelevantArtworkReferences({
+        workspaceId,
+        directionId,
+        visualFamily,
+        briefText: typeof req.body?.briefText === "string" ? req.body.briefText.slice(0, 600) : "",
+        mood: typeof req.body?.mood === "string" ? req.body.mood.slice(0, 200) : "",
+        limit: Number(req.body?.limit || 4),
+      });
+      res.json({
+        success: true,
+        references,
+        antiCopyGuarantee:
+          "References inform technique, linework, palette, and texture only — never copied directly.",
+      });
+    }
+  );
+
+  // Artist: route Lyric Visuals production briefs straight into the CENTRAL Cover Art Brain
+  router.post(
+    "/workspaces/:workspaceId/intelligence/lyrics-brain/visual-brief",
+    requireAuth,
+    requireWorkspaceAccess,
+    requireArtist,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const workspaceId = req.params.workspaceId;
+      if (!canEditWorkspaceContent(req.user, workspaceId)) {
+        res.status(403).json({ error: "Insufficient permissions to create lyric visual briefs." });
+        return;
+      }
+      const titleCheck = validateBoundedString(req.body?.title, "title", {
+        required: true,
+        minLength: 2,
+        maxLength: 120,
+      });
+      if (!titleCheck.ok) {
+        res.status(400).json({ error: titleCheck.error });
+        return;
+      }
+      const lyricExcerptCheck = validateBoundedString(req.body?.lyricExcerpt, "lyricExcerpt", {
+        required: true,
+        minLength: 3,
+        maxLength: 600,
+      });
+      if (!lyricExcerptCheck.ok) {
+        res.status(400).json({ error: lyricExcerptCheck.error });
+        return;
+      }
+      const releaseId =
+        typeof req.body?.releaseId === "string" && req.body.releaseId.trim()
+          ? req.body.releaseId.trim()
+          : null;
+      if (releaseId && !db.getReleases(workspaceId).some((r) => r.id === releaseId)) {
+        res.status(404).json({ error: "Linked release not found in this workspace." });
+        return;
+      }
+      const allowedRatios = new Set(["1:1", "4:5", "9:16", "16:9"]);
+      const aspectRatio = allowedRatios.has(String(req.body?.aspectRatio || ""))
+        ? (String(req.body.aspectRatio) as "1:1" | "4:5" | "9:16" | "16:9")
+        : "4:5";
+      const visualFormatLabel =
+        typeof req.body?.visualFormatLabel === "string" && req.body.visualFormatLabel.trim()
+          ? req.body.visualFormatLabel.trim().slice(0, 80)
+          : "Illustrated Lyric Poster";
+      const mood =
+        typeof req.body?.mood === "string" && req.body.mood.trim()
+          ? req.body.mood.trim().slice(0, 240)
+          : "Expressive illustrated visual grounded in song lyrics";
+
+      const central = buildCentralCoverArtBrief({
+        workspaceId,
+        directionId: typeof req.body?.directionId === "string" ? req.body.directionId : undefined,
+        projectTitle: titleCheck.value,
+        mood,
+        concept: typeof req.body?.concept === "string" ? req.body.concept.slice(0, 600) : undefined,
+        artworkPurpose: "promotional_artwork",
+        aspectRatio,
+        releaseId,
+        lyricExcerpt: lyricExcerptCheck.value,
+        visualFormatLabel,
+        hasAttachedReferenceImages: false,
+      });
+
+      const now = new Date().toISOString();
+      const run = db.createBrainExecutionRun({
+        workspaceId,
+        userId: req.user!.id,
+        identity: "artist",
+        serviceId: COVER_REQUEST_SERVICE_ID,
+        title: `${visualFormatLabel} — ${titleCheck.value}`,
+        prompt: mood,
+        executionMode: "ai_image_or_copy",
+        currentStage: "planning",
+        status: "completed",
+        attemptCount: 1,
+        startedAt: now,
+        completedAt: now,
+        stageLogs: [
+          {
+            stage: "context_resolution",
+            status: "completed",
+            summary: `Routed verbatim lyric visual brief into central Cover Art Brain (${central.direction.name} · ${central.visualFamily.name}).`,
+            at: now,
+          },
+        ],
+        outputArtifact: {
+          brief: `${visualFormatLabel} anchored in verbatim lyric excerpt: "${lyricExcerptCheck.value}"`,
+          artistBriefNotes: `${visualFormatLabel} · ${central.visualFamily.name} (${central.direction.name})`,
+          contextDigest: `${central.artistName} · ${titleCheck.value} · ${aspectRatio}`,
+          compositionFamilyId: central.direction.id,
+          compositionFamilyName: central.direction.name,
+          visualFamily: central.direction.visualFamily,
+          visualFamilyName: central.direction.visualFamilyName,
+          aspectRatio,
+          executionMode: "ai_image_or_copy",
+          checklist: [
+            "Lyrics preserved verbatim as artist-supplied brief anchor",
+            "Artwork routed through central Cover Art Brain (single engine)",
+            "Human review & approval required before release",
+          ],
+          releaseId,
+          directionId: central.direction.id,
+          sourceSurface: "lyrics_studio",
+          visualFormatLabel,
+          lyricExcerptVerbatim: lyricExcerptCheck.value,
+          matchedReferences: central.references.map((r) => ({
+            id: r.id,
+            title: r.title,
+            category: r.category,
+            visualFamily: r.visualFamily,
+            matchScore: r.matchScore,
+            matchReasons: r.matchReasons,
+          })),
+          publishedToArtist: true,
+          approval: { status: "pending_approval" },
+        } as any,
+      });
+      await db.flushPersistence();
+      res.status(201).json({
+        success: true,
+        job: serializeIntelligenceJob(run, { includeAdminFields: false }),
+        direction: central.direction,
+        visualFamily: central.visualFamily,
+        matchedReferences: central.references,
+      });
+    }
+  );
+
+  // Admin: inspect the complete unified canonical artwork registry (including archived photo-composite presets)
+  router.get(
+    "/admin/artwork-brain/registry",
+    requireAuth,
+    requireAdmin(["super_admin", "admin"]),
+    (_req: AuthenticatedRequest, res: Response) => {
+      const registry = getCanonicalStyleRegistry({
+        includeArchivedPhotoComposite: true,
+        includeDisabled: true,
+      });
+      res.json({
+        success: true,
+        ...registry,
+        referenceCategories: ARTWORK_REFERENCE_CATEGORIES,
+        canonicalDirectionOverrideCount: (getCanonicalDirectionOverrides() || []).length,
+      });
+    }
+  );
+
+  // Admin: list structured artwork reference library
+  router.get(
+    "/admin/artwork-brain/references",
+    requireAuth,
+    requireAdmin(["super_admin", "admin"]),
+    (req: AuthenticatedRequest, res: Response) => {
+      const visualFamily =
+        typeof req.query.visualFamily === "string" && VALID_FAMILY_IDS.has(req.query.visualFamily)
+          ? req.query.visualFamily
+          : undefined;
+      const category =
+        typeof req.query.category === "string" && VALID_REF_CATEGORIES.has(req.query.category)
+          ? req.query.category
+          : undefined;
+      const items = db.getArtworkReferences({
+        includeAdminOnly: true,
+        visualFamily,
+        category,
+      });
+      res.json({
+        success: true,
+        categories: ARTWORK_REFERENCE_CATEGORIES,
+        families: CANONICAL_VISUAL_FAMILIES,
+        references: items,
+        storage: getPrivateArtworkStorageSummary(),
+      });
+    }
+  );
+
+  // Admin: upload a curated reference image through the existing magic-byte validated R2/private storage pipeline
+  router.post(
+    "/admin/artwork-brain/references/upload",
+    requireAuth,
+    requireAdmin(["super_admin", "admin"]),
+    async (req: AuthenticatedRequest, res: Response) => {
+      const dataUrl = typeof req.body?.dataUrl === "string" ? req.body.dataUrl.trim() : "";
+      if (!dataUrl || !/^data:image\/(png|jpeg|jpg|webp);base64,/i.test(dataUrl)) {
+        res.status(400).json({ error: "Please upload a valid PNG, JPG, or WEBP image (SVG is not permitted)." });
+        return;
+      }
+      const base64Part = dataUrl.slice(dataUrl.indexOf(",") + 1);
+      let buffer: Buffer;
+      try {
+        buffer = Buffer.from(base64Part, "base64");
+      } catch {
+        res.status(400).json({ error: "Invalid base64 image payload." });
+        return;
+      }
+      if (buffer.length === 0 || buffer.length > 8 * 1024 * 1024) {
+        res.status(400).json({ error: "Reference image must be between 1 byte and 8 MB." });
+        return;
+      }
+      const declaredMimeMatch = dataUrl.match(/^data:(image\/(?:png|jpeg|jpg|webp));base64,/i);
+      const declaredMime = declaredMimeMatch ? declaredMimeMatch[1].toLowerCase().replace("image/jpg", "image/jpeg") : undefined;
+      const inspected = inspectCoverImageBuffer(buffer, {
+        maxBytes: 8 * 1024 * 1024,
+        declaredMime,
+      });
+      if (!inspected.ok || !inspected.ext || !inspected.mimeType) {
+        res.status(400).json({
+          error: inspected.technicalErrors?.[0] || "Uploaded file failed image integrity checks.",
+        });
+        return;
+      }
+      try {
+        const stored = await storePrivateArtworkBufferDurable({
+          workspaceId: "platform",
+          projectId: "artwork_brain_refs",
+          kind: "ref",
+          ext: inspected.ext,
+          buffer,
+          contentType: inspected.mimeType,
+        });
+        res.status(201).json({
+          success: true,
+          storageKey: stored.storageKey,
+          imageRef: `/api/admin/artwork-brain/references/media/${stored.storageKey}`,
+          driver: stored.driver,
+          sizeBytes: stored.sizeBytes,
+          mimeType: inspected.mimeType,
+          width: inspected.width ?? null,
+          height: inspected.height ?? null,
+        });
+      } catch (err: any) {
+        res.status(503).json({
+          error: err?.message || "Failed to store reference image in object storage.",
+        });
+      }
+    }
+  );
+
+  // Admin: stream curated reference media preview safely (strictly scoped to platform artwork_brain_refs keys)
+  router.get(
+    "/admin/artwork-brain/references/media/:storageKey",
+    requireAuth,
+    requireAdmin(["super_admin", "admin", "support"]),
+    async (req: AuthenticatedRequest, res: Response) => {
+      const storageKey = String(req.params.storageKey || "").trim();
+      if (!/^ref_platform_artwork_brain_refs_[a-zA-Z0-9_-]+\.(png|jpg|webp)$/i.test(storageKey)) {
+        res.status(400).json({ error: "Invalid reference media key." });
+        return;
+      }
+      try {
+        const buf = await readPrivateArtworkBufferDurable(storageKey);
+        if (!buf) {
+          res.status(404).json({ error: "Reference media not found." });
+          return;
+        }
+        const lower = storageKey.toLowerCase();
+        const mime = lower.endsWith(".jpg") ? "image/jpeg" : lower.endsWith(".webp") ? "image/webp" : "image/png";
+        res.setHeader("Content-Type", mime);
+        res.setHeader("Cache-Control", "private, no-store");
+        res.setHeader("X-Content-Type-Options", "nosniff");
+        res.send(buf);
+      } catch {
+        res.status(500).json({ error: "Failed to load reference media." });
+      }
+    }
+  );
+
+  // Admin: create structured artwork reference item
+  router.post(
+    "/admin/artwork-brain/references",
+    requireAuth,
+    requireAdmin(["super_admin", "admin"]),
+    async (req: AuthenticatedRequest, res: Response) => {
+      const body = req.body || {};
+      const titleCheck = validateBoundedString(body.title, "title", {
+        required: true,
+        minLength: 2,
+        maxLength: 120,
+      });
+      if (!titleCheck.ok) {
+        res.status(400).json({ error: titleCheck.error });
+        return;
+      }
+      const category = VALID_REF_CATEGORIES.has(String(body.category || ""))
+        ? (String(body.category) as ArtworkReferenceCategory)
+        : "style_example";
+      const canonicalDirId = resolveCanonicalDirectionId(body.directionId);
+      const visualFamily: CanonicalVisualFamilyId = VALID_FAMILY_IDS.has(String(body.visualFamily || ""))
+        ? (String(body.visualFamily) as CanonicalVisualFamilyId)
+        : resolveCentralDirectionByIdOrAlias(canonicalDirId).visualFamily;
+      const imageRef = typeof body.imageRef === "string" ? body.imageRef.trim().slice(0, 500) : "";
+      if (imageRef && !isSafeAssetUrl(imageRef) && !/^\/[a-zA-Z0-9/_\-.]+$/.test(imageRef)) {
+        res.status(400).json({ error: "imageRef must be a valid safe URL or internal asset path." });
+        return;
+      }
+      const approvalStatus =
+        body.approvalStatus === "approved" || body.approvalStatus === "archived"
+          ? body.approvalStatus
+          : "pending";
+      const visibility =
+        body.visibility === "platform_shared" || body.visibility === "workspace_private"
+          ? body.visibility
+          : "admin_only";
+
+      const record = db.createArtworkReference({
+        title: titleCheck.value,
+        category,
+        imageRef,
+        visualFamily,
+        directionId: canonicalDirId,
+        illustrationTechnique: String(body.illustrationTechnique || "").trim().slice(0, 240),
+        lineworkCharacteristics: String(body.lineworkCharacteristics || "").trim().slice(0, 240),
+        compositionCharacteristics: String(body.compositionCharacteristics || "").trim().slice(0, 240),
+        colorLanguage: String(body.colorLanguage || "").trim().slice(0, 240),
+        textureAndRendering: String(body.textureAndRendering || "").trim().slice(0, 240),
+        characterTreatment: String(body.characterTreatment || "").trim().slice(0, 240),
+        moodAndAtmosphere: String(body.moodAndAtmosphere || "").trim().slice(0, 240),
+        suitableApplications: Array.isArray(body.suitableApplications)
+          ? body.suitableApplications.map((x: unknown) => String(x || "").trim().slice(0, 60)).filter(Boolean).slice(0, 12)
+          : [],
+        tags: Array.isArray(body.tags)
+          ? body.tags.map((x: unknown) => String(x || "").trim().slice(0, 40)).filter(Boolean).slice(0, 20)
+          : [],
+        approvalStatus,
+        visibility,
+        workspaceId: typeof body.workspaceId === "string" && body.workspaceId.trim() ? body.workspaceId.trim() : null,
+        projectId: typeof body.projectId === "string" && body.projectId.trim() ? body.projectId.trim() : null,
+        releaseId: typeof body.releaseId === "string" && body.releaseId.trim() ? body.releaseId.trim() : null,
+        createdBy: req.user!.email || req.user!.id,
+        approvedBy: approvalStatus === "approved" ? req.user!.email || req.user!.id : null,
+        approvedAt: approvalStatus === "approved" ? new Date().toISOString() : null,
+      });
+
+      db.createAdminAuditLog({
+        adminUserId: req.user!.id,
+        adminEmail: req.user!.email,
+        adminName: req.user!.fullName,
+        adminRole: req.user!.systemRole || "admin",
+        action: "ARTWORK_REFERENCE_CREATED",
+        targetType: "artist_artwork_direction",
+        targetId: record.id,
+        targetName: record.title,
+        details: { category: record.category, visualFamily: record.visualFamily, approvalStatus: record.approvalStatus },
+        ipAddress: req.ip || "127.0.0.1",
+        result: "success",
+      });
+      await db.flushPersistence();
+      res.status(201).json({ success: true, reference: record });
+    }
+  );
+
+  // Admin: update / approve / archive reference metadata
+  router.put(
+    "/admin/artwork-brain/references/:refId",
+    requireAuth,
+    requireAdmin(["super_admin", "admin"]),
+    async (req: AuthenticatedRequest, res: Response) => {
+      const existing = db.getArtworkReferenceById(req.params.refId);
+      if (!existing) {
+        res.status(404).json({ error: "Artwork reference not found." });
+        return;
+      }
+      const body = req.body || {};
+      const patch: Record<string, any> = {};
+      if (typeof body.title === "string" && body.title.trim()) patch.title = body.title.trim().slice(0, 120);
+      if (VALID_REF_CATEGORIES.has(String(body.category || ""))) patch.category = body.category;
+      if (VALID_FAMILY_IDS.has(String(body.visualFamily || ""))) patch.visualFamily = body.visualFamily;
+      if (typeof body.directionId === "string" && body.directionId.trim()) {
+        patch.directionId = resolveCanonicalDirectionId(body.directionId);
+      }
+      for (const field of [
+        "illustrationTechnique",
+        "lineworkCharacteristics",
+        "compositionCharacteristics",
+        "colorLanguage",
+        "textureAndRendering",
+        "characterTreatment",
+        "moodAndAtmosphere",
+      ]) {
+        if (typeof body[field] === "string") patch[field] = body[field].trim().slice(0, 240);
+      }
+      if (body.approvalStatus === "pending" || body.approvalStatus === "approved" || body.approvalStatus === "archived") {
+        patch.approvalStatus = body.approvalStatus;
+        if (body.approvalStatus === "approved") {
+          patch.approvedBy = req.user!.email || req.user!.id;
+          patch.approvedAt = new Date().toISOString();
+        }
+      }
+      if (
+        body.visibility === "admin_only" ||
+        body.visibility === "workspace_private" ||
+        body.visibility === "platform_shared"
+      ) {
+        patch.visibility = body.visibility;
+      }
+      if (typeof body.imageRef === "string") {
+        const refUrl = body.imageRef.trim().slice(0, 500);
+        if (refUrl && !isSafeAssetUrl(refUrl) && !/^\/[a-zA-Z0-9/_\-.]+$/.test(refUrl)) {
+          res.status(400).json({ error: "imageRef must be a valid safe URL or internal asset path." });
+          return;
+        }
+        patch.imageRef = refUrl;
+      }
+      if (Array.isArray(body.suitableApplications)) {
+        patch.suitableApplications = body.suitableApplications
+          .map((x: unknown) => String(x || "").trim().slice(0, 60))
+          .filter(Boolean)
+          .slice(0, 12);
+      }
+      if (Array.isArray(body.tags)) {
+        patch.tags = body.tags.map((x: unknown) => String(x || "").trim().slice(0, 40)).filter(Boolean).slice(0, 20);
+      }
+      const updated = db.updateArtworkReference(existing.id, patch);
+      db.createAdminAuditLog({
+        adminUserId: req.user!.id,
+        adminEmail: req.user!.email,
+        adminName: req.user!.fullName,
+        adminRole: req.user!.systemRole || "admin",
+        action:
+          patch.approvalStatus === "approved"
+            ? "ARTWORK_REFERENCE_APPROVED"
+            : patch.approvalStatus === "archived"
+              ? "ARTWORK_REFERENCE_ARCHIVED"
+              : "ARTWORK_REFERENCE_UPDATED",
+        targetType: "artist_artwork_direction",
+        targetId: existing.id,
+        targetName: updated?.title || existing.title,
+        details: {
+          category: updated?.category || existing.category,
+          visualFamily: updated?.visualFamily || existing.visualFamily,
+          approvalStatus: updated?.approvalStatus || existing.approvalStatus,
+          visibility: updated?.visibility || existing.visibility,
+        },
+        ipAddress: req.ip || "127.0.0.1",
+        result: "success",
+      });
+      await db.flushPersistence();
+      res.json({ success: true, reference: updated });
+    }
+  );
+
+  // Admin: remove reference metadata record safely (never deletes R2 objects or historical artwork)
+  router.delete(
+    "/admin/artwork-brain/references/:refId",
+    requireAuth,
+    requireAdmin(["super_admin", "admin"]),
+    async (req: AuthenticatedRequest, res: Response) => {
+      const deleted = db.deleteArtworkReference(req.params.refId);
+      if (!deleted) {
+        res.status(404).json({ error: "Artwork reference not found." });
+        return;
+      }
+      await db.flushPersistence();
+      res.json({ success: true, deletedId: req.params.refId });
     }
   );
 }

@@ -21,9 +21,10 @@ import { SystemAdminRole } from "../../types";
 import { hasFullAdminAccess } from "../../utils/adminAccess";
 import { AdminArtistDnaPanel } from "./AdminArtistDnaPanel";
 import {
+  ACTIVE_RELEASE_COVER_DIRECTIONS_META,
+  ARCHIVED_RELEASE_COVER_DIRECTIONS_META,
   DirectionSampleCover,
   ILLUSTRATED_IDENTITY_DIRECTIONS,
-  RELEASE_COVER_DIRECTIONS_META,
 } from "../workspace/artworkCatalog";
 import {
   IDENTITY_SCALE_DIMENSIONS,
@@ -110,7 +111,7 @@ export const CreativeIdentityHub: React.FC<CreativeIdentityHubProps> = ({
   const [selectedDna, setSelectedDna] = useState<Record<string, any> | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
 
-  // Unified 23 Creative Identity Illustrated Styles & Scale Engine state
+  // Unified canonical Creative Identity Illustrated Styles & Scale Engine state
   const [hubView, setHubView] = useState<"pipeline" | "styles">("pipeline");
   const [sampleTitle, setSampleTitle] = useState("SAMPLE");
   const [sampleArtist, setSampleArtist] = useState("Keedohub");
@@ -485,7 +486,7 @@ export const CreativeIdentityHub: React.FC<CreativeIdentityHubProps> = ({
       </>
       )}
 
-      {/* UNIFIED 23 CREATIVE IDENTITY STYLES & 28.6M+ VARIATION ENGINE */}
+      {/* UNIFIED CANONICAL CREATIVE IDENTITY STYLES & VARIATION ENGINE */}
       {hubView === "styles" && (() => {
         const allStyles = UNIFIED_CREATIVE_IDENTITY_STYLES;
         const filteredStyles = allStyles.filter((dir) => {
@@ -516,10 +517,10 @@ export const CreativeIdentityHub: React.FC<CreativeIdentityHubProps> = ({
                     </span>
                   </div>
                   <h3 className="text-base font-semibold text-white">
-                    Turn 23 Core Archetypes into Millions of Unique Artist Identities
+                    Turn {allStyles.length} Active Illustrated Archetypes into Millions of Unique Artist Identities
                   </h3>
                   <p className="text-xs text-white/55 max-w-3xl">
-                    Every artist shares one of KeedoHub&apos;s 23 core archetypes (15 Artist Visual Identity + 8 Cover Art Directions) paired deterministically across palette, typography, composition, texture, lighting, motion, and signature motif — so millions of artists never look identical.
+                    Every artist shares one of KeedoHub&apos;s {allStyles.length} active canonical directions ({ILLUSTRATED_IDENTITY_DIRECTIONS.length} Artist Visual Identity + {ACTIVE_RELEASE_COVER_DIRECTIONS_META.length} Active Release Cover Directions across 5 visual families) paired deterministically across palette, typography, composition, texture, lighting, motion, and signature motif. {ARCHIVED_RELEASE_COVER_DIRECTIONS_META.length} legacy photo-oriented directions remain archived for historical compatibility.
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -640,18 +641,18 @@ export const CreativeIdentityHub: React.FC<CreativeIdentityHubProps> = ({
               </div>
             </div>
 
-            {/* Unified 23-Style Visual Library */}
+            {/* Unified Canonical Style Visual Library */}
             <div className="rounded-2xl border border-white/[0.08] bg-[#111115] p-5 space-y-5">
               <div className="flex flex-col xl:flex-row xl:items-end justify-between gap-4 border-b border-white/[0.07] pb-4">
                 <div className="space-y-1">
                   <p className="text-[10px] font-mono uppercase tracking-wider text-[#FF1E1E] font-bold">
-                    Unified Creative Identity Library · {allStyles.length} Illustrated &amp; Visual Styles
+                    Unified Creative Identity Library · {allStyles.length} Active Illustrated Styles
                   </p>
                   <h3 className="text-base font-semibold text-white">
                     Creative Identity Style Previews — &ldquo;{effTitle}&rdquo; by {effArtist}
                   </h3>
                   <p className="text-xs text-white/55 max-w-2xl">
-                    Combines all {ILLUSTRATED_IDENTITY_DIRECTIONS.length} Artist Visual Identity Styles and {RELEASE_COVER_DIRECTIONS_META.length} Release Cover Art Directions inside Creative Identity — ready to anchor your custom house artwork style when supplied.
+                    Combines all {ILLUSTRATED_IDENTITY_DIRECTIONS.length} Artist Visual Identity Styles and {ACTIVE_RELEASE_COVER_DIRECTIONS_META.length} Active Release Cover Art Directions inside the canonical Cover Art Brain ({ARCHIVED_RELEASE_COVER_DIRECTIONS_META.length} legacy photo-oriented release directions archived without deletion).
                   </p>
                 </div>
 
@@ -717,7 +718,7 @@ export const CreativeIdentityHub: React.FC<CreativeIdentityHubProps> = ({
                       },
                       {
                         id: "cover",
-                        label: `Cover Art Directions (${RELEASE_COVER_DIRECTIONS_META.length})`,
+                        label: `Cover Art Directions (${ACTIVE_RELEASE_COVER_DIRECTIONS_META.length})`,
                       },
                       {
                         id: "lineart",
@@ -842,7 +843,7 @@ export const CreativeIdentityHub: React.FC<CreativeIdentityHubProps> = ({
         );
       })()}
 
-      {/* LARGE CREATIVE IDENTITY STYLE INSPECTOR MODAL (ALL 23 STYLES) */}
+      {/* LARGE CREATIVE IDENTITY STYLE INSPECTOR MODAL */}
       {inspectedStyleId && (() => {
         const list = UNIFIED_CREATIVE_IDENTITY_STYLES;
         const idx = list.findIndex((d) => d.id === inspectedStyleId);

@@ -1858,7 +1858,27 @@ export const api = {
         writers?: string[];
         bpm?: number;
         explicit?: boolean;
-        lines: Array<{ timeMs: number; timeFormatted: string; text: string; section?: string }>;
+        status?: "draft" | "in_review" | "final";
+        timingStatus?: "untimed" | "estimated" | "manually_verified" | "machine_aligned" | "final_approved";
+        versions?: Array<{
+          id: string;
+          label: string;
+          rawLyrics: string;
+          status: "draft" | "in_review" | "final";
+          timingStatus: "untimed" | "estimated" | "manually_verified" | "machine_aligned" | "final_approved";
+          createdAt: string;
+          source: "manual" | "autosave" | "ai_merge" | "restore";
+          note?: string;
+        }>;
+        lines: Array<{
+          timeMs: number;
+          endMs?: number;
+          timeFormatted: string;
+          text: string;
+          section?: string;
+          timingStatus?: "untimed" | "estimated" | "manually_verified" | "machine_aligned" | "final_approved";
+          wordCues?: Array<{ word: string; startMs: number; endMs?: number; status?: string }>;
+        }>;
       }
     ) => {
       const res = await request<{ success: boolean; release: Release }>(
@@ -10829,10 +10849,29 @@ export const api = {
           provider: string;
           prefix: string;
         };
+        visualFamilies?: Array<{
+          id: string;
+          name: string;
+          shortLabel: string;
+          description: string;
+          signatureTechnique: string;
+          activeDirectionCount: number;
+        }>;
+        canonicalCounts?: {
+          visualFamilies: number;
+          activeIdentityDirections: number;
+          activeReleaseDirections: number;
+          activeIllustratedTotal: number;
+          archivedPhotoCompositeDirections: number;
+          archivedPhotoCompositePresets: number;
+          mappedAliases: number;
+        };
         directions: Array<{
           id: string;
           label: string;
           shortLabel: string;
+          visualFamily?: string;
+          visualFamilyName?: string;
           description: string;
           paletteHint: string[];
           lineworkNote?: string;
@@ -10842,6 +10881,8 @@ export const api = {
           id: string;
           label: string;
           shortLabel: string;
+          visualFamily?: string;
+          visualFamilyName?: string;
           description: string;
           paletteHint: string[];
           lineworkNote?: string;
@@ -11072,6 +11113,148 @@ export const api = {
       }>(
         `/api/workspaces/${encodeURIComponent(workspaceId)}/intelligence/motion-lyrics/${encodeURIComponent(runId)}/send-to-work-desk`,
         { method: "POST" }
+      );
+    },
+
+    createLyricVisualBrief: async (
+      workspaceId: string,
+      payload: {
+        title: string;
+        lyricExcerpt: string;
+        visualFormatLabel: string;
+        aspectRatio: "1:1" | "4:5" | "9:16" | "16:9";
+        directionId?: string;
+        mood?: string;
+        concept?: string;
+        releaseId?: string;
+      }
+    ) => {
+      return request<{
+        success: boolean;
+        job: any;
+        direction: any;
+        visualFamily: any;
+        matchedReferences: any[];
+      }>(`/api/workspaces/${encodeURIComponent(workspaceId)}/intelligence/lyrics-brain/visual-brief`, {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+    },
+
+    getArtworkReferences: async (workspaceId: string, visualFamily?: string) => {
+      const qs = visualFamily ? `?visualFamily=${encodeURIComponent(visualFamily)}` : "";
+      return request<{
+        success: boolean;
+        categories: Array<{ id: string; label: string; description: string }>;
+        families: any[];
+        references: any[];
+      }>(`/api/workspaces/${encodeURIComponent(workspaceId)}/intelligence/artwork-references${qs}`);
+    },
+  },
+
+  adminArtworkBrain: {
+    getRegistry: async () => {
+      return request<{
+        success: boolean;
+        families: Array<{ id: string; name: string; shortLabel: string; description: string; signatureTechnique: string; primaryMedia: string; recommendedFor: string[]; sortOrder: number }>;
+        directions: any[];
+        archivedDirections: any[];
+        archivedPhotoCompositePresetIds: string[];
+        counts: {
+          activeDirections: number;
+          activeIdentityDirections: number;
+          activeReleaseDirections: number;
+          archivedPhotoCompositePresets: number;
+          archivedPhotoReleaseDirections: number;
+          visualFamilies: number;
+        };
+        referenceCategories: Array<{ id: string; label: string; description: string }>;
+        canonicalDirectionOverrideCount: number;
+      }>("/api/admin/artwork-brain/registry");
+    },
+
+    listReferences: async (params?: { visualFamily?: string; category?: string }) => {
+      const qs = new URLSearchParams();
+      if (params?.visualFamily && params.visualFamily !== "all") qs.set("visualFamily", params.visualFamily);
+      if (params?.category && params.category !== "all") qs.set("category", params.category);
+      const suffix = qs.toString() ? `?${qs.toString()}` : "";
+      return request<{
+        success: boolean;
+        categories: Array<{ id: string; label: string; description: string }>;
+        families: Array<{ id: string; name: string; shortLabel: string; description: string }>;
+        references: Array<{
+          id: string;
+          title: string;
+          category: "reference_image" | "approved_identity_artwork" | "style_example" | "generated_concept" | "final_production_artwork";
+          imageRef: string;
+          visualFamily: string;
+          directionId: string;
+          illustrationTechnique: string;
+          lineworkCharacteristics: string;
+          compositionCharacteristics: string;
+          colorLanguage: string;
+          textureAndRendering: string;
+          characterTreatment: string;
+          moodAndAtmosphere: string;
+          suitableApplications: string[];
+          tags: string[];
+          approvalStatus: "pending" | "approved" | "archived";
+          visibility: "admin_only" | "workspace_private" | "platform_shared";
+          workspaceId: string | null;
+          projectId: string | null;
+          releaseId: string | null;
+          createdBy: string;
+          approvedBy: string | null;
+          approvedAt: string | null;
+          createdAt: string;
+          updatedAt: string;
+        }>;
+        storage?: {
+          mode: string;
+          objectStorageConfigured: boolean;
+          provider: string;
+          prefix: string;
+        };
+      }>(`/api/admin/artwork-brain/references${suffix}`);
+    },
+
+    uploadReferenceImage: async (payload: { dataUrl: string; fileName: string }) => {
+      return request<{
+        success: boolean;
+        storageKey: string;
+        imageRef: string;
+        driver: "s3_compatible" | "posix";
+        sizeBytes: number;
+        mimeType: string;
+        width: number | null;
+        height: number | null;
+      }>("/api/admin/artwork-brain/references/upload", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+    },
+
+    createReference: async (payload: Record<string, unknown>) => {
+      return request<{ success: boolean; reference: any }>("/api/admin/artwork-brain/references", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+    },
+
+    updateReference: async (refId: string, payload: Record<string, unknown>) => {
+      return request<{ success: boolean; reference: any }>(
+        `/api/admin/artwork-brain/references/${encodeURIComponent(refId)}`,
+        {
+          method: "PUT",
+          body: JSON.stringify(payload),
+        }
+      );
+    },
+
+    deleteReference: async (refId: string) => {
+      return request<{ success: boolean; deletedId: string }>(
+        `/api/admin/artwork-brain/references/${encodeURIComponent(refId)}`,
+        { method: "DELETE" }
       );
     },
   },

@@ -22,7 +22,23 @@ import {
   Wand2,
 } from "lucide-react";
 import { api } from "../../services/api";
+import { exportUnicodeLyricsPdf } from "../../utils/lyricsPdf";
 import { exportVerticalLyricVideo } from "../../utils/lyricVideoExporter";
+import {
+  LYRIC_TIMING_STATUS_META,
+  LYRIC_VISUAL_BRIEF_FORMATS,
+  analyzeLyricIntelligence,
+  exportLyricsCsv,
+  exportLyricsLrc,
+  exportLyricsSrt,
+  exportLyricsTxt,
+  exportLyricsVtt,
+  resolveOverallTimingStatus,
+  type LyricDocumentStatus,
+  type LyricTimingStatus,
+  type LyricVersionSnapshot,
+  type LyricVisualBriefFormat,
+} from "../../utils/lyricsIntelligence";
 import type { Release } from "../../types";
 
 export interface TimedLyricLine {
@@ -30,6 +46,8 @@ export interface TimedLyricLine {
   text: string;
   section?: string;
   timeMs: number | null;
+  endMs?: number | null;
+  timingStatus?: LyricTimingStatus;
 }
 
 export interface LyricsStudioWorkbenchProps {
@@ -232,8 +250,14 @@ export const LyricsStudioWorkbench: React.FC<LyricsStudioWorkbenchProps> = ({
   const [writersText, setWritersText] = useState("");
   const [rawLyrics, setRawLyrics] = useState("");
   const [timedLines, setTimedLines] = useState<TimedLyricLine[]>([]);
+  const [docStatus, setDocStatus] = useState<LyricDocumentStatus>("draft");
+  const [versions, setVersions] = useState<LyricVersionSnapshot[]>([]);
+  const [lastAutosaveLabel, setLastAutosaveLabel] = useState<string>("");
+  const [visualBriefFormat, setVisualBriefFormat] =
+    useState<LyricVisualBriefFormat>("illustrated_lyric_poster");
+  const [sendingVisualBrief, setSendingVisualBrief] = useState(false);
 
-  // Songwriting / Topline AI Assistant
+  // Songwriting / Topline AI Assistant (kept strictly separate from original manuscript)
   const [showAssistant, setShowAssistant] = useState(false);
   const [assistantSection, setAssistantSection] = useState<"verse" | "chorus" | "bridge" | "pre-chorus">("chorus");
   const [assistantTheme, setAssistantTheme] = useState("");
@@ -337,7 +361,7 @@ export const LyricsStudioWorkbench: React.FC<LyricsStudioWorkbenchProps> = ({
     const lyr = rel.lyrics as any;
     if (lyr && typeof lyr === "object") {
       const text = String(lyr.fullText || lyr.plainText || "");
-      const existingLines = Array.isArray(lyr.lines)
+      const existingLines: TimedLyricLine[] = Array.isArray(lyr.lines)
         ? lyr.lines
             .filter((l: any) => l && typeof l.text === "string")
             .map((l: any, idx: number) => ({
@@ -345,6 +369,12 @@ export const LyricsStudioWorkbench: React.FC<LyricsStudioWorkbenchProps> = ({
               text: String(l.text),
               section: l.section ? String(l.section) : "Verse",
               timeMs: typeof l.timeMs === "number" ? l.timeMs : null,
+              ...(typeof l.endMs === "number" ? { endMs: l.endMs } : {}),
+              timingStatus:
+                l.timingStatus ||
+                (typeof l.timeMs === "number" && l.timeMs > 0
+                  ? lyr.timingStatus || "manually_verified"
+                  : "untimed"),
             }))
         : [];
       setRawLyrics(
@@ -358,6 +388,16 @@ export const LyricsStudioWorkbench: React.FC<LyricsStudioWorkbenchProps> = ({
           ? existingLines
           : parseLyricsWithSections(text, [])
       );
+      if (lyr.status === "draft" || lyr.status === "in_review" || lyr.status === "final") {
+        setDocStatus(lyr.status);
+      } else {
+        setDocStatus("draft");
+      }
+      if (Array.isArray(lyr.versions)) {
+        setVersions(lyr.versions.slice(0, 20));
+      } else {
+        setVersions([]);
+      }
       if (lyr.language) setLanguage(String(lyr.language));
       if (Array.isArray(lyr.writers)) setWritersText(lyr.writers.join(", "));
       if (typeof lyr.bpm === "number") setBpm(lyr.bpm);
@@ -369,6 +409,8 @@ export const LyricsStudioWorkbench: React.FC<LyricsStudioWorkbenchProps> = ({
     } else {
       setRawLyrics("");
       setTimedLines([]);
+      setDocStatus("draft");
+      setVersions([]);
       setWritersText(rel.songwriter || "");
       setExplicit((rel as any).explicitContent === "explicit");
     }
@@ -490,6 +532,16 @@ export const LyricsStudioWorkbench: React.FC<LyricsStudioWorkbenchProps> = ({
     });
   }, [timedLines]);
 
+  const intelligence = useMemo(
+    () => analyzeLyricIntelligence(timedLines),
+    [timedLines]
+  );
+
+  const overallTimingStatus: LyricTimingStatus = useMemo(
+    () => resolveOverallTimingStatus(timedLines),
+    [timedLines]
+  );
+
   const metrics = useMemo(() => {
     const totalLines = analyzedLines.length;
     const wordCount = analyzedLines.reduce(
@@ -501,6 +553,10 @@ export const LyricsStudioWorkbench: React.FC<LyricsStudioWorkbenchProps> = ({
     const syncedCount = analyzedLines.filter((l) => l.timeMs !== null).length;
     const quoteCandidates = analyzedLines.filter((l) => l.isQuoteCandidate);
     const estReadSecs = Math.round((wordCount / 145) * 60);
+    const isVerifiedSync =
+      totalLines >= 2 &&
+      syncedCount >= 2 &&
+      LYRIC_TIMING_STATUS_META[overallTimingStatus].verified;
     return {
       totalLines,
       wordCount,
@@ -511,36 +567,41 @@ export const LyricsStudioWorkbench: React.FC<LyricsStudioWorkbenchProps> = ({
         estReadSecs >= 60
           ? `${Math.floor(estReadSecs / 60)}m ${estReadSecs % 60}s`
           : `${estReadSecs}s`,
-      isLrcReady: totalLines >= 2 && syncedCount >= 2,
+      isLrcReady: isVerifiedSync,
     };
-  }, [analyzedLines]);
+  }, [analyzedLines, overallTimingStatus]);
 
-  const generatedLrc = useMemo(() => {
-    const headers = [
-      songTitle ? `[ti:${songTitle}]` : "",
-      artistName ? `[ar:${artistName}]` : "",
-      `[re:KeedoHub Lyrics Studio]`,
-    ].filter(Boolean);
-    const body = timedLines.map((l) => {
-      const ts = l.timeMs !== null ? formatLrcTimestamp(l.timeMs) : "00:00.00";
-      return `[${ts}]${l.text}`;
-    });
-    return [...headers, ...body].join("\n");
-  }, [artistName, songTitle, timedLines]);
+  const generatedLrc = useMemo(
+    () =>
+      exportLyricsLrc({
+        title: songTitle,
+        artistName,
+        lines: timedLines,
+        timingStatus: overallTimingStatus,
+      }),
+    [artistName, overallTimingStatus, songTitle, timedLines]
+  );
 
-  const generatedSrt = useMemo(() => {
-    return timedLines
-      .map((l, idx) => {
-        const start = l.timeMs !== null ? l.timeMs : idx * 3000;
-        const nextLine = timedLines[idx + 1];
-        const end =
-          nextLine && nextLine.timeMs !== null && nextLine.timeMs > start
-            ? nextLine.timeMs - 80
-            : start + 2800;
-        return `${idx + 1}\n${formatSrtTimestamp(start)} --> ${formatSrtTimestamp(end)}\n${l.text}\n`;
-      })
-      .join("\n");
-  }, [timedLines]);
+  const generatedSrt = useMemo(
+    () => exportLyricsSrt({ lines: timedLines, timingStatus: overallTimingStatus }),
+    [overallTimingStatus, timedLines]
+  );
+
+  const generatedVtt = useMemo(
+    () => exportLyricsVtt({ title: songTitle, lines: timedLines, timingStatus: overallTimingStatus }),
+    [overallTimingStatus, songTitle, timedLines]
+  );
+
+  const generatedCsv = useMemo(
+    () =>
+      exportLyricsCsv({
+        title: songTitle,
+        artistName,
+        lines: timedLines,
+        overallTimingStatus,
+      }),
+    [artistName, overallTimingStatus, songTitle, timedLines]
+  );
 
   // Audio playback events
   useEffect(() => {
@@ -617,7 +678,9 @@ export const LyricsStudioWorkbench: React.FC<LyricsStudioWorkbenchProps> = ({
     const el = audioRef.current;
     const ms = el && audioSrc ? Math.round(el.currentTime * 1000) : currentMs;
     setTimedLines((prev) =>
-      prev.map((l, i) => (i === idx ? { ...l, timeMs: ms } : l))
+      prev.map((l, i) =>
+        i === idx ? { ...l, timeMs: ms, timingStatus: "manually_verified" } : l
+      )
     );
     if (idx + 1 < timedLines.length) {
       setFocusedLineIdx(idx + 1);
@@ -645,7 +708,11 @@ export const LyricsStudioWorkbench: React.FC<LyricsStudioWorkbenchProps> = ({
       prev.map((l, i) => {
         if (i !== idx) return l;
         const base = l.timeMs ?? 0;
-        return { ...l, timeMs: Math.max(0, base + deltaMs) };
+        return {
+          ...l,
+          timeMs: Math.max(0, base + deltaMs),
+          timingStatus: "manually_verified",
+        };
       })
     );
   };
@@ -657,9 +724,13 @@ export const LyricsStudioWorkbench: React.FC<LyricsStudioWorkbenchProps> = ({
       prev.map((l, i) => ({
         ...l,
         timeMs: 2000 + i * msPerLine,
+        timingStatus: "estimated",
       }))
     );
-    onNotify(`Estimated timestamps at ${bpm} BPM (1 bar per line). Fine-tune with audio playback.`, "info");
+    onNotify(
+      `Estimated timestamps at ${bpm} BPM (marked Estimated / Unverified — tap against audio to verify).`,
+      "info"
+    );
   };
 
   const handleRunAssistant = async () => {
@@ -688,12 +759,51 @@ export const LyricsStudioWorkbench: React.FC<LyricsStudioWorkbenchProps> = ({
     }
   };
 
+  const saveVersionSnapshot = useCallback(
+    (source: LyricVersionSnapshot["source"] = "manual", label?: string) => {
+      if (!rawLyrics.trim()) return;
+      const snap: LyricVersionSnapshot = {
+        id: `lv_${Date.now()}`,
+        label: label || `${source === "ai_merge" ? "Before AI Append" : "Draft"} · v${versions.length + 1}`,
+        rawLyrics,
+        status: docStatus,
+        timingStatus: overallTimingStatus,
+        createdAt: new Date().toISOString(),
+        source,
+      };
+      setVersions((prev) => [snap, ...prev].slice(0, 20));
+      setLastAutosaveLabel(new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }));
+      if (source === "manual") {
+        onNotify(`Saved snapshot "${snap.label}".`, "success");
+      }
+    },
+    [docStatus, onNotify, overallTimingStatus, rawLyrics, versions.length]
+  );
+
+  // Local draft autosave guard (does not silently overwrite release record)
+  useEffect(() => {
+    if (!selectedReleaseId || !rawLyrics.trim()) return;
+    try {
+      window.localStorage.setItem(
+        `kh_lyrics_draft_${selectedReleaseId}`,
+        JSON.stringify({ rawLyrics, docStatus, updatedAt: Date.now() })
+      );
+      setLastAutosaveLabel(new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }));
+    } catch {
+      // ignore quota errors
+    }
+  }, [docStatus, rawLyrics, selectedReleaseId]);
+
   const appendAssistantDraft = (lines: Array<{ text: string; section?: string }>) => {
+    // Snapshot original lyrics BEFORE appending optional AI suggestion so original wording is never lost
+    if (rawLyrics.trim()) {
+      saveVersionSnapshot("ai_merge", "Original before AI suggestion");
+    }
     const label = `[${assistantSection.charAt(0).toUpperCase() + assistantSection.slice(1)}]`;
     const draftBlock = [label, ...lines.map((l) => l.text)].join("\n");
     const next = rawLyrics.trim() ? `${rawLyrics.trim()}\n\n${draftBlock}` : draftBlock;
     handleRawLyricsChange(next);
-    onNotify("Draft added to your manuscript for editing.", "success");
+    onNotify("AI suggestion appended below your preserved original draft (snapshot saved).", "success");
   };
 
   const handleImportLrcFile = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -728,10 +838,26 @@ export const LyricsStudioWorkbench: React.FC<LyricsStudioWorkbenchProps> = ({
         .filter(Boolean);
       const serializedLines = timedLines.map((l) => ({
         timeMs: l.timeMs ?? 0,
+        ...(l.endMs && l.timeMs !== null && l.endMs > l.timeMs ? { endMs: l.endMs } : {}),
         timeFormatted: formatLrcTimestamp(l.timeMs ?? 0),
         text: l.text,
         section: l.section,
+        timingStatus: l.timingStatus || (l.timeMs !== null ? overallTimingStatus : "untimed"),
       }));
+      const snapshotList =
+        versions.length > 0
+          ? versions
+          : [
+              {
+                id: `lv_${Date.now()}`,
+                label: `Saved ${docStatus} v1`,
+                rawLyrics,
+                status: docStatus,
+                timingStatus: overallTimingStatus,
+                createdAt: new Date().toISOString(),
+                source: "manual" as const,
+              },
+            ];
       const res = await api.releases.saveLyrics(activeWorkspaceId, selectedReleaseId, {
         fullText: rawLyrics,
         lrcText: generatedLrc,
@@ -739,21 +865,83 @@ export const LyricsStudioWorkbench: React.FC<LyricsStudioWorkbenchProps> = ({
         writers,
         bpm,
         explicit,
+        status: docStatus,
+        timingStatus: overallTimingStatus,
+        versions: snapshotList,
         lines: serializedLines,
       });
+      setVersions(snapshotList);
       setReleases((prev) =>
         prev.map((r) => (r.id === res.release.id ? res.release : r))
       );
       onNotify(
         metrics.isLrcReady
-          ? "Synced .LRC lyrics & credits saved directly to release readiness."
-          : "Lyrics & credits saved to release (add timestamps in Audio & .LRC Sync to mark synced).",
+          ? `Verified synced lyrics saved (${LYRIC_TIMING_STATUS_META[overallTimingStatus].label}).`
+          : `Lyrics saved as ${docStatus} · Timing: ${LYRIC_TIMING_STATUS_META[overallTimingStatus].label}.`,
         "success"
       );
     } catch (err: any) {
       onNotify(err?.message || "Could not save lyrics to release.", "error");
     } finally {
       setSavingRelease(false);
+    }
+  };
+
+  const handleExportPdfSheet = async () => {
+    if (!rawLyrics.trim()) return;
+    try {
+      await exportUnicodeLyricsPdf({
+        songTitle: songTitle || "Untitled Lyrics",
+        artistName: artistName || "Artist",
+        language,
+        bpm,
+        explicit,
+        docStatus,
+        timingStatusLabel: LYRIC_TIMING_STATUS_META[overallTimingStatus].label,
+        writers: writersText,
+        rawLyrics,
+      });
+      onNotify("Exported Unicode PDF lyric sheet (Noto Sans).", "success");
+    } catch (err: any) {
+      onNotify(err?.message || "Unable to export PDF lyric sheet.", "error");
+    }
+  };
+
+  const handleSendVisualBriefToCoverArtBrain = async () => {
+    if (!activeWorkspaceId) {
+      onNotify("Select a workspace first.", "error");
+      return;
+    }
+    const excerpt = (
+      metrics.quoteCandidates[selectedQuoteIdx]?.text ||
+      timedLines[0]?.text ||
+      ""
+    ).trim();
+    if (!excerpt) {
+      onNotify("Write lyrics first to anchor a visual brief.", "error");
+      return;
+    }
+    const fmt =
+      LYRIC_VISUAL_BRIEF_FORMATS.find((f) => f.id === visualBriefFormat) ||
+      LYRIC_VISUAL_BRIEF_FORMATS[0];
+    setSendingVisualBrief(true);
+    try {
+      await api.creativeIntelligence.createLyricVisualBrief(activeWorkspaceId, {
+        title: songTitle.trim() || "Untitled Release",
+        lyricExcerpt: excerpt,
+        visualFormatLabel: fmt.label,
+        aspectRatio: fmt.aspectRatio,
+        mood: `${genre} · ${language} · ${fmt.description}`,
+        releaseId: selectedReleaseId || undefined,
+      });
+      onNotify(
+        `Sent "${fmt.label}" brief straight to the central Cover Art Brain.`,
+        "success"
+      );
+    } catch (err: any) {
+      onNotify(err?.message || "Could not send lyric visual brief.", "error");
+    } finally {
+      setSendingVisualBrief(false);
     }
   };
 
@@ -1069,7 +1257,7 @@ export const LyricsStudioWorkbench: React.FC<LyricsStudioWorkbenchProps> = ({
             <span>{metrics.wordCount} words</span>
             <span>·</span>
             <span className={metrics.isLrcReady ? "text-emerald-400 font-bold" : "text-amber-300"}>
-              {metrics.syncedCount} synced
+              {metrics.syncedCount} timed ({LYRIC_TIMING_STATUS_META[overallTimingStatus].shortLabel})
             </span>
           </div>
         </div>
@@ -1199,18 +1387,60 @@ export const LyricsStudioWorkbench: React.FC<LyricsStudioWorkbenchProps> = ({
               />
             </label>
             <div className="space-y-1">
-              <span className="text-[11px] text-white/60">Advisory</span>
-              <button
-                type="button"
-                onClick={() => setExplicit((v) => !v)}
-                className={`w-full rounded-lg border px-2.5 py-1.5 text-xs font-semibold cursor-pointer ${
-                  explicit
-                    ? "border-[#FF1E1E]/60 bg-[#FF1E1E]/15 text-white"
-                    : "border-white/10 bg-[#0B0B0E] text-white/70"
-                }`}
-              >
-                {explicit ? "Explicit (E)" : "Clean Version"}
-              </button>
+              <span className="text-[11px] text-white/60">Status &amp; Advisory</span>
+              <div className="flex gap-1.5">
+                <select
+                  value={docStatus}
+                  onChange={(e) => setDocStatus(e.target.value as LyricDocumentStatus)}
+                  className="flex-1 min-w-0 rounded-lg border border-white/10 bg-[#0B0B0E] px-2 py-1.5 text-xs text-white"
+                >
+                  <option value="draft">Draft</option>
+                  <option value="in_review">In Review</option>
+                  <option value="final">Final</option>
+                </select>
+                <button
+                  type="button"
+                  onClick={() => setExplicit((v) => !v)}
+                  className={`rounded-lg border px-2 py-1.5 text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0 ${
+                    explicit
+                      ? "border-[#FF1E1E]/60 bg-[#FF1E1E]/15 text-white"
+                      : "border-white/10 bg-[#0B0B0E] text-white/70"
+                  }`}
+                >
+                  {explicit ? "E" : "Clean"}
+                </button>
+              </div>
+            </div>
+            <div className="sm:col-span-2 lg:col-span-6 flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/[0.06] text-[11px] text-white/55">
+              <span>
+                {lastAutosaveLabel ? `Local draft saved ${lastAutosaveLabel}` : "Autosaves local draft as you type"} ·{" "}
+                {versions.length} snapshot{versions.length === 1 ? "" : "s"}
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={!rawLyrics.trim()}
+                  onClick={() => saveVersionSnapshot("manual")}
+                  className="rounded-md border border-white/15 bg-[#0B0B0E] hover:border-white/35 disabled:opacity-40 px-2.5 py-1 text-[11px] font-semibold text-white cursor-pointer"
+                >
+                  Save Snapshot
+                </button>
+                {versions.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const prev = versions[0];
+                      saveVersionSnapshot("restore", "Before restore");
+                      handleRawLyricsChange(prev.rawLyrics);
+                      setDocStatus(prev.status);
+                      onNotify(`Restored "${prev.label}".`, "info");
+                    }}
+                    className="rounded-md border border-white/10 bg-[#0B0B0E] hover:border-white/30 px-2.5 py-1 text-[11px] text-white/75 hover:text-white cursor-pointer"
+                  >
+                    Restore Latest
+                  </button>
+                )}
+              </div>
             </div>
             <label className="sm:col-span-2 lg:col-span-6 space-y-1">
               <span className="text-[11px] text-white/60">
@@ -1524,6 +1754,38 @@ export const LyricsStudioWorkbench: React.FC<LyricsStudioWorkbenchProps> = ({
                     ))}
                   </div>
                 )}
+
+                {analyzedLines.length > 0 && (
+                  <div className="mt-2 pt-2.5 border-t border-white/[0.08] space-y-2 text-[11px]">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-semibold text-white">
+                        Lyric Intelligence · {intelligence.rhymePattern}
+                      </span>
+                      <span className="font-mono text-[10px] text-white/50 tabular-nums">
+                        {intelligence.endRhymePairCount} end · {intelligence.internalRhymeLineCount} internal · {intelligence.multisyllabicRhymeCount} multi
+                      </span>
+                    </div>
+                    <p className="text-white/70 leading-relaxed">{intelligence.cadenceAssessment}</p>
+                    <p className="text-white/60 leading-relaxed">
+                      <span className="text-white/85 font-semibold">Language &amp; Code-Switching:</span>{" "}
+                      {intelligence.languageProfile.note}
+                    </p>
+                    <p className="text-white/60 leading-relaxed">
+                      <span className="text-white/85 font-semibold">Story &amp; Imagery:</span>{" "}
+                      {intelligence.storytellingNote}
+                    </p>
+                    {intelligence.inconsistencies.length > 0 && (
+                      <div className="text-amber-300/90 space-y-0.5">
+                        {intelligence.inconsistencies.map((msg, i) => (
+                          <div key={i}>• {msg}</div>
+                        ))}
+                      </div>
+                    )}
+                    <p className="text-[10px] text-white/40 leading-snug">
+                      {intelligence.confidenceNote}
+                    </p>
+                  </div>
+                )}
               </div>
             </div>
           </div>
@@ -1540,7 +1802,11 @@ export const LyricsStudioWorkbench: React.FC<LyricsStudioWorkbenchProps> = ({
                   Master Audio Transport &amp; Tap-to-Sync Deck
                 </div>
                 <p className="text-[11px] text-white/50">
-                  Play the song and press <span className="font-mono text-white">Space</span> (or click Stamp) on each downbeat to lock exact `.LRC` timestamps.
+                  Play the song and press <span className="font-mono text-white">Space</span> (or click Stamp) to record manually verified timestamps. Current sync status:{" "}
+                  <span className="text-white font-semibold">
+                    {LYRIC_TIMING_STATUS_META[overallTimingStatus].label}
+                  </span>
+                  {!LYRIC_TIMING_STATUS_META[overallTimingStatus].verified && " — not verified for DSP release."}
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -1648,7 +1914,7 @@ export const LyricsStudioWorkbench: React.FC<LyricsStudioWorkbenchProps> = ({
             <div className="lg:col-span-8 rounded-xl border border-white/10 bg-[#111115] p-4 space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-semibold text-white">
-                  Time-Synced Lyric Queue ({metrics.syncedCount}/{timedLines.length} stamped)
+                  Lyric Timing Queue ({metrics.syncedCount}/{timedLines.length} timed · {LYRIC_TIMING_STATUS_META[overallTimingStatus].shortLabel})
                 </span>
                 <div className="flex items-center gap-2">
                   <button
@@ -1951,6 +2217,39 @@ export const LyricsStudioWorkbench: React.FC<LyricsStudioWorkbenchProps> = ({
                 <span className="shrink-0 tabular-nums">{bpm} BPM</span>
               </div>
             </div>
+
+            {mode === "artist" && activeWorkspaceId && (
+              <div className="rounded-xl border border-white/10 bg-[#111115] p-4 space-y-3 text-xs">
+                <div>
+                  <div className="font-semibold text-white">Route Brief to Central Cover Art Brain</div>
+                  <p className="text-[11px] text-white/55 mt-0.5">
+                    Creates an illustrated visual production brief using your verbatim lyric excerpt inside KeedoHub&apos;s single Cover Art Brain.
+                  </p>
+                </div>
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <select
+                    value={visualBriefFormat}
+                    onChange={(e) => setVisualBriefFormat(e.target.value as LyricVisualBriefFormat)}
+                    className="flex-1 rounded-lg border border-white/10 bg-[#0B0B0E] px-2.5 py-2 text-xs text-white"
+                  >
+                    {LYRIC_VISUAL_BRIEF_FORMATS.map((fmt) => (
+                      <option key={fmt.id} value={fmt.id}>
+                        {fmt.label} ({fmt.aspectRatio})
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    disabled={sendingVisualBrief || !rawLyrics.trim()}
+                    onClick={() => void handleSendVisualBriefToCoverArtBrain()}
+                    className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#FF1E1E] hover:opacity-90 disabled:opacity-45 px-3.5 py-2 text-xs font-semibold text-white cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    {sendingVisualBrief ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+                    <span>Send to Cover Art Brain</span>
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -1976,9 +2275,9 @@ export const LyricsStudioWorkbench: React.FC<LyricsStudioWorkbenchProps> = ({
                 </span>
               </div>
               <div className="flex items-center justify-between">
-                <span className="text-white/70">Time-Synced .LRC Cues</span>
+                <span className="text-white/70">Timed .LRC Cues</span>
                 <span className={metrics.isLrcReady ? "text-emerald-400 font-semibold" : "text-amber-300"}>
-                  {metrics.isLrcReady ? `${metrics.syncedCount} stamped` : "Stamp >= 2 lines"}
+                  {LYRIC_TIMING_STATUS_META[overallTimingStatus].label} ({metrics.syncedCount})
                 </span>
               </div>
               <div className="flex items-center justify-between">
@@ -1996,12 +2295,46 @@ export const LyricsStudioWorkbench: React.FC<LyricsStudioWorkbenchProps> = ({
               className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-[#FF1E1E] hover:opacity-90 disabled:opacity-45 px-4 py-2.5 text-xs font-bold text-white cursor-pointer"
             >
               {savingRelease ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
-              <span>Save Synced Lyrics to Release Record</span>
+              <span>Save Lyrics ({docStatus.toUpperCase()}) to Release Record</span>
             </button>
 
             <div className="pt-2 border-t border-white/[0.08] space-y-2">
-              <div className="text-[11px] font-semibold text-white/70">Download Industry Formats</div>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <div className="text-[11px] font-semibold text-white/70">
+                Download UTF-8 Industry Formats
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                <button
+                  type="button"
+                  disabled={!rawLyrics.trim()}
+                  onClick={() =>
+                    downloadTextFile(
+                      `${(songTitle || "lyrics").toLowerCase().replace(/[^a-z0-9]+/g, "-")}-sheet.txt`,
+                      exportLyricsTxt({
+                        title: songTitle,
+                        artistName,
+                        language,
+                        writers: writersText,
+                        bpm,
+                        explicit,
+                        status: docStatus,
+                        rawLyrics,
+                      })
+                    )
+                  }
+                  className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-white/15 bg-[#0B0B0E] hover:border-white/35 disabled:opacity-40 px-3 py-2 text-xs font-semibold text-white cursor-pointer whitespace-nowrap"
+                >
+                  <Download className="w-3.5 h-3.5 text-[#FF1E1E]" />
+                  <span>.TXT Sheet</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={!rawLyrics.trim()}
+                  onClick={() => void handleExportPdfSheet()}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-white/15 bg-[#0B0B0E] hover:border-white/35 disabled:opacity-40 px-3 py-2 text-xs font-semibold text-white cursor-pointer whitespace-nowrap"
+                >
+                  <FileText className="w-3.5 h-3.5 text-[#FF1E1E]" />
+                  <span>.PDF Sheet</span>
+                </button>
                 <button
                   type="button"
                   disabled={timedLines.length === 0}
@@ -2032,19 +2365,40 @@ export const LyricsStudioWorkbench: React.FC<LyricsStudioWorkbenchProps> = ({
                 </button>
                 <button
                   type="button"
-                  disabled={!rawLyrics.trim()}
+                  disabled={timedLines.length === 0}
                   onClick={() =>
                     downloadTextFile(
-                      `${(songTitle || "lyrics").toLowerCase().replace(/[^a-z0-9]+/g, "-")}-sheet.txt`,
-                      `${songTitle || "Untitled"} — ${artistName || "Artist"}\nWriters: ${writersText || "TBA"} | Language: ${language} | ${bpm} BPM\n\n${rawLyrics}`
+                      `${(songTitle || "lyrics").toLowerCase().replace(/[^a-z0-9]+/g, "-")}.vtt`,
+                      generatedVtt,
+                      "text/vtt;charset=utf-8"
                     )
                   }
                   className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-white/15 bg-[#0B0B0E] hover:border-white/35 disabled:opacity-40 px-3 py-2 text-xs font-semibold text-white cursor-pointer whitespace-nowrap"
                 >
                   <Download className="w-3.5 h-3.5 text-[#FF1E1E]" />
-                  <span>.TXT Sheet</span>
+                  <span>.VTT (Web)</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={timedLines.length === 0}
+                  onClick={() =>
+                    downloadTextFile(
+                      `${(songTitle || "lyrics").toLowerCase().replace(/[^a-z0-9]+/g, "-")}-cues.csv`,
+                      generatedCsv,
+                      "text/csv;charset=utf-8"
+                    )
+                  }
+                  className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-white/15 bg-[#0B0B0E] hover:border-white/35 disabled:opacity-40 px-3 py-2 text-xs font-semibold text-white cursor-pointer whitespace-nowrap"
+                >
+                  <Download className="w-3.5 h-3.5 text-[#FF1E1E]" />
+                  <span>.CSV Cues</span>
                 </button>
               </div>
+              {!LYRIC_TIMING_STATUS_META[overallTimingStatus].verified && timedLines.length > 0 && (
+                <p className="text-[10.5px] text-amber-300/90 leading-snug">
+                  Exported timing files include an explicit &ldquo;{LYRIC_TIMING_STATUS_META[overallTimingStatus].label}&rdquo; status note so unverified estimates are never mistaken for finalized sync.
+                </p>
+              )}
               <button
                 type="button"
                 disabled={exportingVideo || timedLines.length === 0}

@@ -27,6 +27,8 @@ import {
   type CoverGenreFilter,
   type CoverMediumFilter,
 } from "../../data/coverArtEngineStyles";
+import { UNIFIED_CREATIVE_IDENTITY_STYLES } from "../../utils/creativeIdentityScale";
+import { AdminReferenceLibraryPanel } from "./AdminReferenceLibraryPanel";
 
 export interface CoverArtEnginePanelProps {
   onOpenWorkQueue?: () => void;
@@ -113,9 +115,9 @@ interface AdminArtistWorkspaceSummary {
 }
 
 const MEDIUM_FILTERS: Array<{ id: CoverMediumFilter; label: string }> = [
-  { id: "all", label: "All Styles" },
-  { id: "photo-composite", label: "Photo-Composite" },
-  { id: "cartoon", label: "Cartoon & Illustrated" },
+  { id: "cartoon", label: "Illustrated Presets" },
+  { id: "all", label: "All (Incl. Archived)" },
+  { id: "photo-composite", label: "Archived Photo-Composite" },
 ];
 
 const GENRE_FILTERS: Array<{ id: CoverGenreFilter; label: string }> = [
@@ -1628,7 +1630,8 @@ export const CoverArtEnginePanel: React.FC<CoverArtEnginePanelProps> = ({
   onOpenCreativeIdentity,
   onNotify,
 }) => {
-  const [mediumFilter, setMediumFilter] = useState<CoverMediumFilter>("all");
+  const [studioSection, setStudioSection] = useState<"presets" | "references">("presets");
+  const [mediumFilter, setMediumFilter] = useState<CoverMediumFilter>("cartoon");
   const [genreFilter, setGenreFilter] = useState<CoverGenreFilter>("all");
   const [customTitle, setCustomTitle] = useState("");
   const [customArtist, setCustomArtist] = useState("");
@@ -2143,30 +2146,58 @@ export const CoverArtEnginePanel: React.FC<CoverArtEnginePanelProps> = ({
         <div className="space-y-1">
           <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-white/50">
             <Wand2 className="w-4 h-4 text-[#FF1E1E]" />
-            <span>Release Cover Art Engine · {COVER_ART_ENGINE_STYLES.length} Curated Styles</span>
+            <span>
+              Unified Cover Art Brain · {COVER_ART_ENGINE_STYLES.filter((s) => s.medium === "cartoon").length} Active Illustrated Presets
+            </span>
           </div>
           <h2 className="text-xl font-semibold text-white">
-            Photo-Composite &amp; Hand-Drawn Line-Art Studio
+            Illustrated-First Cover Art Studio
           </h2>
           <p className="text-xs text-white/55 max-w-2xl">
-            {COVER_ART_ENGINE_STYLES.filter((s) => s.medium === "photo-composite").length} contemporary Afrobeats, R&amp;B, Hip-Hop &amp; Gospel photo-composite sleeves plus {COVER_ART_ENGINE_STYLES.filter((s) => s.medium === "cartoon").length} hand-drawn pen-and-ink cartoon &amp; Photoshop comic-mixtape styles (crosshatch etching, sumi-ink grime, 90s OVA ink, street sunset curb, foreshortened action hustle, studio duo booth, and deluxe ink void) ready to test and dispatch to real music artists.
+            {COVER_ART_ENGINE_STYLES.filter((s) => s.medium === "cartoon").length} active hand-drawn &amp; illustrated presets organized into 5 canonical visual families (Character, Graphic Novel, Pen &amp; Ink, Surreal, Street). {COVER_ART_ENGINE_STYLES.filter((s) => s.medium === "photo-composite").length} legacy photo-composite presets remain archived below for historical compatibility without deletion.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={() => setShowArtistGuide((v) => !v)}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.04] hover:bg-white/[0.08] px-3 py-2 text-xs font-semibold text-white cursor-pointer whitespace-nowrap shrink-0"
-          >
-            <BookOpen className="w-3.5 h-3.5 text-[#FF1E1E]" />
-            <span>How to Use for Artists</span>
-            {showArtistGuide ? (
-              <ChevronUp className="w-3.5 h-3.5 text-white/60" />
-            ) : (
-              <ChevronDown className="w-3.5 h-3.5 text-white/60" />
-            )}
-          </button>
+          <div className="flex items-center gap-1 p-1 rounded-xl border border-white/10 bg-[#0B0B0E]">
+            <button
+              type="button"
+              onClick={() => setStudioSection("presets")}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                studioSection === "presets"
+                  ? "bg-[#FF1E1E] text-white"
+                  : "text-white/65 hover:text-white"
+              }`}
+            >
+              Style Presets
+            </button>
+            <button
+              type="button"
+              onClick={() => setStudioSection("references")}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                studioSection === "references"
+                  ? "bg-[#FF1E1E] text-white"
+                  : "text-white/65 hover:text-white"
+              }`}
+            >
+              Reference Library
+            </button>
+          </div>
+          {studioSection === "presets" && (
+            <button
+              type="button"
+              onClick={() => setShowArtistGuide((v) => !v)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.04] hover:bg-white/[0.08] px-3 py-2 text-xs font-semibold text-white cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <BookOpen className="w-3.5 h-3.5 text-[#FF1E1E]" />
+              <span>How to Use for Artists</span>
+              {showArtistGuide ? (
+                <ChevronUp className="w-3.5 h-3.5 text-white/60" />
+              ) : (
+                <ChevronDown className="w-3.5 h-3.5 text-white/60" />
+              )}
+            </button>
+          )}
           {onOpenCreativeIdentity && (
             <button
               type="button"
@@ -2174,7 +2205,7 @@ export const CoverArtEnginePanel: React.FC<CoverArtEnginePanelProps> = ({
               className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.04] hover:bg-white/[0.08] px-3 py-2 text-xs font-semibold text-white cursor-pointer whitespace-nowrap shrink-0"
             >
               <Palette className="w-3.5 h-3.5 text-[#FF1E1E]" />
-              <span>Creative Identity (23)</span>
+              <span>Creative Identity ({UNIFIED_CREATIVE_IDENTITY_STYLES.length})</span>
             </button>
           )}
           {onOpenWorkQueue && (
@@ -2190,6 +2221,10 @@ export const CoverArtEnginePanel: React.FC<CoverArtEnginePanelProps> = ({
         </div>
       </div>
 
+      {studioSection === "references" ? (
+        <AdminReferenceLibraryPanel onNotify={onNotify} />
+      ) : (
+      <>
       {/* Collapsible 4-Step Studio Playbook */}
       {showArtistGuide && (
         <div className="rounded-2xl border border-[#FF1E1E]/25 bg-[#131318] p-4 grid grid-cols-1 md:grid-cols-4 gap-3 text-xs">
@@ -3072,6 +3107,8 @@ export const CoverArtEnginePanel: React.FC<CoverArtEnginePanelProps> = ({
             )}
           </div>
         </div>
+      )}
+      </>
       )}
     </div>
   );

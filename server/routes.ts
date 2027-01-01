@@ -4012,34 +4012,110 @@ apiRouter.put(
     const bpm = Number.isFinite(bpmNum) && bpmNum >= 40 && bpmNum <= 240 ? Math.round(bpmNum) : undefined;
     const explicit = typeof req.body?.explicit === "boolean" ? req.body.explicit : undefined;
 
+    const VALID_TIMING_STATUSES = new Set([
+      "untimed",
+      "estimated",
+      "manually_verified",
+      "machine_aligned",
+      "final_approved",
+    ]);
+    const VALID_DOC_STATUSES = new Set(["draft", "in_review", "final"]);
+    const requestedDocStatus = String(req.body?.status || "").trim();
+    const docStatus = VALID_DOC_STATUSES.has(requestedDocStatus) ? requestedDocStatus : "draft";
+    const requestedTimingStatus = String(req.body?.timingStatus || "").trim();
+
     const rawLines = Array.isArray(req.body?.lines) ? req.body.lines : [];
     const lines = rawLines
       .filter((l: any) => l && typeof l === "object" && typeof l.text === "string" && l.text.trim().length > 0)
       .slice(0, 400)
       .map((l: any) => {
         const ms = Number.isFinite(Number(l.timeMs)) && Number(l.timeMs) >= 0 ? Math.round(Number(l.timeMs)) : 0;
+        const endMs =
+          Number.isFinite(Number(l.endMs)) && Number(l.endMs) > ms ? Math.round(Number(l.endMs)) : undefined;
         const mins = Math.floor(ms / 60000);
         const secs = Math.floor((ms % 60000) / 1000);
         const cs = Math.floor((ms % 1000) / 10);
         const formatted = `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}.${String(cs).padStart(2, "0")}`;
+        const lineTimingStatus = VALID_TIMING_STATUSES.has(String(l.timingStatus || ""))
+          ? String(l.timingStatus)
+          : ms > 0
+          ? VALID_TIMING_STATUSES.has(requestedTimingStatus)
+            ? requestedTimingStatus
+            : "manually_verified"
+          : "untimed";
+        const wordCues = Array.isArray(l.wordCues)
+          ? l.wordCues
+              .filter((w: any) => w && typeof w.word === "string" && Number.isFinite(Number(w.startMs)) && Number(w.startMs) >= 0)
+              .slice(0, 40)
+              .map((w: any) => ({
+                word: String(w.word).slice(0, 60),
+                startMs: Math.round(Number(w.startMs)),
+                ...(Number.isFinite(Number(w.endMs)) && Number(w.endMs) > Number(w.startMs)
+                  ? { endMs: Math.round(Number(w.endMs)) }
+                  : {}),
+                ...(VALID_TIMING_STATUSES.has(String(w.status || "")) ? { status: String(w.status) } : {}),
+              }))
+          : undefined;
         return {
           timeMs: ms,
+          ...(endMs !== undefined ? { endMs } : {}),
           timeFormatted:
             typeof l.timeFormatted === "string" && /^\d{2}:\d{2}\.\d{2}$/.test(l.timeFormatted.trim())
               ? l.timeFormatted.trim()
               : formatted,
           text: String(l.text).slice(0, 400),
+          timingStatus: lineTimingStatus,
+          ...(wordCues && wordCues.length > 0 ? { wordCues } : {}),
           ...(typeof l.section === "string" && l.section.trim()
             ? { section: sanitizePlainText(l.section).slice(0, 40) }
             : {}),
         };
       });
 
-    const synced = lines.length >= 2 && lines.filter((l: any) => l.timeMs > 0).length >= 2;
+    // Honest timing status: NEVER mark estimated or untimed lines as verified synced lyrics
+    const timedLines = lines.filter((l: any) => l.timeMs > 0);
+    const derivedTimingStatus = VALID_TIMING_STATUSES.has(requestedTimingStatus)
+      ? requestedTimingStatus
+      : timedLines.length === 0
+      ? "untimed"
+      : timedLines.every((l: any) => l.timingStatus === "final_approved")
+      ? "final_approved"
+      : timedLines.every((l: any) => l.timingStatus === "manually_verified" || l.timingStatus === "final_approved")
+      ? "manually_verified"
+      : timedLines.some((l: any) => l.timingStatus === "estimated")
+      ? "estimated"
+      : timedLines.some((l: any) => l.timingStatus === "machine_aligned")
+      ? "machine_aligned"
+      : "untimed";
+
+    const synced =
+      lines.length >= 2 &&
+      timedLines.length >= 2 &&
+      (derivedTimingStatus === "manually_verified" || derivedTimingStatus === "final_approved");
+
     const lrcText =
       typeof req.body?.lrcText === "string" && req.body.lrcText.length <= 30000
         ? req.body.lrcText
         : lines.map((l: any) => `[${l.timeFormatted}]${l.text}`).join("\n");
+
+    const prevVersions = Array.isArray((existing.lyrics as any)?.versions)
+      ? (existing.lyrics as any).versions
+      : [];
+    const incomingVersions = Array.isArray(req.body?.versions)
+      ? req.body.versions
+          .filter((v: any) => v && typeof v.rawLyrics === "string" && v.rawLyrics.length <= 25000)
+          .slice(0, 20)
+          .map((v: any) => ({
+            id: sanitizePlainText(String(v.id || `v_${Date.now()}`)).slice(0, 64),
+            label: sanitizePlainText(String(v.label || "Saved draft")).slice(0, 80),
+            rawLyrics: String(v.rawLyrics).replace(/\r\n/g, "\n"),
+            status: VALID_DOC_STATUSES.has(String(v.status || "")) ? String(v.status) : "draft",
+            timingStatus: VALID_TIMING_STATUSES.has(String(v.timingStatus || "")) ? String(v.timingStatus) : "untimed",
+            createdAt: typeof v.createdAt === "string" ? v.createdAt.slice(0, 40) : new Date().toISOString(),
+            source: ["manual", "autosave", "ai_merge", "restore"].includes(String(v.source)) ? String(v.source) : "manual",
+            ...(typeof v.note === "string" && v.note.trim() ? { note: sanitizePlainText(v.note).slice(0, 160) } : {}),
+          }))
+      : prevVersions;
 
     const now = new Date().toISOString();
     const updatedLyrics = {
@@ -4048,17 +4124,20 @@ apiRouter.put(
       plainText: fullText,
       lrcText,
       synced,
+      status: docStatus,
+      timingStatus: derivedTimingStatus,
       language,
       writers,
       ...(bpm !== undefined ? { bpm } : {}),
       ...(explicit !== undefined ? { explicit } : {}),
       lines,
+      versions: incomingVersions,
       updatedAt: now,
       updatedBy: req.user!.email || req.user!.id,
     };
 
     try {
-      const updated = db.updateRelease(workspaceId, releaseId, {
+      const updated = db.updateRelease(releaseId, workspaceId, {
         lyrics: updatedLyrics,
         ...(explicit !== undefined ? { explicitContent: explicit ? "explicit" : "clean" } : {}),
         ...(writers.length > 0 && !existing.songwriter ? { songwriter: writers.join(", ") } : {}),

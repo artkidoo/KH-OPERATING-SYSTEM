@@ -903,7 +903,7 @@ export const ArtistArtworkAdminPanel: React.FC<{
       {/* Workspace Selector + Sub-navigation */}
       <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
         <div className="text-xs font-semibold text-theme-muted">
-          Artist Content Studio — Managed Production, Delivery &amp; Performance (Artwork Engine removed; 23 visual styles live in Creative Identity)
+          Artist Content Studio — Managed Production, Delivery &amp; Performance (20 active illustrated visual styles across 5 canonical families live in Creative Identity)
         </div>
 
         <div className="flex items-center gap-2 shrink-0">

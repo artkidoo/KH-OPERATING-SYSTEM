@@ -1,8 +1,10 @@
 import {
+  ACTIVE_RELEASE_COVER_DIRECTIONS_META,
+  ARCHIVED_RELEASE_COVER_DIRECTIONS_META,
   ILLUSTRATED_IDENTITY_DIRECTIONS,
-  RELEASE_COVER_DIRECTIONS_META,
   type VisualIdentityDirectionCatalogItem,
 } from "../components/workspace/artworkCatalog";
+import { resolveCanonicalDirectionId } from "../data/canonicalArtworkRegistry";
 
 export type UnifiedCreativeIdentityStyle = VisualIdentityDirectionCatalogItem & {
   sourceCategory: "artist_identity" | "cover_art";
@@ -10,8 +12,9 @@ export type UnifiedCreativeIdentityStyle = VisualIdentityDirectionCatalogItem & 
 };
 
 /**
- * All 23 illustrated & visual Creative Identity styles unified under one system:
- * 15 Artist Visual Identity Styles + 8 Release Cover Art Directions = 23 core archetypes.
+ * All active canonical Creative Identity illustrated styles unified under one registry:
+ * 15 Artist Visual Identity Styles + 5 Active Release Cover Art Directions = 20 active core archetypes.
+ * Archived photo-oriented directions remain resolvable via ARCHIVED_CREATIVE_IDENTITY_STYLES.
  */
 export const UNIFIED_CREATIVE_IDENTITY_STYLES: UnifiedCreativeIdentityStyle[] = [
   ...ILLUSTRATED_IDENTITY_DIRECTIONS.map((dir) => ({
@@ -19,12 +22,19 @@ export const UNIFIED_CREATIVE_IDENTITY_STYLES: UnifiedCreativeIdentityStyle[] = 
     sourceCategory: "artist_identity" as const,
     sourceLabel: "Artist Identity",
   })),
-  ...RELEASE_COVER_DIRECTIONS_META.map((dir) => ({
+  ...ACTIVE_RELEASE_COVER_DIRECTIONS_META.map((dir) => ({
     ...dir,
     sourceCategory: "cover_art" as const,
     sourceLabel: "Cover Art Direction",
   })),
 ];
+
+export const ARCHIVED_CREATIVE_IDENTITY_STYLES: UnifiedCreativeIdentityStyle[] =
+  ARCHIVED_RELEASE_COVER_DIRECTIONS_META.map((dir) => ({
+    ...dir,
+    sourceCategory: "cover_art" as const,
+    sourceLabel: "Archived Photo Direction",
+  }));
 
 export interface IdentityModifierOption {
   id: string;
@@ -157,15 +167,17 @@ export interface GeneratedIdentityRecipe {
 
 /**
  * Generates a unique, deterministic Creative Identity recipe from any of the
- * 23 core archetypes scaled across 7 additional craft modifiers (28.6M+ cohesive identities).
+ * active canonical archetypes scaled across 7 additional craft modifiers.
  */
 export function generateCreativeIdentityRecipe(
   artistSeed: string,
   archetypeId?: string
 ): GeneratedIdentityRecipe {
   const cleanSeed = artistSeed.trim() || "Keedohub Artist";
+  const resolvedId = archetypeId ? resolveCanonicalDirectionId(archetypeId) : "";
   const matchedArchetype = archetypeId
-    ? UNIFIED_CREATIVE_IDENTITY_STYLES.find((s) => s.id === archetypeId)
+    ? UNIFIED_CREATIVE_IDENTITY_STYLES.find((s) => s.id === archetypeId || s.id === resolvedId) ||
+      ARCHIVED_CREATIVE_IDENTITY_STYLES.find((s) => s.id === archetypeId || s.id === resolvedId)
     : undefined;
   const archetype =
     matchedArchetype || pick(UNIFIED_CREATIVE_IDENTITY_STYLES, cleanSeed, "archetype");

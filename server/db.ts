@@ -3353,7 +3353,46 @@ export interface DatabaseSchema {
   email_templates: EmailTemplateOverrideRecord[];
   email_template_versions: EmailTemplateVersionRecord[];
   ai_execution_events: AiExecutionTelemetryEvent[];
+  artwork_reference_items: ArtworkReferenceItemRecord[];
   platform_settings: PlatformSettingsRecord;
+}
+
+export interface ArtworkReferenceItemRecord {
+  id: string;
+  title: string;
+  category:
+    | "reference_image"
+    | "approved_identity_artwork"
+    | "style_example"
+    | "generated_concept"
+    | "final_production_artwork";
+  imageRef: string;
+  visualFamily:
+    | "character-illustration"
+    | "graphic-novel"
+    | "pen-and-ink"
+    | "surreal-illustration"
+    | "street-illustration";
+  directionId: string;
+  illustrationTechnique: string;
+  lineworkCharacteristics: string;
+  compositionCharacteristics: string;
+  colorLanguage: string;
+  textureAndRendering: string;
+  characterTreatment: string;
+  moodAndAtmosphere: string;
+  suitableApplications: string[];
+  tags: string[];
+  approvalStatus: "pending" | "approved" | "archived";
+  visibility: "admin_only" | "workspace_private" | "platform_shared";
+  workspaceId: string | null;
+  projectId: string | null;
+  releaseId: string | null;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+  approvedBy?: string | null;
+  approvedAt?: string | null;
 }
 
 export interface PendingAudioUploadRecord {
@@ -19766,6 +19805,85 @@ export class Database {
       return [];
     }
     return this.data.ai_execution_events.slice(0, Math.max(1, Math.min(200, limit)));
+  }
+
+  public getArtworkReferences(filter?: {
+    workspaceId?: string | null;
+    includePlatformShared?: boolean;
+    includeAdminOnly?: boolean;
+    visualFamily?: string;
+    directionId?: string;
+    category?: string;
+    approvalStatus?: string;
+  }): ArtworkReferenceItemRecord[] {
+    const items = Array.isArray(this.data.artwork_reference_items)
+      ? this.data.artwork_reference_items
+      : [];
+    return items.filter((item) => {
+      if (filter?.visualFamily && item.visualFamily !== filter.visualFamily) return false;
+      if (filter?.directionId && item.directionId !== filter.directionId) return false;
+      if (filter?.category && item.category !== filter.category) return false;
+      if (filter?.approvalStatus && item.approvalStatus !== filter.approvalStatus) return false;
+      if (filter?.includeAdminOnly) return true;
+      const isOwnedByWs = Boolean(filter?.workspaceId && item.workspaceId === filter.workspaceId);
+      const isSharedApproved = Boolean(
+        filter?.includePlatformShared !== false &&
+          item.visibility === "platform_shared" &&
+          item.approvalStatus === "approved"
+      );
+      return isOwnedByWs || isSharedApproved;
+    });
+  }
+
+  public getArtworkReferenceById(id: string): ArtworkReferenceItemRecord | undefined {
+    const items = Array.isArray(this.data.artwork_reference_items)
+      ? this.data.artwork_reference_items
+      : [];
+    return items.find((i) => i.id === id);
+  }
+
+  public createArtworkReference(
+    input: Omit<ArtworkReferenceItemRecord, "id" | "createdAt" | "updatedAt">
+  ): ArtworkReferenceItemRecord {
+    if (!Array.isArray(this.data.artwork_reference_items)) {
+      this.data.artwork_reference_items = [];
+    }
+    const now = new Date().toISOString();
+    const record: ArtworkReferenceItemRecord = {
+      ...input,
+      id: `artref_${crypto.randomBytes(6).toString("hex")}`,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.data.artwork_reference_items.unshift(record);
+    this.persist();
+    return record;
+  }
+
+  public updateArtworkReference(
+    id: string,
+    patch: Partial<Omit<ArtworkReferenceItemRecord, "id" | "createdAt">>
+  ): ArtworkReferenceItemRecord | null {
+    if (!Array.isArray(this.data.artwork_reference_items)) return null;
+    const idx = this.data.artwork_reference_items.findIndex((i) => i.id === id);
+    if (idx < 0) return null;
+    const next: ArtworkReferenceItemRecord = {
+      ...this.data.artwork_reference_items[idx],
+      ...patch,
+      updatedAt: new Date().toISOString(),
+    };
+    this.data.artwork_reference_items[idx] = next;
+    this.persist();
+    return next;
+  }
+
+  public deleteArtworkReference(id: string): boolean {
+    if (!Array.isArray(this.data.artwork_reference_items)) return false;
+    const before = this.data.artwork_reference_items.length;
+    this.data.artwork_reference_items = this.data.artwork_reference_items.filter((i) => i.id !== id);
+    if (this.data.artwork_reference_items.length === before) return false;
+    this.persist();
+    return true;
   }
 }
 
