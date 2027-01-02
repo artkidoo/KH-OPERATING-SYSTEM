@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
 import { api } from "../../services/api";
+import { fetchCachedAuthorizedImageUrl } from "../../utils/smartImage";
 import type {
   ArtistContentPlanPublicDTO,
   ArtistContentPlanSlot,
@@ -147,28 +148,29 @@ export function ArtistContentPlannerPanel({
       ...(presenceOverview?.recentlyDeliveredItems || []),
     ];
     let cancelled = false;
-    const created: string[] = [];
     (async () => {
       const next: Record<string, string> = {};
-      for (const item of items) {
-        const lead = item.assets?.[0];
-        if (!lead || previewUrls[lead.id]) continue;
-        try {
-          const blob = await api.contentStudio.producer.fetchPrivateAssetBlob(workspaceId, lead.id, false);
-          const url = URL.createObjectURL(blob);
-          created.push(url);
-          next[lead.id] = url;
-        } catch {
-          // ignore unavailable preview
-        }
-      }
+      await Promise.all(
+        items.map(async (item) => {
+          const lead = item.assets?.[0];
+          if (!lead || previewUrls[lead.id]) return;
+          try {
+            const cacheKey = `cs2:${workspaceId}:${lead.id}:thumb`;
+            const url = await fetchCachedAuthorizedImageUrl(cacheKey, () =>
+              api.contentStudio.producer.fetchPrivateAssetBlob(workspaceId, lead.id, false, "thumb")
+            );
+            next[lead.id] = url;
+          } catch {
+            // ignore unavailable preview
+          }
+        })
+      );
       if (!cancelled && Object.keys(next).length > 0) {
         setPreviewUrls((prev) => ({ ...prev, ...next }));
       }
     })();
     return () => {
       cancelled = true;
-      for (const u of created) URL.revokeObjectURL(u);
     };
   }, [workspaceId, presenceOverview?.approvalRequests, presenceOverview?.recentlyDeliveredItems]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -652,7 +654,7 @@ export function ArtistContentPlannerPanel({
                           <div className="flex gap-3">
                             <div className="w-20 h-20 rounded-lg bg-[#15151C] border border-white/[0.08] shrink-0 overflow-hidden flex items-center justify-center">
                               {imgUrl ? (
-                                <img src={imgUrl} alt={item.title} className="w-full h-full object-cover" />
+                                <img src={imgUrl} alt={item.title} loading="lazy" decoding="async" className="w-full h-full object-cover" />
                               ) : (
                                 <Sparkles className="w-5 h-5 text-zinc-600" />
                               )}

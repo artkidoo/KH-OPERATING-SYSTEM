@@ -2,6 +2,7 @@ import path from "node:path";
 import fs from "node:fs";
 import type { Router, Response, NextFunction } from "express";
 import { db } from "../db";
+import { generateThumbnailDerivative, parseThumbnailVariant } from "../audio/thumbnailService";
 import { getGeminiProviderSummary } from "../ai/geminiClient";
 import { getApprovedCreativeIdentity } from "../domain/creativeIdentityGovernance";
 import {
@@ -2148,10 +2149,29 @@ export function registerArtistContentStudioRoutes(
         .replace(/^-|-$/g, "")
         .slice(0, 48) || "keedohub-studio";
 
+      const isDownload = req.query?.download === "1" || req.query?.download === "true";
+      const thumbVariant = !isDownload ? parseThumbnailVariant(req.query as Record<string, unknown>) : null;
+      if (thumbVariant) {
+        const derived = await generateThumbnailDerivative({
+          sourceBuffer: buf,
+          sourceMimeType: asset.mimeType || "image/png",
+          cacheKey: `cs2:${wsId}:${asset.storageKey}`,
+          variant: thumbVariant,
+        });
+        const outExt = derived.isDerivative ? "jpg" : ext;
+        res.setHeader("Content-Type", derived.mimeType);
+        res.setHeader("X-Content-Type-Options", "nosniff");
+        res.setHeader("Cache-Control", "private, max-age=600");
+        res.setHeader("X-KH-Image-Variant", thumbVariant);
+        res.setHeader("X-KH-Thumb-Derived", String(derived.isDerivative));
+        res.setHeader("Content-Disposition", `inline; filename="${safeTitle}-v${asset.version}.${outExt}"`);
+        return res.send(derived.buffer);
+      }
+
       res.setHeader("Content-Type", asset.mimeType || "image/png");
       res.setHeader("X-Content-Type-Options", "nosniff");
       res.setHeader("Cache-Control", "private, no-store");
-      if (req.query?.download === "1" || req.query?.download === "true") {
+      if (isDownload) {
         res.setHeader("Content-Disposition", `attachment; filename="${safeTitle}-v${asset.version}.${ext}"`);
       } else {
         res.setHeader("Content-Disposition", `inline; filename="${safeTitle}-v${asset.version}.${ext}"`);

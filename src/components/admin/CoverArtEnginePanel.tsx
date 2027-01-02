@@ -12,7 +12,6 @@ import {
   Eye,
   Layers,
   Loader2,
-  Palette,
   PenTool,
   RotateCcw,
   Send,
@@ -27,12 +26,11 @@ import {
   type CoverGenreFilter,
   type CoverMediumFilter,
 } from "../../data/coverArtEngineStyles";
-import { UNIFIED_CREATIVE_IDENTITY_STYLES } from "../../utils/creativeIdentityScale";
 import { AdminReferenceLibraryPanel } from "./AdminReferenceLibraryPanel";
+import { getArtworkStyleThumbUrl } from "../../utils/smartImage";
 
 export interface CoverArtEnginePanelProps {
   onOpenWorkQueue?: () => void;
-  onOpenCreativeIdentity?: () => void;
   onNotify?: (message: string, type?: "success" | "error" | "info") => void;
 }
 
@@ -758,14 +756,15 @@ const CoverArtworkFrame: React.FC<CoverArtworkFrameProps> = ({
   return (
     <div className="relative aspect-square w-full overflow-hidden bg-[#0B0B0E] select-none">
       <img
-        src={styleDef.imageUrl}
+        src={isModal ? styleDef.imageUrl : getArtworkStyleThumbUrl(styleDef.imageUrl)}
         alt={styleDef.name}
         referrerPolicy="no-referrer"
         style={imgFilter ? { filter: imgFilter } : undefined}
         className={`w-full h-full object-cover transition-transform duration-500 ${
           needsEdgeCrop ? "scale-[1.09] group-hover:scale-[1.12]" : "group-hover:scale-[1.03]"
         }`}
-        loading="lazy"
+        loading={isModal ? "eager" : "lazy"}
+        decoding="async"
       />
       <TextureFinishOverlay
         finish={textureFinish}
@@ -1720,7 +1719,6 @@ const CoverArtworkFrame: React.FC<CoverArtworkFrameProps> = ({
 
 export const CoverArtEnginePanel: React.FC<CoverArtEnginePanelProps> = ({
   onOpenWorkQueue,
-  onOpenCreativeIdentity,
   onNotify,
 }) => {
   const [studioSection, setStudioSection] = useState<"presets" | "references">("presets");
@@ -1732,9 +1730,9 @@ export const CoverArtEnginePanel: React.FC<CoverArtEnginePanelProps> = ({
   const [showOverlay, setShowOverlay] = useState(true);
   const [showAdvisory, setShowAdvisory] = useState(true);
   const [showOutNow, setShowOutNow] = useState(true);
-  const [textureFinish, setTextureFinish] = useState<CoverTextureFinish>("film-35mm");
+  const [textureFinish, setTextureFinish] = useState<CoverTextureFinish>("clean");
   const [textureIntensity, setTextureIntensity] = useState<CoverTextureIntensity>("medium");
-  const [inkMode, setInkMode] = useState<CoverInkMode>("natural");
+  const [inkMode, setInkMode] = useState<CoverInkMode>("pen-crosshatch");
   const [showSleeveMarks, setShowSleeveMarks] = useState(true);
   const [showTextureInkControls, setShowTextureInkControls] = useState(false);
   const [showArtistGuide, setShowArtistGuide] = useState(false);
@@ -1807,13 +1805,18 @@ export const CoverArtEnginePanel: React.FC<CoverArtEnginePanelProps> = ({
         const stage = dna.artistName || dna.stageName || ws?.artistName || ws?.name || "";
         const genre = dna.primaryGenre || dna.genre || ws?.genre || "";
         const firstRel = ws?.releases?.[0]?.title || "";
+        const isIdentityApproved =
+          dna.creativeIdentityStatus === "approved" ||
+          dna.visualIdentity?.status === "approved";
+        const approvedVisualPalette =
+          isIdentityApproved && Array.isArray(dna.visualIdentity?.paletteHexes)
+            ? dna.visualIdentity.paletteHexes.filter((c: any) => typeof c === "string")
+            : [];
         const palette: string[] = Array.isArray(dna.brandColors)
           ? dna.brandColors.filter((c: any) => typeof c === "string")
           : Array.isArray(dna.colorPalette)
           ? dna.colorPalette.filter((c: any) => typeof c === "string")
-          : Array.isArray(dna.visualIdentity?.paletteHexes)
-          ? dna.visualIdentity.paletteHexes.filter((c: any) => typeof c === "string")
-          : [];
+          : approvedVisualPalette;
         const mood = dna.soundDescription || dna.brandTone || dna.voiceTone || dna.aestheticDirection || "";
         setSyncedDna({ artistName: stage, genre, palette: palette.slice(0, 5), mood, releaseTitle: firstRel });
         if (stage) setCustomArtist(stage);
@@ -1821,7 +1824,12 @@ export const CoverArtEnginePanel: React.FC<CoverArtEnginePanelProps> = ({
         if (genre) setCustomCredit(`${genre.toUpperCase()} · ARTIST DNA`);
         setSelectedWorkspaceId(wsId);
         if (ws?.releases?.[0]?.id) setSelectedReleaseId(ws.releases[0].id);
-        onNotify?.(`Synced Artwork Engine with ${stage || "Artist"} DNA`, "success");
+        onNotify?.(
+          isIdentityApproved
+            ? `Synced Artwork Engine with approved ${stage || "Artist"} Identity`
+            : `Synced basic metadata for ${stage || "Artist"} (unapproved Creative Identity palette skipped)`,
+          "success"
+        );
       } catch (err: any) {
         onNotify?.(err?.message || "Could not load Artist DNA", "error");
       } finally {
@@ -1865,7 +1873,7 @@ export const CoverArtEnginePanel: React.FC<CoverArtEnginePanelProps> = ({
   const handleAssignToArtist = useCallback(async () => {
     if (!assignStyle || !selectedWorkspaceId) return;
     const cleanTitle = assignReleaseTitle.trim() || assignStyle.defaultTitle;
-    const inkLabel = INK_MODES.find((m) => m.id === inkMode)?.label || "Full Color Ink";
+    const inkLabel = INK_MODES.find((m) => m.id === inkMode)?.label || "Pen Crosshatch";
     const finishLabel =
       TEXTURE_FINISHES.find((t) => t.id === textureFinish)?.label || "Clean Digital";
 
@@ -1949,7 +1957,7 @@ export const CoverArtEnginePanel: React.FC<CoverArtEnginePanelProps> = ({
         TEXTURE_FINISHES.find((t) => t.id === textureFinish)?.label || "Clean Digital";
       const intensityLabel =
         TEXTURE_INTENSITIES.find((t) => t.id === textureIntensity)?.label || "Studio";
-      const inkLabel = INK_MODES.find((m) => m.id === inkMode)?.label || "Full Color Ink";
+      const inkLabel = INK_MODES.find((m) => m.id === inkMode)?.label || "Pen Crosshatch";
       const fullBrief = [
         `[KeedoHub Cover Art Direction — ${styleDef.name}]`,
         `Artist Use Case: ${styleDef.artistUseCase}`,
@@ -2268,9 +2276,9 @@ export const CoverArtEnginePanel: React.FC<CoverArtEnginePanelProps> = ({
     setShowOverlay(true);
     setShowAdvisory(true);
     setShowOutNow(true);
-    setTextureFinish("film-35mm");
+    setTextureFinish("clean");
     setTextureIntensity("medium");
-    setInkMode("natural");
+    setInkMode("pen-crosshatch");
     setShowSleeveMarks(true);
     setMediumFilter("all");
     setGenreFilter("all");
@@ -2345,16 +2353,6 @@ export const CoverArtEnginePanel: React.FC<CoverArtEnginePanelProps> = ({
               ) : (
                 <ChevronDown className="w-3.5 h-3.5 text-white/60" />
               )}
-            </button>
-          )}
-          {onOpenCreativeIdentity && (
-            <button
-              type="button"
-              onClick={onOpenCreativeIdentity}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.04] hover:bg-white/[0.08] px-3 py-2 text-xs font-semibold text-white cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <Palette className="w-3.5 h-3.5 text-[#FF1E1E]" />
-              <span>Creative Identity ({UNIFIED_CREATIVE_IDENTITY_STYLES.length})</span>
             </button>
           )}
           {onOpenWorkQueue && (
@@ -2528,7 +2526,7 @@ export const CoverArtEnginePanel: React.FC<CoverArtEnginePanelProps> = ({
             >
               Seal
             </button>
-            {(customTitle || customArtist || customCredit || !showOverlay || textureFinish !== "film-35mm" || textureIntensity !== "medium" || inkMode !== "natural" || !showSleeveMarks || mediumFilter !== "all" || genreFilter !== "all") && (
+            {(customTitle || customArtist || customCredit || !showOverlay || textureFinish !== "clean" || textureIntensity !== "medium" || inkMode !== "pen-crosshatch" || !showSleeveMarks || mediumFilter !== "all" || genreFilter !== "all") && (
               <button
                 type="button"
                 onClick={resetControls}
@@ -2557,10 +2555,10 @@ export const CoverArtEnginePanel: React.FC<CoverArtEnginePanelProps> = ({
               </span>
               <span className="inline-flex items-center gap-1.5 text-[10px] font-mono text-white/55">
                 <span className="rounded border border-white/10 bg-[#0B0B0E] px-1.5 py-0.5">
-                  {TEXTURE_FINISHES.find((t) => t.id === textureFinish)?.label || "35mm Film"}
+                  {TEXTURE_FINISHES.find((t) => t.id === textureFinish)?.label || "Clean Digital"}
                 </span>
                 <span className="rounded border border-white/10 bg-[#0B0B0E] px-1.5 py-0.5">
-                  {INK_MODES.find((m) => m.id === inkMode)?.label || "Full Color Ink"}
+                  {INK_MODES.find((m) => m.id === inkMode)?.label || "Pen Crosshatch"}
                 </span>
                 <span className="rounded border border-white/10 bg-[#0B0B0E] px-1.5 py-0.5">
                   {TEXTURE_INTENSITIES.find((l) => l.id === textureIntensity)?.label || "Studio"}

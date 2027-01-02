@@ -57,7 +57,7 @@ Admin HQ is completely separate from artist navigation and organized into 9 oper
 | **Backend** | Express.js (`server.ts`, `server/app.ts`, `server/routes.ts`, `server/routes/*`) running on Node.js 22+ |
 | **Styling & UI** | Tailwind CSS v4, Lucide icons (`lucide-react`), canvas-confetti, html2canvas, jspdf |
 | **AI** | `@google/genai` (server-side only for Creative Brain & Artwork Studio, with deterministic non-AI fallbacks when `GEMINI_API_KEY` is unset) |
-| **Persistence** | PostgreSQL / Neon (`PostgresStore` via `pg` across `122` array collections + `platform_settings` = `123` JSONB `kh_*` tables when `DATABASE_URL` is configured) or isolated local `JsonStore` fallback in dev/test; `server/db/supabase_schema.sql` is an unwired historical SQL file |
+| **Persistence** | PostgreSQL / Neon (`PostgresStore` via `pg` across `126` array collections + `platform_settings` = `127` JSONB `kh_*` tables when `DATABASE_URL` is configured) or isolated local `JsonStore` fallback in dev/test; `server/db/supabase_schema.sql` is an unwired historical SQL file |
 | **Audio & Media Storage** | Cloudflare R2 / S3-compatible object storage when `KEEDOHUB_OBJECT_STORAGE_DRIVER=r2` or `s3_compatible` is configured, with private local/POSIX disk (`KEEDOHUB_PRIVATE_AUDIO_DIR`) HMAC-signed Byte-Range fallback (`server/audio/audioStorage.ts`). Campaign raster/motion renderers use ImageMagick `convert` (PNG) and `ffmpeg` (MP4 motion loops) when installed on `$PATH`. |
 
 ---
@@ -150,7 +150,7 @@ Key variables from `.env.example`:
 
 ## 8. Database Setup & Migrations
 
-- Production persistence uses PostgreSQL (`PostgresStore`) across `122` array collections + `platform_settings` (`123` `kh_*` JSONB tables).
+- Production persistence uses PostgreSQL (`PostgresStore`) across `126` array collections + `platform_settings` (`127` `kh_*` JSONB tables).
 - Startup domain migrations (`runDomainMigrations` in `server/db/migrations.ts`, currently at version **`v39`**) execute automatically and idempotently on server startup.
 - `JsonStore` (`data/keedohub_db.json`) is strictly a dev/test/unconfigured fallback. It contains zero user/workspace/demo records (only platform-owned CMS/Culture/KH Marketing editorial seed items).
 

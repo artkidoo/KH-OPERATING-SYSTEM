@@ -44,6 +44,15 @@ import {
   generateCreativeIdentityRecipe,
 } from "../src/utils/creativeIdentityScale";
 import { buildUnicodeLyricsPdf } from "../src/utils/lyricsPdf";
+import {
+  clearLyricsDraft,
+  computeLyricsTextHash,
+  evaluateDraftRecovery,
+  getLyricsDraftStorageKey,
+  readLyricsDraft,
+  writeLyricsDraft,
+  type LyricsDraftStorageLike,
+} from "../src/utils/lyricsDraftStorage";
 
 // Pure-Node 256×256 valid PNG generator (satisfies ≥ 200×200 cover inspector minimum)
 function createValidPngDataUrl(width = 256, height = 256): string {
@@ -519,5 +528,214 @@ describe("COVER ART BRAIN & LYRICS STUDIO FINAL ACCEPTANCE", () => {
     assert.ok(!/\/F1\s+[\d.]+\s+Tf/.test(pdfAscii), "Text drawing stream must not use Helvetica (/F1)");
     assert.ok(/\/F1[56]\s+[\d.]+\s+Tf/.test(pdfAscii), "Text drawing stream must use NotoSansUnicode (/F15 or /F16)");
     assert.ok(bytes.length > 20000, `Embedded Unicode PDF should include font subset (got ${bytes.length} bytes)`);
+  });
+
+  it("exposes all 20 active canonical directions in Artist overview and rejects archived photo-composite directions on request", async () => {
+    const artist = await signupArtist("twenty-dirs@keedohub.test", "Kemi Beats");
+    const overview = await apiFetch(
+      `/api/workspaces/${artist.workspaceId}/intelligence/overview`,
+      { token: artist.token }
+    );
+    assert.equal(overview.status, 200, `Overview failed: ${overview.text}`);
+    assert.equal(overview.json.directions.length, 20);
+    const identityCount = overview.json.directions.filter(
+      (d: any) => d.directionType === "identity"
+    ).length;
+    const releaseCount = overview.json.directions.filter(
+      (d: any) => d.directionType === "release"
+    ).length;
+    assert.equal(identityCount, 15);
+    assert.equal(releaseCount, 5);
+
+    // Archived photo-composite direction rejected cleanly
+    const rejected = await apiFetch(
+      `/api/workspaces/${artist.workspaceId}/intelligence/cover-art-brain/request`,
+      {
+        method: "POST",
+        token: artist.token,
+        body: {
+          releaseTitle: "Legacy Photo Test",
+          directionId: "editorial_portrait",
+        },
+      }
+    );
+    assert.equal(rejected.status, 400);
+    assert.equal(rejected.json.code, "ARCHIVED_DIRECTION_UNAVAILABLE");
+  });
+
+  it("enforces unified 8 MB reference upload validation, blocks spoofed MIME/malformed base64/SVG, and audits Admin metadata deletion with media retention", async () => {
+    const artist = await signupArtist("upload-check@keedohub.test", "Seyi Vibe");
+    const adminToken = await createAdminToken();
+
+    // Spoofed MIME: declares image/jpeg while payload is valid PNG bytes
+    const pngBase64 = VALID_PNG_DATA_URL.split(",")[1];
+    const spoofed = await apiFetch("/api/admin/artwork-brain/references/upload", {
+      method: "POST",
+      token: adminToken,
+      body: {
+        dataUrl: `data:image/jpeg;base64,${pngBase64}`,
+        fileName: "spoofed.jpg",
+      },
+    });
+    assert.equal(spoofed.status, 400);
+    assert.match(String(spoofed.json.error || ""), /does not match/i);
+
+    // Malformed base64 (non-multiple of 4 / invalid chars)
+    const malformed = await apiFetch("/api/admin/artwork-brain/references/upload", {
+      method: "POST",
+      token: adminToken,
+      body: {
+        dataUrl: "data:image/png;base64,ABC!",
+        fileName: "bad.png",
+      },
+    });
+    assert.equal(malformed.status, 400);
+
+    // Oversized > 2 MB valid PNG succeeds via scoped 15 MB parser on Admin upload route
+    const noisyPng = (() => {
+      const width = 800;
+      const height = 800;
+      const crcTable = new Uint32Array(256);
+      for (let n = 0; n < 256; n++) {
+        let c = n;
+        for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+        crcTable[n] = c >>> 0;
+      }
+      const crc32 = (buf: Buffer): number => {
+        let c = 0xffffffff;
+        for (let i = 0; i < buf.length; i++) c = crcTable[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
+        return (c ^ 0xffffffff) >>> 0;
+      };
+      const chunk = (type: string, data: Buffer): Buffer => {
+        const typeBuf = Buffer.from(type, "ascii");
+        const lenBuf = Buffer.alloc(4);
+        lenBuf.writeUInt32BE(data.length, 0);
+        const crcBuf = Buffer.alloc(4);
+        crcBuf.writeUInt32BE(crc32(Buffer.concat([typeBuf, data])), 0);
+        return Buffer.concat([lenBuf, typeBuf, data, crcBuf]);
+      };
+      const ihdr = Buffer.alloc(13);
+      ihdr.writeUInt32BE(width, 0);
+      ihdr.writeUInt32BE(height, 4);
+      ihdr[8] = 8;
+      ihdr[9] = 2;
+      const rowLen = 1 + width * 3;
+      const raw = Buffer.alloc(rowLen * height);
+      let seed = 0x12345678;
+      for (let y = 0; y < height; y++) {
+        const base = y * rowLen;
+        raw[base] = 0;
+        for (let i = 1; i < rowLen; i++) {
+          seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+          raw[base + i] = seed >>> 24;
+        }
+      }
+      const idat = zlib.deflateSync(raw, { level: 1 });
+      const png = Buffer.concat([
+        Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+        chunk("IHDR", ihdr),
+        chunk("IDAT", idat),
+        chunk("IEND", Buffer.alloc(0)),
+      ]);
+      return `data:image/png;base64,${png.toString("base64")}`;
+    })();
+    assert.ok(noisyPng.length > 2 * 1024 * 1024, `Expected >2 MB base64 PNG, got ${noisyPng.length}`);
+    const okBig = await apiFetch("/api/admin/artwork-brain/references/upload", {
+      method: "POST",
+      token: adminToken,
+      body: { dataUrl: noisyPng, fileName: "large_valid.png" },
+    });
+    assert.equal(okBig.status, 201, `Large valid PNG failed: ${okBig.text}`);
+
+    // Create + Delete metadata audit check + mediaRetained: true
+    const created = await apiFetch("/api/admin/artwork-brain/references", {
+      method: "POST",
+      token: adminToken,
+      body: {
+        title: "Audit Delete Check Ref",
+        category: "style_example",
+        visualFamily: "pen-and-ink",
+        directionId: "editorial-panorama-line-art",
+        imageRef: okBig.json.imageRef,
+        approvalStatus: "pending",
+        visibility: "platform_shared",
+      },
+    });
+    assert.equal(created.status, 201);
+    const refId = created.json.reference.id;
+
+    // Artist forbidden from deleting Admin reference
+    const artistDel = await apiFetch(`/api/admin/artwork-brain/references/${refId}`, {
+      method: "DELETE",
+      token: artist.token,
+    });
+    assert.equal(artistDel.status, 403);
+
+    const adminDel = await apiFetch(`/api/admin/artwork-brain/references/${refId}`, {
+      method: "DELETE",
+      token: adminToken,
+    });
+    assert.equal(adminDel.status, 200);
+    assert.equal(adminDel.json.mediaRetained, true);
+
+    const auditHit = db
+      .getAdminAuditLogs(50)
+      .find((log: any) => log.action === "ARTWORK_REFERENCE_DELETED" && log.targetId === refId);
+    assert.ok(auditHit, "Expected ARTWORK_REFERENCE_DELETED audit log entry");
+    assert.equal(auditHit.details?.mediaObjectRetained, true);
+  });
+
+  it("isolates Lyrics Studio local drafts per workspace/release and distinguishes recovery vs conflict", () => {
+    const store = new Map<string, string>();
+    const memoryStorage: LyricsDraftStorageLike = {
+      getItem: (k) => store.get(k) ?? null,
+      setItem: (k, v) => {
+        store.set(k, v);
+      },
+      removeItem: (k) => {
+        store.delete(k);
+      },
+    };
+
+    const keyA = getLyricsDraftStorageKey("ws_one", "rel_1");
+    const keyB = getLyricsDraftStorageKey("ws_two", "rel_1");
+    assert.notEqual(keyA, keyB);
+
+    const serverV1 = "[Verse]\nLines from server v1";
+    const baseHash = computeLyricsTextHash(serverV1);
+
+    writeLyricsDraft(
+      {
+        workspaceId: "ws_one",
+        releaseId: "rel_1",
+        rawLyrics: "[Verse]\nLocal unsaved edit",
+        docStatus: "draft",
+        baseServerHash: baseHash,
+        baseServerUpdatedAt: null,
+      },
+      memoryStorage
+    );
+
+    // Cross-workspace isolation
+    assert.equal(readLyricsDraft("ws_two", "rel_1", memoryStorage), null);
+
+    // Uncontested recovery when server matches baseline hash
+    const ws1Draft = readLyricsDraft("ws_one", "rel_1", memoryStorage);
+    const uncontested = evaluateDraftRecovery({
+      draft: ws1Draft,
+      serverLyricsText: serverV1,
+    });
+    assert.equal(uncontested.kind, "uncontested_recovery");
+
+    // Conflict when server changed since local draft fork
+    const conflict = evaluateDraftRecovery({
+      draft: ws1Draft,
+      serverLyricsText: "[Verse]\nNewer server v2",
+    });
+    assert.equal(conflict.kind, "conflict");
+
+    // Clear removes draft cleanly
+    clearLyricsDraft("ws_one", "rel_1", memoryStorage);
+    assert.equal(readLyricsDraft("ws_one", "rel_1", memoryStorage), null);
   });
 });

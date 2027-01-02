@@ -97,30 +97,26 @@ export function CoverArtBrainPanel({
     try {
       const data = await api.creativeIntelligence.getOverview(workspaceId);
       setOverview(data);
-      if (!directionId && data.directions?.[0]?.id) {
-        setDirectionId(data.directions[0].id);
-      }
-      if (!releaseId && data.releases?.[0]) {
-        setReleaseId(data.releases[0].id);
-        setReleaseTitle((prev) => prev || data.releases[0].title);
-      }
+      setDirectionId((prev) => prev || data.directions?.[0]?.id || "");
+      setReleaseId((prev) => {
+        if (prev) return prev;
+        const first = data.releases?.[0];
+        if (first) {
+          setReleaseTitle((t) => t || first.title);
+          return first.id;
+        }
+        return "";
+      });
     } catch (err: any) {
       setErrorBanner(err?.message || "Unable to load Cover Art Studio right now.");
     } finally {
       setLoading(false);
     }
-  }, [workspaceId, directionId, releaseId]);
+  }, [workspaceId]);
 
   useEffect(() => {
     void loadOverview();
   }, [loadOverview]);
-
-  useEffect(() => {
-    return () => {
-      Object.values(previewUrlsRef.current).forEach((u) => URL.revokeObjectURL(u));
-      previewUrlsRef.current = {};
-    };
-  }, []);
 
   useEffect(() => {
     if (!overview) return;
@@ -139,12 +135,9 @@ export function CoverArtBrainPanel({
       for (const item of urlsToLoad) {
         if (previewUrlsRef.current[item.cacheKey]) continue;
         api.creativeIntelligence
-          .fetchPrivateAssetBlobUrl(item.url)
+          .fetchPrivateAssetBlobUrl(item.url, "thumb")
           .then((blobUrl) => {
-            if (cancelled) {
-              URL.revokeObjectURL(blobUrl);
-              return;
-            }
+            if (cancelled) return;
             previewUrlsRef.current[item.cacheKey] = blobUrl;
             setPrivatePreviewUrls((prev) => ({ ...prev, [item.cacheKey]: blobUrl }));
           })
@@ -173,8 +166,8 @@ export function CoverArtBrainPanel({
       onNotify("Upload a PNG, JPEG, or WebP reference image (SVG is blocked).", "error");
       return;
     }
-    if (file.size > 6 * 1024 * 1024) {
-      onNotify("Reference image must be 6 MB or smaller.", "error");
+    if (file.size > 8 * 1024 * 1024) {
+      onNotify("Reference image must be 8 MB or smaller.", "error");
       return;
     }
     const reader = new FileReader();
@@ -570,7 +563,10 @@ export function CoverArtBrainPanel({
               {/* Organized Direction Selector Grid */}
               <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
                 <span className="font-bold text-zinc-300">
-                  Release Cover Art Directions ({overview!.directions.length})
+                  Canonical Illustrated Directions ({overview!.directions.length})
+                  {overview!.canonicalCounts
+                    ? ` · ${overview!.canonicalCounts.activeIdentityDirections} Visual Identity · ${overview!.canonicalCounts.activeReleaseDirections} Release Cover`
+                    : ""}
                 </span>
                 <span className="text-[10px] text-zinc-500">
                   Select a direction to preview live typography, weighted line-art &amp; surface texture
@@ -607,7 +603,12 @@ export function CoverArtBrainPanel({
                       </div>
                       <div className="space-y-0.5 min-w-0">
                         <div className="text-[11px] font-bold text-white truncate">{d.label}</div>
-                        <div className="text-[10px] text-zinc-400 truncate">{d.shortLabel}</div>
+                        <div className="flex items-center justify-between gap-1 text-[10px] text-zinc-400">
+                          <span className="truncate">{d.visualFamilyName || d.shortLabel}</span>
+                          <span className="shrink-0 font-mono text-[9px] uppercase text-zinc-500">
+                            {d.directionType === "release" ? "Release" : "Identity"}
+                          </span>
+                        </div>
                       </div>
                     </button>
                   );
@@ -905,6 +906,8 @@ export function CoverArtBrainPanel({
                         <img
                           src={privatePreviewUrls[job.id]}
                           alt={job.title}
+                          loading="lazy"
+                          decoding="async"
                           className="w-36 h-36 rounded-lg object-cover border border-white/[0.12] bg-[#080808]"
                         />
                       ) : (

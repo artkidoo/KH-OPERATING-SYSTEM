@@ -3,6 +3,7 @@ import { useAuth } from "../../context/AuthContext";
 import { useWorkspace } from "../../context/WorkspaceContext";
 import { useMembership } from "../../hooks/useMembership";
 import { api } from "../../services/api";
+import { isSaveDataEnabled, withImageVariant } from "../../utils/smartImage";
 import { ReviewRoomSkeleton } from "../skeletons/ModuleSkeletons";
 import {
   ProductionJob,
@@ -762,8 +763,9 @@ export function ClientReviewRoom({
                               src={currentVersion.fileUrl || currentVersion.previewUrl}
                               controls
                               playsInline
+                              preload={isSaveDataEnabled() ? "none" : "metadata"}
                               className="h-full w-full object-contain"
-                              poster={currentVersion.previewUrl}
+                              poster={withImageVariant(currentVersion.previewUrl, "card")}
                             />
                           </div>
                         ) : isAudio ? (

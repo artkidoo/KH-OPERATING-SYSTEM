@@ -32,6 +32,7 @@ import {
 } from "lucide-react";
 import { AttentionBeacon } from "./AttentionBeacon";
 import { api, getStoredToken } from "../../services/api";
+import { isSaveDataEnabled, withImageVariant, type ImageVariant } from "../../utils/smartImage";
 import { useWorkspace } from "../../context/WorkspaceContext";
 import {
   AudioSectionPreset,
@@ -160,19 +161,44 @@ function CampaignAssetImage({
   alt,
   className = "",
   fallbackLabel = "Artwork loading soon",
+  variant = "thumb",
 }: {
   src?: string | null;
   alt: string;
   className?: string;
   fallbackLabel?: string;
+  variant?: ImageVariant;
 }) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
   const imgRef = useRef<HTMLImageElement | null>(null);
+  const resolvedSrc = src ? withImageVariant(src, variant) : "";
+  const [inView, setInView] = useState(variant === "full" || variant === "card");
   const [status, setStatus] = useState<"loading" | "loaded" | "error">(() =>
-    src ? "loading" : "error"
+    resolvedSrc ? "loading" : "error"
   );
 
   useEffect(() => {
-    if (!src) {
+    if (inView) return;
+    const node = containerRef.current;
+    if (!node || typeof IntersectionObserver === "undefined") {
+      setInView(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setInView(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: "240px" }
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [inView]);
+
+  useEffect(() => {
+    if (!resolvedSrc) {
       setStatus("error");
       return;
     }
@@ -182,11 +208,14 @@ function CampaignAssetImage({
       return;
     }
     setStatus("loading");
-  }, [src]);
+  }, [resolvedSrc]);
 
-  if (!src || status === "error") {
+  if (!resolvedSrc || status === "error") {
     return (
-      <div className="w-full h-full flex flex-col items-center justify-center gap-1.5 bg-gradient-to-br from-[#141418] via-[#18181f] to-[#1f0d12] p-3 text-center">
+      <div
+        ref={containerRef}
+        className="w-full h-full flex flex-col items-center justify-center gap-1.5 bg-gradient-to-br from-[#141418] via-[#18181f] to-[#1f0d12] p-3 text-center"
+      >
         <Palette className="w-5 h-5 text-zinc-500" />
         <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
           {fallbackLabel}
@@ -196,7 +225,7 @@ function CampaignAssetImage({
   }
 
   return (
-    <div className="relative w-full h-full flex items-center justify-center">
+    <div ref={containerRef} className="relative w-full h-full flex items-center justify-center">
       {status === "loading" && (
         <div
           aria-hidden="true"
@@ -208,18 +237,20 @@ function CampaignAssetImage({
           </span>
         </div>
       )}
-      <img
-        ref={imgRef}
-        src={src}
-        alt={alt}
-        loading="eager"
-        decoding="async"
-        onLoad={() => setStatus("loaded")}
-        onError={() => setStatus("error")}
-        className={`${className} transition-opacity duration-300 ${
-          status === "loaded" ? "opacity-100" : "opacity-0"
-        }`}
-      />
+      {inView && (
+        <img
+          ref={imgRef}
+          src={resolvedSrc}
+          alt={alt}
+          loading={variant === "full" ? "eager" : "lazy"}
+          decoding="async"
+          onLoad={() => setStatus("loaded")}
+          onError={() => setStatus("error")}
+          className={`${className} transition-opacity duration-300 ${
+            status === "loaded" ? "opacity-100" : "opacity-0"
+          }`}
+        />
+      )}
     </div>
   );
 }
@@ -3435,12 +3466,12 @@ export function ReleaseCampaignKitPanel({
                           key={previewItem.videoPreviewUrl}
                           controls
                           controlsList={isPrepPreview ? "nodownload" : undefined}
-                          autoPlay
+                          autoPlay={!isSaveDataEnabled()}
                           muted
                           playsInline
                           loop
-                          preload="metadata"
-                          poster={previewItem.visualPreviewUrl}
+                          preload={isSaveDataEnabled() ? "none" : "metadata"}
+                          poster={withImageVariant(previewItem.visualPreviewUrl, "card")}
                           src={previewItem.videoPreviewUrl}
                           className="max-h-80 w-auto max-w-full rounded border border-zinc-800 bg-zinc-950"
                         />
@@ -3514,6 +3545,7 @@ export function ReleaseCampaignKitPanel({
                             src={cachedBlobUrl || previewItem.visualPreviewUrl}
                             alt={previewItem.title}
                             fallbackLabel="Preview unavailable"
+                            variant="card"
                             className={`max-h-80 object-contain rounded transition-all duration-200 ${
                               isPrepPreview ? "select-none pointer-events-none" : ""
                             }`}

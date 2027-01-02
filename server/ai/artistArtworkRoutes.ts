@@ -23,7 +23,12 @@ import {
   getCanonicalDirectionOverrides,
   getCanonicalStyleRegistry,
 } from "./coverArtBrainService";
-import { inspectCoverImageBuffer, storeCoverImageDurable } from "../audio/imageInspector";
+import {
+  MAX_REFERENCE_IMAGE_BYTES,
+  inspectCoverImageBuffer,
+  parseAndValidateReferenceImageDataUrl,
+  storeCoverImageDurable,
+} from "../audio/imageInspector";
 import {
   deletePrivateArtworkFile,
   readPrivateArtworkBuffer,
@@ -416,25 +421,15 @@ function parseImagePayloadBuffer(req: Request): {
     };
   }
   if (body && typeof body === "object" && typeof body.dataUrl === "string") {
-    const m = body.dataUrl.match(/^data:([^;]+);base64,([A-Za-z0-9+/=\s]+)$/);
-    if (!m) {
-      return {
-        ok: false,
-        error: "Invalid image dataUrl encoding. Upload a PNG, JPEG, or WEBP file.",
-      };
-    }
-    const declaredMime = m[1];
-    if (/svg/i.test(declaredMime)) {
-      return {
-        ok: false,
-        error: "SVG image files are not allowed for artwork references.",
-      };
+    const validated = parseAndValidateReferenceImageDataUrl(body.dataUrl, MAX_REFERENCE_IMAGE_BYTES);
+    if (validated.ok === false) {
+      return { ok: false, error: validated.error };
     }
     return {
       ok: true,
-      buffer: Buffer.from(m[2].replace(/\s+/g, ""), "base64"),
+      buffer: validated.buffer,
       fileName: String(body.fileName || "reference-image").slice(0, 160),
-      declaredMime,
+      declaredMime: validated.declaredMime,
     };
   }
   return { ok: false, error: "An image dataUrl payload is required." };
@@ -1147,7 +1142,7 @@ export function registerArtistArtworkRoutes(
         return res.status(400).json({ error: parsed.error });
       }
 
-      const maxRefBytes = 10 * 1024 * 1024;
+      const maxRefBytes = MAX_REFERENCE_IMAGE_BYTES;
       const inspected = inspectCoverImageBuffer(parsed.buffer, {
         declaredMime: parsed.declaredMime,
         maxBytes: maxRefBytes,

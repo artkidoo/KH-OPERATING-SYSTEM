@@ -23,6 +23,7 @@ import {
   renderPromoPackMediaBufferAsync,
 } from "./domain/releaseCampaignEngine";
 import { applyPrepWatermarkToPngBuffer } from "./audio/serverlessImageRenderer";
+import { generateThumbnailDerivative, parseThumbnailVariant } from "./audio/thumbnailService";
 import { isFullSystemAdmin } from "./security/guards";
 import { notificationService } from "./notifications/notificationService";
 import { getGeminiProviderSummary } from "./ai/geminiClient";
@@ -282,6 +283,21 @@ export function createApiApp(options: CreateApiAppOptions = {}) {
   app.use(LARGE_MEDIA_ROUTES, (req: Request, res: Response, next: NextFunction) => {
     if (req.method === "POST" || req.method === "PUT" || req.method === "PATCH") {
       return largeMediaJsonParser(req, res, next);
+    }
+    return next();
+  });
+
+  // Scoped 15mb JSON parser for unified 8 MB reference image uploads (base64 expands ~1.33x to ~10.7 MB)
+  const REFERENCE_IMAGE_UPLOAD_ROUTES: RegExp[] = [
+    /^\/api\/workspaces\/[^/]+\/intelligence\/cover-art-brain\/request\/?$/,
+    /^\/api\/admin\/ai-intelligence\/cover-art-brain\/generate-concept\/?$/,
+    /^\/api\/admin\/artwork-brain\/references\/upload\/?$/,
+    /^\/api\/admin\/artist-artwork\/projects\/[^/]+\/references\/?$/,
+  ];
+  const referenceImageJsonParser = express.json({ limit: "15mb", verify: captureRawBody });
+  app.use(REFERENCE_IMAGE_UPLOAD_ROUTES, (req: Request, res: Response, next: NextFunction) => {
+    if (req.method === "POST") {
+      return referenceImageJsonParser(req, res, next);
     }
     return next();
   });
@@ -598,13 +614,44 @@ export function createApiApp(options: CreateApiAppOptions = {}) {
       }
     }
 
+    const thumbVariant = parseThumbnailVariant(req.query as Record<string, unknown>);
+    const canDeriveThumb = Boolean(
+      thumbVariant &&
+        !shouldWatermark &&
+        /^image\/(png|jpeg|jpg|webp)$/i.test(mime)
+    );
+
     const cacheControl = shouldWatermark
       ? "private, no-store"
       : isPublicCover
       ? "public, max-age=300"
       : "private, max-age=300";
 
-    if (!shouldWatermark) {
+    const sendMaybeThumb = async (sourceBuf: Buffer, sourceMime: string) => {
+      if (canDeriveThumb && thumbVariant) {
+        const derived = await generateThumbnailDerivative({
+          sourceBuffer: sourceBuf,
+          sourceMimeType: sourceMime,
+          cacheKey: `cover:${fileName}`,
+          variant: thumbVariant,
+        });
+        res.setHeader("Content-Type", derived.mimeType);
+        res.setHeader("X-Content-Type-Options", "nosniff");
+        res.setHeader(
+          "Cache-Control",
+          isPublicCover ? "public, max-age=86400, immutable" : "private, max-age=300"
+        );
+        res.setHeader("X-KH-Image-Variant", thumbVariant);
+        res.setHeader("X-KH-Thumb-Derived", String(derived.isDerivative));
+        return res.send(derived.buffer);
+      }
+      res.setHeader("Content-Type", sourceMime);
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      res.setHeader("Cache-Control", cacheControl);
+      return res.send(sourceBuf);
+    };
+
+    if (!shouldWatermark && !canDeriveThumb) {
       const streamed = await streamCampaignMediaFromStorage(req, res, fileName, {
         contentType: mime,
         cacheControl,
@@ -615,15 +662,16 @@ export function createApiApp(options: CreateApiAppOptions = {}) {
     }
 
     const sendPngBuffer = async (cleanPngBuffer: Buffer) => {
-      const outBuffer = shouldWatermark
-        ? await applyPrepWatermarkToPngBuffer(cleanPngBuffer, {
-            unlockDate: watermarkUnlockDate,
-          })
-        : cleanPngBuffer;
-      res.setHeader("Content-Type", "image/png");
-      res.setHeader("X-Content-Type-Options", "nosniff");
-      res.setHeader("Cache-Control", cacheControl);
-      return res.send(outBuffer);
+      if (shouldWatermark) {
+        const outBuffer = await applyPrepWatermarkToPngBuffer(cleanPngBuffer, {
+          unlockDate: watermarkUnlockDate,
+        });
+        res.setHeader("Content-Type", "image/png");
+        res.setHeader("X-Content-Type-Options", "nosniff");
+        res.setHeader("Cache-Control", "private, no-store");
+        return res.send(outBuffer);
+      }
+      return sendMaybeThumb(cleanPngBuffer, "image/png");
     };
 
     let resolved = resolveStoredCoverPath(fileName);
@@ -691,6 +739,10 @@ export function createApiApp(options: CreateApiAppOptions = {}) {
     if (shouldWatermark && lower.endsWith(".png")) {
       const cleanBuf = fs.readFileSync(resolved);
       return await sendPngBuffer(cleanBuf);
+    }
+    if (canDeriveThumb && thumbVariant) {
+      const sourceBuf = fs.readFileSync(resolved);
+      return await sendMaybeThumb(sourceBuf, mime);
     }
     res.setHeader("Content-Type", mime);
     res.setHeader("X-Content-Type-Options", "nosniff");

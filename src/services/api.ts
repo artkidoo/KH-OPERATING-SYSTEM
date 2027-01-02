@@ -243,6 +243,11 @@ import {
   shouldUseDirectR2ForCreateRelease,
   validateAudioFileForUpload,
 } from "../utils/audioUploadClient";
+import {
+  fetchCachedAuthorizedImageUrl,
+  withImageVariant,
+  type ImageVariant,
+} from "../utils/smartImage";
 
 function invalidateReleaseClientCache(workspaceId: string) {
   const encodedWs = encodeURIComponent(workspaceId);
@@ -7133,16 +7138,18 @@ export const api = {
       );
     },
 
-    fetchAuthorizedImageBlobUrl: async (fileUrl: string): Promise<string> => {
-      const token = getStoredToken();
-      const headers: Record<string, string> = {};
-      if (token) headers["Authorization"] = `Bearer ${token}`;
-      const res = await fetch(fileUrl, { headers });
-      if (!res.ok) {
-        throw new Error(`Unable to load private artwork image (${res.status})`);
-      }
-      const blob = await res.blob();
-      return URL.createObjectURL(blob);
+    fetchAuthorizedImageBlobUrl: async (fileUrl: string, variant: ImageVariant = "full"): Promise<string> => {
+      const targetUrl = variant === "full" ? fileUrl : withImageVariant(fileUrl, variant);
+      return fetchCachedAuthorizedImageUrl(targetUrl, async (url) => {
+        const token = getStoredToken();
+        const headers: Record<string, string> = {};
+        if (token) headers["Authorization"] = `Bearer ${token}`;
+        const res = await fetch(url, { headers, credentials: "same-origin" });
+        if (!res.ok) {
+          throw new Error(`Unable to load private artwork image (${res.status})`);
+        }
+        return res.blob();
+      });
     },
   },
 
@@ -7468,14 +7475,16 @@ export const api = {
       });
     },
 
-    fetchAuthorizedImageBlobUrl: async (fileUrl: string): Promise<string> => {
-      const token = getStoredToken();
-      const headers: Record<string, string> = {};
-      if (token) headers["Authorization"] = `Bearer ${token}`;
-      const res = await fetch(fileUrl, { headers });
-      if (!res.ok) throw new Error(`Unable to load private artwork image (${res.status})`);
-      const blob = await res.blob();
-      return URL.createObjectURL(blob);
+    fetchAuthorizedImageBlobUrl: async (fileUrl: string, variant: ImageVariant = "full"): Promise<string> => {
+      const targetUrl = variant === "full" ? fileUrl : withImageVariant(fileUrl, variant);
+      return fetchCachedAuthorizedImageUrl(targetUrl, async (url) => {
+        const token = getStoredToken();
+        const headers: Record<string, string> = {};
+        if (token) headers["Authorization"] = `Bearer ${token}`;
+        const res = await fetch(url, { headers, credentials: "same-origin" });
+        if (!res.ok) throw new Error(`Unable to load private artwork image (${res.status})`);
+        return res.blob();
+      });
     },
   },
 
@@ -10121,9 +10130,19 @@ export const api = {
         );
       },
 
-      fetchPrivateAssetBlob: async (workspaceId: string, assetId: string, download = false): Promise<Blob> => {
+      fetchPrivateAssetBlob: async (
+        workspaceId: string,
+        assetId: string,
+        download = false,
+        variant: ImageVariant = "full"
+      ): Promise<Blob> => {
         const token = getStoredToken();
-        const url = `/api/workspaces/${encodeURIComponent(workspaceId)}/content-studio/v2/assets/${encodeURIComponent(assetId)}/file${download ? "?download=1" : ""}`;
+        const query = download
+          ? "?download=1"
+          : variant !== "full"
+          ? `?variant=${encodeURIComponent(variant)}`
+          : "";
+        const url = `/api/workspaces/${encodeURIComponent(workspaceId)}/content-studio/v2/assets/${encodeURIComponent(assetId)}/file${query}`;
         const res = await fetch(url, {
           headers: token ? { Authorization: `Bearer ${token}` } : {},
           credentials: "same-origin",
@@ -10243,9 +10262,19 @@ export const api = {
         );
       },
 
-      fetchPrivateAssetBlob: async (workspaceId: string, assetId: string, download = false): Promise<Blob> => {
+      fetchPrivateAssetBlob: async (
+        workspaceId: string,
+        assetId: string,
+        download = false,
+        variant: ImageVariant = "full"
+      ): Promise<Blob> => {
         const token = getStoredToken();
-        const url = `/api/workspaces/${encodeURIComponent(workspaceId)}/content-studio/v2/assets/${encodeURIComponent(assetId)}/file${download ? "?download=1" : ""}`;
+        const query = download
+          ? "?download=1"
+          : variant !== "full"
+          ? `?variant=${encodeURIComponent(variant)}`
+          : "";
+        const url = `/api/workspaces/${encodeURIComponent(workspaceId)}/content-studio/v2/assets/${encodeURIComponent(assetId)}/file${query}`;
         const res = await fetch(url, {
           headers: token ? { Authorization: `Bearer ${token}` } : {},
           credentials: "same-origin",
@@ -10870,6 +10899,7 @@ export const api = {
           id: string;
           label: string;
           shortLabel: string;
+          directionType?: "identity" | "release";
           visualFamily?: string;
           visualFamilyName?: string;
           description: string;
@@ -11024,14 +11054,16 @@ export const api = {
       );
     },
 
-    fetchPrivateAssetBlobUrl: async (fileUrl: string): Promise<string> => {
-      const token = getStoredToken();
-      const headers: Record<string, string> = {};
-      if (token) headers["Authorization"] = `Bearer ${token}`;
-      const res = await fetch(fileUrl, { headers, credentials: "same-origin" });
-      if (!res.ok) throw new Error(`Unable to load private concept proof (${res.status})`);
-      const blob = await res.blob();
-      return URL.createObjectURL(blob);
+    fetchPrivateAssetBlobUrl: async (fileUrl: string, variant: ImageVariant = "full"): Promise<string> => {
+      const targetUrl = variant === "full" ? fileUrl : withImageVariant(fileUrl, variant);
+      return fetchCachedAuthorizedImageUrl(targetUrl, async (url) => {
+        const token = getStoredToken();
+        const headers: Record<string, string> = {};
+        if (token) headers["Authorization"] = `Bearer ${token}`;
+        const res = await fetch(url, { headers, credentials: "same-origin" });
+        if (!res.ok) throw new Error(`Unable to load private concept proof (${res.status})`);
+        return res.blob();
+      });
     },
 
     getMotionLyricsOverview: async (workspaceId: string) => {

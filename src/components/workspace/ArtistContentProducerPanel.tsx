@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
 import { api } from "../../services/api";
+import { fetchCachedAuthorizedImageUrl } from "../../utils/smartImage";
 import { CoverArtBrainPanel } from "./CoverArtBrainPanel";
 import { MotionLyricsBrainPanel } from "./MotionLyricsBrainPanel";
 import type {
@@ -246,7 +247,6 @@ export function ArtistContentProducerPanel({
 
   useEffect(() => {
     return () => {
-      Object.values(assetUrlsRef.current).forEach((u) => URL.revokeObjectURL(u));
       assetUrlsRef.current = {};
     };
   }, []);
@@ -293,14 +293,13 @@ export function ArtistContentProducerPanel({
   }, [workspaceId, onNotify, onPendingCountChange]);
 
   useEffect(() => {
-    Object.values(assetUrlsRef.current).forEach((u) => URL.revokeObjectURL(u));
     assetUrlsRef.current = {};
     assetRequestedRef.current.clear();
     setAssetUrls({});
     void loadAll();
   }, [workspaceId, loadAll]);
 
-  // Authenticated private image preview fetch
+  // Authenticated private image preview fetch via shared LRU thumbnail cache
   useEffect(() => {
     if (!workspaceId || items.length === 0) return;
     let cancelled = false;
@@ -314,9 +313,11 @@ export function ArtistContentProducerPanel({
     void Promise.all(
       pending.map(async (a) => {
         try {
-          const blob = await api.contentStudio.producer.fetchPrivateAssetBlob(workspaceId, a.id, false);
+          const cacheKey = `cs2:${workspaceId}:${a.id}:thumb`;
+          const url = await fetchCachedAuthorizedImageUrl(cacheKey, () =>
+            api.contentStudio.producer.fetchPrivateAssetBlob(workspaceId, a.id, false, "thumb")
+          );
           if (cancelled) return;
-          const url = URL.createObjectURL(blob);
           assetUrlsRef.current[a.id] = url;
           setAssetUrls((prev) => ({ ...prev, [a.id]: url }));
         } catch {
@@ -1203,6 +1204,8 @@ export function ArtistContentProducerPanel({
                                 <img
                                   src={previewUrl}
                                   alt={`${item.title} v${asset.version}`}
+                                  loading="lazy"
+                                  decoding="async"
                                   className="w-full h-full object-contain"
                                 />
                               ) : (

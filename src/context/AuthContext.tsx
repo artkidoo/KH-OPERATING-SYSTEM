@@ -6,6 +6,7 @@ import {
   collectLocalCulturePreferencesForHandoff,
   readPendingPublicHandoff,
 } from "../utils/publicHandoff";
+import { clearAuthorizedImageCache } from "../utils/smartImage";
 
 interface OnboardingModalOptions {
   isNewAccount?: boolean;
@@ -137,6 +138,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [isDemo, setIsDemo] = useState<boolean>(Boolean(initialHint?.isDemo));
 
   const resetAuthState = useCallback(() => {
+    clearAuthorizedImageCache();
     setStoredToken(null);
     writeAuthHint(null, null, [], null, false);
     setUser(null);

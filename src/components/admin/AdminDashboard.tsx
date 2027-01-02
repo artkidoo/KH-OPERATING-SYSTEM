@@ -932,7 +932,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 {safeSubTab === "artist-artwork" && (
                   <CoverArtEnginePanel
                     onOpenWorkQueue={() => navigateAdmin("production-queue")}
-                    onOpenCreativeIdentity={() => navigateAdmin("creative-identity")}
                     onNotify={notify}
                   />
                 )}

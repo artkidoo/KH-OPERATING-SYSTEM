@@ -29,7 +29,7 @@
 ## 2. Architecture, Persistence & Security Rules
 
 1. **Persistence (`server/db.ts`, `server/db/persistence.ts`, `server/db/migrations.ts`):**
-   - Production uses PostgreSQL (`PostgresStore`) storing **122** array collections + `platform_settings` (`123` `kh_*` JSONB tables). `server/db/supabase_schema.sql` is an unwired historical SQL file; do not assume runtime tables map to it.
+   - Production uses PostgreSQL (`PostgresStore`) storing **126** array collections + `platform_settings` (`127` `kh_*` JSONB tables). `server/db/supabase_schema.sql` is an unwired historical SQL file; do not assume runtime tables map to it.
    - `JsonStore` (`data/keedohub_db.json`) is strictly a dev/test/unconfigured standalone fallback. **Never commit user/workspace/demo data to `data/keedohub_db.json`** (`users`, `sessions`, `workspaces`, and customer records must remain empty; only platform-owned CMS/Culture/KH Marketing editorial seed items are populated at startup).
    - Startup domain migrations (`runDomainMigrations` in `server/db/migrations.ts`, currently **`v39`**) must remain deterministic, additive, and idempotent. Never write destructive migrations that drop or convert historical Brand/Business rows without an explicit retention/export process (`docs/PRODUCTION_READINESS_CHECKLIST.md`).
    - Run `await db.flushPersistence()` on critical state transitions so persistence errors surface cleanly (`503 PERSISTENCE_WRITE_FAILED`).
@@ -59,7 +59,7 @@ Run these checks from the repository root after code changes:
 ```bash
 npm run lint     # TypeScript typecheck (tsc --noEmit)
 npm run build    # Vite client bundle + esbuild server/server.ts -> dist/server.cjs
-npm test         # Node test runner across tests/*.test.ts (108 test files; see docs/TEST_INVENTORY.md)
+npm test         # Node test runner across tests/*.test.ts (116 test files; see docs/TEST_INVENTORY.md)
 ```
 
 > **Environment note:** Raster artwork export tests (`tests/phase28_artworkEngine.test.ts`) require system ImageMagick (`convert`) on `$PATH` and skip/fail cleanly when absent. External PostgreSQL, payment gateways, email providers, and live Gemini responses are not present in offline sandboxes and must not be claimed as live-verified without real staging credentials.

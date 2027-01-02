@@ -40,6 +40,14 @@ import {
   type LyricVisualBriefFormat,
 } from "../../utils/lyricsIntelligence";
 import type { Release } from "../../types";
+import {
+  clearLyricsDraft,
+  computeLyricsTextHash,
+  evaluateDraftRecovery,
+  readLyricsDraft,
+  writeLyricsDraft,
+  type LyricsLocalDraftRecord,
+} from "../../utils/lyricsDraftStorage";
 
 export interface TimedLyricLine {
   id: string;
@@ -253,6 +261,14 @@ export const LyricsStudioWorkbench: React.FC<LyricsStudioWorkbenchProps> = ({
   const [docStatus, setDocStatus] = useState<LyricDocumentStatus>("draft");
   const [versions, setVersions] = useState<LyricVersionSnapshot[]>([]);
   const [lastAutosaveLabel, setLastAutosaveLabel] = useState<string>("");
+  const [draftRecovery, setDraftRecovery] = useState<{
+    kind: "uncontested_recovery" | "conflict";
+    draft: LyricsLocalDraftRecord;
+  } | null>(null);
+  const [serverBaselineHash, setServerBaselineHash] = useState<string>("");
+  const [serverBaselineUpdatedAt, setServerBaselineUpdatedAt] = useState<string | null>(null);
+  const skipNextAutosaveRef = useRef<boolean>(true);
+  const hydrationEpochRef = useRef<number>(0);
   const [visualBriefFormat, setVisualBriefFormat] =
     useState<LyricVisualBriefFormat>("illustrated_lyric_poster");
   const [sendingVisualBrief, setSendingVisualBrief] = useState(false);
@@ -353,69 +369,110 @@ export const LyricsStudioWorkbench: React.FC<LyricsStudioWorkbenchProps> = ({
     };
   }, [activeWorkspaceId, initialWorkspaceId, mode, onNotify, propWorkspaceId]);
 
-  const hydrateFromRelease = useCallback((rel: Release | null) => {
-    if (!rel) return;
-    setSongTitle(rel.title || "");
-    setArtistName(rel.artistName || "");
-    setGenre(rel.primaryGenre || rel.genre || "Afrobeats");
-    const lyr = rel.lyrics as any;
-    if (lyr && typeof lyr === "object") {
-      const text = String(lyr.fullText || lyr.plainText || "");
-      const existingLines: TimedLyricLine[] = Array.isArray(lyr.lines)
-        ? lyr.lines
-            .filter((l: any) => l && typeof l.text === "string")
-            .map((l: any, idx: number) => ({
-              id: `saved_${idx}`,
-              text: String(l.text),
-              section: l.section ? String(l.section) : "Verse",
-              timeMs: typeof l.timeMs === "number" ? l.timeMs : null,
-              ...(typeof l.endMs === "number" ? { endMs: l.endMs } : {}),
-              timingStatus:
-                l.timingStatus ||
-                (typeof l.timeMs === "number" && l.timeMs > 0
-                  ? lyr.timingStatus || "manually_verified"
-                  : "untimed"),
-            }))
-        : [];
-      setRawLyrics(
-        text ||
-          existingLines
-            .map((l: TimedLyricLine) => l.text)
-            .join("\n")
-      );
-      setTimedLines(
-        existingLines.length > 0
-          ? existingLines
-          : parseLyricsWithSections(text, [])
-      );
-      if (lyr.status === "draft" || lyr.status === "in_review" || lyr.status === "final") {
-        setDocStatus(lyr.status);
-      } else {
+  const hydrateFromRelease = useCallback(
+    (rel: Release | null, workspaceIdOverride?: string) => {
+      const wsId = workspaceIdOverride || activeWorkspaceId;
+      hydrationEpochRef.current += 1;
+      skipNextAutosaveRef.current = true;
+
+      if (!rel) {
+        setSongTitle("");
+        setRawLyrics("");
+        setTimedLines([]);
         setDocStatus("draft");
-      }
-      if (Array.isArray(lyr.versions)) {
-        setVersions(lyr.versions.slice(0, 20));
-      } else {
         setVersions([]);
+        setWritersText("");
+        setExplicit(false);
+        const baselineHash = computeLyricsTextHash("");
+        setServerBaselineHash(baselineHash);
+        setServerBaselineUpdatedAt(null);
+        const standaloneDraft = wsId ? readLyricsDraft(wsId, "standalone") : null;
+        const evalResult = evaluateDraftRecovery({
+          draft: standaloneDraft,
+          serverLyricsText: "",
+          serverUpdatedAt: null,
+        });
+        setDraftRecovery(
+          evalResult.kind === "none" ? null : { kind: evalResult.kind, draft: evalResult.draft }
+        );
+        setFocusedLineIdx(0);
+        return;
       }
-      if (lyr.language) setLanguage(String(lyr.language));
-      if (Array.isArray(lyr.writers)) setWritersText(lyr.writers.join(", "));
-      if (typeof lyr.bpm === "number") setBpm(lyr.bpm);
-      if (typeof lyr.explicit === "boolean") {
-        setExplicit(lyr.explicit);
+
+      setSongTitle(rel.title || "");
+      setArtistName(rel.artistName || "");
+      setGenre(rel.primaryGenre || rel.genre || "Afrobeats");
+      const lyr = rel.lyrics as any;
+      let serverText = "";
+      let serverUpdatedAt: string | null = null;
+      if (lyr && typeof lyr === "object") {
+        const text = String(lyr.fullText || lyr.plainText || "");
+        const existingLines: TimedLyricLine[] = Array.isArray(lyr.lines)
+          ? lyr.lines
+              .filter((l: any) => l && typeof l.text === "string")
+              .map((l: any, idx: number) => ({
+                id: `saved_${idx}`,
+                text: String(l.text),
+                section: l.section ? String(l.section) : "Verse",
+                timeMs: typeof l.timeMs === "number" ? l.timeMs : null,
+                ...(typeof l.endMs === "number" ? { endMs: l.endMs } : {}),
+                timingStatus:
+                  l.timingStatus ||
+                  (typeof l.timeMs === "number" && l.timeMs > 0
+                    ? lyr.timingStatus || "manually_verified"
+                    : "untimed"),
+              }))
+          : [];
+        serverText = text || existingLines.map((l: TimedLyricLine) => l.text).join("\n");
+        serverUpdatedAt = typeof lyr.updatedAt === "string" ? lyr.updatedAt : null;
+        setRawLyrics(serverText);
+        setTimedLines(
+          existingLines.length > 0
+            ? existingLines
+            : parseLyricsWithSections(text, [])
+        );
+        if (lyr.status === "draft" || lyr.status === "in_review" || lyr.status === "final") {
+          setDocStatus(lyr.status);
+        } else {
+          setDocStatus("draft");
+        }
+        if (Array.isArray(lyr.versions)) {
+          setVersions(lyr.versions.slice(0, 20));
+        } else {
+          setVersions([]);
+        }
+        if (lyr.language) setLanguage(String(lyr.language));
+        if (Array.isArray(lyr.writers)) setWritersText(lyr.writers.join(", "));
+        if (typeof lyr.bpm === "number") setBpm(lyr.bpm);
+        if (typeof lyr.explicit === "boolean") {
+          setExplicit(lyr.explicit);
+        } else {
+          setExplicit((rel as any).explicitContent === "explicit");
+        }
       } else {
+        setRawLyrics("");
+        setTimedLines([]);
+        setDocStatus("draft");
+        setVersions([]);
+        setWritersText(rel.songwriter || "");
         setExplicit((rel as any).explicitContent === "explicit");
       }
-    } else {
-      setRawLyrics("");
-      setTimedLines([]);
-      setDocStatus("draft");
-      setVersions([]);
-      setWritersText(rel.songwriter || "");
-      setExplicit((rel as any).explicitContent === "explicit");
-    }
-    setFocusedLineIdx(0);
-  }, []);
+
+      setServerBaselineHash(computeLyricsTextHash(serverText));
+      setServerBaselineUpdatedAt(serverUpdatedAt);
+      const localDraft = wsId ? readLyricsDraft(wsId, rel.id) : null;
+      const evalResult = evaluateDraftRecovery({
+        draft: localDraft,
+        serverLyricsText: serverText,
+        serverUpdatedAt,
+      });
+      setDraftRecovery(
+        evalResult.kind === "none" ? null : { kind: evalResult.kind, draft: evalResult.draft }
+      );
+      setFocusedLineIdx(0);
+    },
+    [activeWorkspaceId]
+  );
 
   // Load releases when activeWorkspaceId changes
   useEffect(() => {
@@ -434,9 +491,10 @@ export const LyricsStudioWorkbench: React.FC<LyricsStudioWorkbenchProps> = ({
         setReleases(list);
         if (list.length > 0) {
           setSelectedReleaseId(list[0].id);
-          hydrateFromRelease(list[0]);
+          hydrateFromRelease(list[0], activeWorkspaceId);
         } else {
           setSelectedReleaseId("");
+          hydrateFromRelease(null, activeWorkspaceId);
           const ws = workspaces.find((w) => w.id === activeWorkspaceId);
           if (ws) {
             setArtistName(ws.artistName);
@@ -780,19 +838,33 @@ export const LyricsStudioWorkbench: React.FC<LyricsStudioWorkbenchProps> = ({
     [docStatus, onNotify, overallTimingStatus, rawLyrics, versions.length]
   );
 
-  // Local draft autosave guard (does not silently overwrite release record)
+  // Scoped local draft autosave guard (skips initial hydration and never silently overwrites server record)
   useEffect(() => {
-    if (!selectedReleaseId || !rawLyrics.trim()) return;
-    try {
-      window.localStorage.setItem(
-        `kh_lyrics_draft_${selectedReleaseId}`,
-        JSON.stringify({ rawLyrics, docStatus, updatedAt: Date.now() })
-      );
-      setLastAutosaveLabel(new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }));
-    } catch {
-      // ignore quota errors
+    if (!activeWorkspaceId) return;
+    if (skipNextAutosaveRef.current) {
+      skipNextAutosaveRef.current = false;
+      return;
     }
-  }, [docStatus, rawLyrics, selectedReleaseId]);
+    if (!rawLyrics.trim()) return;
+    const saved = writeLyricsDraft({
+      workspaceId: activeWorkspaceId,
+      releaseId: selectedReleaseId || "standalone",
+      rawLyrics,
+      docStatus,
+      baseServerHash: serverBaselineHash || computeLyricsTextHash(""),
+      baseServerUpdatedAt: serverBaselineUpdatedAt,
+    });
+    if (saved) {
+      setLastAutosaveLabel(new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }));
+    }
+  }, [
+    activeWorkspaceId,
+    docStatus,
+    rawLyrics,
+    selectedReleaseId,
+    serverBaselineHash,
+    serverBaselineUpdatedAt,
+  ]);
 
   const appendAssistantDraft = (lines: Array<{ text: string; section?: string }>) => {
     // Snapshot original lyrics BEFORE appending optional AI suggestion so original wording is never lost
@@ -874,6 +946,11 @@ export const LyricsStudioWorkbench: React.FC<LyricsStudioWorkbenchProps> = ({
       setReleases((prev) =>
         prev.map((r) => (r.id === res.release.id ? res.release : r))
       );
+      clearLyricsDraft(activeWorkspaceId, selectedReleaseId);
+      setDraftRecovery(null);
+      setServerBaselineHash(computeLyricsTextHash(rawLyrics));
+      setServerBaselineUpdatedAt(new Date().toISOString());
+      skipNextAutosaveRef.current = true;
       onNotify(
         metrics.isLrcReady
           ? `Verified synced lyrics saved (${LYRIC_TIMING_STATUS_META[overallTimingStatus].label}).`
@@ -1261,6 +1338,57 @@ export const LyricsStudioWorkbench: React.FC<LyricsStudioWorkbenchProps> = ({
             </span>
           </div>
         </div>
+
+        {draftRecovery && (
+          <div
+            role="status"
+            className={`rounded-xl border px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs ${
+              draftRecovery.kind === "conflict"
+                ? "border-amber-500/40 bg-amber-500/10 text-amber-100"
+                : "border-sky-500/35 bg-sky-500/10 text-sky-100"
+            }`}
+          >
+            <div className="space-y-0.5 min-w-0">
+              <div className="font-semibold">
+                {draftRecovery.kind === "conflict"
+                  ? "Local Draft Conflict Detected"
+                  : "Unsaved Local Draft Found"}
+              </div>
+              <p className="text-[11px] opacity-85">
+                {draftRecovery.kind === "conflict"
+                  ? "The server version changed since this local draft was saved. Restore the local draft to review it, or keep the server version."
+                  : `Recovered a local draft saved at ${new Date(draftRecovery.draft.savedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} for this release.`}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  const recovered = draftRecovery.draft;
+                  setRawLyrics(recovered.rawLyrics);
+                  setTimedLines(parseLyricsWithSections(recovered.rawLyrics, timedLines));
+                  setDocStatus(recovered.docStatus);
+                  setDraftRecovery(null);
+                  onNotify("Local draft restored into the editor (not yet saved to server).", "info");
+                }}
+                className="rounded-lg bg-white text-black px-2.5 py-1 text-[11px] font-semibold hover:opacity-90 cursor-pointer"
+              >
+                Restore Local Draft
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  clearLyricsDraft(activeWorkspaceId, selectedReleaseId || "standalone");
+                  setDraftRecovery(null);
+                  onNotify("Kept server version and discarded local draft.", "info");
+                }}
+                className="rounded-lg border border-white/25 bg-black/30 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-black/50 cursor-pointer"
+              >
+                {draftRecovery.kind === "conflict" ? "Keep Server Version" : "Discard Draft"}
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Artist DNA Sync Status Bar */}
         {artistDna && (artistDna.artistName || artistDna.palette.length > 0 || artistDna.tone) && (

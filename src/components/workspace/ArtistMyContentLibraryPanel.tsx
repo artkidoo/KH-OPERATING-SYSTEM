@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
 import { api } from "../../services/api";
+import { fetchCachedAuthorizedImageUrl } from "../../utils/smartImage";
 import type {
   ArtistContentAssetPublicDTO,
   ArtistContentStudioSavedItem,
@@ -130,7 +131,6 @@ export function ArtistMyContentLibraryPanel({
 
   useEffect(() => {
     return () => {
-      Object.values(assetUrlsRef.current).forEach((url) => URL.revokeObjectURL(url));
       assetUrlsRef.current = {};
     };
   }, []);
@@ -195,14 +195,13 @@ export function ArtistMyContentLibraryPanel({
   );
 
   useEffect(() => {
-    Object.values(assetUrlsRef.current).forEach((url) => URL.revokeObjectURL(url));
     assetUrlsRef.current = {};
     assetRequestedRef.current.clear();
     setAssetUrls({});
     void loadLibrary(false);
   }, [workspaceId, filterContentType, filterDateFrom, filterDateTo, filterPlatform, filterApprovalStatus, filterProductionStatus, filterContextScope]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Fetch private authenticated artwork thumbnails for visible library items
+  // Fetch private authenticated artwork thumbnails for visible library items via shared LRU cache
   useEffect(() => {
     if (!workspaceId || items.length === 0) return;
     let cancelled = false;
@@ -216,9 +215,11 @@ export function ArtistMyContentLibraryPanel({
     void Promise.all(
       pending.map(async (asset) => {
         try {
-          const blob = await api.contentStudio.producer.fetchPrivateAssetBlob(workspaceId, asset.id, false);
+          const cacheKey = `cs2:${workspaceId}:${asset.id}:thumb`;
+          const url = await fetchCachedAuthorizedImageUrl(cacheKey, () =>
+            api.contentStudio.producer.fetchPrivateAssetBlob(workspaceId, asset.id, false, "thumb")
+          );
           if (cancelled) return;
-          const url = URL.createObjectURL(blob);
           assetUrlsRef.current[asset.id] = url;
           setAssetUrls((prev) => ({ ...prev, [asset.id]: url }));
         } catch {
@@ -794,6 +795,8 @@ export function ArtistMyContentLibraryPanel({
                         <img
                           src={thumbUrl}
                           alt={item.title}
+                          loading="lazy"
+                          decoding="async"
                           className="w-full h-full object-cover"
                         />
                       ) : (
@@ -1015,6 +1018,8 @@ export function ArtistMyContentLibraryPanel({
                                   <img
                                     src={url}
                                     alt={`${selectedItem.title} ${asset.aspectRatio}`}
+                                    loading="lazy"
+                                    decoding="async"
                                     className="w-full h-full object-contain"
                                   />
                                 ) : (

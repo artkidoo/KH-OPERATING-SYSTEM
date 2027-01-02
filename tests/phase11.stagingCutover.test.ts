@@ -518,20 +518,23 @@ describe("Phase 11 — Staging Cutover & Live Infrastructure Verification", () =
         await send("Page.enable");
         await send("Runtime.enable");
 
-        // Allow hydration
-        await new Promise((r) => setTimeout(r, 2500));
-
-        // Evaluate DOM state
-        const domEval = await send("Runtime.evaluate", {
-          expression: `({
-            title: document.title,
-            h1: document.querySelector("h1")?.innerText || "",
-            navCount: document.querySelectorAll("nav a").length,
-            hasHeader: Boolean(document.querySelector("header")),
-            hasFooter: Boolean(document.querySelector("footer"))
-          })`,
-          returnByValue: true,
-        });
+        // Poll up to 10s for React hydration under parallel test CPU load
+        let domEval: any = null;
+        for (let attempt = 0; attempt < 25; attempt++) {
+          await new Promise((r) => setTimeout(r, 400));
+          domEval = await send("Runtime.evaluate", {
+            expression: `({
+              title: document.title,
+              h1: document.querySelector("h1")?.innerText || "",
+              navCount: document.querySelectorAll("nav a").length,
+              hasHeader: Boolean(document.querySelector("header")),
+              hasFooter: Boolean(document.querySelector("footer"))
+            })`,
+            returnByValue: true,
+          });
+          const candidate = domEval?.result?.result?.value;
+          if (candidate?.h1?.trim()) break;
+        }
 
         const value = domEval.result?.result?.value;
         assert.ok(value, "DOM evaluation must return a result");

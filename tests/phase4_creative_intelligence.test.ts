@@ -597,7 +597,7 @@ describe("Phase 4 — Creative Intelligence Infrastructure & Music Cover Art Bra
         body: {
           releaseId,
           releaseTitle: "Midnight Signal",
-          directionId: "editorial_portrait",
+          directionId: "narrative-hip-hop-comic",
           prompt: "Nocturnal Lagos studio portrait with subtle red rim lighting",
           referenceImageDataUrl: MINIMAL_PNG_DATA_URL,
           likenessConsentGranted: true,
@@ -619,7 +619,7 @@ describe("Phase 4 — Creative Intelligence Infrastructure & Music Cover Art Bra
         concepts: [
           {
             title: "Signal Silhouette",
-            directionId: "editorial_portrait",
+            directionId: "narrative-hip-hop-comic",
             visualHook: "Side-lit profile carved from obsidian shadow with a hairline red rim.",
             composition: "Centered square portrait with generous bottom safe zone for title.",
             palette: ["#0B0B0B", "#FF1E1E", "#F4EFE6"],

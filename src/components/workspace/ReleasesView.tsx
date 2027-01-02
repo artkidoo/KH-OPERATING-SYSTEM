@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from "react"
 import { useWorkspace } from "../../context/WorkspaceContext";
 import { useAuth } from "../../context/AuthContext";
 import { api } from "../../services/api";
+import { withImageVariant, type ImageVariant } from "../../utils/smartImage";
 import {
   Plus,
   Calendar,
@@ -238,13 +239,16 @@ function ProgressiveArtworkImage({
   alt,
   className = "w-full h-full object-cover",
   fallback,
+  variant = "thumb",
 }: {
   src?: string;
   alt: string;
   className?: string;
   fallback?: React.ReactNode;
+  variant?: ImageVariant;
 }) {
   const imgRef = useRef<HTMLImageElement | null>(null);
+  const resolvedSrc = src ? withImageVariant(src, variant) : undefined;
   const [loaded, setLoaded] = useState(false);
   const [failed, setFailed] = useState(false);
 
@@ -256,9 +260,9 @@ function ProgressiveArtworkImage({
     } else {
       setLoaded(false);
     }
-  }, [src]);
+  }, [resolvedSrc]);
 
-  if (!src || failed) {
+  if (!resolvedSrc || failed) {
     return (
       <div
         className="w-full h-full flex items-center justify-center bg-[var(--bento-elevated)] text-[var(--bento-muted)]"
@@ -275,9 +279,9 @@ function ProgressiveArtworkImage({
       {!loaded && <div className="absolute inset-0 skeleton-shimmer motion-reduce:animate-none" />}
       <img
         ref={imgRef}
-        src={src}
+        src={resolvedSrc}
         alt={alt}
-        loading="eager"
+        loading={variant === "full" ? "eager" : "lazy"}
         decoding="async"
         onLoad={() => setLoaded(true)}
         onError={() => setFailed(true)}

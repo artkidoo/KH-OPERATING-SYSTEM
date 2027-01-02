@@ -34,6 +34,98 @@ export interface CoverImageInspectionResult {
 }
 
 const DEFAULT_MAX_COVER_BYTES = 25 * 1024 * 1024; // 25 MB
+export const MAX_REFERENCE_IMAGE_BYTES = 8 * 1024 * 1024; // 8 MB unified Artist + Admin limit
+export const MAX_REFERENCE_BASE64_CHARS = Math.ceil(MAX_REFERENCE_IMAGE_BYTES / 3) * 4;
+
+export function normalizeDeclaredImageMime(raw?: string | null): string | undefined {
+  if (!raw || typeof raw !== "string") return undefined;
+  const lower = raw.trim().toLowerCase();
+  if (lower === "image/jpg") return "image/jpeg";
+  return lower || undefined;
+}
+
+export function validateStrictBase64Payload(
+  rawBase64: string,
+  maxBytes: number = MAX_REFERENCE_IMAGE_BYTES
+): { ok: true; buffer: Buffer } | { ok: false; error: string } {
+  const cleaned = String(rawBase64 || "").replace(/\s+/g, "");
+  if (!cleaned) {
+    return { ok: false, error: "Reference image payload is empty." };
+  }
+  const maxChars = Math.ceil(maxBytes / 3) * 4;
+  if (cleaned.length > maxChars) {
+    return {
+      ok: false,
+      error: `Reference image exceeds the ${Math.round(maxBytes / (1024 * 1024))} MB upload limit.`,
+    };
+  }
+  if (cleaned.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(cleaned)) {
+    return { ok: false, error: "Malformed base64 image payload." };
+  }
+  if (cleaned.includes("=") && !/={1,2}$/.test(cleaned)) {
+    return { ok: false, error: "Malformed base64 image padding." };
+  }
+  const buffer = Buffer.from(cleaned, "base64");
+  if (buffer.length === 0) {
+    return { ok: false, error: "Reference image payload is empty." };
+  }
+  if (buffer.length > maxBytes) {
+    return {
+      ok: false,
+      error: `Reference image exceeds the ${Math.round(maxBytes / (1024 * 1024))} MB upload limit.`,
+    };
+  }
+  return { ok: true, buffer };
+}
+
+export function parseAndValidateReferenceImageDataUrl(
+  raw: unknown,
+  maxBytes: number = MAX_REFERENCE_IMAGE_BYTES
+):
+  | {
+      ok: true;
+      buffer: Buffer;
+      declaredMime: "image/png" | "image/jpeg" | "image/webp";
+      inspection: CoverImageInspectionResult;
+    }
+  | { ok: false; error: string } {
+  const text = String(raw || "").trim();
+  const match = text.match(/^data:([^;,]+);base64,([\s\S]*)$/);
+  if (!match) {
+    return {
+      ok: false,
+      error: "Reference image must be a valid base64 data URL (PNG, JPEG, or WebP).",
+    };
+  }
+  const declaredMime = normalizeDeclaredImageMime(match[1]);
+  if (!declaredMime || declaredMime.includes("svg")) {
+    return {
+      ok: false,
+      error: "SVG reference uploads are not permitted. Upload PNG, JPEG, or WebP.",
+    };
+  }
+  if (declaredMime !== "image/png" && declaredMime !== "image/jpeg" && declaredMime !== "image/webp") {
+    return {
+      ok: false,
+      error: "Only PNG, JPEG, or WebP reference images are supported.",
+    };
+  }
+  const decoded = validateStrictBase64Payload(match[2], maxBytes);
+  if (decoded.ok === false) {
+    return { ok: false, error: decoded.error };
+  }
+  const inspection = inspectCoverImageBuffer(decoded.buffer, {
+    maxBytes,
+    declaredMime,
+  });
+  if (!inspection.ok || !inspection.ext || !inspection.mimeType) {
+    return {
+      ok: false,
+      error: inspection.technicalErrors?.[0] || "Uploaded file failed image integrity checks.",
+    };
+  }
+  return { ok: true, buffer: decoded.buffer, declaredMime, inspection };
+}
 
 export function getCoverStorageDir(): string {
   return resolveWritableStorageDir("KEEDOHUB_COVER_DIR", ["storage", "release_covers"]);
@@ -540,6 +632,29 @@ export function inspectCoverImageBuffer(
     technicalErrors.push("Unsupported or corrupted image signature. Upload a valid PNG, JPEG, or WEBP artwork file.");
     return {
       ok: false,
+      sizeBytes: buf.length,
+      meetsSquareMaster: false,
+      warnings,
+      technicalErrors,
+    };
+  }
+
+  const normalizedDeclared = normalizeDeclaredImageMime(options.declaredMime);
+  if (
+    normalizedDeclared &&
+    (normalizedDeclared === "image/png" ||
+      normalizedDeclared === "image/jpeg" ||
+      normalizedDeclared === "image/webp") &&
+    normalizedDeclared !== mimeType
+  ) {
+    technicalErrors.push(
+      `Declared image type (${normalizedDeclared}) does not match actual ${format} file content (${mimeType}).`
+    );
+    return {
+      ok: false,
+      format,
+      ext,
+      mimeType,
       sizeBytes: buf.length,
       meetsSquareMaster: false,
       warnings,

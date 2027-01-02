@@ -23,6 +23,7 @@ import {
   type CanonicalVisualFamilyId,
 } from "../../data/canonicalArtworkRegistry";
 import { UNIFIED_CREATIVE_IDENTITY_STYLES } from "../../utils/creativeIdentityScale";
+import { type ImageVariant } from "../../utils/smartImage";
 
 export interface AdminReferenceRecord {
   id: string;
@@ -101,13 +102,36 @@ const AuthenticatedReferenceImage: React.FC<{
   imageRef: string;
   alt: string;
   className?: string;
-}> = ({ imageRef, alt, className = "w-full h-full object-cover" }) => {
+  variant?: ImageVariant;
+}> = ({ imageRef, alt, className = "w-full h-full object-cover", variant = "thumb" }) => {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const [inView, setInView] = useState(variant === "full");
   const [src, setSrc] = useState<string>("");
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
+    if (variant === "full" || inView) return;
+    const el = containerRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") {
+      setInView(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setInView(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: "240px" }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [variant, inView]);
+
+  useEffect(() => {
+    if (!inView) return;
     let active = true;
-    let objectUrl = "";
     setFailed(false);
 
     if (!imageRef) {
@@ -117,13 +141,9 @@ const AuthenticatedReferenceImage: React.FC<{
 
     if (imageRef.startsWith("/api/admin/artwork-brain/references/media/")) {
       api.artistArtwork
-        .fetchAuthorizedImageBlobUrl(imageRef)
+        .fetchAuthorizedImageBlobUrl(imageRef, variant)
         .then((url) => {
-          if (!active) {
-            URL.revokeObjectURL(url);
-            return;
-          }
-          objectUrl = url;
+          if (!active) return;
           setSrc(url);
         })
         .catch(() => {
@@ -135,22 +155,35 @@ const AuthenticatedReferenceImage: React.FC<{
 
     return () => {
       active = false;
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [imageRef]);
+  }, [imageRef, variant, inView]);
 
   if (!imageRef || failed || !src) {
     return (
-      <div className="w-full h-full flex flex-col items-center justify-center bg-[#08080B] text-white/35 gap-1.5 p-3 text-center">
+      <div
+        ref={containerRef}
+        className="w-full h-full flex flex-col items-center justify-center bg-[#08080B] text-white/35 gap-1.5 p-3 text-center"
+      >
         <ImagePlus className="w-5 h-5" />
         <span className="text-[10px] font-mono uppercase tracking-wider">
-          {failed ? "Preview Unavailable" : "No Image Attached"}
+          {failed ? "Preview Unavailable" : !inView && imageRef ? "Loading Preview" : imageRef ? "Loading Preview" : "No Image Attached"}
         </span>
       </div>
     );
   }
 
-  return <img src={src} alt={alt} className={className} onError={() => setFailed(true)} />;
+  return (
+    <div ref={containerRef} className="w-full h-full">
+      <img
+        src={src}
+        alt={alt}
+        loading={variant === "full" ? "eager" : "lazy"}
+        decoding="async"
+        className={className}
+        onError={() => setFailed(true)}
+      />
+    </div>
+  );
 };
 
 interface DraftFormState {
@@ -215,6 +248,7 @@ export const AdminReferenceLibraryPanel: React.FC<AdminReferenceLibraryPanelProp
   const [saving, setSaving] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [previewRef, setPreviewRef] = useState<AdminReferenceRecord | null>(null);
+  const [confirmDeleteRef, setConfirmDeleteRef] = useState<AdminReferenceRecord | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const loadReferences = useCallback(async () => {
@@ -406,12 +440,18 @@ export const AdminReferenceLibraryPanel: React.FC<AdminReferenceLibraryPanelProp
     }
   };
 
-  const handleDelete = async (ref: AdminReferenceRecord) => {
+  const handleConfirmDelete = async () => {
+    if (!confirmDeleteRef) return;
+    const ref = confirmDeleteRef;
     setBusyId(ref.id);
     try {
       await api.adminArtworkBrain.deleteReference(ref.id);
-      onNotify?.(`Removed reference metadata "${ref.title}". Stored media objects are never deleted.`, "info");
+      onNotify?.(
+        `Removed reference metadata "${ref.title}". Stored media objects are never deleted.`,
+        "info"
+      );
       if (previewRef?.id === ref.id) setPreviewRef(null);
+      setConfirmDeleteRef(null);
       await loadReferences();
     } catch (err: any) {
       onNotify?.(err?.message || "Failed to remove reference", "error");
@@ -679,9 +719,10 @@ export const AdminReferenceLibraryPanel: React.FC<AdminReferenceLibraryPanelProp
                     <button
                       type="button"
                       disabled={isBusy}
-                      onClick={() => void handleDelete(ref)}
+                      onClick={() => setConfirmDeleteRef(ref)}
                       className="rounded-md border border-white/10 p-1.5 text-white/50 hover:text-red-300 hover:border-red-500/35 cursor-pointer"
                       aria-label={`Remove ${ref.title} metadata`}
+                      title="Delete metadata record (archive recommended)"
                     >
                       <Trash2 className="w-3 h-3" />
                     </button>
@@ -946,7 +987,7 @@ export const AdminReferenceLibraryPanel: React.FC<AdminReferenceLibraryPanelProp
 
             <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-start">
               <div className="md:col-span-6 rounded-xl border border-white/10 bg-[#08080B] overflow-hidden aspect-square">
-                <AuthenticatedReferenceImage imageRef={previewRef.imageRef} alt={previewRef.title} />
+                <AuthenticatedReferenceImage imageRef={previewRef.imageRef} alt={previewRef.title} variant="full" />
               </div>
 
               <div className="md:col-span-6 space-y-2.5 text-xs">
@@ -979,6 +1020,65 @@ export const AdminReferenceLibraryPanel: React.FC<AdminReferenceLibraryPanelProp
                     </div>
                   ))}
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Explicit Metadata Deletion Confirmation Modal */}
+      {confirmDeleteRef && (
+        <div
+          className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Confirm removal of ${confirmDeleteRef.title}`}
+          onClick={() => setConfirmDeleteRef(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-2xl border border-red-500/30 bg-[#111115] p-5 space-y-4"
+          >
+            <div className="space-y-1.5">
+              <div className="text-[10px] font-mono uppercase tracking-wider text-red-300 font-bold">
+                Permanent Metadata Removal
+              </div>
+              <h3 className="text-base font-semibold text-white">
+                Remove &ldquo;{confirmDeleteRef.title}&rdquo;?
+              </h3>
+              <p className="text-xs text-white/65 leading-relaxed">
+                Archiving is the recommended removal action because it keeps history intact while excluding this reference from Cover Art Brain retrieval. Removing permanently deletes only the metadata record; stored R2/private media objects are <strong className="text-white">never deleted</strong>.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-white/10">
+              <button
+                type="button"
+                onClick={() => setConfirmDeleteRef(null)}
+                className="rounded-lg border border-white/15 bg-white/[0.04] px-3 py-1.5 text-xs font-semibold text-white/80 hover:text-white cursor-pointer"
+              >
+                Cancel
+              </button>
+              {confirmDeleteRef.approvalStatus !== "archived" && (
+                <button
+                  type="button"
+                  disabled={busyId === confirmDeleteRef.id}
+                  onClick={() => {
+                    const target = confirmDeleteRef;
+                    setConfirmDeleteRef(null);
+                    void handleQuickStatus(target, "archived");
+                  }}
+                  className="rounded-lg border border-amber-500/35 bg-amber-500/15 px-3 py-1.5 text-xs font-semibold text-amber-200 hover:bg-amber-500/25 cursor-pointer disabled:opacity-50"
+                >
+                  Archive Instead
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={busyId === confirmDeleteRef.id}
+                onClick={() => void handleConfirmDelete()}
+                className="rounded-lg bg-red-600 hover:bg-red-500 px-3 py-1.5 text-xs font-semibold text-white cursor-pointer disabled:opacity-50"
+              >
+                {busyId === confirmDeleteRef.id ? "Removing…" : "Delete Metadata"}
+              </button>
             </div>
           </div>
         </div>
