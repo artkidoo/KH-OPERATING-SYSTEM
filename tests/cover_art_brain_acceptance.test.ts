@@ -9,12 +9,18 @@ import zlib from "node:zlib";
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "keedohub-art-accept-"));
 const tmpDbPath = path.join(tmpDir, "db.json");
 const tmpArtDir = path.join(tmpDir, "art");
+const tmpCoverDir = path.join(tmpDir, "covers");
+const tmpAudioDir = path.join(tmpDir, "audio");
 fs.mkdirSync(tmpArtDir, { recursive: true });
+fs.mkdirSync(tmpCoverDir, { recursive: true });
+fs.mkdirSync(tmpAudioDir, { recursive: true });
 process.env.NODE_ENV = "test";
 process.env.ALLOW_DEMO_MODE = "false";
 process.env.DB_ENGINE = "json";
 process.env.KEEDOHUB_JSON_DB_PATH = tmpDbPath;
 process.env.KEEDOHUB_ARTWORK_STUDIO_DIR = tmpArtDir;
+process.env.KEEDOHUB_COVER_DIR = tmpCoverDir;
+process.env.KEEDOHUB_PRIVATE_AUDIO_DIR = tmpAudioDir;
 process.env.JWT_SECRET = "test-secret-acceptance-1234567890";
 process.env.ADMIN_BOOTSTRAP_EMAIL = "admin-acc@keedohub.test";
 process.env.ADMIN_BOOTSTRAP_PASSWORD = "AdminStrongPassword!2027";
@@ -44,9 +50,18 @@ import {
   generateCreativeIdentityRecipe,
 } from "../src/utils/creativeIdentityScale";
 import { buildUnicodeLyricsPdf } from "../src/utils/lyricsPdf";
+import {
+  buildLyricsContentHash,
+  buildLyricsDraftStorageKey,
+  clearScopedLyricsDraft,
+  evaluateDraftRecovery,
+  loadScopedLyricsDraft,
+  saveScopedLyricsDraft,
+  type LyricsEditableStateSnapshot,
+  type StorageLike,
+} from "../src/utils/lyricsDraftStorage";
 
-// Pure-Node 256×256 valid PNG generator (satisfies ≥ 200×200 cover inspector minimum)
-function createValidPngDataUrl(width = 256, height = 256): string {
+function createValidPngBuffer(width = 256, height = 256, exactTotalBytes?: number): Buffer {
   const crcTable = new Uint32Array(256);
   for (let n = 0; n < 256; n++) {
     let c = n;
@@ -75,13 +90,24 @@ function createValidPngDataUrl(width = 256, height = 256): string {
   const raw = Buffer.alloc(rowLen * height, 42);
   for (let y = 0; y < height; y++) raw[y * rowLen] = 0;
   const idat = zlib.deflateSync(raw);
-  const png = Buffer.concat([
-    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
-    chunk("IHDR", ihdr),
-    chunk("IDAT", idat),
-    chunk("IEND", Buffer.alloc(0)),
-  ]);
-  return `data:image/png;base64,${png.toString("base64")}`;
+  const sig = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const ihdrChunk = chunk("IHDR", ihdr);
+  const idatChunk = chunk("IDAT", idat);
+  const iendChunk = chunk("IEND", Buffer.alloc(0));
+  const baseSize = sig.length + ihdrChunk.length + idatChunk.length + iendChunk.length;
+  if (typeof exactTotalBytes === "number" && exactTotalBytes > baseSize + 16) {
+    const padDataLen = exactTotalBytes - baseSize - 12;
+    const padData = Buffer.alloc(padDataLen, 0x41);
+    Buffer.from("pad\0", "ascii").copy(padData, 0);
+    const textChunk = chunk("tEXt", padData);
+    return Buffer.concat([sig, ihdrChunk, textChunk, idatChunk, iendChunk]);
+  }
+  return Buffer.concat([sig, ihdrChunk, idatChunk, iendChunk]);
+}
+
+// Pure-Node 256×256 valid PNG generator (satisfies ≥ 200×200 cover inspector minimum)
+function createValidPngDataUrl(width = 256, height = 256): string {
+  return `data:image/png;base64,${createValidPngBuffer(width, height).toString("base64")}`;
 }
 const VALID_PNG_DATA_URL = createValidPngDataUrl(256, 256);
 
@@ -520,4 +546,351 @@ describe("COVER ART BRAIN & LYRICS STUDIO FINAL ACCEPTANCE", () => {
     assert.ok(/\/F1[56]\s+[\d.]+\s+Tf/.test(pdfAscii), "Text drawing stream must use NotoSansUnicode (/F15 or /F16)");
     assert.ok(bytes.length > 20000, `Embedded Unicode PDF should include font subset (got ${bytes.length} bytes)`);
   });
+
+  it("exposes all 20 active canonical directions in Artist overview, rejects archived photo-composite choices, and never mutates Artist DNA on brief request", async () => {
+    const artist = await signupArtist("artist-20dir@keedohub.test", "Temson Vibe");
+    db.updateArtistDNA(artist.workspaceId, {
+      stageName: "Temson Vibe",
+      primaryGenre: "Afrobeats",
+      visualIdentity: {
+        id: "vi_temson_locked",
+        versionNumber: 1,
+        status: "approved",
+        directionName: "Afro-Griot Painted",
+        visualDirectionId: "afro-griot-painted",
+      } as any,
+    });
+    const beforeDna = JSON.stringify(db.getArtistDNA(artist.workspaceId));
+
+    const overview = await apiFetch(`/api/workspaces/${artist.workspaceId}/intelligence/overview`, {
+      token: artist.token,
+    });
+    assert.equal(overview.status, 200);
+    assert.equal(overview.json.visualFamilies.length, 5);
+    assert.equal(overview.json.directions.length, 20);
+    assert.equal(overview.json.visualIdentityDirections.length, 15);
+    assert.equal(overview.json.releaseCoverDirections.length, 5);
+
+    const activeIds = new Set<string>(overview.json.directions.map((d: any) => d.id));
+    for (const archivedId of ["editorial-portrait-cover", "analog-35mm-film", "chrome-modern-pop"]) {
+      assert.ok(!activeIds.has(archivedId), `Archived direction ${archivedId} must not appear in Artist overview`);
+    }
+
+    // Legacy alias request resolves cleanly and never mutates Artist DNA
+    const legacyReq = await apiFetch(
+      `/api/workspaces/${artist.workspaceId}/intelligence/cover-art-brain/request`,
+      {
+        method: "POST",
+        token: artist.token,
+        body: {
+          releaseTitle: "Sunrise Bus",
+          moodOrTheme: "Warm Lagos sunset street energy",
+          directionId: "cartoon-block-sunset",
+        },
+      }
+    );
+    assert.equal(legacyReq.status, 201, `Expected 201 on alias brief request: ${legacyReq.text}`);
+    assert.equal(legacyReq.json.job.directionId, "underground-hip-hop-art");
+    assert.equal(JSON.stringify(db.getArtistDNA(artist.workspaceId)), beforeDna);
+
+    // Explicit archived photo-composite direction rejected for new requests
+    const archivedReq = await apiFetch(
+      `/api/workspaces/${artist.workspaceId}/intelligence/cover-art-brain/request`,
+      {
+        method: "POST",
+        token: artist.token,
+        body: {
+          releaseTitle: "Old Film",
+          moodOrTheme: "35mm photo",
+          directionId: "editorial-portrait-cover",
+        },
+      }
+    );
+    assert.equal(archivedReq.status, 400);
+    assert.equal(archivedReq.json.code, "ARCHIVED_DIRECTION_UNAVAILABLE");
+  });
+
+  it("enforces Admin-only Reference Library deletion with R2/media retention, audit logging, and pending status on restore", async () => {
+    const artist = await signupArtist("artist-del-check@keedohub.test", "Kachi");
+    const supportAcc = await signupArtist("support-del-check@keedohub.test", "Support Ops");
+    assert.equal(db.updateUserSystemRole(supportAcc.userId, "support"), true);
+    const supportLogin = await apiFetch("/api/auth/login", {
+      method: "POST",
+      body: { email: "support-del-check@keedohub.test", password: "StrongPassword123!" },
+    });
+    assert.equal(supportLogin.status, 200);
+    const supportToken = supportLogin.json.token as string;
+    const adminToken = await createAdminToken();
+
+    const upload = await apiFetch("/api/admin/artwork-brain/references/upload", {
+      method: "POST",
+      token: adminToken,
+      body: { dataUrl: VALID_PNG_DATA_URL, fileName: "retained-ref.png" },
+    });
+    assert.equal(upload.status, 201);
+    const imageRef = upload.json.imageRef as string;
+
+    const created = await apiFetch("/api/admin/artwork-brain/references", {
+      method: "POST",
+      token: adminToken,
+      body: {
+        title: "Deletable Benchmark Metadata",
+        category: "style_example",
+        visualFamily: "pen-and-ink",
+        directionId: "hand-inked-underground",
+        imageRef,
+        approvalStatus: "approved",
+        visibility: "platform_shared",
+      },
+    });
+    assert.equal(created.status, 201);
+    const refId = created.json.reference.id as string;
+
+    // Artist and Support blocked from deleting reference metadata
+    const artistDel = await apiFetch(`/api/admin/artwork-brain/references/${refId}`, {
+      method: "DELETE",
+      token: artist.token,
+    });
+    assert.equal(artistDel.status, 403);
+
+    const supportDel = await apiFetch(`/api/admin/artwork-brain/references/${refId}`, {
+      method: "DELETE",
+      token: supportToken,
+    });
+    assert.equal(supportDel.status, 403);
+
+    // Admin permanent metadata delete removes record, retains underlying media object, and logs audit event
+    const adminDel = await apiFetch(`/api/admin/artwork-brain/references/${refId}`, {
+      method: "DELETE",
+      token: adminToken,
+    });
+    assert.equal(adminDel.status, 200, `Expected 200 on Admin DELETE: ${adminDel.text}`);
+    assert.equal(adminDel.json.deletedId, refId);
+    assert.equal(adminDel.json.mediaRetained, true);
+    assert.equal(db.getArtworkReferenceById(refId), undefined);
+
+    const retainedMedia = await apiFetch(imageRef, { token: adminToken });
+    assert.equal(retainedMedia.status, 200, "Stored private/R2 media object must be retained");
+
+    const auditLogs = db.getAdminAuditLogs({ action: "ARTWORK_REFERENCE_DELETED", limit: 20 });
+    const matchedAudit = auditLogs.find((l) => l.targetId === refId);
+    assert.ok(matchedAudit, "ARTWORK_REFERENCE_DELETED audit log must be recorded");
+    assert.equal((matchedAudit.details as any)?.mediaObjectRetained, true);
+  });
+
+  it("unifies 8 MB image upload validation, 15 MB Express JSON limit, MIME-spoofing, and malformed base64 checks across Artist and Admin routes", async () => {
+    const artist = await signupArtist("artist-upload-val@keedohub.test", "Bola Beats");
+    const adminToken = await createAdminToken();
+
+    const exact8MbPng = createValidPngBuffer(256, 256, 8 * 1024 * 1024);
+    assert.equal(exact8MbPng.length, 8 * 1024 * 1024);
+    const exact8MbDataUrl = `data:image/png;base64,${exact8MbPng.toString("base64")}`;
+
+    const over8MbPng = createValidPngBuffer(256, 256, 8 * 1024 * 1024 + 1);
+    assert.equal(over8MbPng.length, 8 * 1024 * 1024 + 1);
+    const over8MbDataUrl = `data:image/png;base64,${over8MbPng.toString("base64")}`;
+
+    // Exact 8 MB succeeds on BOTH Admin upload and Artist Cover Art request (proving 15 MB body limit accommodates base64 expansion)
+    const admin8Mb = await apiFetch("/api/admin/artwork-brain/references/upload", {
+      method: "POST",
+      token: adminToken,
+      body: { dataUrl: exact8MbDataUrl, fileName: "exact-8mb.png" },
+    });
+    assert.equal(admin8Mb.status, 201, `Admin 8 MB PNG should pass: ${admin8Mb.text}`);
+
+    const artist8Mb = await apiFetch(
+      `/api/workspaces/${artist.workspaceId}/intelligence/cover-art-brain/request`,
+      {
+        method: "POST",
+        token: artist.token,
+        body: {
+          releaseTitle: "Eight Megs",
+          moodOrTheme: "Exact limit reference",
+          directionId: "afro-griot-painted",
+          referenceImageDataUrl: exact8MbDataUrl,
+        },
+      }
+    );
+    assert.equal(artist8Mb.status, 201, `Artist 8 MB PNG should pass: ${artist8Mb.text}`);
+
+    // 8 MB + 1 byte fails on BOTH
+    const adminOver8Mb = await apiFetch("/api/admin/artwork-brain/references/upload", {
+      method: "POST",
+      token: adminToken,
+      body: { dataUrl: over8MbDataUrl, fileName: "over-8mb.png" },
+    });
+    assert.equal(adminOver8Mb.status, 400);
+
+    const artistOver8Mb = await apiFetch(
+      `/api/workspaces/${artist.workspaceId}/intelligence/cover-art-brain/request`,
+      {
+        method: "POST",
+        token: artist.token,
+        body: {
+          releaseTitle: "Too Heavy",
+          directionId: "afro-griot-painted",
+          referenceImageDataUrl: over8MbDataUrl,
+        },
+      }
+    );
+    assert.equal(artistOver8Mb.status, 400);
+
+    // >15 MB JSON body returns 413 Payload Too Large on both
+    const hugeBodyStr = "A".repeat(15 * 1024 * 1024 + 50000);
+    const admin413 = await apiFetch("/api/admin/artwork-brain/references/upload", {
+      method: "POST",
+      token: adminToken,
+      body: { dataUrl: `data:image/png;base64,${hugeBodyStr}` },
+    });
+    assert.equal(admin413.status, 413);
+
+    const artist413 = await apiFetch(
+      `/api/workspaces/${artist.workspaceId}/intelligence/cover-art-brain/request`,
+      {
+        method: "POST",
+        token: artist.token,
+        body: {
+          releaseTitle: "Huge Body",
+          referenceImageDataUrl: `data:image/png;base64,${hugeBodyStr}`,
+        },
+      }
+    );
+    assert.equal(artist413.status, 413);
+
+    // Malformed, empty, SVG, spoofed MIME, and corrupt non-image payloads rejected on BOTH
+    const rawPngBase64 = createValidPngBuffer(256, 256).toString("base64");
+    const badPayloads = [
+      { label: "malformed base64 chars", dataUrl: "data:image/png;base64,!@#$%^&*()" },
+      { label: "bad base64 alignment", dataUrl: "data:image/png;base64,abc" },
+      { label: "empty base64 payload", dataUrl: "data:image/png;base64," },
+      {
+        label: "svg data url",
+        dataUrl: `data:image/svg+xml;base64,${Buffer.from("<svg xmlns='http://www.w3.org/2000/svg'></svg>").toString("base64")}`,
+      },
+      {
+        label: "disguised svg in png header",
+        dataUrl: `data:image/png;base64,${Buffer.from("<svg><script>alert(1)</script></svg>").toString("base64")}`,
+      },
+      {
+        label: "spoofed mime (PNG bytes labeled JPEG)",
+        dataUrl: `data:image/jpeg;base64,${rawPngBase64}`,
+      },
+      {
+        label: "corrupt random bytes",
+        dataUrl: `data:image/png;base64,${Buffer.from("deadbeef01020304corruptimage").toString("base64")}`,
+      },
+    ];
+
+    for (const bad of badPayloads) {
+      const aRes = await apiFetch("/api/admin/artwork-brain/references/upload", {
+        method: "POST",
+        token: adminToken,
+        body: { dataUrl: bad.dataUrl, fileName: "bad.png" },
+      });
+      assert.equal(aRes.status, 400, `Admin upload should reject ${bad.label}, got ${aRes.status}`);
+
+      const wRes = await apiFetch(
+        `/api/workspaces/${artist.workspaceId}/intelligence/cover-art-brain/request`,
+        {
+          method: "POST",
+          token: artist.token,
+          body: {
+            releaseTitle: "Validation Check",
+            directionId: "afro-griot-painted",
+            referenceImageDataUrl: bad.dataUrl,
+          },
+        }
+      );
+      assert.equal(wRes.status, 400, `Artist request should reject ${bad.label}, got ${wRes.status}`);
+    }
+  });
+
+  it("isolates Lyrics Studio drafts per workspace/release and surfaces explicit recovery vs conflict without silent overwrites", () => {
+    const storeMap = new Map<string, string>();
+    const memStorage: StorageLike = {
+      getItem: (k) => (storeMap.has(k) ? storeMap.get(k)! : null),
+      setItem: (k, v) => {
+        storeMap.set(k, v);
+      },
+      removeItem: (k) => {
+        storeMap.delete(k);
+      },
+    };
+
+    const makeSnapshot = (rawLyrics: string, songTitle = "Midnight Bridge"): LyricsEditableStateSnapshot => ({
+      songTitle,
+      artistName: "Adéọlá",
+      language: "English / Yorùbá",
+      bpm: 112,
+      explicit: false,
+      writersText: "Adéọlá",
+      rawLyrics,
+      docStatus: "draft",
+      timedLines: [],
+    });
+
+    assert.equal(buildLyricsDraftStorageKey("ws_1", "rel_1"), "kh_lyrics_draft_ws_1_rel_1");
+    assert.equal(buildLyricsDraftStorageKey("ws_1", null), "kh_lyrics_draft_ws_1_standalone");
+
+    const emptyServer = makeSnapshot("");
+    const serverHashEmpty = buildLyricsContentHash(emptyServer);
+
+    saveScopedLyricsDraft(
+      {
+        workspaceId: "ws_1",
+        releaseId: "rel_1",
+        baseServerHash: serverHashEmpty,
+        snapshot: makeSnapshot("Line one in local draft\nLine two in local draft"),
+      },
+      memStorage
+    );
+
+    // Cross-workspace and cross-release isolation
+    assert.equal(loadScopedLyricsDraft("ws_2", "rel_1", memStorage), null);
+    assert.equal(loadScopedLyricsDraft("ws_1", "rel_2", memStorage), null);
+    assert.equal(loadScopedLyricsDraft("ws_1", null, memStorage), null);
+
+    const saved = loadScopedLyricsDraft("ws_1", "rel_1", memStorage);
+    assert.ok(saved);
+
+    // Same content -> no banner
+    assert.equal(
+      evaluateDraftRecovery(saved, makeSnapshot("Line one in local draft\nLine two in local draft")).mode,
+      "none"
+    );
+
+    // Empty server + local draft -> uncontested recovery
+    const uncontested = evaluateDraftRecovery(saved, emptyServer);
+    assert.equal(uncontested.mode, "uncontested_recovery");
+
+    // Non-empty or updated server -> explicit conflict (never silent overwrite)
+    const serverVersion = makeSnapshot("Server verse line one\nServer verse line two");
+    const conflict = evaluateDraftRecovery(saved, serverVersion);
+    assert.equal(conflict.mode, "conflict");
+    if (conflict.mode === "conflict") {
+      assert.deepEqual(conflict.localPreviewLines, [
+        "Line one in local draft",
+        "Line two in local draft",
+      ]);
+      assert.deepEqual(conflict.serverPreviewLines, [
+        "Server verse line one",
+        "Server verse line two",
+      ]);
+    }
+
+    // Save a standalone draft in ws_1 and ensure clearing rel_1 does not remove standalone
+    saveScopedLyricsDraft(
+      {
+        workspaceId: "ws_1",
+        releaseId: null,
+        baseServerHash: serverHashEmpty,
+        snapshot: makeSnapshot("Standalone hook"),
+      },
+      memStorage
+    );
+    clearScopedLyricsDraft("ws_1", "rel_1", memStorage);
+    assert.equal(loadScopedLyricsDraft("ws_1", "rel_1", memStorage), null);
+    assert.ok(loadScopedLyricsDraft("ws_1", null, memStorage));
+  });
 });
+

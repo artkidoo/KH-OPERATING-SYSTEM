@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  AlertTriangle,
   Check,
   Clock,
   Copy,
@@ -39,6 +40,15 @@ import {
   type LyricVersionSnapshot,
   type LyricVisualBriefFormat,
 } from "../../utils/lyricsIntelligence";
+import {
+  buildLyricsContentHash,
+  clearScopedLyricsDraft,
+  evaluateDraftRecovery,
+  loadScopedLyricsDraft,
+  saveScopedLyricsDraft,
+  type DraftRecoveryEvaluation,
+  type LyricsEditableStateSnapshot,
+} from "../../utils/lyricsDraftStorage";
 import type { Release } from "../../types";
 
 export interface TimedLyricLine {
@@ -253,6 +263,12 @@ export const LyricsStudioWorkbench: React.FC<LyricsStudioWorkbenchProps> = ({
   const [docStatus, setDocStatus] = useState<LyricDocumentStatus>("draft");
   const [versions, setVersions] = useState<LyricVersionSnapshot[]>([]);
   const [lastAutosaveLabel, setLastAutosaveLabel] = useState<string>("");
+  const [hasUserEdits, setHasUserEdits] = useState(false);
+  const [draftRecovery, setDraftRecovery] = useState<DraftRecoveryEvaluation | null>(null);
+  const baseServerHashRef = useRef<string>("");
+  const releaseRequestEpochRef = useRef<number>(0);
+  const audioRequestEpochRef = useRef<number>(0);
+  const dnaRequestEpochRef = useRef<number>(0);
   const [visualBriefFormat, setVisualBriefFormat] =
     useState<LyricVisualBriefFormat>("illustrated_lyric_poster");
   const [sendingVisualBrief, setSendingVisualBrief] = useState(false);
@@ -313,8 +329,36 @@ export const LyricsStudioWorkbench: React.FC<LyricsStudioWorkbenchProps> = ({
     [releases, selectedReleaseId]
   );
 
+  const currentSnapshot = useMemo<LyricsEditableStateSnapshot>(
+    () => ({
+      songTitle,
+      artistName,
+      language,
+      bpm,
+      explicit,
+      writersText,
+      rawLyrics,
+      docStatus,
+      timedLines: timedLines.map((l) => ({
+        id: l.id,
+        text: l.text,
+        section: l.section,
+        timeMs: l.timeMs,
+        ...(typeof l.endMs === "number" ? { endMs: l.endMs } : {}),
+        ...(l.timingStatus ? { timingStatus: l.timingStatus } : {}),
+      })),
+    }),
+    [artistName, bpm, docStatus, explicit, language, rawLyrics, songTitle, timedLines, writersText]
+  );
+
+  const hasUnsavedServerDiff = useMemo(() => {
+    if (!activeWorkspaceId || !baseServerHashRef.current) return false;
+    return buildLyricsContentHash(currentSnapshot) !== baseServerHashRef.current;
+  }, [activeWorkspaceId, currentSnapshot]);
+
   // Sync rawLyrics -> timedLines automatically whenever raw text edits
   const handleRawLyricsChange = useCallback((nextText: string) => {
+    setHasUserEdits(true);
     setRawLyrics(nextText);
     setTimedLines((prev) => parseLyricsWithSections(nextText, prev));
   }, []);
@@ -353,119 +397,171 @@ export const LyricsStudioWorkbench: React.FC<LyricsStudioWorkbenchProps> = ({
     };
   }, [activeWorkspaceId, initialWorkspaceId, mode, onNotify, propWorkspaceId]);
 
-  const hydrateFromRelease = useCallback((rel: Release | null) => {
-    if (!rel) return;
-    setSongTitle(rel.title || "");
-    setArtistName(rel.artistName || "");
-    setGenre(rel.primaryGenre || rel.genre || "Afrobeats");
-    const lyr = rel.lyrics as any;
-    if (lyr && typeof lyr === "object") {
-      const text = String(lyr.fullText || lyr.plainText || "");
-      const existingLines: TimedLyricLine[] = Array.isArray(lyr.lines)
-        ? lyr.lines
-            .filter((l: any) => l && typeof l.text === "string")
-            .map((l: any, idx: number) => ({
-              id: `saved_${idx}`,
-              text: String(l.text),
-              section: l.section ? String(l.section) : "Verse",
-              timeMs: typeof l.timeMs === "number" ? l.timeMs : null,
-              ...(typeof l.endMs === "number" ? { endMs: l.endMs } : {}),
-              timingStatus:
-                l.timingStatus ||
-                (typeof l.timeMs === "number" && l.timeMs > 0
-                  ? lyr.timingStatus || "manually_verified"
-                  : "untimed"),
-            }))
-        : [];
-      setRawLyrics(
-        text ||
-          existingLines
-            .map((l: TimedLyricLine) => l.text)
-            .join("\n")
-      );
-      setTimedLines(
-        existingLines.length > 0
-          ? existingLines
-          : parseLyricsWithSections(text, [])
-      );
-      if (lyr.status === "draft" || lyr.status === "in_review" || lyr.status === "final") {
-        setDocStatus(lyr.status);
-      } else {
-        setDocStatus("draft");
+  const hydrateFromRelease = useCallback(
+    (
+      rel: Release | null,
+      wsId: string,
+      fallbackArtistName?: string,
+      fallbackGenre?: string
+    ) => {
+      // Stop any active audio stream from the previous release/workspace
+      audioRequestEpochRef.current += 1;
+      if (audioRef.current) {
+        audioRef.current.pause();
       }
-      if (Array.isArray(lyr.versions)) {
-        setVersions(lyr.versions.slice(0, 20));
-      } else {
-        setVersions([]);
-      }
-      if (lyr.language) setLanguage(String(lyr.language));
-      if (Array.isArray(lyr.writers)) setWritersText(lyr.writers.join(", "));
-      if (typeof lyr.bpm === "number") setBpm(lyr.bpm);
-      if (typeof lyr.explicit === "boolean") {
-        setExplicit(lyr.explicit);
-      } else {
-        setExplicit((rel as any).explicitContent === "explicit");
-      }
-    } else {
-      setRawLyrics("");
-      setTimedLines([]);
-      setDocStatus("draft");
-      setVersions([]);
-      setWritersText(rel.songwriter || "");
-      setExplicit((rel as any).explicitContent === "explicit");
-    }
-    setFocusedLineIdx(0);
-  }, []);
+      setIsPlaying(false);
+      setAudioSrc("");
+      setAudioLabel("");
+      setCurrentMs(0);
+      setDurationMs(0);
 
-  // Load releases when activeWorkspaceId changes
+      let nextSnapshot: LyricsEditableStateSnapshot;
+      if (!rel) {
+        nextSnapshot = {
+          songTitle: "",
+          artistName: fallbackArtistName || "",
+          language: "English",
+          bpm: 112,
+          explicit: false,
+          writersText: "",
+          rawLyrics: "",
+          docStatus: "draft",
+          timedLines: [],
+        };
+        setGenre(fallbackGenre || "Afrobeats");
+        setVersions([]);
+      } else {
+        setGenre(rel.primaryGenre || rel.genre || fallbackGenre || "Afrobeats");
+        const lyr = rel.lyrics as any;
+        if (lyr && typeof lyr === "object") {
+          const text = String(lyr.fullText || lyr.plainText || "");
+          const existingLines: TimedLyricLine[] = Array.isArray(lyr.lines)
+            ? lyr.lines
+                .filter((l: any) => l && typeof l.text === "string")
+                .map((l: any, idx: number) => ({
+                  id: `saved_${idx}`,
+                  text: String(l.text),
+                  section: l.section ? String(l.section) : "Verse",
+                  timeMs: typeof l.timeMs === "number" ? l.timeMs : null,
+                  ...(typeof l.endMs === "number" ? { endMs: l.endMs } : {}),
+                  timingStatus:
+                    l.timingStatus ||
+                    (typeof l.timeMs === "number" && l.timeMs > 0
+                      ? lyr.timingStatus || "manually_verified"
+                      : "untimed"),
+                }))
+            : [];
+          const resolvedText =
+            text || existingLines.map((l: TimedLyricLine) => l.text).join("\n");
+          const resolvedTimed =
+            existingLines.length > 0
+              ? existingLines
+              : parseLyricsWithSections(resolvedText, []);
+          const resolvedStatus: LyricDocumentStatus =
+            lyr.status === "draft" || lyr.status === "in_review" || lyr.status === "final"
+              ? lyr.status
+              : "draft";
+          nextSnapshot = {
+            songTitle: rel.title || "",
+            artistName: rel.artistName || fallbackArtistName || "",
+            language: lyr.language ? String(lyr.language) : "English",
+            bpm: typeof lyr.bpm === "number" ? lyr.bpm : 112,
+            explicit:
+              typeof lyr.explicit === "boolean"
+                ? lyr.explicit
+                : (rel as any).explicitContent === "explicit",
+            writersText: Array.isArray(lyr.writers)
+              ? lyr.writers.join(", ")
+              : rel.songwriter || "",
+            rawLyrics: resolvedText,
+            docStatus: resolvedStatus,
+            timedLines: resolvedTimed,
+          };
+          setVersions(Array.isArray(lyr.versions) ? lyr.versions.slice(0, 20) : []);
+        } else {
+          nextSnapshot = {
+            songTitle: rel.title || "",
+            artistName: rel.artistName || fallbackArtistName || "",
+            language: "English",
+            bpm: 112,
+            explicit: (rel as any).explicitContent === "explicit",
+            writersText: rel.songwriter || "",
+            rawLyrics: "",
+            docStatus: "draft",
+            timedLines: [],
+          };
+          setVersions([]);
+        }
+      }
+
+      setSongTitle(nextSnapshot.songTitle);
+      setArtistName(nextSnapshot.artistName);
+      setLanguage(nextSnapshot.language);
+      setBpm(nextSnapshot.bpm);
+      setExplicit(nextSnapshot.explicit);
+      setWritersText(nextSnapshot.writersText);
+      setRawLyrics(nextSnapshot.rawLyrics);
+      setTimedLines(nextSnapshot.timedLines);
+      setDocStatus(nextSnapshot.docStatus);
+      setHasUserEdits(false);
+      setLastAutosaveLabel("");
+      setFocusedLineIdx(0);
+
+      const localDraft = loadScopedLyricsDraft(wsId, rel?.id || null);
+      const evaluation = evaluateDraftRecovery(localDraft, nextSnapshot);
+      baseServerHashRef.current = evaluation.serverHash;
+      setDraftRecovery(evaluation.mode === "none" ? null : evaluation);
+    },
+    []
+  );
+
+  // Load releases when activeWorkspaceId changes (race-safe via epoch guard)
   useEffect(() => {
+    const epoch = ++releaseRequestEpochRef.current;
     if (!activeWorkspaceId) {
       setReleases([]);
       setSelectedReleaseId("");
+      setDraftRecovery(null);
+      baseServerHashRef.current = "";
       return;
     }
-    let mounted = true;
     setLoadingContext(true);
     api.releases
       .list(activeWorkspaceId)
       .then((res) => {
-        if (!mounted) return;
+        if (epoch !== releaseRequestEpochRef.current) return;
         const list = res.releases || [];
+        const ws = workspaces.find((w) => w.id === activeWorkspaceId);
         setReleases(list);
         if (list.length > 0) {
           setSelectedReleaseId(list[0].id);
-          hydrateFromRelease(list[0]);
+          hydrateFromRelease(list[0], activeWorkspaceId, ws?.artistName, ws?.genre);
         } else {
           setSelectedReleaseId("");
-          const ws = workspaces.find((w) => w.id === activeWorkspaceId);
-          if (ws) {
-            setArtistName(ws.artistName);
-            setGenre(ws.genre || "Afrobeats");
-          }
+          hydrateFromRelease(null, activeWorkspaceId, ws?.artistName, ws?.genre);
         }
       })
       .catch((err: any) => {
-        if (mounted) onNotify(err?.message || "Could not load workspace releases", "error");
+        if (epoch === releaseRequestEpochRef.current) {
+          onNotify(err?.message || "Could not load workspace releases", "error");
+        }
       })
       .finally(() => {
-        if (mounted) setLoadingContext(false);
+        if (epoch === releaseRequestEpochRef.current) setLoadingContext(false);
       });
-    return () => {
-      mounted = false;
-    };
   }, [activeWorkspaceId, hydrateFromRelease, onNotify, workspaces]);
 
-  // Sync Artist DNA whenever activeWorkspaceId changes
+  // Sync Artist DNA whenever activeWorkspaceId changes (race-safe via epoch guard)
   useEffect(() => {
+    const epoch = ++dnaRequestEpochRef.current;
     if (!activeWorkspaceId) {
       setArtistDna(null);
       return;
     }
-    let mounted = true;
     api.artistDNA
       .get(activeWorkspaceId)
       .then((res) => {
-        if (!mounted) return;
+        if (epoch !== dnaRequestEpochRef.current) return;
         const dna = res?.artistDNA || {};
         const stage = dna.artistName || dna.stageName || "";
         const dnaGenre = dna.primaryGenre || dna.genre || "";
@@ -489,11 +585,8 @@ export const LyricsStudioWorkbench: React.FC<LyricsStudioWorkbenchProps> = ({
         if (dnaGenre) setGenre((prev) => prev || dnaGenre);
       })
       .catch(() => {
-        if (mounted) setArtistDna(null);
+        if (epoch === dnaRequestEpochRef.current) setArtistDna(null);
       });
-    return () => {
-      mounted = false;
-    };
   }, [activeWorkspaceId]);
 
   // Cleanup local blob URL on unmount/change
@@ -620,18 +713,22 @@ export const LyricsStudioWorkbench: React.FC<LyricsStudioWorkbenchProps> = ({
       onNotify("No master audio uploaded on this release yet. You can load a local MP3/WAV file instead.", "info");
       return;
     }
+    const epoch = ++audioRequestEpochRef.current;
     setLoadingAudio(true);
     try {
       const stream = await api.releases.getMasterAudioStreamUrl(activeWorkspaceId, assetId);
+      if (epoch !== audioRequestEpochRef.current) return;
       setAudioSrc(stream.streamUrl);
       setAudioLabel(`${selectedRelease.title} (${stream.fileName})`);
       setIsPlaying(false);
       setCurrentMs(0);
       onNotify(`Loaded release audio: ${stream.fileName}`, "success");
     } catch (err: any) {
-      onNotify(err?.message || "Could not load release audio stream", "error");
+      if (epoch === audioRequestEpochRef.current) {
+        onNotify(err?.message || "Could not load release audio stream", "error");
+      }
     } finally {
-      setLoadingAudio(false);
+      if (epoch === audioRequestEpochRef.current) setLoadingAudio(false);
     }
   };
 
@@ -677,6 +774,7 @@ export const LyricsStudioWorkbench: React.FC<LyricsStudioWorkbenchProps> = ({
     const idx = Math.max(0, Math.min(timedLines.length - 1, focusedLineIdx));
     const el = audioRef.current;
     const ms = el && audioSrc ? Math.round(el.currentTime * 1000) : currentMs;
+    setHasUserEdits(true);
     setTimedLines((prev) =>
       prev.map((l, i) =>
         i === idx ? { ...l, timeMs: ms, timingStatus: "manually_verified" } : l
@@ -704,6 +802,7 @@ export const LyricsStudioWorkbench: React.FC<LyricsStudioWorkbenchProps> = ({
   }, [stampFocusedLine, studioTab]);
 
   const nudgeLineTime = (idx: number, deltaMs: number) => {
+    setHasUserEdits(true);
     setTimedLines((prev) =>
       prev.map((l, i) => {
         if (i !== idx) return l;
@@ -720,6 +819,7 @@ export const LyricsStudioWorkbench: React.FC<LyricsStudioWorkbenchProps> = ({
   const autoSpreadByBpm = () => {
     if (timedLines.length === 0) return;
     const msPerLine = Math.round(((60 / Math.max(50, Math.min(200, bpm))) * 4) * 1000);
+    setHasUserEdits(true);
     setTimedLines((prev) =>
       prev.map((l, i) => ({
         ...l,
@@ -780,19 +880,59 @@ export const LyricsStudioWorkbench: React.FC<LyricsStudioWorkbenchProps> = ({
     [docStatus, onNotify, overallTimingStatus, rawLyrics, versions.length]
   );
 
-  // Local draft autosave guard (does not silently overwrite release record)
+  // Workspace+release scoped local draft autosave (only runs after real user edits, never on initial hydration)
   useEffect(() => {
-    if (!selectedReleaseId || !rawLyrics.trim()) return;
-    try {
-      window.localStorage.setItem(
-        `kh_lyrics_draft_${selectedReleaseId}`,
-        JSON.stringify({ rawLyrics, docStatus, updatedAt: Date.now() })
-      );
-      setLastAutosaveLabel(new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }));
-    } catch {
-      // ignore quota errors
+    if (!hasUserEdits || !activeWorkspaceId) return;
+    if (!rawLyrics.trim()) {
+      clearScopedLyricsDraft(activeWorkspaceId, selectedReleaseId);
+      setLastAutosaveLabel("");
+      return;
     }
-  }, [docStatus, rawLyrics, selectedReleaseId]);
+    const saved = saveScopedLyricsDraft({
+      workspaceId: activeWorkspaceId,
+      releaseId: selectedReleaseId,
+      baseServerHash: baseServerHashRef.current,
+      snapshot: currentSnapshot,
+    });
+    if (saved) {
+      setLastAutosaveLabel(
+        new Date(saved.updatedAt).toLocaleTimeString([], {
+          hour: "2-digit",
+          minute: "2-digit",
+        })
+      );
+    }
+  }, [activeWorkspaceId, currentSnapshot, hasUserEdits, rawLyrics, selectedReleaseId]);
+
+  const handleRestoreLocalDraft = useCallback(() => {
+    if (!draftRecovery || draftRecovery.mode === "none") return;
+    const d = draftRecovery.localDraft;
+    setSongTitle(d.songTitle);
+    setArtistName(d.artistName);
+    setLanguage(d.language);
+    setBpm(d.bpm);
+    setExplicit(d.explicit);
+    setWritersText(d.writersText);
+    setRawLyrics(d.rawLyrics);
+    setDocStatus(d.docStatus);
+    setTimedLines(
+      Array.isArray(d.timedLines) && d.timedLines.length > 0
+        ? d.timedLines
+        : parseLyricsWithSections(d.rawLyrics, [])
+    );
+    setHasUserEdits(true);
+    setDraftRecovery(null);
+    onNotify("Restored your unsaved local draft into the editor. Save to Release when ready.", "info");
+  }, [draftRecovery, onNotify]);
+
+  const handleKeepServerVersion = useCallback(() => {
+    if (!activeWorkspaceId) return;
+    clearScopedLyricsDraft(activeWorkspaceId, selectedReleaseId);
+    setDraftRecovery(null);
+    setHasUserEdits(false);
+    setLastAutosaveLabel("");
+    onNotify("Kept saved server version and cleared local draft.", "info");
+  }, [activeWorkspaceId, onNotify, selectedReleaseId]);
 
   const appendAssistantDraft = (lines: Array<{ text: string; section?: string }>) => {
     // Snapshot original lyrics BEFORE appending optional AI suggestion so original wording is never lost
@@ -814,6 +954,7 @@ export const LyricsStudioWorkbench: React.FC<LyricsStudioWorkbenchProps> = ({
       const content = String(reader.result || "");
       const parsed = parseLyricsWithSections(content, []);
       const plain = parsed.map((l) => l.text).join("\n");
+      setHasUserEdits(true);
       setRawLyrics(plain);
       setTimedLines(parsed);
       onNotify(`Imported ${parsed.length} lines from ${file.name}.`, "success");
@@ -830,6 +971,12 @@ export const LyricsStudioWorkbench: React.FC<LyricsStudioWorkbenchProps> = ({
       onNotify("Write or paste lyrics before saving to the release.", "error");
       return;
     }
+    const saveWsId = activeWorkspaceId;
+    const saveReleaseId = selectedReleaseId;
+    const snapshotToSave: LyricsEditableStateSnapshot = {
+      ...currentSnapshot,
+    };
+    const saveEpoch = releaseRequestEpochRef.current;
     setSavingRelease(true);
     try {
       const writers = writersText
@@ -858,7 +1005,7 @@ export const LyricsStudioWorkbench: React.FC<LyricsStudioWorkbenchProps> = ({
                 source: "manual" as const,
               },
             ];
-      const res = await api.releases.saveLyrics(activeWorkspaceId, selectedReleaseId, {
+      const res = await api.releases.saveLyrics(saveWsId, saveReleaseId, {
         fullText: rawLyrics,
         lrcText: generatedLrc,
         language,
@@ -870,10 +1017,22 @@ export const LyricsStudioWorkbench: React.FC<LyricsStudioWorkbenchProps> = ({
         versions: snapshotList,
         lines: serializedLines,
       });
-      setVersions(snapshotList);
-      setReleases((prev) =>
-        prev.map((r) => (r.id === res.release.id ? res.release : r))
-      );
+
+      // Clear local draft cleanly after server save succeeds
+      clearScopedLyricsDraft(saveWsId, saveReleaseId);
+
+      if (saveEpoch === releaseRequestEpochRef.current) {
+        const nextHash = buildLyricsContentHash(snapshotToSave);
+        baseServerHashRef.current = nextHash;
+        setHasUserEdits(false);
+        setDraftRecovery(null);
+        setLastAutosaveLabel("");
+        setVersions(snapshotList);
+        setReleases((prev) =>
+          prev.map((r) => (r.id === res.release.id ? res.release : r))
+        );
+      }
+
       onNotify(
         metrics.isLrcReady
           ? `Verified synced lyrics saved (${LYRIC_TIMING_STATUS_META[overallTimingStatus].label}).`
@@ -881,7 +1040,19 @@ export const LyricsStudioWorkbench: React.FC<LyricsStudioWorkbenchProps> = ({
         "success"
       );
     } catch (err: any) {
-      onNotify(err?.message || "Could not save lyrics to release.", "error");
+      // Preserve local draft so zero work is lost if saving fails
+      saveScopedLyricsDraft({
+        workspaceId: saveWsId,
+        releaseId: saveReleaseId,
+        baseServerHash: baseServerHashRef.current,
+        snapshot: snapshotToSave,
+      });
+      onNotify(
+        err?.message
+          ? `${err.message} (Your local draft remains safely backed up in this browser.)`
+          : "Could not save lyrics to release. Local draft preserved.",
+        "error"
+      );
     } finally {
       setSavingRelease(false);
     }
@@ -1236,7 +1407,8 @@ export const LyricsStudioWorkbench: React.FC<LyricsStudioWorkbenchProps> = ({
                 const rid = e.target.value;
                 setSelectedReleaseId(rid);
                 const found = releases.find((r) => r.id === rid) || null;
-                hydrateFromRelease(found);
+                const ws = workspaces.find((w) => w.id === activeWorkspaceId);
+                hydrateFromRelease(found, activeWorkspaceId, ws?.artistName, ws?.genre);
               }}
               className="w-full rounded-lg border border-white/10 bg-[#0B0B0E] px-3 py-2 text-xs text-white focus:outline-none focus:border-white/30"
             >
@@ -1261,6 +1433,70 @@ export const LyricsStudioWorkbench: React.FC<LyricsStudioWorkbenchProps> = ({
             </span>
           </div>
         </div>
+
+        {/* Scoped Draft Recovery / Server Conflict Banner (never silently overwrites) */}
+        {draftRecovery && draftRecovery.mode !== "none" && (
+          <div
+            role="alert"
+            className="rounded-xl border border-amber-500/45 bg-amber-500/10 p-3.5 space-y-2.5 text-xs"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div className="flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-bold text-amber-100">
+                    {draftRecovery.mode === "conflict"
+                      ? "Unsaved Local Draft Differs from Saved Release Lyrics"
+                      : "Unsaved Local Draft Found for This Release"}
+                  </p>
+                  <p className="text-[11px] text-amber-200/80">
+                    Local browser draft saved{" "}
+                    {new Date(draftRecovery.localDraft.updatedAt).toLocaleString()} (
+                    {draftRecovery.localDraft.timedLines?.length || 0} lines). Server copy has not been overwritten.
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleRestoreLocalDraft}
+                  className="rounded-lg bg-amber-400 hover:bg-amber-300 text-black px-3 py-1.5 text-[11px] font-bold cursor-pointer"
+                >
+                  Restore Local Draft
+                </button>
+                <button
+                  type="button"
+                  onClick={handleKeepServerVersion}
+                  className="rounded-lg border border-white/20 bg-[#0B0B0E] hover:border-white/40 text-white px-3 py-1.5 text-[11px] font-semibold cursor-pointer"
+                >
+                  {draftRecovery.mode === "conflict" ? "Keep Server Version" : "Discard Draft"}
+                </button>
+              </div>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-[11px]">
+              <div className="rounded-lg border border-white/10 bg-[#0B0B0E] p-2.5 space-y-1">
+                <div className="font-mono text-[10px] uppercase text-white/50">
+                  Saved Server Version
+                </div>
+                {draftRecovery.serverPreviewLines.length > 0 ? (
+                  <pre className="font-mono text-white/75 whitespace-pre-wrap leading-snug">
+                    {draftRecovery.serverPreviewLines.join("\n")}
+                  </pre>
+                ) : (
+                  <p className="text-white/45 italic">Empty on server</p>
+                )}
+              </div>
+              <div className="rounded-lg border border-amber-400/25 bg-[#0B0B0E] p-2.5 space-y-1">
+                <div className="font-mono text-[10px] uppercase text-amber-300">
+                  Unsaved Local Draft
+                </div>
+                <pre className="font-mono text-amber-100 whitespace-pre-wrap leading-snug">
+                  {draftRecovery.localPreviewLines.join("\n")}
+                </pre>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Artist DNA Sync Status Bar */}
         {artistDna && (artistDna.artistName || artistDna.palette.length > 0 || artistDna.tone) && (
@@ -1346,7 +1582,10 @@ export const LyricsStudioWorkbench: React.FC<LyricsStudioWorkbenchProps> = ({
               <input
                 type="text"
                 value={songTitle}
-                onChange={(e) => setSongTitle(e.target.value)}
+                onChange={(e) => {
+                  setHasUserEdits(true);
+                  setSongTitle(e.target.value);
+                }}
                 placeholder="e.g. Lagos After Dark"
                 className="w-full rounded-lg border border-white/10 bg-[#0B0B0E] px-2.5 py-1.5 text-xs text-white"
               />
@@ -1356,7 +1595,10 @@ export const LyricsStudioWorkbench: React.FC<LyricsStudioWorkbenchProps> = ({
               <input
                 type="text"
                 value={artistName}
-                onChange={(e) => setArtistName(e.target.value)}
+                onChange={(e) => {
+                  setHasUserEdits(true);
+                  setArtistName(e.target.value);
+                }}
                 placeholder="Artist name"
                 className="w-full rounded-lg border border-white/10 bg-[#0B0B0E] px-2.5 py-1.5 text-xs text-white"
               />
@@ -1365,7 +1607,10 @@ export const LyricsStudioWorkbench: React.FC<LyricsStudioWorkbenchProps> = ({
               <span className="text-[11px] text-white/60">Language</span>
               <select
                 value={language}
-                onChange={(e) => setLanguage(e.target.value)}
+                onChange={(e) => {
+                  setHasUserEdits(true);
+                  setLanguage(e.target.value);
+                }}
                 className="w-full rounded-lg border border-white/10 bg-[#0B0B0E] px-2.5 py-1.5 text-xs text-white"
               >
                 {LANGUAGES.map((lang) => (
@@ -1382,7 +1627,10 @@ export const LyricsStudioWorkbench: React.FC<LyricsStudioWorkbenchProps> = ({
                 min={40}
                 max={240}
                 value={bpm}
-                onChange={(e) => setBpm(Math.max(40, Math.min(240, Number(e.target.value) || 112)))}
+                onChange={(e) => {
+                  setHasUserEdits(true);
+                  setBpm(Math.max(40, Math.min(240, Number(e.target.value) || 112)));
+                }}
                 className="w-full rounded-lg border border-white/10 bg-[#0B0B0E] px-2.5 py-1.5 text-xs font-mono tabular-nums text-white"
               />
             </label>
@@ -1391,7 +1639,10 @@ export const LyricsStudioWorkbench: React.FC<LyricsStudioWorkbenchProps> = ({
               <div className="flex gap-1.5">
                 <select
                   value={docStatus}
-                  onChange={(e) => setDocStatus(e.target.value as LyricDocumentStatus)}
+                  onChange={(e) => {
+                    setHasUserEdits(true);
+                    setDocStatus(e.target.value as LyricDocumentStatus);
+                  }}
                   className="flex-1 min-w-0 rounded-lg border border-white/10 bg-[#0B0B0E] px-2 py-1.5 text-xs text-white"
                 >
                   <option value="draft">Draft</option>
@@ -1400,7 +1651,10 @@ export const LyricsStudioWorkbench: React.FC<LyricsStudioWorkbenchProps> = ({
                 </select>
                 <button
                   type="button"
-                  onClick={() => setExplicit((v) => !v)}
+                  onClick={() => {
+                    setHasUserEdits(true);
+                    setExplicit((v) => !v);
+                  }}
                   className={`rounded-lg border px-2 py-1.5 text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0 ${
                     explicit
                       ? "border-[#FF1E1E]/60 bg-[#FF1E1E]/15 text-white"
@@ -1413,8 +1667,12 @@ export const LyricsStudioWorkbench: React.FC<LyricsStudioWorkbenchProps> = ({
             </div>
             <div className="sm:col-span-2 lg:col-span-6 flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/[0.06] text-[11px] text-white/55">
               <span>
-                {lastAutosaveLabel ? `Local draft saved ${lastAutosaveLabel}` : "Autosaves local draft as you type"} ·{" "}
-                {versions.length} snapshot{versions.length === 1 ? "" : "s"}
+                {hasUnsavedServerDiff
+                  ? lastAutosaveLabel
+                    ? `Unsaved edits · Local draft backed up ${lastAutosaveLabel}`
+                    : "Unsaved changes — click Save to Release to publish"
+                  : "Synced with release server record"}{" "}
+                · {versions.length} snapshot{versions.length === 1 ? "" : "s"}
               </span>
               <div className="flex items-center gap-2">
                 <button
@@ -1449,7 +1707,10 @@ export const LyricsStudioWorkbench: React.FC<LyricsStudioWorkbenchProps> = ({
               <input
                 type="text"
                 value={writersText}
-                onChange={(e) => setWritersText(e.target.value)}
+                onChange={(e) => {
+                  setHasUserEdits(true);
+                  setWritersText(e.target.value);
+                }}
                 placeholder="e.g. Tunde Adebayo, Sarah Mensah"
                 className="w-full rounded-lg border border-white/10 bg-[#0B0B0E] px-2.5 py-1.5 text-xs text-white"
               />
@@ -1927,7 +2188,12 @@ export const LyricsStudioWorkbench: React.FC<LyricsStudioWorkbenchProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setTimedLines((prev) => prev.map((l) => ({ ...l, timeMs: null })))}
+                    onClick={() => {
+                      setHasUserEdits(true);
+                      setTimedLines((prev) =>
+                        prev.map((l) => ({ ...l, timeMs: null, timingStatus: "untimed" }))
+                      );
+                    }}
                     className="rounded-lg border border-white/10 bg-[#0B0B0E] px-2.5 py-1 text-[11px] font-semibold text-white/60 hover:text-white cursor-pointer"
                   >
                     Clear Times
@@ -1989,11 +2255,16 @@ export const LyricsStudioWorkbench: React.FC<LyricsStudioWorkbenchProps> = ({
                           <button
                             type="button"
                             onClick={() => {
+                              setHasUserEdits(true);
                               setFocusedLineIdx(idx);
                               const el = audioRef.current;
                               const ms = el && audioSrc ? Math.round(el.currentTime * 1000) : currentMs;
                               setTimedLines((prev) =>
-                                prev.map((row, i) => (i === idx ? { ...row, timeMs: ms } : row))
+                                prev.map((row, i) =>
+                                  i === idx
+                                    ? { ...row, timeMs: ms, timingStatus: "manually_verified" }
+                                    : row
+                                )
                               );
                             }}
                             className="rounded bg-white/10 hover:bg-white/20 px-2 py-1 text-[10px] font-semibold text-white cursor-pointer"

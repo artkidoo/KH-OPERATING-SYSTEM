@@ -10872,6 +10872,9 @@ export const api = {
           shortLabel: string;
           visualFamily?: string;
           visualFamilyName?: string;
+          directionType?: "identity" | "release";
+          surface?: "identity" | "release" | "shared";
+          tierAccess?: string;
           description: string;
           paletteHint: string[];
           lineworkNote?: string;
@@ -10883,6 +10886,23 @@ export const api = {
           shortLabel: string;
           visualFamily?: string;
           visualFamilyName?: string;
+          directionType?: "identity";
+          surface?: "identity" | "release" | "shared";
+          tierAccess?: string;
+          description: string;
+          paletteHint: string[];
+          lineworkNote?: string;
+          typographyPairing?: string;
+        }>;
+        releaseCoverDirections?: Array<{
+          id: string;
+          label: string;
+          shortLabel: string;
+          visualFamily?: string;
+          visualFamilyName?: string;
+          directionType?: "release";
+          surface?: "identity" | "release" | "shared";
+          tierAccess?: string;
           description: string;
           paletteHint: string[];
           lineworkNote?: string;

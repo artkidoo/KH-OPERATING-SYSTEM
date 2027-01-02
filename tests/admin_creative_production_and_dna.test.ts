@@ -462,7 +462,7 @@ describe("KeedoHub Product Refinement — Admin Creative Production & Simplified
       body: {
         releaseId,
         releaseTitle: "Amber Dawn",
-        directionId: "editorial_portrait",
+        directionId: "narrative-hip-hop-comic",
         prompt: "Golden hour terracotta shadow silhouette.",
         referenceImageDataUrl: VALID_PNG_DATA_URL,
         likenessConsentGranted: true,
@@ -482,7 +482,7 @@ describe("KeedoHub Product Refinement — Admin Creative Production & Simplified
         concepts: [
           {
             title: "Terracotta Frame",
-            directionId: "editorial_portrait",
+            directionId: "narrative-hip-hop-comic",
             visualHook: "Hard amber rim light across obsidian backdrop.",
             composition: "Centered editorial framing.",
             palette: ["#0B0B0B", "#FF1E1E", "#D97706"],

@@ -17,10 +17,17 @@ import {
 import { api } from "../../services/api";
 import { useWorkspace } from "../../context/WorkspaceContext";
 import {
+  ACTIVE_RELEASE_COVER_DIRECTIONS_META,
   DirectionSampleCover,
-  RELEASE_COVER_DIRECTIONS_META,
+  ILLUSTRATED_IDENTITY_DIRECTIONS,
   type ArtworkTexturePreset,
 } from "./artworkCatalog";
+
+const ALL_ACTIVE_DIRECTION_META = [
+  ...ILLUSTRATED_IDENTITY_DIRECTIONS,
+  ...ACTIVE_RELEASE_COVER_DIRECTIONS_META,
+];
+const MAX_REFERENCE_IMAGE_BYTES = 8 * 1024 * 1024;
 
 const TEXTURE_OPTIONS: Array<{ id: ArtworkTexturePreset; label: string; spec: string }> = [
   { id: "bristol", label: "Bristol Tooth", spec: "Cold-press cotton board + nib crosshatch depth" },
@@ -69,6 +76,7 @@ export function CoverArtBrainPanel({
   const [releaseTitle, setReleaseTitle] = useState<string>("");
   const [moodOrTheme, setMoodOrTheme] = useState<string>("");
   const [directionId, setDirectionId] = useState<string>("");
+  const [directionScopeFilter, setDirectionScopeFilter] = useState<"all" | "identity" | "release">("all");
   const [visualFamilyFilter, setVisualFamilyFilter] = useState<string>("all");
   const [texturePreset, setTexturePreset] = useState<ArtworkTexturePreset>("bristol");
   const [previewWithType, setPreviewWithType] = useState<boolean>(true);
@@ -97,19 +105,24 @@ export function CoverArtBrainPanel({
     try {
       const data = await api.creativeIntelligence.getOverview(workspaceId);
       setOverview(data);
-      if (!directionId && data.directions?.[0]?.id) {
-        setDirectionId(data.directions[0].id);
+      const firstDirId = data.directions?.[0]?.id;
+      if (firstDirId) {
+        setDirectionId((prev) => {
+          if (prev && data.directions?.some((d) => d.id === prev)) return prev;
+          return firstDirId;
+        });
       }
-      if (!releaseId && data.releases?.[0]) {
-        setReleaseId(data.releases[0].id);
-        setReleaseTitle((prev) => prev || data.releases[0].title);
+      const firstRelease = data.releases?.[0];
+      if (firstRelease) {
+        setReleaseId((prev) => prev || firstRelease.id);
+        setReleaseTitle((prev) => prev || firstRelease.title);
       }
     } catch (err: any) {
       setErrorBanner(err?.message || "Unable to load Cover Art Studio right now.");
     } finally {
       setLoading(false);
     }
-  }, [workspaceId, directionId, releaseId]);
+  }, [workspaceId]);
 
   useEffect(() => {
     void loadOverview();
@@ -173,8 +186,8 @@ export function CoverArtBrainPanel({
       onNotify("Upload a PNG, JPEG, or WebP reference image (SVG is blocked).", "error");
       return;
     }
-    if (file.size > 6 * 1024 * 1024) {
-      onNotify("Reference image must be 6 MB or smaller.", "error");
+    if (file.size > MAX_REFERENCE_IMAGE_BYTES) {
+      onNotify("Reference image must be 8 MB or smaller.", "error");
       return;
     }
     const reader = new FileReader();
@@ -391,231 +404,346 @@ export function CoverArtBrainPanel({
             />
           </label>
 
-          <label className="space-y-1 block">
-            <span className="text-[11px] font-bold text-zinc-400">Preferred Visual Direction</span>
-            <select
-              value={directionId}
-              onChange={(e) => setDirectionId(e.target.value)}
-              className="w-full rounded-lg border border-white/[0.12] bg-[#080808] px-3 py-2 text-xs text-white focus:border-[#FF1E1E] focus:outline-none"
-            >
-              {(overview?.directions || [])
-                .filter((d) => visualFamilyFilter === "all" || d.visualFamily === visualFamilyFilter)
-                .map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.label} — {d.visualFamilyName || d.shortLabel}
-                  </option>
-                ))}
-            </select>
-          </label>
-        </div>
+          {(() => {
+            const allDirections = overview?.directions || [];
+            const identityCount = allDirections.filter(
+              (d) => (d.directionType || d.surface || "identity") !== "release"
+            ).length;
+            const releaseCount = allDirections.filter(
+              (d) => (d.directionType || d.surface) === "release"
+            ).length;
+            const scopedDirections = allDirections.filter((d) => {
+              const dtype = (d.directionType || d.surface) === "release" ? "release" : "identity";
+              if (directionScopeFilter !== "all" && dtype !== directionScopeFilter) return false;
+              return true;
+            });
+            const filteredDirections = scopedDirections.filter(
+              (d) => visualFamilyFilter === "all" || d.visualFamily === visualFamilyFilter
+            );
+            const activeDir =
+              filteredDirections.find((d) => d.id === directionId) ||
+              allDirections.find((d) => d.id === directionId) ||
+              filteredDirections[0] ||
+              allDirections[0];
+            const activeMeta = ALL_ACTIVE_DIRECTION_META.find((m) => m.id === activeDir?.id);
+            const activeTexture = TEXTURE_OPTIONS.find((t) => t.id === texturePreset);
+            const activeDirType =
+              (activeDir?.directionType || activeDir?.surface) === "release"
+                ? "release"
+                : "identity";
 
-        {(overview?.visualFamilies || []).length > 0 && (
-          <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-white/[0.06]">
-            <span className="text-[10px] font-mono uppercase tracking-wider text-zinc-500 mr-1">
-              Visual Family:
-            </span>
-            <button
-              type="button"
-              onClick={() => setVisualFamilyFilter("all")}
-              className={`rounded-md px-2.5 py-1 text-[11px] font-semibold cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
-                visualFamilyFilter === "all"
-                  ? "bg-[#FF1E1E] text-white"
-                  : "border border-white/[0.1] text-zinc-400 hover:text-white"
-              }`}
-            >
-              All Families
-            </button>
-            {(overview?.visualFamilies || []).map((fam) => (
-              <button
-                key={fam.id}
-                type="button"
-                onClick={() => {
-                  setVisualFamilyFilter(fam.id);
-                  const firstInFam = (overview?.directions || []).find((d) => d.visualFamily === fam.id);
-                  if (firstInFam) setDirectionId(firstInFam.id);
-                }}
-                className={`rounded-md px-2.5 py-1 text-[11px] font-semibold cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
-                  visualFamilyFilter === fam.id
-                    ? "bg-[#FF1E1E] text-white"
-                    : "border border-white/[0.1] text-zinc-400 hover:text-white"
-                }`}
-              >
-                {fam.name}
-              </button>
-            ))}
-          </div>
-        )}
+            return (
+              <div className="md:col-span-3 space-y-4">
+                <label className="space-y-1 block">
+                  <span className="text-[11px] font-bold text-zinc-400">
+                    Preferred Visual Direction ({filteredDirections.length} matching)
+                  </span>
+                  <select
+                    value={
+                      filteredDirections.some((d) => d.id === directionId)
+                        ? directionId
+                        : filteredDirections[0]?.id || directionId
+                    }
+                    onChange={(e) => setDirectionId(e.target.value)}
+                    className="w-full rounded-lg border border-white/[0.12] bg-[#080808] px-3 py-2 text-xs text-white focus:border-[#FF1E1E] focus:outline-none"
+                  >
+                    {filteredDirections.map((d) => {
+                      const dtype =
+                        (d.directionType || d.surface) === "release"
+                          ? "Release Cover"
+                          : "Artist Identity";
+                      return (
+                        <option key={d.id} value={d.id}>
+                          {d.label} · {dtype} ({d.visualFamilyName || d.shortLabel})
+                        </option>
+                      );
+                    })}
+                  </select>
+                </label>
 
-        {(overview?.directions || []).length > 0 && (() => {
-          const activeDir =
-            overview!.directions.find((d) => d.id === directionId) || overview!.directions[0];
-          const activeMeta = RELEASE_COVER_DIRECTIONS_META.find((m) => m.id === activeDir?.id);
-          const activeTexture = TEXTURE_OPTIONS.find((t) => t.id === texturePreset);
+                <div className="space-y-2 pt-1 border-t border-white/[0.06]">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[10px] font-mono uppercase tracking-wider text-zinc-500 mr-1">
+                      Purpose:
+                    </span>
+                    {(
+                      [
+                        { id: "all" as const, label: `All Active (${allDirections.length})` },
+                        { id: "identity" as const, label: `Artist Visual Identity (${identityCount})` },
+                        { id: "release" as const, label: `Release Cover (${releaseCount})` },
+                      ]
+                    ).map((scopeOpt) => (
+                      <button
+                        key={scopeOpt.id}
+                        type="button"
+                        onClick={() => {
+                          setDirectionScopeFilter(scopeOpt.id);
+                          const nextPool = allDirections.filter((d) => {
+                            const dtype =
+                              (d.directionType || d.surface) === "release" ? "release" : "identity";
+                            if (scopeOpt.id !== "all" && dtype !== scopeOpt.id) return false;
+                            if (visualFamilyFilter !== "all" && d.visualFamily !== visualFamilyFilter) {
+                              return false;
+                            }
+                            return true;
+                          });
+                          if (nextPool.length > 0 && !nextPool.some((d) => d.id === directionId)) {
+                            setDirectionId(nextPool[0].id);
+                          } else if (nextPool.length === 0) {
+                            setVisualFamilyFilter("all");
+                            const fallback = allDirections.find((d) => {
+                              const dtype =
+                                (d.directionType || d.surface) === "release" ? "release" : "identity";
+                              return scopeOpt.id === "all" || dtype === scopeOpt.id;
+                            });
+                            if (fallback) setDirectionId(fallback.id);
+                          }
+                        }}
+                        className={`rounded-md px-2.5 py-1 text-[11px] font-semibold cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
+                          directionScopeFilter === scopeOpt.id
+                            ? "bg-white text-black"
+                            : "border border-white/[0.1] text-zinc-400 hover:text-white"
+                        }`}
+                      >
+                        {scopeOpt.label}
+                      </button>
+                    ))}
+                  </div>
 
-          return (
-            <div className="space-y-4">
-              {/* Organized Active Art Direction Spotlight */}
-              {activeDir && (
-                <div className="rounded-xl border border-white/[0.1] bg-[#08080B] p-4 grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
-                  <div className="lg:col-span-4 space-y-2.5 flex flex-col justify-between">
-                    <div className="rounded-lg overflow-hidden border border-white/[0.12] shadow-lg">
-                      <DirectionSampleCover
-                        directionId={activeDir.id}
-                        swatches={activeDir.paletteHint || []}
-                        directionName={activeDir.label}
-                        releaseTitle={releaseTitle.trim() || "SAMPLE"}
-                        artistName={artistDNA?.stageName || artistDNA?.artistName || "Keedohub"}
-                        typographyPairing={activeDir.typographyPairing}
-                        showTypography={previewWithType}
-                        sampleMode="cover_art"
-                        texturePreset={texturePreset}
-                        catalogCode="KH-BRAIN"
-                      />
-                    </div>
-                    <div className="flex flex-wrap items-center justify-between gap-2">
+                  {(overview?.visualFamilies || []).length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[10px] font-mono uppercase tracking-wider text-zinc-500 mr-1">
+                        Visual Family:
+                      </span>
                       <button
                         type="button"
-                        onClick={() => setPreviewWithType((v) => !v)}
-                        className="rounded-md border border-white/[0.12] bg-white/[0.04] hover:bg-white/[0.08] px-2.5 py-1 text-[10px] font-bold text-zinc-200 cursor-pointer"
+                        onClick={() => setVisualFamilyFilter("all")}
+                        className={`rounded-md px-2.5 py-1 text-[11px] font-semibold cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
+                          visualFamilyFilter === "all"
+                            ? "bg-[#FF1E1E] text-white"
+                            : "border border-white/[0.1] text-zinc-400 hover:text-white"
+                        }`}
                       >
-                        {previewWithType ? "Clean Line-Art" : "Show Typography"}
+                        All Families ({scopedDirections.length})
                       </button>
-                      <span className="text-[10px] font-mono text-zinc-500">
-                        1:1 · 3000×3000 Target
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="lg:col-span-8 flex flex-col justify-between space-y-3">
-                    <div className="space-y-2">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div>
-                          <div className="text-[10px] font-mono uppercase tracking-[0.2em] text-[#FF1E1E] font-bold">
-                            Active Art Direction · {activeMeta?.familyLabel || activeDir.shortLabel}
-                          </div>
-                          <h4 className="text-base font-black text-white tracking-tight mt-0.5">
-                            {activeDir.label}
-                          </h4>
-                        </div>
-                        <div className="flex items-center gap-1.5">
-                          {(activeDir.paletteHint || []).slice(0, 4).map((hex) => (
-                            <span
-                              key={hex}
-                              className="inline-flex items-center gap-1 rounded border border-white/[0.12] bg-black/40 px-1.5 py-0.5 text-[10px] font-mono text-zinc-300"
-                            >
-                              <span
-                                className="w-2.5 h-2.5 rounded-sm border border-white/25"
-                                style={{ backgroundColor: hex }}
-                              />
-                              {hex}
-                            </span>
-                          ))}
-                        </div>
-                      </div>
-
-                      <p className="text-xs text-zinc-300 leading-relaxed">
-                        {activeMeta?.visualLanguage || activeDir.lineworkNote}
-                      </p>
-
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-white/[0.07] text-[11px]">
-                        <div>
-                          <span className="block text-[10px] font-mono uppercase tracking-wider text-zinc-500">
-                            Linework &amp; Shading
-                          </span>
-                          <span className="text-zinc-200 leading-snug block mt-0.5">
-                            {activeMeta?.lineworkAndShading || activeDir.lineworkNote}
-                          </span>
-                        </div>
-                        <div>
-                          <span className="block text-[10px] font-mono uppercase tracking-wider text-zinc-500">
-                            Color &amp; Surface Spec
-                          </span>
-                          <span className="text-zinc-200 leading-snug block mt-0.5">
-                            {activeMeta?.colorStrategy || "Aligned to Artist DNA swatches"} · {activeTexture?.spec}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Texture Finish Stack Selector */}
-                    <div className="pt-2 border-t border-white/[0.07] flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="inline-flex items-center gap-1 text-[10px] font-mono uppercase tracking-wider text-zinc-400 mr-1">
-                          <Layers className="w-3 h-3 text-[#FF1E1E]" />
-                          <span>Texture:</span>
-                        </span>
-                        {TEXTURE_OPTIONS.map((opt) => (
+                      {(overview?.visualFamilies || []).map((fam) => {
+                        const famCount = scopedDirections.filter(
+                          (d) => d.visualFamily === fam.id
+                        ).length;
+                        return (
                           <button
-                            key={opt.id}
+                            key={fam.id}
                             type="button"
-                            onClick={() => setTexturePreset(opt.id)}
-                            className={`rounded-md border px-2.5 py-1 text-[10px] font-bold cursor-pointer transition-colors ${
-                              texturePreset === opt.id
-                                ? "border-[#FF1E1E] bg-[#FF1E1E]/15 text-white"
-                                : "border-white/[0.1] bg-[#0B0B0E] text-zinc-400 hover:text-white"
+                            onClick={() => {
+                              setVisualFamilyFilter(fam.id);
+                              const firstInFam = scopedDirections.find(
+                                (d) => d.visualFamily === fam.id
+                              );
+                              if (firstInFam) setDirectionId(firstInFam.id);
+                            }}
+                            className={`rounded-md px-2.5 py-1 text-[11px] font-semibold cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
+                              visualFamilyFilter === fam.id
+                                ? "bg-[#FF1E1E] text-white"
+                                : "border border-white/[0.1] text-zinc-400 hover:text-white"
                             }`}
                           >
-                            {opt.label}
+                            {fam.name} ({famCount})
                           </button>
-                        ))}
-                      </div>
-                      <span className="text-[10px] text-zinc-500">
-                        Paired with {activeDir.typographyPairing || "editorial"} typography
-                      </span>
+                        );
+                      })}
                     </div>
-                  </div>
+                  )}
                 </div>
-              )}
 
-              {/* Organized Direction Selector Grid */}
-              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                <span className="font-bold text-zinc-300">
-                  Release Cover Art Directions ({overview!.directions.length})
-                </span>
-                <span className="text-[10px] text-zinc-500">
-                  Select a direction to preview live typography, weighted line-art &amp; surface texture
-                </span>
-              </div>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                {overview!.directions.map((d, idx) => {
-                  const isSelected = d.id === directionId;
-                  return (
-                    <button
-                      key={d.id}
-                      type="button"
-                      onClick={() => setDirectionId(d.id)}
-                      aria-pressed={isSelected}
-                      className={`group text-left rounded-lg border p-2 transition-colors cursor-pointer space-y-1.5 ${
-                        isSelected
-                          ? "border-[#FF1E1E] bg-[#FF1E1E]/[0.08]"
-                          : "border-white/[0.09] bg-[#080808] hover:border-white/[0.22]"
-                      }`}
-                    >
-                      <div className="rounded overflow-hidden">
+                {/* Organized Active Art Direction Spotlight */}
+                {activeDir && (
+                  <div className="rounded-xl border border-white/[0.1] bg-[#08080B] p-4 grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+                    <div className="lg:col-span-4 space-y-2.5 flex flex-col justify-between">
+                      <div className="rounded-lg overflow-hidden border border-white/[0.12] shadow-lg">
                         <DirectionSampleCover
-                          directionId={d.id}
-                          swatches={d.paletteHint || []}
-                          directionName={d.label}
+                          directionId={activeDir.id}
+                          swatches={activeDir.paletteHint || []}
+                          directionName={activeDir.label}
                           releaseTitle={releaseTitle.trim() || "SAMPLE"}
                           artistName={artistDNA?.stageName || artistDNA?.artistName || "Keedohub"}
-                          typographyPairing={d.typographyPairing}
+                          typographyPairing={activeDir.typographyPairing}
                           showTypography={previewWithType}
-                          sampleMode="cover_art"
+                          sampleMode={activeDirType === "identity" ? "visual_identity" : "cover_art"}
                           texturePreset={texturePreset}
-                          catalogCode={`KH-${String(idx + 1).padStart(2, "0")}`}
+                          catalogCode="KH-BRAIN"
                         />
                       </div>
-                      <div className="space-y-0.5 min-w-0">
-                        <div className="text-[11px] font-bold text-white truncate">{d.label}</div>
-                        <div className="text-[10px] text-zinc-400 truncate">{d.shortLabel}</div>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setPreviewWithType((v) => !v)}
+                          className="rounded-md border border-white/[0.12] bg-white/[0.04] hover:bg-white/[0.08] px-2.5 py-1 text-[10px] font-bold text-zinc-200 cursor-pointer"
+                        >
+                          {previewWithType ? "Clean Line-Art" : "Show Typography"}
+                        </button>
+                        <span className="text-[10px] font-mono text-zinc-500">
+                          {activeDirType === "identity" ? "Visual Identity Spec" : "1:1 · 3000×3000 Target"}
+                        </span>
                       </div>
-                    </button>
-                  );
-                })}
+                    </div>
+
+                    <div className="lg:col-span-8 flex flex-col justify-between space-y-3">
+                      <div className="space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <div className="flex flex-wrap items-center gap-2 text-[10px] font-mono uppercase tracking-[0.18em] font-bold">
+                              <span className="text-[#FF1E1E]">
+                                {activeDirType === "identity"
+                                  ? "Artist Visual Identity Direction"
+                                  : "Release Cover Direction"}
+                              </span>
+                              <span className="text-zinc-500">·</span>
+                              <span className="text-zinc-300">
+                                {activeDir.visualFamilyName || activeMeta?.familyLabel || activeDir.shortLabel}
+                              </span>
+                            </div>
+                            <h4 className="text-base font-black text-white tracking-tight mt-0.5">
+                              {activeDir.label}
+                            </h4>
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            {(activeDir.paletteHint || []).slice(0, 4).map((hex) => (
+                              <span
+                                key={hex}
+                                className="inline-flex items-center gap-1 rounded border border-white/[0.12] bg-black/40 px-1.5 py-0.5 text-[10px] font-mono text-zinc-300"
+                              >
+                                <span
+                                  className="w-2.5 h-2.5 rounded-sm border border-white/25"
+                                  style={{ backgroundColor: hex }}
+                                />
+                                {hex}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+
+                        <p className="text-xs text-zinc-300 leading-relaxed">
+                          {activeMeta?.visualLanguage || activeDir.description || activeDir.lineworkNote}
+                        </p>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-white/[0.07] text-[11px]">
+                          <div>
+                            <span className="block text-[10px] font-mono uppercase tracking-wider text-zinc-500">
+                              Linework &amp; Shading
+                            </span>
+                            <span className="text-zinc-200 leading-snug block mt-0.5">
+                              {activeMeta?.lineworkAndShading || activeDir.lineworkNote}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="block text-[10px] font-mono uppercase tracking-wider text-zinc-500">
+                              Color &amp; Surface Spec
+                            </span>
+                            <span className="text-zinc-200 leading-snug block mt-0.5">
+                              {activeMeta?.colorStrategy || "Aligned to Artist DNA swatches"} · {activeTexture?.spec}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Texture Finish Stack Selector */}
+                      <div className="pt-2 border-t border-white/[0.07] flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="inline-flex items-center gap-1 text-[10px] font-mono uppercase tracking-wider text-zinc-400 mr-1">
+                            <Layers className="w-3 h-3 text-[#FF1E1E]" />
+                            <span>Texture:</span>
+                          </span>
+                          {TEXTURE_OPTIONS.map((opt) => (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() => setTexturePreset(opt.id)}
+                              className={`rounded-md border px-2.5 py-1 text-[10px] font-bold cursor-pointer transition-colors ${
+                                texturePreset === opt.id
+                                  ? "border-[#FF1E1E] bg-[#FF1E1E]/15 text-white"
+                                  : "border-white/[0.1] bg-[#0B0B0E] text-zinc-400 hover:text-white"
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          ))}
+                        </div>
+                        <span className="text-[10px] text-zinc-500">
+                          Paired with {activeDir.typographyPairing || "editorial"} typography
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* Organized Direction Selector Grid */}
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                  <span className="font-bold text-zinc-300">
+                    Active Cover Art Brain Directions ({filteredDirections.length} of {allDirections.length})
+                  </span>
+                  <span className="text-[10px] text-zinc-500">
+                    15 Artist Visual Identity + 5 Release Cover directions across 5 visual families
+                  </span>
+                </div>
+                {filteredDirections.length === 0 ? (
+                  <div className="rounded-lg border border-dashed border-white/[0.12] bg-[#080808] p-5 text-center text-xs text-zinc-400">
+                    No active directions match this filter combination. Switch Purpose or Visual Family above.
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                    {filteredDirections.map((d, idx) => {
+                      const isSelected = d.id === activeDir?.id;
+                      const isIdentity = (d.directionType || d.surface) !== "release";
+                      return (
+                        <button
+                          key={d.id}
+                          type="button"
+                          onClick={() => setDirectionId(d.id)}
+                          aria-pressed={isSelected}
+                          className={`group text-left rounded-lg border p-2 transition-colors cursor-pointer space-y-1.5 ${
+                            isSelected
+                              ? "border-[#FF1E1E] bg-[#FF1E1E]/[0.08]"
+                              : "border-white/[0.09] bg-[#080808] hover:border-white/[0.22]"
+                          }`}
+                        >
+                          <div className="rounded overflow-hidden">
+                            <DirectionSampleCover
+                              directionId={d.id}
+                              swatches={d.paletteHint || []}
+                              directionName={d.label}
+                              releaseTitle={releaseTitle.trim() || "SAMPLE"}
+                              artistName={artistDNA?.stageName || artistDNA?.artistName || "Keedohub"}
+                              typographyPairing={d.typographyPairing}
+                              showTypography={previewWithType}
+                              sampleMode={isIdentity ? "visual_identity" : "cover_art"}
+                              texturePreset={texturePreset}
+                              catalogCode={`KH-${String(idx + 1).padStart(2, "0")}`}
+                            />
+                          </div>
+                          <div className="space-y-0.5 min-w-0">
+                            <div className="flex items-center justify-between gap-1 text-[9px] font-mono uppercase">
+                              <span
+                                className={
+                                  isIdentity ? "text-amber-300 font-bold" : "text-sky-300 font-bold"
+                                }
+                              >
+                                {isIdentity ? "Artist Identity" : "Release Cover"}
+                              </span>
+                              <span className="text-zinc-500 truncate">
+                                {d.visualFamilyName || d.shortLabel}
+                              </span>
+                            </div>
+                            <div className="text-[11px] font-bold text-white truncate">{d.label}</div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
-            </div>
-          );
-        })()}
+            );
+          })()}
+        </div>
 
         <label className="space-y-1 block">
           <span className="text-[11px] font-bold text-zinc-400">
@@ -635,7 +763,7 @@ export function CoverArtBrainPanel({
           <div className="flex items-center justify-between gap-2">
             <div>
               <span className="text-[11px] font-bold text-zinc-200 block">
-                Reference Photograph or Visual Inspiration (Optional · PNG/JPEG/WebP)
+                Reference Photograph or Visual Inspiration (Optional · Max 8 MB · PNG/JPEG/WebP)
               </span>
               <span className="text-[10px] text-zinc-500">
                 Stored privately in your workspace. Personal portraits always require your likeness consent.
