@@ -214,8 +214,6 @@ export const AdminReferenceLibraryPanel: React.FC<AdminReferenceLibraryPanelProp
   const [uploadingImage, setUploadingImage] = useState(false);
   const [saving, setSaving] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [confirmDeleteRef, setConfirmDeleteRef] = useState<AdminReferenceRecord | null>(null);
-  const [deletingRef, setDeletingRef] = useState(false);
   const [previewRef, setPreviewRef] = useState<AdminReferenceRecord | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -408,24 +406,16 @@ export const AdminReferenceLibraryPanel: React.FC<AdminReferenceLibraryPanelProp
     }
   };
 
-  const handleConfirmDelete = async () => {
-    if (!confirmDeleteRef || deletingRef) return;
-    const target = confirmDeleteRef;
-    setDeletingRef(true);
-    setBusyId(target.id);
+  const handleDelete = async (ref: AdminReferenceRecord) => {
+    setBusyId(ref.id);
     try {
-      await api.adminArtworkBrain.deleteReference(target.id);
-      onNotify?.(
-        `Deleted reference metadata "${target.title}". Stored media objects remain retained in storage.`,
-        "info"
-      );
-      if (previewRef?.id === target.id) setPreviewRef(null);
-      setConfirmDeleteRef(null);
+      await api.adminArtworkBrain.deleteReference(ref.id);
+      onNotify?.(`Removed reference metadata "${ref.title}". Stored media objects are never deleted.`, "info");
+      if (previewRef?.id === ref.id) setPreviewRef(null);
       await loadReferences();
     } catch (err: any) {
-      onNotify?.(err?.message || "Failed to delete reference metadata", "error");
+      onNotify?.(err?.message || "Failed to remove reference", "error");
     } finally {
-      setDeletingRef(false);
       setBusyId(null);
     }
   };
@@ -688,11 +678,10 @@ export const AdminReferenceLibraryPanel: React.FC<AdminReferenceLibraryPanelProp
                     </button>
                     <button
                       type="button"
-                      disabled={isBusy || deletingRef}
-                      onClick={() => setConfirmDeleteRef(ref)}
-                      className="rounded-md border border-white/10 p-1.5 text-white/50 hover:text-red-300 hover:border-red-500/35 disabled:opacity-50 cursor-pointer"
-                      aria-label={`Delete ${ref.title} metadata`}
-                      title="Delete metadata record (archive recommended)"
+                      disabled={isBusy}
+                      onClick={() => void handleDelete(ref)}
+                      className="rounded-md border border-white/10 p-1.5 text-white/50 hover:text-red-300 hover:border-red-500/35 cursor-pointer"
+                      aria-label={`Remove ${ref.title} metadata`}
                     >
                       <Trash2 className="w-3 h-3" />
                     </button>
@@ -763,9 +752,6 @@ export const AdminReferenceLibraryPanel: React.FC<AdminReferenceLibraryPanelProp
                   )}
                   <span>{uploadingImage ? "Uploading…" : "Upload PNG / JPG / WEBP"}</span>
                 </button>
-                <p className="text-[10px] text-white/45 text-center">
-                  Max 8 MB · PNG, JPEG, or WEBP (SVG blocked)
-                </p>
               </div>
 
               <div className="md:col-span-8 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
@@ -993,74 +979,6 @@ export const AdminReferenceLibraryPanel: React.FC<AdminReferenceLibraryPanelProp
                     </div>
                   ))}
               </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Explicit Metadata Delete Confirmation Dialog */}
-      {confirmDeleteRef && (
-        <div
-          className="fixed inset-0 z-[60] bg-black/85 backdrop-blur-sm flex items-center justify-center p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-label={`Confirm delete ${confirmDeleteRef.title}`}
-          onClick={() => {
-            if (!deletingRef) setConfirmDeleteRef(null);
-          }}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-2xl border border-red-500/30 bg-[#111115] p-5 space-y-4 shadow-2xl"
-          >
-            <div className="space-y-1">
-              <div className="text-[10px] font-mono uppercase tracking-wider text-red-300 font-bold">
-                Permanent Metadata Removal
-              </div>
-              <h4 className="text-base font-semibold text-white">
-                Delete “{confirmDeleteRef.title}” metadata?
-              </h4>
-              <p className="text-xs text-white/65 leading-relaxed">
-                Archiving is the recommended reversible option: archived items stay preserved for history and can be restored anytime while remaining excluded from Cover Art Brain retrieval.
-              </p>
-              <p className="text-[11px] text-white/50 leading-relaxed">
-                Deleting removes this catalog metadata entry permanently. Stored R2 / private media files are never deleted.
-              </p>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-white/10">
-              <button
-                type="button"
-                disabled={deletingRef}
-                onClick={() => setConfirmDeleteRef(null)}
-                className="rounded-lg border border-white/15 px-3 py-1.5 text-xs font-semibold text-white/75 hover:text-white disabled:opacity-50 cursor-pointer"
-              >
-                Cancel
-              </button>
-              {confirmDeleteRef.approvalStatus !== "archived" && (
-                <button
-                  type="button"
-                  disabled={deletingRef}
-                  onClick={() => {
-                    const target = confirmDeleteRef;
-                    setConfirmDeleteRef(null);
-                    void handleQuickStatus(target, "archived");
-                  }}
-                  className="inline-flex items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-xs font-semibold text-amber-200 hover:bg-amber-500/20 disabled:opacity-50 cursor-pointer"
-                >
-                  <Archive className="w-3.5 h-3.5" />
-                  <span>Archive Instead</span>
-                </button>
-              )}
-              <button
-                type="button"
-                disabled={deletingRef}
-                onClick={() => void handleConfirmDelete()}
-                className="inline-flex items-center gap-1 rounded-lg bg-red-600 hover:bg-red-500 disabled:opacity-50 px-3.5 py-1.5 text-xs font-semibold text-white cursor-pointer"
-              >
-                {deletingRef ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
-                <span>{deletingRef ? "Deleting…" : "Delete Metadata"}</span>
-              </button>
             </div>
           </div>
         </div>

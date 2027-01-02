@@ -422,115 +422,6 @@ function inspectWebpColorProfile(buf: Buffer): {
   return { colorSpace: "RGB", colorProfileStatus: "rgb_untagged" };
 }
 
-export const MAX_REFERENCE_IMAGE_BYTES = 8 * 1024 * 1024;
-export const MAX_REFERENCE_BASE64_CHARS = Math.ceil(MAX_REFERENCE_IMAGE_BYTES / 3) * 4;
-
-export function normalizeDeclaredImageMime(raw?: string | null): string {
-  const base = String(raw || "")
-    .trim()
-    .toLowerCase()
-    .split(";")[0]
-    .trim();
-  if (base === "image/jpg") return "image/jpeg";
-  return base;
-}
-
-export function validateStrictBase64Payload(
-  rawBase64: string,
-  maxBytes = MAX_REFERENCE_IMAGE_BYTES
-): { ok: true; buffer: Buffer } | { ok: false; error: string } {
-  const cleaned = String(rawBase64 || "").replace(/\s+/g, "");
-  if (!cleaned) {
-    return { ok: false, error: "Reference image payload is empty." };
-  }
-  if (cleaned.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(cleaned)) {
-    return { ok: false, error: "Reference image contains malformed base64 data." };
-  }
-  const padding = cleaned.endsWith("==") ? 2 : cleaned.endsWith("=") ? 1 : 0;
-  const decodedByteLen = (cleaned.length / 4) * 3 - padding;
-  const maxMb = Math.round(maxBytes / (1024 * 1024));
-  if (decodedByteLen <= 0) {
-    return { ok: false, error: "Reference image payload is empty." };
-  }
-  if (decodedByteLen > maxBytes || cleaned.length > Math.ceil(maxBytes / 3) * 4) {
-    return { ok: false, error: `Reference image exceeds the ${maxMb} MB upload limit.` };
-  }
-  const buffer = Buffer.from(cleaned, "base64");
-  if (!buffer.length) {
-    return { ok: false, error: "Reference image payload is empty." };
-  }
-  if (buffer.length > maxBytes) {
-    return { ok: false, error: `Reference image exceeds the ${maxMb} MB upload limit.` };
-  }
-  return { ok: true, buffer };
-}
-
-export function parseAndValidateReferenceImageDataUrl(
-  raw: unknown,
-  maxBytes = MAX_REFERENCE_IMAGE_BYTES
-):
-  | {
-      ok: true;
-      buffer: Buffer;
-      declaredMime: "image/png" | "image/jpeg" | "image/webp";
-      inspection: CoverImageInspectionResult;
-    }
-  | { ok: false; error: string } {
-  if (typeof raw !== "string") {
-    return {
-      ok: false,
-      error: "Reference image must be a base64 data URL (PNG, JPEG, or WebP).",
-    };
-  }
-  const trimmed = raw.trim();
-  const match = /^data:([^;,]+);base64,(.*)$/is.exec(trimmed);
-  if (!match) {
-    return {
-      ok: false,
-      error: "Reference image must be a valid base64 data URL (PNG, JPEG, or WebP).",
-    };
-  }
-  const declaredMime = normalizeDeclaredImageMime(match[1]);
-  if (declaredMime.includes("svg")) {
-    return {
-      ok: false,
-      error: "SVG reference uploads are not permitted. Upload PNG, JPEG, or WebP.",
-    };
-  }
-  if (
-    declaredMime !== "image/png" &&
-    declaredMime !== "image/jpeg" &&
-    declaredMime !== "image/webp"
-  ) {
-    return {
-      ok: false,
-      error: "Unsupported image MIME type. Upload PNG, JPEG, or WebP.",
-    };
-  }
-  const decoded = validateStrictBase64Payload(match[2], maxBytes);
-  if (decoded.ok === false) {
-    return { ok: false, error: decoded.error };
-  }
-  const inspected = inspectCoverImageBuffer(decoded.buffer, {
-    maxBytes,
-    declaredMime,
-  });
-  if (!inspected.ok || !inspected.ext || !inspected.mimeType) {
-    return {
-      ok: false,
-      error:
-        inspected.technicalErrors?.[0] ||
-        "Reference image failed security and format validation.",
-    };
-  }
-  return {
-    ok: true,
-    buffer: decoded.buffer,
-    declaredMime,
-    inspection: inspected,
-  };
-}
-
 export function decodeCoverDataUri(raw: string):
   | { ok: true; buffer: Buffer; declaredMime: string }
   | { ok: false; error: string } {
@@ -542,7 +433,7 @@ export function decodeCoverDataUri(raw: string):
       error: "Cover artwork must be a base64-encoded PNG, JPEG, or WEBP image.",
     };
   }
-  const declaredMime = normalizeDeclaredImageMime(match[1]);
+  const declaredMime = match[1].toLowerCase();
   if (declaredMime === "image/svg+xml") {
     return {
       ok: false,
@@ -551,9 +442,6 @@ export function decodeCoverDataUri(raw: string):
   }
   try {
     const cleanB64 = match[2].replace(/\s+/g, "");
-    if (!cleanB64 || cleanB64.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(cleanB64)) {
-      return { ok: false, error: "Cover artwork contains malformed base64 data." };
-    }
     const buffer = Buffer.from(cleanB64, "base64");
     if (!buffer.length) {
       return { ok: false, error: "Uploaded cover image payload is empty." };
@@ -657,30 +545,6 @@ export function inspectCoverImageBuffer(
       warnings,
       technicalErrors,
     };
-  }
-
-  if (options.declaredMime) {
-    const normalizedDeclared = normalizeDeclaredImageMime(options.declaredMime);
-    if (
-      (normalizedDeclared === "image/png" ||
-        normalizedDeclared === "image/jpeg" ||
-        normalizedDeclared === "image/webp") &&
-      normalizedDeclared !== mimeType
-    ) {
-      technicalErrors.push(
-        `MIME type mismatch: uploaded file declared as ${normalizedDeclared} does not match detected ${mimeType} signature.`
-      );
-      return {
-        ok: false,
-        format,
-        ext,
-        mimeType,
-        sizeBytes: buf.length,
-        meetsSquareMaster: false,
-        warnings,
-        technicalErrors,
-      };
-    }
   }
 
   if (!dims) {

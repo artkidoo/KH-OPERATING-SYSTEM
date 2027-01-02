@@ -3,12 +3,7 @@ import type { AuthenticatedRequest } from "../routes";
 import { db, type IdentityType, type BrainExecutionRunRecord } from "../db";
 import { getApprovedCreativeIdentity, buildCreativeIdentityGuidanceSummary } from "../domain/creativeIdentityGovernance";
 import { validateBoundedString } from "../security/guards";
-import {
-  inspectCoverImageBuffer,
-  MAX_REFERENCE_IMAGE_BYTES,
-  parseAndValidateReferenceImageDataUrl,
-  storeCoverImageDurable,
-} from "../audio/imageInspector";
+import { inspectCoverImageBuffer, storeCoverImageDurable } from "../audio/imageInspector";
 import {
   getPrivateArtworkStorageSummary,
   readPrivateArtworkBufferDurable,
@@ -45,7 +40,6 @@ import {
   ARTWORK_REFERENCE_CATEGORIES,
   CANONICAL_VISUAL_FAMILIES,
   VISUAL_FAMILY_MAP,
-  isPhotoCompositeArchivedId,
   resolveCanonicalDirectionId,
   type ArtworkReferenceCategory,
   type CanonicalVisualFamilyId,
@@ -167,15 +161,27 @@ function sanitizeHexList(raw: unknown): string[] {
 }
 
 function sanitizeImageDataUrl(raw: unknown): { ok: true; buffer: Buffer; declaredMime: string } | { ok: false; error: string } {
-  const parsed = parseAndValidateReferenceImageDataUrl(raw, MAX_REFERENCE_IMAGE_BYTES);
-  if (parsed.ok === false) {
-    return { ok: false, error: parsed.error };
+  const text = String(raw || "").trim();
+  const match = text.match(/^data:([^;,]+);base64,([A-Za-z0-9+/=\s]+)$/);
+  if (!match) {
+    return { ok: false, error: "Reference image must be a valid base64 data URL (PNG, JPEG, or WebP)." };
   }
-  return {
-    ok: true,
-    buffer: parsed.buffer,
-    declaredMime: parsed.declaredMime,
-  };
+  const declaredMime = match[1].trim().toLowerCase();
+  if (declaredMime.includes("svg")) {
+    return { ok: false, error: "SVG reference uploads are not permitted. Upload PNG, JPEG, or WebP." };
+  }
+  const cleanedB64 = match[2].replace(/\s+/g, "");
+  if (cleanedB64.length > 10 * 1024 * 1024) {
+    return { ok: false, error: "Reference image exceeds the 7 MB upload limit." };
+  }
+  const buffer = Buffer.from(cleanedB64, "base64");
+  if (buffer.length === 0) {
+    return { ok: false, error: "Reference image payload is empty." };
+  }
+  if (buffer.length > 7 * 1024 * 1024) {
+    return { ok: false, error: "Reference image exceeds the 7 MB upload limit." };
+  }
+  return { ok: true, buffer, declaredMime };
 }
 
 function getWorkspaceIntelligenceUsage(workspaceId: string) {
@@ -336,8 +342,7 @@ export function registerCreativeIntelligenceRoutes(
       const artworkProvider = getActiveArtworkProvider().getCapabilities();
       const storage = getPrivateArtworkStorageSummary();
       const registry = getCanonicalStyleRegistry({ includeArchivedPhotoComposite: false });
-      const allActiveDirections = registry.allActiveDirections;
-      const releaseDirections = registry.releaseDirections;
+      const directions = registry.releaseDirections;
       const visualIdentityDirections = registry.identityDirections;
 
       const recentRuns = db
@@ -416,15 +421,12 @@ export function registerCreativeIntelligenceRoutes(
         storage,
         visualFamilies: registry.families,
         canonicalCounts: registry.counts,
-        directions: allActiveDirections.map((d) => ({
+        directions: directions.map((d) => ({
           id: d.id,
           label: d.name,
           shortLabel: d.familyLabel,
           visualFamily: d.visualFamily,
           visualFamilyName: d.visualFamilyName,
-          directionType: d.surface === "release" ? ("release" as const) : ("identity" as const),
-          surface: d.surface,
-          tierAccess: d.tierAccess,
           description: d.tagline,
           paletteHint: d.swatchHexes,
           lineworkNote: d.lineworkAndShading,
@@ -436,23 +438,6 @@ export function registerCreativeIntelligenceRoutes(
           shortLabel: d.familyLabel,
           visualFamily: d.visualFamily,
           visualFamilyName: d.visualFamilyName,
-          directionType: "identity" as const,
-          surface: d.surface,
-          tierAccess: d.tierAccess,
-          description: d.tagline,
-          paletteHint: d.swatchHexes,
-          lineworkNote: d.lineworkAndShading,
-          typographyPairing: d.typographyPairing,
-        })),
-        releaseCoverDirections: releaseDirections.map((d) => ({
-          id: d.id,
-          label: d.name,
-          shortLabel: d.familyLabel,
-          visualFamily: d.visualFamily,
-          visualFamilyName: d.visualFamilyName,
-          directionType: "release" as const,
-          surface: d.surface,
-          tierAccess: d.tierAccess,
           description: d.tagline,
           paletteHint: d.swatchHexes,
           lineworkNote: d.lineworkAndShading,
@@ -549,22 +534,6 @@ export function registerCreativeIntelligenceRoutes(
       });
       if (!directionCheck.ok) return res.status(400).json({ error: directionCheck.error });
 
-      if (
-        directionCheck.value &&
-        (isPhotoCompositeArchivedId(directionCheck.value) ||
-          isPhotoCompositeArchivedId(resolveCanonicalDirectionId(directionCheck.value)))
-      ) {
-        return res.status(400).json({
-          code: "ARCHIVED_DIRECTION_UNAVAILABLE",
-          error:
-            "This archived photo-composite direction is no longer active for new briefs. Choose one of the 20 active illustrated or release directions.",
-        });
-      }
-      const canonicalDirection = directionCheck.value
-        ? resolveCentralDirectionByIdOrAlias(directionCheck.value)
-        : null;
-      const resolvedDirectionId = canonicalDirection?.id || "";
-
       const releaseIdRaw = String(req.body?.releaseId || "").trim();
       const linkedRelease = releaseIdRaw
         ? db.getReleases(workspaceId).find((r) => r.id === releaseIdRaw)
@@ -598,7 +567,6 @@ export function registerCreativeIntelligenceRoutes(
         }
         const inspected = inspectCoverImageBuffer(parsedImg.buffer, {
           declaredMime: parsedImg.declaredMime,
-          maxBytes: MAX_REFERENCE_IMAGE_BYTES,
         });
         if (!inspected.ok || !inspected.mimeType) {
           return res.status(400).json({
@@ -657,9 +625,9 @@ export function registerCreativeIntelligenceRoutes(
         outputArtifact: {
           brief: moodCheck.value || `Creative brief for ${titleCheck.value}`,
           artistBriefNotes: moodCheck.value || "",
-          contextDigest: `${titleCheck.value}${resolvedDirectionId ? ` · ${resolvedDirectionId}` : ""}`,
-          compositionFamilyId: resolvedDirectionId || "narrative-hip-hop-comic",
-          compositionFamilyName: canonicalDirection?.visualFamilyName || "Cover Art Creative Request",
+          contextDigest: `${titleCheck.value}${directionCheck.value ? ` · ${directionCheck.value}` : ""}`,
+          compositionFamilyId: directionCheck.value || "editorial_portrait",
+          compositionFamilyName: "Cover Art Creative Request",
           aspectRatio: "1:1",
           executionMode: "ai_image_or_copy",
           checklist: [
@@ -667,10 +635,7 @@ export function registerCreativeIntelligenceRoutes(
             "Review proposed concepts & artwork once published by Admin",
           ],
           releaseId: linkedRelease?.id || null,
-          directionId: resolvedDirectionId || null,
-          directionType: canonicalDirection ? (canonicalDirection.surface === "release" ? "release" : "identity") : null,
-          visualFamily: canonicalDirection?.visualFamily || null,
-          visualFamilyName: canonicalDirection?.visualFamilyName || null,
+          directionId: directionCheck.value || null,
           publishedToArtist: true,
           referenceAsset: storedReferenceMeta,
           approval: { status: "requested" },
@@ -1019,10 +984,9 @@ export function registerCreativeIntelligenceRoutes(
       const gemini = getGeminiProviderSummary();
       const artworkProvider = getActiveArtworkProvider().getCapabilities();
       const storage = getPrivateArtworkStorageSummary();
-      const activeRegistry = getCanonicalStyleRegistry({ includeArchivedPhotoComposite: false });
       const registry = getCanonicalStyleRegistry({ includeArchivedPhotoComposite: true });
-      const directions = activeRegistry.allActiveDirections;
-      const visualIdentityDirections = activeRegistry.identityDirections;
+      const directions = registry.releaseDirections;
+      const visualIdentityDirections = registry.identityDirections;
 
       const runs = db
         .getBrainExecutionRuns(workspaceId)
@@ -1088,9 +1052,6 @@ export function registerCreativeIntelligenceRoutes(
           shortLabel: d.familyLabel,
           visualFamily: d.visualFamily,
           visualFamilyName: d.visualFamilyName,
-          directionType: d.surface === "release" ? ("release" as const) : ("identity" as const),
-          surface: d.surface,
-          tierAccess: d.tierAccess,
           description: d.tagline,
           paletteHint: d.swatchHexes,
           lineworkNote: d.lineworkAndShading,
@@ -1477,7 +1438,6 @@ export function registerCreativeIntelligenceRoutes(
         }
         const inspected = inspectCoverImageBuffer(parsedImg.buffer, {
           declaredMime: parsedImg.declaredMime,
-          maxBytes: MAX_REFERENCE_IMAGE_BYTES,
         });
         if (!inspected.ok || !inspected.mimeType) {
           return res.status(400).json({
@@ -2614,20 +2574,43 @@ export function registerCreativeIntelligenceRoutes(
     requireAuth,
     requireAdmin(["super_admin", "admin"]),
     async (req: AuthenticatedRequest, res: Response) => {
-      const parsed = parseAndValidateReferenceImageDataUrl(req.body?.dataUrl, MAX_REFERENCE_IMAGE_BYTES);
-      if (parsed.ok === false) {
-        res.status(400).json({ error: parsed.error, code: "INVALID_REFERENCE_IMAGE" });
+      const dataUrl = typeof req.body?.dataUrl === "string" ? req.body.dataUrl.trim() : "";
+      if (!dataUrl || !/^data:image\/(png|jpeg|jpg|webp);base64,/i.test(dataUrl)) {
+        res.status(400).json({ error: "Please upload a valid PNG, JPG, or WEBP image (SVG is not permitted)." });
         return;
       }
-      const { buffer, inspection: inspected } = parsed;
+      const base64Part = dataUrl.slice(dataUrl.indexOf(",") + 1);
+      let buffer: Buffer;
+      try {
+        buffer = Buffer.from(base64Part, "base64");
+      } catch {
+        res.status(400).json({ error: "Invalid base64 image payload." });
+        return;
+      }
+      if (buffer.length === 0 || buffer.length > 8 * 1024 * 1024) {
+        res.status(400).json({ error: "Reference image must be between 1 byte and 8 MB." });
+        return;
+      }
+      const declaredMimeMatch = dataUrl.match(/^data:(image\/(?:png|jpeg|jpg|webp));base64,/i);
+      const declaredMime = declaredMimeMatch ? declaredMimeMatch[1].toLowerCase().replace("image/jpg", "image/jpeg") : undefined;
+      const inspected = inspectCoverImageBuffer(buffer, {
+        maxBytes: 8 * 1024 * 1024,
+        declaredMime,
+      });
+      if (!inspected.ok || !inspected.ext || !inspected.mimeType) {
+        res.status(400).json({
+          error: inspected.technicalErrors?.[0] || "Uploaded file failed image integrity checks.",
+        });
+        return;
+      }
       try {
         const stored = await storePrivateArtworkBufferDurable({
           workspaceId: "platform",
           projectId: "artwork_brain_refs",
           kind: "ref",
-          ext: inspected.ext!,
+          ext: inspected.ext,
           buffer,
-          contentType: inspected.mimeType!,
+          contentType: inspected.mimeType,
         });
         res.status(201).json({
           success: true,
@@ -2635,7 +2618,7 @@ export function registerCreativeIntelligenceRoutes(
           imageRef: `/api/admin/artwork-brain/references/media/${stored.storageKey}`,
           driver: stored.driver,
           sizeBytes: stored.sizeBytes,
-          mimeType: inspected.mimeType!,
+          mimeType: inspected.mimeType,
           width: inspected.width ?? null,
           height: inspected.height ?? null,
         });
@@ -2856,37 +2839,13 @@ export function registerCreativeIntelligenceRoutes(
     requireAuth,
     requireAdmin(["super_admin", "admin"]),
     async (req: AuthenticatedRequest, res: Response) => {
-      const existing = db.getArtworkReferenceById(req.params.refId);
-      if (!existing) {
-        res.status(404).json({ error: "Artwork reference not found." });
-        return;
-      }
       const deleted = db.deleteArtworkReference(req.params.refId);
       if (!deleted) {
         res.status(404).json({ error: "Artwork reference not found." });
         return;
       }
-      db.createAdminAuditLog({
-        adminUserId: req.user!.id,
-        adminEmail: req.user!.email,
-        adminName: req.user!.fullName,
-        adminRole: req.user!.systemRole || "admin",
-        action: "ARTWORK_REFERENCE_DELETED",
-        targetType: "artist_artwork_direction",
-        targetId: existing.id,
-        targetName: existing.title,
-        details: {
-          category: existing.category,
-          visualFamily: existing.visualFamily,
-          directionId: existing.directionId,
-          imageRef: existing.imageRef || null,
-          mediaObjectRetained: true,
-        },
-        ipAddress: req.ip || "127.0.0.1",
-        result: "success",
-      });
       await db.flushPersistence();
-      res.json({ success: true, deletedId: existing.id, mediaRetained: true });
+      res.json({ success: true, deletedId: req.params.refId });
     }
   );
 }

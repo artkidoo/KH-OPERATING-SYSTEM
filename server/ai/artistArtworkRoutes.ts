@@ -23,13 +23,7 @@ import {
   getCanonicalDirectionOverrides,
   getCanonicalStyleRegistry,
 } from "./coverArtBrainService";
-import {
-  inspectCoverImageBuffer,
-  MAX_REFERENCE_IMAGE_BYTES,
-  normalizeDeclaredImageMime,
-  storeCoverImageDurable,
-  validateStrictBase64Payload,
-} from "../audio/imageInspector";
+import { inspectCoverImageBuffer, storeCoverImageDurable } from "../audio/imageInspector";
 import {
   deletePrivateArtworkFile,
   readPrivateArtworkBuffer,
@@ -422,27 +416,23 @@ function parseImagePayloadBuffer(req: Request): {
     };
   }
   if (body && typeof body === "object" && typeof body.dataUrl === "string") {
-    const m = body.dataUrl.trim().match(/^data:([^;,]+);base64,(.*)$/is);
+    const m = body.dataUrl.match(/^data:([^;]+);base64,([A-Za-z0-9+/=\s]+)$/);
     if (!m) {
       return {
         ok: false,
         error: "Invalid image dataUrl encoding. Upload a PNG, JPEG, or WEBP file.",
       };
     }
-    const declaredMime = normalizeDeclaredImageMime(m[1]);
-    if (declaredMime.includes("svg")) {
+    const declaredMime = m[1];
+    if (/svg/i.test(declaredMime)) {
       return {
         ok: false,
         error: "SVG image files are not allowed for artwork references.",
       };
     }
-    const decoded = validateStrictBase64Payload(m[2], MAX_REFERENCE_IMAGE_BYTES);
-    if (decoded.ok === false) {
-      return { ok: false, error: decoded.error };
-    }
     return {
       ok: true,
-      buffer: decoded.buffer,
+      buffer: Buffer.from(m[2].replace(/\s+/g, ""), "base64"),
       fileName: String(body.fileName || "reference-image").slice(0, 160),
       declaredMime,
     };
@@ -1157,7 +1147,7 @@ export function registerArtistArtworkRoutes(
         return res.status(400).json({ error: parsed.error });
       }
 
-      const maxRefBytes = MAX_REFERENCE_IMAGE_BYTES;
+      const maxRefBytes = 10 * 1024 * 1024;
       const inspected = inspectCoverImageBuffer(parsed.buffer, {
         declaredMime: parsed.declaredMime,
         maxBytes: maxRefBytes,

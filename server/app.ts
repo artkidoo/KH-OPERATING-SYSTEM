@@ -114,13 +114,6 @@ const LARGE_MEDIA_ROUTES: RegExp[] = [
   /^\/api\/admin\/content-studio\/v2\/workspaces\/[^/]+\/items\/[^/]+\/assets\/upload\/?$/,
 ];
 
-const REFERENCE_IMAGE_UPLOAD_ROUTES: RegExp[] = [
-  /^\/api\/workspaces\/[^/]+\/intelligence\/cover-art-brain\/request\/?$/,
-  /^\/api\/admin\/ai-intelligence\/workspaces\/[^/]+\/cover-art-brain\/generate-concept\/?$/,
-  /^\/api\/admin\/artwork-brain\/references\/upload\/?$/,
-  /^\/api\/admin\/artwork-studio\/workspaces\/[^/]+\/projects\/[^/]+\/references\/?$/,
-];
-
 export interface CreateApiAppOptions {
   preApiMiddleware?: express.RequestHandler;
 }
@@ -280,15 +273,6 @@ export function createApiApp(options: CreateApiAppOptions = {}) {
   app.use(ATOMIC_RELEASE_CREATE_ROUTE, (req: Request, res: Response, next: NextFunction) => {
     if (req.method === "POST") {
       return atomicReleaseCreateParser(req, res, next);
-    }
-    return next();
-  });
-
-  // Scoped 15mb limit for base64 reference image JSON payloads (max 8 MB binary -> ~11.2 MB base64 + JSON envelope)
-  const referenceImageJsonParser = express.json({ limit: "15mb", verify: captureRawBody });
-  app.use(REFERENCE_IMAGE_UPLOAD_ROUTES, (req: Request, res: Response, next: NextFunction) => {
-    if (req.method === "POST" || req.method === "PUT") {
-      return referenceImageJsonParser(req, res, next);
     }
     return next();
   });

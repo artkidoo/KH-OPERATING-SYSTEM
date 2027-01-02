@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useId, useMemo, useState } from "react";
 import {
   BookOpen,
   Check,
@@ -25,21 +25,9 @@ import {
   COVER_ART_ENGINE_STYLES,
   type CoverArtEngineStyle,
   type CoverGenreFilter,
+  type CoverMediumFilter,
 } from "../../data/coverArtEngineStyles";
-import {
-  CANONICAL_VISUAL_FAMILIES,
-  resolveCanonicalDirectionId,
-  type CanonicalVisualFamilyId,
-} from "../../data/canonicalArtworkRegistry";
-import {
-  ARCHIVED_CREATIVE_IDENTITY_STYLES,
-  UNIFIED_CREATIVE_IDENTITY_STYLES,
-  type UnifiedCreativeIdentityStyle,
-} from "../../utils/creativeIdentityScale";
-import {
-  DirectionSampleCover,
-  type ArtworkTexturePreset,
-} from "../workspace/artworkCatalog";
+import { UNIFIED_CREATIVE_IDENTITY_STYLES } from "../../utils/creativeIdentityScale";
 import { AdminReferenceLibraryPanel } from "./AdminReferenceLibraryPanel";
 
 export interface CoverArtEnginePanelProps {
@@ -62,61 +50,6 @@ export type CoverTextureFinish =
 export type CoverTextureIntensity = "subtle" | "medium" | "heavy";
 
 export type CoverInkMode = "natural" | "pen-crosshatch" | "ink-monochrome";
-
-type CanonicalScopeFilter = "all" | "identity" | "release";
-
-interface CanonicalEngineDirection {
-  id: string;
-  name: string;
-  directionType: "identity" | "release";
-  visualFamily: CanonicalVisualFamilyId;
-  visualFamilyName: string;
-  tagline: string;
-  visualLanguage: string;
-  lineworkAndShading: string;
-  colorStrategy: string;
-  textureNotes: string;
-  typographyPairing: UnifiedCreativeIdentityStyle["typographyPairing"];
-  avoidNotes: string;
-  swatchHexes: [string, string, string, string];
-  tierAccess: "free" | "pro";
-  genres: Array<Exclude<CoverGenreFilter, "all">>;
-  defaultTitle: string;
-  defaultArtist: string;
-  defaultCredit: string;
-  internalRecipes: CoverArtEngineStyle[];
-}
-
-const FAMILY_DEFAULT_GENRES: Record<
-  CanonicalVisualFamilyId,
-  Array<Exclude<CoverGenreFilter, "all">>
-> = {
-  "character-illustration": ["afrobeats", "hip-hop", "rnb-soul"],
-  "graphic-novel": ["hip-hop", "rnb-soul"],
-  "pen-and-ink": ["rnb-soul", "hip-hop", "afrobeats"],
-  "surreal-illustration": ["afrobeats", "rnb-soul"],
-  "street-illustration": ["hip-hop", "afrobeats"],
-};
-
-function mapFinishToArtworkTexture(finish: CoverTextureFinish): ArtworkTexturePreset {
-  switch (finish) {
-    case "clean":
-      return "clean";
-    case "film-35mm":
-    case "vhs-chrome":
-      return "film";
-    case "vinyl-wear":
-      return "vinyl_sleeve";
-    case "risograph-dots":
-    case "wheatpaste-zine":
-      return "risograph";
-    case "bristol-paper":
-    case "jewel-case":
-    case "metallic-foil":
-    default:
-      return "bristol";
-  }
-}
 
 const INK_MODES: Array<{
   id: CoverInkMode;
@@ -181,6 +114,12 @@ interface AdminArtistWorkspaceSummary {
   }>;
 }
 
+const MEDIUM_FILTERS: Array<{ id: CoverMediumFilter; label: string }> = [
+  { id: "cartoon", label: "Illustrated Presets" },
+  { id: "all", label: "All (Incl. Archived)" },
+  { id: "photo-composite", label: "Archived Photo-Composite" },
+];
+
 const GENRE_FILTERS: Array<{ id: CoverGenreFilter; label: string }> = [
   { id: "all", label: "All Genres" },
   { id: "afrobeats", label: "Afrobeats" },
@@ -207,11 +146,13 @@ const ParentalAdvisoryBadge: React.FC<{ compact?: boolean }> = ({ compact }) => 
       compact ? "w-[58px] h-[36px]" : "w-[86px] h-[54px]"
     }`}
   >
+    {/* Distressed dark ink splatter backing */}
     <path
       d="M22 14 L58 11 L96 15 L142 10 L186 14 L201 18 L198 42 L205 64 L199 88 L203 116 L174 119 L170 129 L166 119 L136 121 L133 132 L129 120 L94 122 L90 130 L86 121 L48 122 L44 131 L40 120 L18 117 L21 90 L14 66 L20 40 Z"
       fill="#060608"
       fillOpacity="0.94"
     />
+    {/* Subtle edge ink splatters */}
     <circle cx="11" cy="54" r="2.6" fill="#060608" />
     <circle cx="210" cy="48" r="2.4" fill="#060608" />
     <circle cx="14" cy="96" r="2.1" fill="#060608" />
@@ -224,6 +165,8 @@ const ParentalAdvisoryBadge: React.FC<{ compact?: boolean }> = ({ compact }) => 
     <circle cx="202" cy="103" r="1.9" fill="#FFFFFF" fillOpacity="0.7" />
     <circle cx="72" cy="11" r="1.7" fill="#FFFFFF" fillOpacity="0.65" />
     <circle cx="148" cy="12" r="1.6" fill="#FFFFFF" fillOpacity="0.65" />
+
+    {/* Top white PARENTAL */}
     <text
       x="110"
       y="34"
@@ -238,13 +181,18 @@ const ParentalAdvisoryBadge: React.FC<{ compact?: boolean }> = ({ compact }) => 
     >
       PARENTAL
     </text>
+
+    {/* Center ragged paint-splashed white brush banner */}
     <path
       d="M14 44 L36 41 L64 43 L92 39 L126 43 L164 40 L198 43 L207 49 L203 63 L209 73 L203 85 L178 88 L174 96 L170 88 L138 89 L134 94 L130 89 L96 89 L92 97 L88 89 L52 90 L46 96 L42 89 L15 86 L11 71 L16 58 Z"
       fill="#FFFFFF"
     />
+    {/* Small white ink drips under banner */}
     <rect x="64" y="88" width="3" height="8" rx="1.5" fill="#FFFFFF" />
     <rect x="115" y="88" width="2.5" height="9" rx="1.2" fill="#FFFFFF" />
     <rect x="155" y="88" width="3" height="7" rx="1.5" fill="#FFFFFF" />
+
+    {/* Bold black ADVISORY inside white brush banner */}
     <text
       x="110"
       y="79"
@@ -258,6 +206,7 @@ const ParentalAdvisoryBadge: React.FC<{ compact?: boolean }> = ({ compact }) => 
     >
       ADVISORY
     </text>
+    {/* Grunge distress flecks across banner */}
     <path
       d="M34 42 L36 52 M78 40 L79 49 M146 41 L145 50 M184 42 L183 51 M55 81 L54 89 M108 82 L109 89 M166 80 L165 89"
       stroke="#060608"
@@ -272,6 +221,8 @@ const ParentalAdvisoryBadge: React.FC<{ compact?: boolean }> = ({ compact }) => 
       strokeLinecap="round"
       opacity="0.75"
     />
+
+    {/* Bottom white EXPLICIT CONTENT */}
     <text
       x="110"
       y="112"
@@ -285,6 +236,7 @@ const ParentalAdvisoryBadge: React.FC<{ compact?: boolean }> = ({ compact }) => 
     >
       EXPLICIT CONTENT
     </text>
+    {/* Ink drip streaks at bottom */}
     <rect x="44" y="114" width="2.8" height="11" rx="1.4" fill="#FFFFFF" fillOpacity="0.88" />
     <rect x="78" y="114" width="2.4" height="8" rx="1.2" fill="#FFFFFF" fillOpacity="0.8" />
     <rect x="114" y="114" width="2.8" height="13" rx="1.4" fill="#FFFFFF" fillOpacity="0.9" />
@@ -344,6 +296,7 @@ const TextureFinishOverlay: React.FC<{
             preserveAspectRatio="none"
           >
             <defs>
+              {/* Dual-frequency film / paper grain */}
               <filter id={`grain-${uid}`} x="0%" y="0%" width="100%" height="100%">
                 <feTurbulence
                   type="fractalNoise"
@@ -379,6 +332,7 @@ const TextureFinishOverlay: React.FC<{
                 </feComponentTransfer>
               </filter>
 
+              {/* Offset CMYK Ben-Day dual halftone screen */}
               <pattern
                 id={`riso-cyan-${uid}`}
                 width="6.5"
@@ -400,6 +354,7 @@ const TextureFinishOverlay: React.FC<{
                 <circle cx="6" cy="6" r="0.85" fill="#FFFFFF" fillOpacity={String(Math.min(0.32, 0.18 * mult))} />
               </pattern>
 
+              {/* Bristol cotton rag cross-weave + microscopic fibers */}
               <pattern
                 id={`bristol-${uid}`}
                 width="18"
@@ -421,6 +376,7 @@ const TextureFinishOverlay: React.FC<{
                 />
               </pattern>
 
+              {/* VHS CRT scanline lattice */}
               <pattern
                 id={`vhs-scan-${uid}`}
                 width="4"
@@ -431,6 +387,7 @@ const TextureFinishOverlay: React.FC<{
                 <rect y="2" width="4" height="0.8" fill="#FFFFFF" fillOpacity={String(Math.min(0.16, 0.08 * mult))} />
               </pattern>
 
+              {/* CD jewel-case fluted transparent left tray spine */}
               <pattern
                 id={`jewel-ribs-${uid}`}
                 width="4"
@@ -441,6 +398,7 @@ const TextureFinishOverlay: React.FC<{
                 <rect x="2" y="0" width="1.6" height="20" fill="#000000" fillOpacity={String(Math.min(0.45, 0.26 * mult))} />
               </pattern>
 
+              {/* Brushed metallic foil micro-lines */}
               <pattern
                 id={`foil-brush-${uid}`}
                 width="32"
@@ -451,6 +409,7 @@ const TextureFinishOverlay: React.FC<{
                 <line x1="8" y1="3" x2="32" y2="3" stroke="#FDE68A" strokeOpacity={String(Math.min(0.2, 0.11 * mult))} strokeWidth="0.5" />
               </pattern>
 
+              {/* Hand-inked 45° & -45° fountain-pen crosshatch lines */}
               <pattern
                 id={`pen-hatch-${uid}`}
                 width="9"
@@ -478,6 +437,7 @@ const TextureFinishOverlay: React.FC<{
                 />
               </pattern>
 
+              {/* Gradients */}
               <radialGradient id={`ringwear-${uid}`} cx="50%" cy="50%" r="52%">
                 <stop offset="56%" stopColor="#FFFFFF" stopOpacity="0" />
                 <stop offset="76%" stopColor="#F5EFE6" stopOpacity={String(Math.min(0.32, 0.18 * mult))} />
@@ -509,6 +469,7 @@ const TextureFinishOverlay: React.FC<{
               </linearGradient>
             </defs>
 
+            {/* Base organic grain pass for tactile finishes */}
             {(finish === "film-35mm" ||
               finish === "bristol-paper" ||
               finish === "vinyl-wear" ||
@@ -521,6 +482,7 @@ const TextureFinishOverlay: React.FC<{
               />
             )}
 
+            {/* 35MM FILM GRAIN + EMULSION DUST + CORNER HALATION */}
             {finish === "film-35mm" && (
               <>
                 <rect width="400" height="400" fill={`url(#halation-${uid})`} style={{ mixBlendMode: "screen" }} />
@@ -541,6 +503,7 @@ const TextureFinishOverlay: React.FC<{
               </>
             )}
 
+            {/* VINYL SLEEVE RING WEAR + SCUFFS */}
             {finish === "vinyl-wear" && (
               <>
                 <circle cx="200" cy="200" r="196" fill={`url(#ringwear-${uid})`} style={{ mixBlendMode: "screen" }} />
@@ -583,6 +546,7 @@ const TextureFinishOverlay: React.FC<{
               </>
             )}
 
+            {/* BRISTOL ILLUSTRATION PAPER */}
             {finish === "bristol-paper" && (
               <>
                 <rect
@@ -603,6 +567,7 @@ const TextureFinishOverlay: React.FC<{
               </>
             )}
 
+            {/* OFFSET HALFTONE BEN-DAY PRESS */}
             {finish === "risograph-dots" && (
               <>
                 <rect width="400" height="400" fill={`url(#riso-cyan-${uid})`} style={{ mixBlendMode: "overlay" }} />
@@ -617,6 +582,7 @@ const TextureFinishOverlay: React.FC<{
               </>
             )}
 
+            {/* VHS CHROME SCANLINES + RGB EDGE SPLIT */}
             {finish === "vhs-chrome" && (
               <>
                 <rect width="400" height="400" fill={`url(#vhs-scan-${uid})`} />
@@ -629,11 +595,28 @@ const TextureFinishOverlay: React.FC<{
                   fillOpacity={String(Math.min(0.22, 0.12 * mult))}
                   style={{ mixBlendMode: "screen" }}
                 />
-                <rect x="0" y="0" width="6" height="400" fill="#06B6D4" fillOpacity={String(Math.min(0.45, 0.25 * mult))} style={{ mixBlendMode: "screen" }} />
-                <rect x="394" y="0" width="6" height="400" fill="#EF4444" fillOpacity={String(Math.min(0.45, 0.25 * mult))} style={{ mixBlendMode: "screen" }} />
+                <rect
+                  x="0"
+                  y="0"
+                  width="6"
+                  height="400"
+                  fill="#06B6D4"
+                  fillOpacity={String(Math.min(0.45, 0.25 * mult))}
+                  style={{ mixBlendMode: "screen" }}
+                />
+                <rect
+                  x="394"
+                  y="0"
+                  width="6"
+                  height="400"
+                  fill="#EF4444"
+                  fillOpacity={String(Math.min(0.45, 0.25 * mult))}
+                  style={{ mixBlendMode: "screen" }}
+                />
               </>
             )}
 
+            {/* CD JEWEL CASE SPINE + GLOSS GLARE */}
             {finish === "jewel-case" && (
               <>
                 <rect x="0" y="0" width="28" height="400" fill={`url(#jewel-ribs-${uid})`} />
@@ -648,8 +631,10 @@ const TextureFinishOverlay: React.FC<{
               </>
             )}
 
+            {/* WHEATPASTE POSTER QUAD-FOLD CREASES */}
             {finish === "wheatpaste-zine" && (
               <>
+                {/* Horizontal & vertical fold crease highlights + shadows */}
                 <line x1="0" y1="200" x2="400" y2="200" stroke="#000000" strokeOpacity={String(Math.min(0.55, 0.34 * mult))} strokeWidth="2.5" />
                 <line x1="0" y1="202" x2="400" y2="202" stroke="#FFFFFF" strokeOpacity={String(Math.min(0.45, 0.28 * mult))} strokeWidth="1.4" />
                 <line x1="200" y1="0" x2="200" y2="400" stroke="#000000" strokeOpacity={String(Math.min(0.55, 0.34 * mult))} strokeWidth="2.5" />
@@ -664,10 +649,21 @@ const TextureFinishOverlay: React.FC<{
               </>
             )}
 
+            {/* METALLIC FOIL IRIDESCENT SWEEP */}
             {finish === "metallic-foil" && (
               <>
-                <rect width="400" height="400" fill={`url(#foil-sheen-${uid})`} style={{ mixBlendMode: "screen" }} />
-                <rect width="400" height="400" fill={`url(#foil-brush-${uid})`} style={{ mixBlendMode: "overlay" }} />
+                <rect
+                  width="400"
+                  height="400"
+                  fill={`url(#foil-sheen-${uid})`}
+                  style={{ mixBlendMode: "screen" }}
+                />
+                <rect
+                  width="400"
+                  height="400"
+                  fill={`url(#foil-brush-${uid})`}
+                  style={{ mixBlendMode: "overlay" }}
+                />
                 <rect
                   x="6"
                   y="6"
@@ -681,8 +677,14 @@ const TextureFinishOverlay: React.FC<{
               </>
             )}
 
+            {/* PEN-AND-INK CROSSHATCH DRAWING OVERLAY */}
             {inkMode !== "natural" && (
-              <rect width="400" height="400" fill={`url(#pen-hatch-${uid})`} style={{ mixBlendMode: "multiply" }} />
+              <rect
+                width="400"
+                height="400"
+                fill={`url(#pen-hatch-${uid})`}
+                style={{ mixBlendMode: "multiply" }}
+              />
             )}
           </svg>
         </div>
@@ -690,11 +692,13 @@ const TextureFinishOverlay: React.FC<{
 
       {showSleeveMarks && (
         <div className="pointer-events-none absolute inset-0 z-20">
+          {/* Perimeter hairlines + editorial corner registration marks */}
           <div className="absolute inset-2 border border-white/15" />
           <div className="absolute top-1.5 left-1.5 w-2.5 h-2.5 border-t border-l border-white/55" />
           <div className="absolute top-1.5 right-1.5 w-2.5 h-2.5 border-t border-r border-white/55" />
           <div className="absolute bottom-1.5 left-1.5 w-2.5 h-2.5 border-b border-l border-white/55" />
           <div className="absolute bottom-1.5 right-1.5 w-2.5 h-2.5 border-b border-r border-white/55" />
+          {/* Bespoke Artist Monogram Seal */}
           <div
             className={`absolute top-2.5 right-2.5 rounded-full border border-white/45 bg-black/55 backdrop-blur-[2px] flex items-center justify-center font-mono font-bold text-white/90 ${
               compact ? "w-5 h-5 text-[7px]" : "w-7 h-7 text-[9px]"
@@ -709,9 +713,8 @@ const TextureFinishOverlay: React.FC<{
   );
 };
 
-interface CanonicalArtworkFrameProps {
-  direction: CanonicalEngineDirection;
-  catalogCode?: string;
+interface CoverArtworkFrameProps {
+  styleDef: CoverArtEngineStyle;
   title: string;
   artist: string;
   credit: string;
@@ -723,12 +726,10 @@ interface CanonicalArtworkFrameProps {
   inkMode: CoverInkMode;
   showSleeveMarks: boolean;
   size?: "card" | "modal";
-  backingRecipe?: CoverArtEngineStyle | null;
 }
 
-const CanonicalArtworkFrame: React.FC<CanonicalArtworkFrameProps> = ({
-  direction,
-  catalogCode,
+const CoverArtworkFrame: React.FC<CoverArtworkFrameProps> = ({
+  styleDef,
   title,
   artist,
   credit,
@@ -740,14 +741,14 @@ const CanonicalArtworkFrame: React.FC<CanonicalArtworkFrameProps> = ({
   inkMode,
   showSleeveMarks,
   size = "card",
-  backingRecipe = null,
 }) => {
   const isModal = size === "modal";
-  const effTitle = title.trim() || direction.defaultTitle;
-  const effArtist = artist.trim() || direction.defaultArtist;
-  const effCredit = credit.trim() || direction.defaultCredit;
+  const effTitle = title.trim() || styleDef.defaultTitle;
+  const effArtist = artist.trim() || styleDef.defaultArtist;
+  const effCredit = credit.trim() || styleDef.defaultCredit;
   const monogram = getArtistMonogram(effArtist);
-  const inkFilter =
+  const needsEdgeCrop = styleDef.id === "cartoon-trio-haze";
+  const imgFilter =
     inkMode === "ink-monochrome"
       ? "grayscale(100%) contrast(1.42) brightness(1.06)"
       : inkMode === "pen-crosshatch"
@@ -756,37 +757,16 @@ const CanonicalArtworkFrame: React.FC<CanonicalArtworkFrameProps> = ({
 
   return (
     <div className="relative aspect-square w-full overflow-hidden bg-[#0B0B0E] select-none">
-      <div
-        data-canonical-art-host="true"
-        className="w-full h-full transition-transform duration-500 group-hover:scale-[1.02]"
-        style={inkFilter ? { filter: inkFilter } : undefined}
-      >
-        {backingRecipe ? (
-          <img
-            src={backingRecipe.imageUrl}
-            alt={`${direction.name} — ${backingRecipe.name}`}
-            referrerPolicy="no-referrer"
-            className="w-full h-full object-cover"
-            loading="lazy"
-          />
-        ) : (
-          <DirectionSampleCover
-            directionId={direction.id}
-            swatches={direction.swatchHexes}
-            directionName={direction.name}
-            releaseTitle={effTitle}
-            artistName={effArtist}
-            typographyPairing={direction.typographyPairing}
-            showTypography={showOverlay}
-            sampleMode={
-              direction.directionType === "identity" ? "visual_identity" : "cover_art"
-            }
-            texturePreset={mapFinishToArtworkTexture(textureFinish)}
-            catalogCode={catalogCode || "KH-CANON"}
-          />
-        )}
-      </div>
-
+      <img
+        src={styleDef.imageUrl}
+        alt={styleDef.name}
+        referrerPolicy="no-referrer"
+        style={imgFilter ? { filter: imgFilter } : undefined}
+        className={`w-full h-full object-cover transition-transform duration-500 ${
+          needsEdgeCrop ? "scale-[1.09] group-hover:scale-[1.12]" : "group-hover:scale-[1.03]"
+        }`}
+        loading="lazy"
+      />
       <TextureFinishOverlay
         finish={textureFinish}
         intensity={textureIntensity}
@@ -796,43 +776,943 @@ const CanonicalArtworkFrame: React.FC<CanonicalArtworkFrameProps> = ({
         compact={!isModal}
       />
 
-      {showOverlay && backingRecipe && (
-        <div className="absolute inset-0 z-10 bg-gradient-to-b from-black/30 via-transparent to-black/75 flex flex-col justify-between p-3 sm:p-4 text-center pointer-events-none">
-          <div className="pt-0.5 space-y-0.5">
-            <div
-              className={`font-mono uppercase tracking-[0.26em] text-amber-200 font-bold ${
-                isModal ? "text-[10px]" : "text-[6.5px]"
-              }`}
-            >
-              {effArtist} · {effCredit}
+      {showOverlay && (
+        <>
+          {/* GOLDEN AURA */}
+          {styleDef.layout === "golden-script-bottom" && (
+            <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-black/30 flex flex-col justify-between p-3 sm:p-4 text-center">
+              <span className={`font-mono uppercase tracking-[0.26em] text-amber-100/80 ${isModal ? "text-[10px]" : "text-[7px]"}`}>
+                {effCredit}
+              </span>
+              <div className="flex flex-col items-center gap-1 pb-1">
+                <div
+                  className={`font-['Great_Vibes'] text-amber-300 leading-none ${
+                    isModal ? "text-7xl" : "text-4xl sm:text-5xl"
+                  }`}
+                  style={{
+                    textShadow: "0 2px 16px rgba(245,158,11,0.7), 0 4px 24px rgba(0,0,0,0.85)",
+                  }}
+                >
+                  {effTitle}
+                </div>
+                <span className={`font-mono uppercase tracking-[0.3em] text-amber-100/90 ${isModal ? "text-xs" : "text-[8px]"}`}>
+                  BY {effArtist}
+                </span>
+                {showOutNow && (
+                  <div className={`mt-1 flex items-center gap-2.5 text-amber-200/80 font-mono ${isModal ? "text-[10px]" : "text-[7px]"}`}>
+                    <span>⇄</span>
+                    <span>⏮</span>
+                    <span className="border border-amber-200/70 rounded-full px-1.5">▶</span>
+                    <span>⏭</span>
+                    <span>↻</span>
+                  </div>
+                )}
+              </div>
             </div>
-            <div
-              className={`font-['Anton'] uppercase tracking-wide text-white leading-none ${
-                isModal ? "text-5xl" : "text-2xl sm:text-3xl"
-              }`}
-              style={{ textShadow: "2.5px 2.5px 0 #09090B" }}
-            >
-              {effTitle}
-            </div>
-          </div>
-          <div className="flex items-end justify-between">
-            {showOutNow ? <DspOutNowStrip compact={!isModal} /> : <span />}
-            {showAdvisory && <ParentalAdvisoryBadge compact={!isModal} />}
-          </div>
-        </div>
-      )}
-
-      {showOverlay && !backingRecipe && (showAdvisory || showOutNow) && (
-        <div className="pointer-events-none absolute inset-x-2.5 bottom-2.5 z-20 flex items-end justify-between gap-2">
-          {showOutNow ? (
-            <div className="rounded bg-black/55 backdrop-blur-[2px] px-2 py-0.5 border border-white/10">
-              <DspOutNowStrip compact={!isModal} />
-            </div>
-          ) : (
-            <span />
           )}
-          {showAdvisory && <ParentalAdvisoryBadge compact={!isModal} />}
-        </div>
+
+          {/* CRIMSON MOTION VERTICAL */}
+          {styleDef.layout === "crimson-vertical-left" && (
+            <div className="absolute inset-0 border-[10px] border-black/95 flex items-center justify-between">
+              <div className="absolute inset-0 bg-gradient-to-r from-black/55 via-transparent to-black/25 pointer-events-none" />
+              <div className="absolute top-3 left-3 font-mono uppercase tracking-[0.22em] text-white/85 z-10 text-[7px] sm:text-[8px]">
+                {effArtist}
+              </div>
+              <div
+                className={`relative z-10 font-['Anton'] uppercase tracking-wide text-white/95 leading-none origin-center -rotate-90 whitespace-nowrap ${
+                  isModal ? "text-7xl -ml-14" : "text-4xl -ml-8"
+                }`}
+                style={{ textShadow: "0 4px 20px rgba(0,0,0,0.7)" }}
+              >
+                {effTitle}
+              </div>
+              <div className="absolute bottom-2.5 left-1/2 -translate-x-1/2 z-10 text-center">
+                <div className={`font-mono uppercase tracking-[0.28em] text-white/90 ${isModal ? "text-[10px]" : "text-[6.5px]"}`}>
+                  {effCredit}
+                </div>
+              </div>
+              {showAdvisory && (
+                <div className="absolute bottom-2.5 right-2.5 z-10">
+                  <ParentalAdvisoryBadge compact={!isModal} />
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* PAPER GRAIN GRAYSCALE */}
+          {styleDef.layout === "paper-script-condensed" && (
+            <div className="absolute inset-0 flex flex-col justify-between p-3 sm:p-4 text-center">
+              <div className="space-y-1.5 pt-1">
+                <div className={`font-mono uppercase tracking-[0.32em] text-zinc-700/80 ${isModal ? "text-[9px]" : "text-[6px]"}`}>
+                  {effCredit}
+                </div>
+                <div className={`font-['Great_Vibes'] text-zinc-900 leading-none ${isModal ? "text-4xl" : "text-2xl"}`}>
+                  {effArtist}
+                </div>
+                <div className={`font-['Anton'] uppercase tracking-tight text-zinc-950 leading-[0.9] ${isModal ? "text-6xl" : "text-3xl sm:text-4xl"}`}>
+                  {effTitle}
+                </div>
+              </div>
+              <div className="flex items-end justify-between w-full">
+                <span className={`font-mono uppercase tracking-wider text-zinc-700 ${isModal ? "text-[9px]" : "text-[6px]"}`}>
+                  {showOutNow ? "OUT NOW" : "SINGLE"}
+                </span>
+                {showAdvisory && <ParentalAdvisoryBadge compact={!isModal} />}
+              </div>
+            </div>
+          )}
+
+          {/* SUNSET FIRE-SKY HERO */}
+          {styleDef.layout === "sunset-wordmark-top" && (
+            <div className="absolute inset-0 bg-gradient-to-b from-black/10 via-transparent to-black/75 flex flex-col justify-between p-3 sm:p-4 text-center">
+              <div className="pt-2 sm:pt-4">
+                <div
+                  className={`font-['Anton'] uppercase tracking-[0.06em] text-white leading-none ${
+                    isModal ? "text-7xl" : "text-4xl sm:text-5xl"
+                  }`}
+                  style={{ textShadow: "0 6px 24px rgba(124,45,18,0.55)" }}
+                >
+                  {effTitle}
+                </div>
+                <div className={`font-mono uppercase tracking-[0.36em] text-amber-100/95 mt-1 ${isModal ? "text-[10px]" : "text-[6.5px]"}`}>
+                  {effCredit}
+                </div>
+              </div>
+              <div className="flex flex-col items-center gap-1.5 pb-1">
+                <div className={`font-['Space_Grotesk'] font-bold uppercase tracking-[0.3em] text-white ${isModal ? "text-xs" : "text-[8px]"}`}>
+                  {effArtist}
+                </div>
+                {showAdvisory && <ParentalAdvisoryBadge compact={!isModal} />}
+              </div>
+            </div>
+          )}
+
+          {/* CLEAN STUDIO FLAT-LAY & RED ACCENTS */}
+          {styleDef.layout === "flatlay-red-script" && (
+            <div className="absolute inset-0 p-3 sm:p-4 flex flex-col justify-between">
+              <div className="flex justify-end">
+                <span className={`font-mono uppercase tracking-[0.2em] text-zinc-600 ${isModal ? "text-[9px]" : "text-[6.5px]"}`}>
+                  {effCredit}
+                </span>
+              </div>
+              <div className="flex justify-center -mt-4 pl-10">
+                <div
+                  className={`font-['Great_Vibes'] text-[#DC2626] -rotate-6 leading-none ${
+                    isModal ? "text-7xl" : "text-4xl sm:text-5xl"
+                  }`}
+                  style={{ textShadow: "0 3px 10px rgba(220,38,38,0.22)" }}
+                >
+                  {effTitle}
+                </div>
+              </div>
+              <div className="flex items-end justify-between">
+                {showAdvisory ? <ParentalAdvisoryBadge compact={!isModal} /> : <span />}
+                <span className={`font-['Anton'] uppercase tracking-wider text-zinc-900 bg-white/80 backdrop-blur-[2px] px-2 py-0.5 rounded-sm ${isModal ? "text-base" : "text-[10px]"}`}>
+                  {effArtist}
+                </span>
+              </div>
+            </div>
+          )}
+
+          {/* ARCHITECTURAL SET & SPLIT-TYPE POP */}
+          {styleDef.layout === "architectural-split-pop" && (
+            <div className="absolute inset-0 p-3 sm:p-4 flex flex-col justify-between">
+              <div className="text-center pt-1">
+                <div
+                  className={`font-['Cormorant_Garamond'] font-bold tracking-tight text-[#EA580C] leading-[0.82] ${
+                    isModal ? "text-7xl" : "text-4xl sm:text-[42px]"
+                  }`}
+                >
+                  {effTitle}
+                </div>
+                <div className="flex items-center justify-between px-1 mt-1.5">
+                  <span className={`font-mono uppercase tracking-wider text-zinc-700 ${isModal ? "text-[9px]" : "text-[6.5px]"}`}>
+                    {effCredit}
+                  </span>
+                  <span className={`font-['Great_Vibes'] text-zinc-900 ${isModal ? "text-3xl" : "text-lg"}`}>
+                    {effArtist}
+                  </span>
+                </div>
+              </div>
+              <div className="flex justify-end">
+                {showAdvisory && <ParentalAdvisoryBadge compact={!isModal} />}
+              </div>
+            </div>
+          )}
+
+          {/* DOUBLE-EXPOSURE POSTER CARD */}
+          {styleDef.layout === "double-exposure-card" && (
+            <div className="absolute inset-0 flex flex-col items-center justify-end pb-[17%]">
+              <div className={`font-['Great_Vibes'] text-zinc-900 leading-none ${isModal ? "text-5xl" : "text-2xl sm:text-3xl"}`}>
+                {effTitle}
+              </div>
+              <div className={`font-mono uppercase tracking-[0.28em] text-zinc-600 mt-0.5 ${isModal ? "text-[9px]" : "text-[6px]"}`}>
+                {effArtist}
+              </div>
+            </div>
+          )}
+
+          {/* SKY COMPOSITE & FOREGROUND BOTANICALS */}
+          {styleDef.layout === "sky-condensed-back" && (
+            <div className="absolute inset-0 bg-gradient-to-b from-slate-900/20 via-transparent to-black/60 flex flex-col justify-between p-3 sm:p-4 text-center">
+              <div className="pt-2">
+                <div className={`font-['Great_Vibes'] text-white leading-none ${isModal ? "text-4xl" : "text-2xl"}`} style={{ textShadow: "0 2px 10px rgba(0,0,0,0.4)" }}>
+                  {effArtist}
+                </div>
+                <div
+                  className={`font-['Anton'] uppercase tracking-tight text-slate-900/80 leading-[0.86] mix-blend-multiply ${
+                    isModal ? "text-6xl" : "text-3xl sm:text-4xl"
+                  }`}
+                >
+                  {effTitle}
+                </div>
+                <div className={`font-mono uppercase tracking-[0.24em] text-white/85 mt-1 ${isModal ? "text-[9px]" : "text-[6px]"}`}>
+                  {effCredit}
+                </div>
+              </div>
+              <div className="flex justify-center">
+                {showAdvisory && <ParentalAdvisoryBadge compact={!isModal} />}
+              </div>
+            </div>
+          )}
+
+          {/* GOSPEL CINEMATIC STORY */}
+          {styleDef.layout === "gospel-script-corner" && (
+            <div className="absolute inset-0 bg-gradient-to-t from-black/65 via-transparent to-transparent flex flex-col justify-end items-end p-3.5 sm:p-5 text-right">
+              <span className={`font-mono uppercase tracking-[0.28em] text-white/90 ${isModal ? "text-[10px]" : "text-[7px]"}`}>
+                {effArtist}
+              </span>
+              <div
+                className={`font-['Great_Vibes'] text-white leading-[0.88] ${
+                  isModal ? "text-6xl" : "text-3xl sm:text-4xl"
+                }`}
+                style={{ textShadow: "0 4px 18px rgba(0,0,0,0.75)" }}
+              >
+                {effTitle}
+              </div>
+              {showOutNow && (
+                <span className={`font-mono uppercase tracking-[0.2em] text-emerald-200 mt-1 ${isModal ? "text-[9px]" : "text-[6.5px]"}`}>
+                  {effCredit}
+                </span>
+              )}
+            </div>
+          )}
+
+          {/* LUSH FLORAL MAGENTA STUDIO GLOW */}
+          {styleDef.layout === "magenta-halo-script" && (
+            <div className="absolute inset-0 bg-gradient-to-b from-fuchsia-950/35 via-transparent to-black/70 flex flex-col justify-between p-3 sm:p-4 text-center">
+              <div className="pt-2">
+                <div
+                  className={`font-['Great_Vibes'] text-white/95 leading-none ${
+                    isModal ? "text-7xl" : "text-4xl sm:text-5xl"
+                  }`}
+                  style={{ textShadow: "0 4px 24px rgba(131,24,67,0.75)" }}
+                >
+                  {effTitle}
+                </div>
+              </div>
+              <div className="space-y-1">
+                <div className={`font-['Space_Grotesk'] font-bold uppercase tracking-[0.34em] text-white ${isModal ? "text-xs" : "text-[8px]"}`}>
+                  {effArtist}
+                </div>
+                {showOutNow && <DspOutNowStrip compact={!isModal} />}
+              </div>
+            </div>
+          )}
+
+          {/* ── CARTOON & ILLUSTRATED COVER OVERLAYS ── */}
+
+          {/* 1. 1930s RUBBER-HOSE MASCOT */}
+          {styleDef.layout === "cartoon-vintage-banner" && (
+            <div className="absolute inset-0 flex flex-col justify-between p-3 sm:p-4 text-center">
+              <div className="pt-0.5 space-y-0.5">
+                <div className={`font-mono uppercase tracking-[0.28em] text-[#9A3412] font-bold ${isModal ? "text-[10px]" : "text-[6.5px]"}`}>
+                  {effArtist} · {effCredit}
+                </div>
+                <div
+                  className={`font-['Anton'] uppercase tracking-wide text-zinc-950 leading-none ${
+                    isModal ? "text-6xl" : "text-3xl sm:text-4xl"
+                  }`}
+                  style={{ textShadow: "3px 3px 0 rgba(194,65,12,0.45)" }}
+                >
+                  {effTitle}
+                </div>
+              </div>
+              <div className="flex justify-end">
+                {showAdvisory && <ParentalAdvisoryBadge compact={!isModal} />}
+              </div>
+            </div>
+          )}
+
+          {/* 2. INK STREET MASCOT LINE ART */}
+          {styleDef.layout === "cartoon-vinyl-minimal" && (
+            <div className="absolute inset-0 flex flex-col justify-between p-3 sm:p-4 text-center">
+              <div className="space-y-0.5 pt-0.5">
+                <div className={`font-mono uppercase tracking-[0.26em] text-zinc-900 font-bold ${isModal ? "text-[10px]" : "text-[6.5px]"}`}>
+                  {effArtist} · {effCredit}
+                </div>
+                <div
+                  className={`font-['Anton'] uppercase tracking-[0.12em] text-zinc-950 leading-none ${
+                    isModal ? "text-6xl" : "text-3xl sm:text-4xl"
+                  }`}
+                  style={{ textShadow: "2.5px 2.5px 0 rgba(251,146,60,0.65)" }}
+                >
+                  {effTitle}
+                </div>
+              </div>
+              <div className="flex justify-end">
+                {showAdvisory && <ParentalAdvisoryBadge compact={!isModal} />}
+              </div>
+            </div>
+          )}
+
+          {/* 3. 90s OVA INK ANIME LINE ART */}
+          {styleDef.layout === "cartoon-anime-neon" && (
+            <div className="absolute inset-0 bg-gradient-to-b from-indigo-950/25 via-transparent to-black/50 flex flex-col justify-between p-3 sm:p-4 text-center">
+              <div className="pt-1.5 space-y-1">
+                <div
+                  className={`font-['Anton'] uppercase tracking-[0.12em] text-[#FEF3C7] leading-none ${
+                    isModal ? "text-6xl" : "text-3xl sm:text-4xl"
+                  }`}
+                  style={{
+                    textShadow: "3px 3px 0 #1E1B4B, -1px -1px 0 #1E1B4B",
+                  }}
+                >
+                  {effTitle}
+                </div>
+                <div className={`font-mono uppercase tracking-[0.26em] text-amber-100 font-bold ${isModal ? "text-[10px]" : "text-[6.5px]"}`}>
+                  {effArtist} · {effCredit}
+                </div>
+              </div>
+              <div className="flex items-end justify-between">
+                {showOutNow ? <DspOutNowStrip compact={!isModal} /> : <span />}
+                {showAdvisory && <ParentalAdvisoryBadge compact={!isModal} />}
+              </div>
+            </div>
+          )}
+
+          {/* 4. POP-COMIC & BEN-DAY BURST */}
+          {styleDef.layout === "cartoon-comic-burst" && (
+            <div className="absolute inset-0 flex flex-col justify-between p-3 sm:p-4">
+              <div className="flex items-start justify-between gap-2">
+                <div
+                  className={`inline-block -rotate-3 bg-white border-[3px] border-black px-2.5 py-1 shadow-[4px_4px_0_#000]`}
+                >
+                  <div className={`font-['Anton'] uppercase tracking-wide text-black leading-none ${isModal ? "text-4xl" : "text-xl sm:text-2xl"}`}>
+                    {effTitle}
+                  </div>
+                  <div className={`font-mono uppercase font-bold text-[#EC4899] leading-tight ${isModal ? "text-[10px]" : "text-[6.5px]"}`}>
+                    {effArtist}
+                  </div>
+                </div>
+                <span className={`font-mono font-bold uppercase bg-black text-[#FACC15] px-1.5 py-0.5 border border-black ${isModal ? "text-[9px]" : "text-[6px]"}`}>
+                  {effCredit}
+                </span>
+              </div>
+              <div className="flex justify-end">
+                {showAdvisory && <ParentalAdvisoryBadge compact={!isModal} />}
+              </div>
+            </div>
+          )}
+
+          {/* 5. RAW SUMI INK GRIME PORTRAIT */}
+          {styleDef.layout === "cartoon-grime-obsidian" && (
+            <div className="absolute inset-0 flex flex-col justify-between p-3 sm:p-4 text-center">
+              <div className="pt-1 space-y-1">
+                <div
+                  className={`font-['Anton'] uppercase tracking-[0.06em] text-[#F5F5F4] leading-none ${
+                    isModal ? "text-6xl" : "text-3xl sm:text-4xl"
+                  }`}
+                  style={{ textShadow: "3px 3px 0 #09090B, 5px 5px 0 #84CC16" }}
+                >
+                  {effTitle}
+                </div>
+                <div className={`font-mono uppercase tracking-[0.3em] text-lime-300 font-bold ${isModal ? "text-[10px]" : "text-[6.5px]"}`}>
+                  {effArtist}
+                </div>
+              </div>
+              <div className="flex items-end justify-between">
+                <span className={`font-mono uppercase tracking-[0.22em] text-white/80 ${isModal ? "text-[9px]" : "text-[6px]"}`}>
+                  {effCredit}
+                </span>
+                {showAdvisory && <ParentalAdvisoryBadge compact={!isModal} />}
+              </div>
+            </div>
+          )}
+
+          {/* 6. ACOUSTIC STORYBOOK PEN & INK (cream top margin above framed room art) */}
+          {styleDef.layout === "cartoon-clay-cozy" && (
+            <div className="absolute inset-0 flex flex-col justify-between px-3.5 py-2.5 sm:px-5 sm:py-3.5 text-center">
+              <div className="pt-0.5 space-y-0.5">
+                <div
+                  className={`font-['Cormorant_Garamond'] italic font-bold text-zinc-950 leading-none ${
+                    isModal ? "text-6xl" : "text-3xl sm:text-4xl"
+                  }`}
+                  style={{ textShadow: "1.5px 1.5px 0 rgba(180,83,9,0.22)" }}
+                >
+                  {effTitle}
+                </div>
+                <div className={`font-mono uppercase font-bold tracking-[0.28em] text-[#9A3412] ${isModal ? "text-[10px]" : "text-[6.5px]"}`}>
+                  {effArtist}
+                </div>
+              </div>
+              <div className="flex items-end justify-between">
+                <span className={`font-mono uppercase tracking-[0.2em] text-[#F5F0E6] bg-black/65 px-1.5 py-0.5 ${isModal ? "text-[9px]" : "text-[6px]"}`}>
+                  {effCredit}
+                </span>
+                {showOutNow && <span className={`font-mono font-bold text-amber-200 bg-black/65 px-1.5 py-0.5 ${isModal ? "text-[9px]" : "text-[6px]"}`}>OUT NOW</span>}
+              </div>
+            </div>
+          )}
+
+          {/* 7. COMIC SKETCHBOOK CHARACTER (clean inked comic header box on cream paper) */}
+          {styleDef.layout === "cartoon-chibi-bubble" && (
+            <div className="absolute inset-0 flex flex-col justify-between p-3 sm:p-4 text-center">
+              <div className="pt-1.5 sm:pt-2 space-y-0.5">
+                <div
+                  className={`font-['Anton'] uppercase tracking-wide text-zinc-950 leading-none ${
+                    isModal ? "text-5xl" : "text-2xl sm:text-3xl"
+                  }`}
+                >
+                  {effTitle}
+                </div>
+                <div className={`font-mono font-bold uppercase tracking-[0.24em] text-[#E11D48] ${isModal ? "text-[10px]" : "text-[6.5px]"}`}>
+                  {effArtist}
+                </div>
+              </div>
+              <div className="flex justify-center">
+                <span className={`font-mono uppercase tracking-[0.2em] text-zinc-900 bg-white/85 border border-zinc-900/20 px-2 py-0.5 font-bold ${isModal ? "text-[9px]" : "text-[6px]"}`}>
+                  {effCredit}
+                </span>
+              </div>
+            </div>
+          )}
+
+          {/* 8. PSYCHEDELIC MELTING VINYL */}
+          {styleDef.layout === "cartoon-psychedelic-arch" && (
+            <div className="absolute inset-0 flex flex-col justify-between p-3 sm:p-4 text-center">
+              <div className="pt-1 space-y-0.5">
+                <div
+                  className={`font-['Cormorant_Garamond'] font-bold uppercase tracking-[0.14em] text-[#FEF3C7] leading-none ${
+                    isModal ? "text-6xl" : "text-3xl sm:text-4xl"
+                  }`}
+                  style={{ textShadow: "0 3px 16px rgba(49,46,129,0.85), 2px 2px 0 rgba(236,72,153,0.75)" }}
+                >
+                  {effTitle}
+                </div>
+                <div className={`font-mono uppercase tracking-[0.3em] text-amber-200 ${isModal ? "text-[10px]" : "text-[6.5px]"}`}>
+                  {effArtist}
+                </div>
+              </div>
+              <div className="flex justify-center">
+                <span className={`font-mono uppercase tracking-[0.22em] text-white bg-black/50 px-2 py-0.5 rounded-sm ${isModal ? "text-[9px]" : "text-[6px]"}`}>
+                  {effCredit}
+                </span>
+              </div>
+            </div>
+          )}
+
+          {/* 9. UNDERGROUND ZINE DOODLE INK */}
+          {styleDef.layout === "cartoon-zine-stamp" && (
+            <div className="absolute inset-0 flex flex-col justify-between p-4 sm:p-6 text-center">
+              <div className="pt-1 space-y-0.5">
+                <div
+                  className={`font-['Anton'] uppercase tracking-[0.08em] text-zinc-950 leading-none ${
+                    isModal ? "text-6xl" : "text-3xl sm:text-4xl"
+                  }`}
+                  style={{ textShadow: "2px 2px 0 rgba(239,68,68,0.85)" }}
+                >
+                  {effTitle}
+                </div>
+                <div className={`font-mono uppercase font-bold tracking-[0.26em] text-[#DC2626] ${isModal ? "text-[10px]" : "text-[6.5px]"}`}>
+                  {effArtist} · {effCredit}
+                </div>
+              </div>
+              <div className="flex justify-end pr-2 pb-1">
+                {showAdvisory && <ParentalAdvisoryBadge compact={!isModal} />}
+              </div>
+            </div>
+          )}
+
+          {/* 10. COZY LO-FI RAINY STUDIO */}
+          {styleDef.layout === "cartoon-lofi-window" && (
+            <div className="absolute inset-0 bg-gradient-to-b from-indigo-950/30 via-transparent to-black/35 flex flex-col justify-between p-3.5 sm:p-5">
+              <div className="space-y-0.5">
+                <div
+                  className={`font-['Cormorant_Garamond'] italic font-semibold text-amber-50 leading-none ${
+                    isModal ? "text-6xl" : "text-3xl sm:text-4xl"
+                  }`}
+                  style={{ textShadow: "0 3px 16px rgba(30,27,75,0.8)" }}
+                >
+                  {effTitle}
+                </div>
+                <div className={`font-mono uppercase tracking-[0.3em] text-violet-100/90 ${isModal ? "text-[10px]" : "text-[6.5px]"}`}>
+                  {effArtist} · {effCredit}
+                </div>
+              </div>
+              <div className="flex justify-end">
+                {showOutNow && <span className={`font-mono uppercase tracking-[0.24em] text-amber-200 ${isModal ? "text-[9px]" : "text-[6px]"}`}>OUT NOW</span>}
+              </div>
+            </div>
+          )}
+
+          {/* 11. SESSION TRIO WARM HAZE CARICATURE */}
+          {styleDef.layout === "cartoon-trio-marquee" && (
+            <div className="absolute inset-0 bg-gradient-to-b from-black/30 via-transparent to-black/65 flex flex-col justify-between p-3 sm:p-4 text-center">
+              <div className="flex items-center justify-between gap-2 pt-0.5 pr-7">
+                <span className={`font-mono uppercase tracking-[0.2em] text-amber-100/90 font-bold ${isModal ? "text-[10px]" : "text-[6px]"}`}>
+                  {effArtist}
+                </span>
+                <span className={`font-mono uppercase tracking-[0.2em] text-red-200/85 ${isModal ? "text-[9px]" : "text-[5.5px]"}`}>
+                  {effCredit}
+                </span>
+              </div>
+              <div className="flex items-end justify-between gap-2">
+                <div className="flex-1 text-center">
+                  <div
+                    className={`font-['Anton'] uppercase tracking-[0.06em] text-[#FEF08A] leading-[0.88] ${
+                      isModal ? "text-6xl" : "text-3xl sm:text-4xl"
+                    }`}
+                    style={{
+                      textShadow:
+                        "3px 3px 0 #09090B, -1px -1px 0 #09090B, 1px -1px 0 #09090B, -1px 1px 0 #09090B",
+                    }}
+                  >
+                    {effTitle}
+                  </div>
+                </div>
+                {showAdvisory && <ParentalAdvisoryBadge compact={!isModal} />}
+              </div>
+            </div>
+          )}
+
+          {/* 12. BIOHAZARD NEON STUDIO DRIP */}
+          {styleDef.layout === "cartoon-biohazard-warning" && (
+            <div className="absolute inset-0 flex flex-col justify-between p-3 sm:p-4">
+              <div className="flex items-start justify-between gap-2 pr-6">
+                <div
+                  className={`font-['Anton'] uppercase tracking-tight text-[#FACC15] leading-[0.84] ${
+                    isModal ? "text-6xl" : "text-3xl sm:text-4xl"
+                  }`}
+                  style={{
+                    textShadow: "3px 3px 0 #09090B, -1px -1px 0 #09090B",
+                  }}
+                >
+                  {effTitle}
+                </div>
+                <div className="text-right leading-tight pt-0.5">
+                  <div className={`font-['Anton'] uppercase tracking-wide text-[#FEF08A] ${isModal ? "text-xl" : "text-xs"}`} style={{ textShadow: "1.5px 1.5px 0 #09090B" }}>
+                    {effArtist}
+                  </div>
+                  <div className={`font-mono uppercase text-lime-300 font-bold ${isModal ? "text-[9px]" : "text-[5.5px]"}`}>
+                    {effCredit}
+                  </div>
+                </div>
+              </div>
+              <div className="flex justify-start">
+                {showAdvisory && <ParentalAdvisoryBadge compact={!isModal} />}
+              </div>
+            </div>
+          )}
+
+          {/* 13. FISH-EYE ALLEY STOMP COMIC */}
+          {styleDef.layout === "cartoon-fisheye-stencil" && (
+            <div className="absolute inset-0 bg-gradient-to-b from-black/45 via-transparent to-transparent flex flex-col justify-between p-3 sm:p-4 text-center">
+              <div className="pt-0.5 space-y-0.5">
+                <div
+                  className={`font-['Anton'] uppercase tracking-[0.06em] text-[#F97316] leading-[0.86] ${
+                    isModal ? "text-6xl" : "text-3xl sm:text-4xl"
+                  }`}
+                  style={{
+                    textShadow: "3px 3px 0 #09090B, -1px -1px 0 #09090B, 0 0 14px rgba(249,115,22,0.45)",
+                  }}
+                >
+                  {effTitle}
+                </div>
+                <div className="flex items-center justify-center gap-2">
+                  <span className={`font-mono uppercase tracking-[0.22em] text-cyan-200 font-bold ${isModal ? "text-[10px]" : "text-[6px]"}`}>
+                    {effArtist} · {effCredit}
+                  </span>
+                </div>
+              </div>
+              <div className="flex justify-end">
+                {showAdvisory && <ParentalAdvisoryBadge compact={!isModal} />}
+              </div>
+            </div>
+          )}
+
+          {/* 14. PRIVATE JET & SUPERCAR FLEX */}
+          {styleDef.layout === "cartoon-jet-sky-block" && (
+            <div className="absolute inset-0 flex flex-col justify-between p-3 sm:p-4">
+              <div className="flex flex-col items-start gap-1 pr-8">
+                <span className={`inline-block bg-black text-white font-mono font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-sm ${isModal ? "text-[10px]" : "text-[6px]"}`}>
+                  {effArtist}
+                </span>
+                <div
+                  className={`font-['Anton'] uppercase tracking-wide text-[#FACC15] -rotate-3 leading-[0.88] ${
+                    isModal ? "text-6xl" : "text-3xl sm:text-4xl"
+                  }`}
+                  style={{
+                    textShadow: "3px 3px 0 #09090B, -1.5px -1.5px 0 #09090B, 1.5px -1.5px 0 #09090B",
+                  }}
+                >
+                  {effTitle}
+                </div>
+              </div>
+              <div className="flex items-end justify-between">
+                <span className={`font-mono uppercase tracking-[0.2em] text-white bg-black/60 px-1.5 py-0.5 rounded-sm ${isModal ? "text-[9px]" : "text-[5.5px]"}`}>
+                  {effCredit}
+                </span>
+                {showAdvisory && <ParentalAdvisoryBadge compact={!isModal} />}
+              </div>
+            </div>
+          )}
+
+          {/* 15. CELESTIAL PEN-AND-INK ETCHING (open cream header band above framed etching) */}
+          {styleDef.layout === "cartoon-cosmic-chrome" && (
+            <div className="absolute inset-0 flex flex-col justify-between px-3.5 py-2.5 sm:px-5 sm:py-4 text-center">
+              <div className="pt-1 space-y-1">
+                <div
+                  className={`font-['Anton'] uppercase tracking-[0.06em] text-[#1E3A8A] leading-[0.88] ${
+                    isModal ? "text-6xl" : "text-3xl sm:text-4xl"
+                  }`}
+                  style={{
+                    textShadow: "2.5px 2.5px 0 #D97706",
+                  }}
+                >
+                  {effTitle}
+                </div>
+                <div className={`font-mono uppercase tracking-[0.24em] text-zinc-900 font-bold ${isModal ? "text-[10px]" : "text-[6.5px]"}`}>
+                  {effArtist} · {effCredit}
+                </div>
+              </div>
+              <div className="flex items-end justify-end pr-1 pb-1">
+                {showAdvisory && <ParentalAdvisoryBadge compact={!isModal} />}
+              </div>
+            </div>
+          )}
+
+          {/* 16. STUDIO LOUNGE COUCH CARICATURE */}
+          {styleDef.layout === "cartoon-lounge-bold" && (
+            <div className="absolute inset-0 flex flex-col justify-between p-3 sm:p-4 text-center">
+              <div className="pt-1 space-y-1">
+                <div
+                  className={`font-['Anton'] uppercase tracking-[0.08em] text-[#FACC15] leading-[0.86] ${
+                    isModal ? "text-6xl" : "text-3xl sm:text-4xl"
+                  }`}
+                  style={{
+                    textShadow: "3px 3px 0 #09090B, -1.5px -1.5px 0 #09090B",
+                  }}
+                >
+                  {effTitle}
+                </div>
+                <div className="inline-flex items-center gap-1.5 bg-black/75 border border-white/20 px-2 py-0.5 rounded-sm">
+                  <span className={`font-mono font-bold uppercase tracking-wider text-cyan-300 ${isModal ? "text-[10px]" : "text-[6px]"}`}>
+                    {effArtist}
+                  </span>
+                  <span className="text-white/40 text-[8px]">·</span>
+                  <span className={`font-mono uppercase tracking-wider text-white/85 ${isModal ? "text-[9px]" : "text-[5.5px]"}`}>
+                    {effCredit}
+                  </span>
+                </div>
+              </div>
+              <div className="flex justify-end">
+                {showAdvisory && <ParentalAdvisoryBadge compact={!isModal} />}
+              </div>
+            </div>
+          )}
+
+          {/* 17. SUNSET BLOCK CURB CARICATURE */}
+          {styleDef.layout === "cartoon-block-sunset" && (
+            <div className="absolute inset-0 flex flex-col justify-between p-3 sm:p-4">
+              <div className="flex flex-col items-center pt-0.5 space-y-0.5 text-center">
+                <div
+                  className={`font-['Anton'] uppercase tracking-[0.04em] -rotate-2 leading-[0.84] bg-gradient-to-b from-[#FDE047] via-[#FACC15] to-[#F97316] bg-clip-text text-transparent ${
+                    isModal ? "text-6xl" : "text-3xl sm:text-4xl"
+                  }`}
+                  style={{
+                    filter: "drop-shadow(3px 3px 0 #4C1D95) drop-shadow(-1.5px -1.5px 0 #09090B)",
+                  }}
+                >
+                  {effTitle}
+                </div>
+                <div className="inline-flex items-center gap-1.5 bg-[#09090B]/75 border border-amber-300/35 px-2 py-0.5 rounded-sm">
+                  <span className={`font-mono font-bold uppercase tracking-[0.18em] text-[#FEF08A] ${isModal ? "text-[10px]" : "text-[6px]"}`}>
+                    {effArtist}
+                  </span>
+                  <span className="text-white/40 text-[8px]">·</span>
+                  <span className={`font-mono uppercase tracking-[0.16em] text-orange-200 ${isModal ? "text-[9px]" : "text-[5.5px]"}`}>
+                    {effCredit}
+                  </span>
+                </div>
+              </div>
+              <div className="flex justify-end">
+                {showAdvisory && <ParentalAdvisoryBadge compact={!isModal} />}
+              </div>
+            </div>
+          )}
+
+          {/* 18. NO PEN JUST PAIN CONFESSION */}
+          {styleDef.layout === "cartoon-lyric-pain" && (
+            <div className="absolute inset-0 flex flex-col justify-between p-3 sm:p-4">
+              <div className="pt-0.5 text-center space-y-0.5">
+                <div
+                  className={`font-mono uppercase tracking-[0.26em] text-emerald-300 font-bold ${
+                    isModal ? "text-[10px]" : "text-[6px]"
+                  }`}
+                  style={{ textShadow: "0 0 10px rgba(16,185,129,0.65)" }}
+                >
+                  {effCredit}
+                </div>
+                <div
+                  className={`font-['Anton'] uppercase tracking-[0.06em] text-[#F5F2EB] leading-[0.86] ${
+                    isModal ? "text-6xl" : "text-3xl sm:text-4xl"
+                  }`}
+                  style={{
+                    textShadow: "3px 3px 0 #09090B, 0 0 18px rgba(16,185,129,0.55)",
+                  }}
+                >
+                  {effTitle}
+                </div>
+                <div className={`font-mono uppercase tracking-[0.22em] text-orange-300 font-semibold ${isModal ? "text-[10px]" : "text-[6px]"}`}>
+                  {effArtist}
+                </div>
+              </div>
+              <div className="flex justify-end">
+                {showAdvisory && <ParentalAdvisoryBadge compact={!isModal} />}
+              </div>
+            </div>
+          )}
+
+          {/* 19. BAG CHASE FORESHORTENED HUSTLE */}
+          {styleDef.layout === "cartoon-bag-chase" && (
+            <div className="absolute inset-0 flex flex-col justify-between p-3 sm:p-4">
+              <div className="flex flex-col items-start gap-1 pt-0.5 pr-6">
+                <div
+                  className={`font-['Anton'] uppercase tracking-[0.05em] text-[#FACC15] -rotate-3 leading-[0.84] ${
+                    isModal ? "text-6xl" : "text-3xl sm:text-4xl"
+                  }`}
+                  style={{
+                    textShadow:
+                      "3.5px 3.5px 0 #09090B, -1.5px -1.5px 0 #09090B, 1.5px -1.5px 0 #09090B, -1.5px 1.5px 0 #09090B",
+                  }}
+                >
+                  {effTitle}
+                </div>
+                <div className="inline-flex items-center gap-1.5 bg-[#09090B]/85 px-2 py-0.5 rounded-sm border border-cyan-400/40">
+                  <span className={`font-mono font-bold uppercase tracking-[0.18em] text-cyan-300 ${isModal ? "text-[10px]" : "text-[6px]"}`}>
+                    {effArtist}
+                  </span>
+                  <span className="text-white/40 text-[8px]">·</span>
+                  <span className={`font-mono uppercase tracking-[0.14em] text-amber-200 ${isModal ? "text-[9px]" : "text-[5.5px]"}`}>
+                    {effCredit}
+                  </span>
+                </div>
+              </div>
+              <div className="flex justify-start">
+                {showAdvisory && <ParentalAdvisoryBadge compact={!isModal} />}
+              </div>
+            </div>
+          )}
+
+          {/* 20. BOOTH CONSOLE GREEN SMOKE DUO */}
+          {styleDef.layout === "cartoon-booth-duo" && (
+            <div className="absolute inset-0 flex flex-col justify-between p-3 sm:p-4">
+              <div className="pt-0.5 text-center space-y-0.5">
+                <div className={`font-mono uppercase tracking-[0.24em] text-stone-900 font-bold bg-lime-300/90 inline-block px-2 py-0.5 rounded-sm ${isModal ? "text-[9px]" : "text-[5.5px]"}`}>
+                  {effArtist} · {effCredit}
+                </div>
+                <div
+                  className={`font-['Anton'] uppercase tracking-[0.06em] -rotate-2 leading-[0.84] bg-gradient-to-b from-[#FEFCE8] via-[#FACC15] to-[#D97706] bg-clip-text text-transparent ${
+                    isModal ? "text-6xl" : "text-3xl sm:text-4xl"
+                  }`}
+                  style={{
+                    filter: "drop-shadow(3px 3px 0 #09090B) drop-shadow(-1.5px -1.5px 0 #09090B)",
+                  }}
+                >
+                  {effTitle}
+                </div>
+              </div>
+              <div className="flex justify-start">
+                {showAdvisory && <ParentalAdvisoryBadge compact={!isModal} />}
+              </div>
+            </div>
+          )}
+
+          {/* 21. DELUXE EMBLEM STOMP PORTRAIT */}
+          {styleDef.layout === "cartoon-emblem-smoke" && (
+            <div className="absolute inset-0 flex flex-col justify-between p-3 sm:p-4 text-center">
+              <div className="pt-0.5 flex flex-col items-center gap-0.5">
+                <span className={`font-mono uppercase tracking-[0.24em] text-amber-200/90 font-bold ${isModal ? "text-[10px]" : "text-[6px]"}`}>
+                  {effArtist}
+                </span>
+                <div
+                  className={`font-['Anton'] uppercase tracking-[0.04em] leading-[0.84] bg-gradient-to-b from-[#FDE047] via-[#F97316] to-[#DC2626] bg-clip-text text-transparent ${
+                    isModal ? "text-6xl" : "text-3xl sm:text-4xl"
+                  }`}
+                  style={{
+                    filter: "drop-shadow(3px 3px 0 #09090B) drop-shadow(-1px -1px 0 #09090B)",
+                  }}
+                >
+                  {effTitle}
+                </div>
+                <span
+                  className={`-rotate-3 inline-block bg-[#DC2626] border border-[#FACC15]/70 text-[#FEF08A] font-['Anton'] uppercase tracking-[0.14em] px-2 py-0.5 -mt-1.5 rounded-sm ${
+                    isModal ? "text-xs" : "text-[7px]"
+                  }`}
+                  style={{ boxShadow: "2px 2px 0 #09090B" }}
+                >
+                  {effCredit}
+                </span>
+              </div>
+              <div className="flex justify-end">
+                {showAdvisory && <ParentalAdvisoryBadge compact={!isModal} />}
+              </div>
+            </div>
+          )}
+
+          {/* 22. OBSIDIAN CHARCOAL THRONE */}
+          {styleDef.layout === "cartoon-charcoal-throne" && (
+            <div className="absolute inset-0 flex flex-col justify-between p-3 sm:p-4">
+              <div className="flex items-start justify-between pt-2 sm:pt-3 px-0.5">
+                <div
+                  className={`font-['Anton'] uppercase tracking-[0.04em] text-[#09090B] -rotate-[32deg] origin-top-left mt-6 sm:mt-8 leading-none ${
+                    isModal ? "text-5xl" : "text-2xl sm:text-3xl"
+                  }`}
+                  style={{ textShadow: "1px 1px 0 rgba(245,240,230,0.65)" }}
+                >
+                  {effTitle}
+                </div>
+                <div
+                  className={`font-serif italic font-bold tracking-tight text-[#09090B] rotate-[28deg] origin-top-right mt-6 sm:mt-8 leading-none ${
+                    isModal ? "text-4xl" : "text-xl sm:text-2xl"
+                  }`}
+                  style={{ textShadow: "1px 1px 0 rgba(245,240,230,0.65)" }}
+                >
+                  {effArtist}
+                </div>
+              </div>
+              <div className="flex items-end justify-between">
+                <span className={`inline-flex items-center border border-[#09090B] bg-[#F5F0E6]/90 text-[#09090B] font-mono font-bold uppercase ${isModal ? "px-1.5 py-0.5 text-[9px] gap-1" : "px-1 py-[1px] text-[5.5px] gap-0.5"}`}>
+                  <span className="border-r border-[#09090B] pr-1 font-black">R</span>
+                  <span>RESTRICTED</span>
+                </span>
+                {showAdvisory && <ParentalAdvisoryBadge compact={!isModal} />}
+              </div>
+            </div>
+          )}
+
+          {/* 23. GRAPHITE WEEPING HALO BUST */}
+          {styleDef.layout === "cartoon-ink-halo-bust" && (
+            <div className="absolute inset-0 flex flex-col justify-between p-3 sm:p-4">
+              <div className="flex items-start justify-between px-0.5 pt-1">
+                <div
+                  className={`font-['Anton'] uppercase tracking-[0.05em] text-[#111111] -rotate-[18deg] origin-top-left leading-none ${
+                    isModal ? "text-5xl" : "text-2xl sm:text-3xl"
+                  }`}
+                >
+                  {effTitle}
+                </div>
+                <div className="text-right rotate-[14deg] origin-top-right">
+                  <div className={`font-serif italic font-bold text-[#111111] leading-none ${isModal ? "text-3xl" : "text-lg sm:text-xl"}`}>
+                    {effArtist}
+                  </div>
+                  <div className={`font-mono uppercase tracking-[0.2em] text-stone-700 font-bold mt-0.5 ${isModal ? "text-[9px]" : "text-[5.5px]"}`}>
+                    {effCredit}
+                  </div>
+                </div>
+              </div>
+              <div className="flex items-end justify-between">
+                <span className={`inline-flex items-center border border-[#1C1917] bg-[#EFE9DC]/90 text-[#1C1917] font-mono font-bold uppercase ${isModal ? "px-1.5 py-0.5 text-[9px] gap-1" : "px-1 py-[1px] text-[5.5px] gap-0.5"}`}>
+                  <span className="border-r border-[#1C1917] pr-1 font-black">R</span>
+                  <span>INK</span>
+                </span>
+                {showAdvisory && <ParentalAdvisoryBadge compact={!isModal} />}
+              </div>
+            </div>
+          )}
+
+          {/* 24. ASHEN INK WINGS SILHOUETTE */}
+          {styleDef.layout === "cartoon-charcoal-wings" && (
+            <div className="absolute inset-0 flex flex-col justify-between p-3 sm:p-4">
+              <div className="flex items-start justify-between px-0.5 pt-1">
+                <div
+                  className={`font-['Anton'] uppercase tracking-[0.08em] text-[#09090B] -rotate-[10deg] origin-top-left leading-none ${
+                    isModal ? "text-5xl" : "text-2xl sm:text-3xl"
+                  }`}
+                >
+                  {effTitle}
+                </div>
+                <div className="text-right">
+                  <div className={`font-serif italic font-bold text-[#09090B] rotate-[8deg] origin-top-right leading-none ${isModal ? "text-3xl" : "text-lg sm:text-xl"}`}>
+                    {effArtist}
+                  </div>
+                </div>
+              </div>
+              <div className="flex items-end justify-between">
+                <span className={`font-mono uppercase tracking-[0.24em] text-stone-800 font-bold bg-[#F4EDE0]/85 px-1.5 py-0.5 ${isModal ? "text-[9px]" : "text-[5.5px]"}`}>
+                  {effCredit}
+                </span>
+                {showAdvisory && <ParentalAdvisoryBadge compact={!isModal} />}
+              </div>
+            </div>
+          )}
+
+          {/* 25. MELANCHOLIC CHARCOAL PIANO */}
+          {styleDef.layout === "cartoon-ink-grand-piano" && (
+            <div className="absolute inset-0 flex flex-col justify-between p-3 sm:p-4">
+              <div className="flex items-start justify-between px-0.5 pt-1">
+                <div className="space-y-0.5">
+                  <div
+                    className={`font-['Anton'] uppercase tracking-[0.06em] text-[#111111] -rotate-[12deg] origin-top-left leading-none ${
+                      isModal ? "text-5xl" : "text-2xl sm:text-3xl"
+                    }`}
+                  >
+                    {effTitle}
+                  </div>
+                </div>
+                <div className={`font-serif italic font-bold text-[#111111] rotate-[10deg] origin-top-right leading-none pt-1 ${isModal ? "text-3xl" : "text-lg sm:text-xl"}`}>
+                  {effArtist}
+                </div>
+              </div>
+              <div className="flex items-end justify-between">
+                <span className={`font-mono uppercase tracking-[0.2em] text-[#111111] border border-[#111111]/70 bg-[#F7F1E3]/90 px-1.5 py-0.5 font-bold ${isModal ? "text-[9px]" : "text-[5.5px]"}`}>
+                  {effCredit}
+                </span>
+                {showAdvisory && <ParentalAdvisoryBadge compact={!isModal} />}
+              </div>
+            </div>
+          )}
+
+          {/* 26. SPLIT CHARCOAL ECHO STUDY */}
+          {styleDef.layout === "cartoon-charcoal-mirror" && (
+            <div className="absolute inset-0 flex flex-col justify-between p-3 sm:p-4">
+              <div className="flex items-start justify-between px-0.5 pt-3">
+                <div
+                  className={`font-['Anton'] uppercase tracking-[0.05em] text-[#09090B] -rotate-[28deg] origin-top-left mt-5 sm:mt-7 leading-none ${
+                    isModal ? "text-5xl" : "text-2xl sm:text-3xl"
+                  }`}
+                >
+                  {effTitle}
+                </div>
+                <div
+                  className={`font-serif italic font-bold text-[#09090B] rotate-[24deg] origin-top-right mt-5 sm:mt-7 leading-none ${
+                    isModal ? "text-3xl" : "text-lg sm:text-xl"
+                  }`}
+                >
+                  {effArtist}
+                </div>
+              </div>
+              <div className="flex items-end justify-between">
+                <span className={`inline-flex items-center border border-[#09090B] bg-[#F5F2E9]/95 text-[#09090B] font-mono font-bold uppercase ${isModal ? "px-1.5 py-0.5 text-[9px] gap-1" : "px-1 py-[1px] text-[5.5px] gap-0.5"}`}>
+                  <span className="border-r border-[#09090B] pr-1 font-black">R</span>
+                  <span>RESTRICTED</span>
+                </span>
+                {showAdvisory && <ParentalAdvisoryBadge compact={!isModal} />}
+              </div>
+            </div>
+          )}
+        </>
       )}
     </div>
   );
@@ -843,12 +1723,9 @@ export const CoverArtEnginePanel: React.FC<CoverArtEnginePanelProps> = ({
   onOpenCreativeIdentity,
   onNotify,
 }) => {
-  const [studioSection, setStudioSection] = useState<"catalog" | "references">("catalog");
-  const [scopeFilter, setScopeFilter] = useState<CanonicalScopeFilter>("all");
-  const [familyFilter, setFamilyFilter] = useState<"all" | CanonicalVisualFamilyId>("all");
+  const [studioSection, setStudioSection] = useState<"presets" | "references">("presets");
+  const [mediumFilter, setMediumFilter] = useState<CoverMediumFilter>("cartoon");
   const [genreFilter, setGenreFilter] = useState<CoverGenreFilter>("all");
-  const [serverDirections, setServerDirections] = useState<Record<string, any>>({});
-
   const [customTitle, setCustomTitle] = useState("");
   const [customArtist, setCustomArtist] = useState("");
   const [customCredit, setCustomCredit] = useState("");
@@ -863,12 +1740,10 @@ export const CoverArtEnginePanel: React.FC<CoverArtEnginePanelProps> = ({
   const [showArtistGuide, setShowArtistGuide] = useState(false);
   const [exportingPng, setExportingPng] = useState(false);
   const [inspectedId, setInspectedId] = useState<string | null>(null);
-  const [previewRecipeId, setPreviewRecipeId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
-  const modalPreviewHostRef = useRef<HTMLDivElement | null>(null);
 
   // Real artist workspace assignment modal state
-  const [assignDirection, setAssignDirection] = useState<CanonicalEngineDirection | null>(null);
+  const [assignStyle, setAssignStyle] = useState<CoverArtEngineStyle | null>(null);
   const [artistWorkspaces, setArtistWorkspaces] = useState<AdminArtistWorkspaceSummary[]>([]);
   const [loadingWorkspaces, setLoadingWorkspaces] = useState(false);
   const [selectedWorkspaceId, setSelectedWorkspaceId] = useState("");
@@ -892,97 +1767,6 @@ export const CoverArtEnginePanel: React.FC<CoverArtEnginePanelProps> = ({
     releaseTitle: string;
   } | null>(null);
   const [loadingDna, setLoadingDna] = useState(false);
-
-  // Sync live canonical overrides from Central Artwork Brain registry
-  useEffect(() => {
-    let active = true;
-    api.adminArtworkBrain
-      .getRegistry()
-      .then((res) => {
-        if (!active || !Array.isArray(res?.directions)) return;
-        const byId: Record<string, any> = {};
-        for (const d of res.directions) {
-          if (d?.id) byId[String(d.id)] = d;
-        }
-        setServerDirections(byId);
-      })
-      .catch(() => {
-        // Canonical local registry remains complete fallback when offline/unauthenticated
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  // Build ONE unified 20-direction active catalogue from the canonical registry
-  const canonicalDirections = useMemo<CanonicalEngineDirection[]>(() => {
-    return UNIFIED_CREATIVE_IDENTITY_STYLES.map((style) => {
-      const override = serverDirections[style.id];
-      const visualFamily = (override?.visualFamily ||
-        style.visualFamily ||
-        "character-illustration") as CanonicalVisualFamilyId;
-      const familyMeta =
-        CANONICAL_VISUAL_FAMILIES.find((f) => f.id === visualFamily) ||
-        CANONICAL_VISUAL_FAMILIES[0];
-      const directionType: "identity" | "release" =
-        style.sourceCategory === "cover_art" ? "release" : "identity";
-
-      const internalRecipes = COVER_ART_ENGINE_STYLES.filter(
-        (preset) =>
-          resolveCanonicalDirectionId(preset.id) === style.id ||
-          resolveCanonicalDirectionId(preset.creativeDirectionId) === style.id
-      );
-      const illustratedRecipes = internalRecipes.filter((r) => r.medium === "cartoon");
-      const genreSet = new Set<Exclude<CoverGenreFilter, "all">>();
-      for (const r of illustratedRecipes) {
-        for (const g of r.genres) genreSet.add(g);
-      }
-      if (genreSet.size === 0) {
-        for (const g of FAMILY_DEFAULT_GENRES[visualFamily] || ["afrobeats", "rnb-soul"]) {
-          genreSet.add(g);
-        }
-      }
-
-      const seedRecipe = illustratedRecipes[0] || internalRecipes[0];
-      const paletteHint =
-        Array.isArray(override?.paletteHint) && override.paletteHint.length >= 4
-          ? (override.paletteHint.slice(0, 4) as [string, string, string, string])
-          : style.swatchHexes;
-
-      return {
-        id: style.id,
-        name: String(override?.label || style.name),
-        directionType,
-        visualFamily,
-        visualFamilyName: String(override?.visualFamilyName || familyMeta.name),
-        tagline: String(override?.description || style.tagline),
-        visualLanguage: style.visualLanguage,
-        lineworkAndShading: String(override?.lineworkNote || style.lineworkAndShading),
-        colorStrategy: style.colorStrategy,
-        textureNotes: style.textureNotes,
-        typographyPairing: style.typographyPairing,
-        avoidNotes: style.avoidNotes,
-        swatchHexes: paletteHint,
-        tierAccess: style.tierAccess,
-        genres: Array.from(genreSet),
-        defaultTitle: seedRecipe?.defaultTitle || (directionType === "identity" ? "IDENTITY" : "SIGNAL"),
-        defaultArtist: seedRecipe?.defaultArtist || "Keedohub",
-        defaultCredit:
-          seedRecipe?.defaultCredit ||
-          (directionType === "identity" ? "VISUAL IDENTITY" : "OFFICIAL COVER"),
-        internalRecipes,
-      };
-    });
-  }, [serverDirections]);
-
-  const identityDirectionsCount = useMemo(
-    () => canonicalDirections.filter((d) => d.directionType === "identity").length,
-    [canonicalDirections]
-  );
-  const releaseDirectionsCount = useMemo(
-    () => canonicalDirections.filter((d) => d.directionType === "release").length,
-    [canonicalDirections]
-  );
 
   const loadArtistWorkspaces = useCallback(async () => {
     setLoadingWorkspaces(true);
@@ -1048,14 +1832,12 @@ export const CoverArtEnginePanel: React.FC<CoverArtEnginePanelProps> = ({
   );
 
   const openAssignModal = useCallback(
-    (dir: CanonicalEngineDirection) => {
-      setAssignDirection(dir);
+    (styleDef: CoverArtEngineStyle) => {
+      setAssignStyle(styleDef);
       setAssignResult(null);
-      setAssignReleaseTitle(customTitle.trim() || dir.defaultTitle);
+      setAssignReleaseTitle(customTitle.trim() || styleDef.defaultTitle);
       setAssignMoodNotes(
-        `${dir.name} (${dir.visualFamilyName} · ${
-          dir.directionType === "identity" ? "Artist Visual Identity" : "Release Cover"
-        }). ${dir.visualLanguage}`
+        `${styleDef.name} (${styleDef.artistUseCase}). ${styleDef.artDirectionPrompt}`
       );
       setAssignActionMode("brief");
       setAssignPublishNow(true);
@@ -1081,8 +1863,8 @@ export const CoverArtEnginePanel: React.FC<CoverArtEnginePanelProps> = ({
   }, [artistWorkspaces, customTitle, selectedReleaseId, selectedWorkspaceId]);
 
   const handleAssignToArtist = useCallback(async () => {
-    if (!assignDirection || !selectedWorkspaceId) return;
-    const cleanTitle = assignReleaseTitle.trim() || assignDirection.defaultTitle;
+    if (!assignStyle || !selectedWorkspaceId) return;
+    const cleanTitle = assignReleaseTitle.trim() || assignStyle.defaultTitle;
     const inkLabel = INK_MODES.find((m) => m.id === inkMode)?.label || "Full Color Ink";
     const finishLabel =
       TEXTURE_FINISHES.find((t) => t.id === textureFinish)?.label || "Clean Digital";
@@ -1094,9 +1876,9 @@ export const CoverArtEnginePanel: React.FC<CoverArtEnginePanelProps> = ({
         await api.adminAiIntelligence.generateCoverBrief(selectedWorkspaceId, {
           releaseId: selectedReleaseId || undefined,
           releaseTitle: cleanTitle,
-          moodOrTheme: `${assignMoodNotes.trim() || assignDirection.visualLanguage} [Surface Finish: ${finishLabel}, Drawing Proof: ${inkLabel}]`.slice(0, 580),
-          directionId: assignDirection.id,
-          internalAdminNotes: `Assigned canonical direction "${assignDirection.name}" (${assignDirection.id})`,
+          moodOrTheme: `${assignMoodNotes.trim() || assignStyle.artDirectionPrompt} [Surface Finish: ${finishLabel}, Drawing Proof: ${inkLabel}]`.slice(0, 580),
+          directionId: assignStyle.creativeDirectionId,
+          internalAdminNotes: `Assigned from Artwork Engine style "${assignStyle.name}" (${assignStyle.id})`,
           publishImmediately: assignPublishNow,
         });
         setAssignResult({
@@ -1104,19 +1886,19 @@ export const CoverArtEnginePanel: React.FC<CoverArtEnginePanelProps> = ({
           message: `3-concept Cover Brief generated and ${
             assignPublishNow ? "published to the artist's Cover Art Studio" : "saved in the studio queue"
           }.`,
-          detail: `Direction: ${assignDirection.name} (${assignDirection.visualFamilyName}) · Ink: ${inkLabel} · Finish: ${finishLabel}`,
+          detail: `Style: ${assignStyle.name} · Ink: ${inkLabel} · Finish: ${finishLabel}`,
         });
         onNotify?.(`Cover art brief dispatched for ${cleanTitle}`, "success");
       } else {
         await api.adminAiIntelligence.generateCoverConcept(selectedWorkspaceId, {
           releaseId: selectedReleaseId || undefined,
           releaseTitle: cleanTitle,
-          prompt: `${assignMoodNotes.trim() || assignDirection.visualLanguage} — Render with authentic ${inkLabel.toLowerCase()} & ${finishLabel.toLowerCase()}.`.slice(0, 1150),
-          directionId: assignDirection.id,
+          prompt: `${assignMoodNotes.trim() || assignStyle.artDirectionPrompt} — Render with authentic ${inkLabel.toLowerCase()} & ${finishLabel.toLowerCase()}.`.slice(0, 1150),
+          directionId: assignStyle.creativeDirectionId,
           aspectRatio: "1:1",
           confirmCreditUsage: true,
-          internalAdminNotes: `Canonical direction proof from "${assignDirection.name}" (${assignDirection.id})`,
-          artistVisibleSummary: `${assignDirection.name} (${inkLabel}) prepared for "${cleanTitle}". Review in your Cover Art Studio.`,
+          internalAdminNotes: `Artwork Engine proof from "${assignStyle.name}" (${assignStyle.id})`,
+          artistVisibleSummary: `${assignStyle.name} (${inkLabel}) prepared for "${cleanTitle}". Review in your Cover Art Studio.`,
           publishImmediately: assignPublishNow,
         });
         setAssignResult({
@@ -1124,7 +1906,7 @@ export const CoverArtEnginePanel: React.FC<CoverArtEnginePanelProps> = ({
           message: `Square visual concept proof generated and ${
             assignPublishNow ? "published to the artist's Cover Art Studio" : "staged for internal QA"
           }.`,
-          detail: `Direction: ${assignDirection.name} · Canonical ID: ${assignDirection.id}`,
+          detail: `Style: ${assignStyle.name} · Direction: ${assignStyle.creativeDirectionId}`,
         });
         onNotify?.(`Visual concept proof created for ${cleanTitle}`, "success");
       }
@@ -1142,10 +1924,10 @@ export const CoverArtEnginePanel: React.FC<CoverArtEnginePanelProps> = ({
     }
   }, [
     assignActionMode,
-    assignDirection,
     assignMoodNotes,
     assignPublishNow,
     assignReleaseTitle,
+    assignStyle,
     inkMode,
     onNotify,
     selectedReleaseId,
@@ -1153,53 +1935,39 @@ export const CoverArtEnginePanel: React.FC<CoverArtEnginePanelProps> = ({
     textureFinish,
   ]);
 
-  const scopedDirections = useMemo(() => {
-    return canonicalDirections.filter((d) => {
-      if (scopeFilter !== "all" && d.directionType !== scopeFilter) return false;
+  const filteredStyles = useMemo(() => {
+    return COVER_ART_ENGINE_STYLES.filter((s) => {
+      if (mediumFilter !== "all" && s.medium !== mediumFilter) return false;
+      if (genreFilter !== "all" && !s.genres.includes(genreFilter)) return false;
       return true;
     });
-  }, [canonicalDirections, scopeFilter]);
-
-  const familyScopedDirections = useMemo(() => {
-    return scopedDirections.filter(
-      (d) => familyFilter === "all" || d.visualFamily === familyFilter
-    );
-  }, [familyFilter, scopedDirections]);
-
-  const filteredDirections = useMemo(() => {
-    return familyScopedDirections.filter((d) => {
-      if (genreFilter !== "all" && !d.genres.includes(genreFilter)) return false;
-      return true;
-    });
-  }, [familyScopedDirections, genreFilter]);
+  }, [mediumFilter, genreFilter]);
 
   const handleCopyPrompt = useCallback(
-    async (dir: CanonicalEngineDirection) => {
+    async (styleDef: CoverArtEngineStyle) => {
       const textureLabel =
         TEXTURE_FINISHES.find((t) => t.id === textureFinish)?.label || "Clean Digital";
       const intensityLabel =
         TEXTURE_INTENSITIES.find((t) => t.id === textureIntensity)?.label || "Studio";
       const inkLabel = INK_MODES.find((m) => m.id === inkMode)?.label || "Full Color Ink";
       const fullBrief = [
-        `[KeedoHub Cover Art Brain — ${dir.name}]`,
-        `Canonical ID: ${dir.id}`,
-        `Scope: ${dir.directionType === "identity" ? "Artist Visual Identity" : "Release Cover"}`,
-        `Visual Family: ${dir.visualFamilyName}`,
-        `Release: "${customTitle.trim() || dir.defaultTitle}" — ${customArtist.trim() || dir.defaultArtist}`,
-        `Palette: ${dir.swatchHexes.join(" / ")}`,
+        `[KeedoHub Cover Art Direction — ${styleDef.name}]`,
+        `Artist Use Case: ${styleDef.artistUseCase}`,
+        `Release: "${customTitle.trim() || styleDef.defaultTitle}" — ${customArtist.trim() || styleDef.defaultArtist}`,
+        `Palette: ${styleDef.swatchHexes.join(" / ")}`,
         `Drawing Proof: ${inkLabel}`,
-        `Texture Finish: ${textureLabel} [${intensityLabel}] (${dir.textureNotes})`,
+        `Texture Finish: ${textureLabel} [${intensityLabel}] (${styleDef.textureStack})`,
         `Packaging Framing: ${showSleeveMarks ? "Corner Registration + Artist Monogram Seal" : "Edge-to-Edge Full Bleed"}`,
-        `Linework & Shading: ${dir.lineworkAndShading}`,
-        `Color Strategy: ${dir.colorStrategy}`,
-        `Avoid: ${dir.avoidNotes}`,
-        `Visual Language: ${dir.visualLanguage}`,
+        `Lighting: ${styleDef.lightingSetup}`,
+        `Compositing: ${styleDef.compositingTechniques.join("; ")}`,
+        `Typography: ${styleDef.typographySpec}`,
+        `Prompt: ${styleDef.artDirectionPrompt}`,
       ].join("\n");
 
       try {
         await navigator.clipboard.writeText(fullBrief);
-        setCopiedId(dir.id);
-        onNotify?.(`Copied canonical brief for ${dir.name}`, "success");
+        setCopiedId(styleDef.id);
+        onNotify?.(`Copied cover art direction for ${styleDef.name}`, "success");
         window.setTimeout(() => setCopiedId(null), 1800);
       } catch {
         onNotify?.("Could not copy art direction brief", "error");
@@ -1209,7 +1977,7 @@ export const CoverArtEnginePanel: React.FC<CoverArtEnginePanelProps> = ({
   );
 
   const handleExportCompositedPng = useCallback(
-    async (dir: CanonicalEngineDirection, recipeOverride?: CoverArtEngineStyle | null) => {
+    async (styleDef: CoverArtEngineStyle) => {
       setExportingPng(true);
       try {
         const size = 1500;
@@ -1221,35 +1989,11 @@ export const CoverArtEnginePanel: React.FC<CoverArtEnginePanelProps> = ({
 
         const img = new Image();
         img.crossOrigin = "anonymous";
-
-        let baseDrawn = false;
-        if (recipeOverride?.imageUrl) {
-          await new Promise<void>((resolve, reject) => {
-            img.onload = () => resolve();
-            img.onerror = () => reject(new Error("Could not load cover artwork image"));
-            img.src = recipeOverride.imageUrl;
-          });
-          baseDrawn = true;
-        } else {
-          const svgEl =
-            modalPreviewHostRef.current?.querySelector(
-              '[data-canonical-art-host="true"] svg'
-            ) || modalPreviewHostRef.current?.querySelector("svg");
-          if (svgEl) {
-            const cloned = svgEl.cloneNode(true) as SVGSVGElement;
-            cloned.setAttribute("xmlns", "http://www.w3.org/2000/svg");
-            cloned.setAttribute("width", String(size));
-            cloned.setAttribute("height", String(size));
-            const markup = new XMLSerializer().serializeToString(cloned);
-            const svgUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(markup)}`;
-            await new Promise<void>((resolve, reject) => {
-              img.onload = () => resolve();
-              img.onerror = () => reject(new Error("Could not rasterize canonical SVG artwork"));
-              img.src = svgUrl;
-            });
-            baseDrawn = true;
-          }
-        }
+        await new Promise<void>((resolve, reject) => {
+          img.onload = () => resolve();
+          img.onerror = () => reject(new Error("Could not load cover artwork image"));
+          img.src = styleDef.imageUrl;
+        });
 
         ctx.filter =
           inkMode === "ink-monochrome"
@@ -1258,11 +2002,11 @@ export const CoverArtEnginePanel: React.FC<CoverArtEnginePanelProps> = ({
               ? "contrast(1.12) saturate(0.88)"
               : "none";
 
-        if (baseDrawn) {
-          ctx.drawImage(img, 0, 0, size, size);
+        if (styleDef.id === "cartoon-trio-haze") {
+          const pad = size * 0.045;
+          ctx.drawImage(img, -pad, -pad, size + pad * 2, size + pad * 2);
         } else {
-          ctx.fillStyle = dir.swatchHexes[0] || "#0B0B0E";
-          ctx.fillRect(0, 0, size, size);
+          ctx.drawImage(img, 0, 0, size, size);
         }
         ctx.filter = "none";
 
@@ -1281,6 +2025,7 @@ export const CoverArtEnginePanel: React.FC<CoverArtEnginePanelProps> = ({
         const mult =
           textureIntensity === "subtle" ? 0.58 : textureIntensity === "heavy" ? 1.48 : 1.0;
 
+        // Apply authentic procedural texture & sleeve finish directly onto exported master PNG
         if (textureFinish === "film-35mm") {
           const halo = ctx.createRadialGradient(size * 0.86, size * 0.14, 20, size * 0.86, size * 0.14, size * 0.65);
           halo.addColorStop(0, `rgba(251, 146, 60, ${Math.min(0.42, 0.26 * mult).toFixed(2)})`);
@@ -1383,9 +2128,9 @@ export const CoverArtEnginePanel: React.FC<CoverArtEnginePanelProps> = ({
           }
         }
 
-        const effTitle = (customTitle.trim() || dir.defaultTitle).toUpperCase();
-        const effArtist = (customArtist.trim() || dir.defaultArtist).toUpperCase();
-        const effCredit = (customCredit.trim() || dir.defaultCredit).toUpperCase();
+        const effTitle = (customTitle.trim() || styleDef.defaultTitle).toUpperCase();
+        const effArtist = (customArtist.trim() || styleDef.defaultArtist).toUpperCase();
+        const effCredit = (customCredit.trim() || styleDef.defaultCredit).toUpperCase();
 
         if (showSleeveMarks) {
           ctx.strokeStyle = "rgba(255,255,255,0.22)";
@@ -1407,7 +2152,7 @@ export const CoverArtEnginePanel: React.FC<CoverArtEnginePanelProps> = ({
           ctx.fillText(mono, size - 86, 87);
         }
 
-        if (showOverlay && recipeOverride) {
+        if (showOverlay) {
           const grad = ctx.createLinearGradient(0, size * 0.62, 0, size);
           grad.addColorStop(0, "rgba(0,0,0,0)");
           grad.addColorStop(1, "rgba(0,0,0,0.78)");
@@ -1419,108 +2164,101 @@ export const CoverArtEnginePanel: React.FC<CoverArtEnginePanelProps> = ({
           ctx.shadowBlur = 24;
           ctx.textAlign = "center";
           ctx.textBaseline = "alphabetic";
-          ctx.font =
-            dir.typographyPairing === "classic_serif"
+          const displayFont =
+            styleDef.layout.includes("script") || styleDef.layout === "gospel-script-corner"
               ? "italic 700 132px Georgia, serif"
               : "800 124px 'Anton', 'Space Grotesk', sans-serif";
+          ctx.font = displayFont;
           ctx.fillText(effTitle, size / 2, size - 150, size - 180);
 
           ctx.shadowBlur = 0;
           ctx.font = "700 28px monospace";
           ctx.fillStyle = "rgba(248,250,252,0.92)";
           ctx.fillText(`${effArtist}  ·  ${effCredit}`, size / 2, size - 86, size - 220);
-        }
 
-        if (showOverlay && showAdvisory) {
-          const bx = size - 236;
-          const by = size - 152;
-          const bw = 192;
-          const bh = 120;
-          const cx = bx + bw / 2;
-          ctx.save();
-          ctx.shadowColor = "rgba(0,0,0,0.85)";
-          ctx.shadowBlur = 12;
-          ctx.fillStyle = "rgba(6, 6, 8, 0.94)";
-          ctx.fillRect(bx + 12, by + 6, bw - 24, bh - 18);
-          const splatters: Array<[number, number, number, string]> = [
-            [bx + 8, by + 44, 3, "#060608"],
-            [bx + bw - 8, by + 40, 2.8, "#060608"],
-            [bx + 10, by + 84, 2.4, "#060608"],
-            [bx + bw - 10, by + 82, 2.4, "#060608"],
-            [bx + 10, by + 52, 2.5, "#FFFFFF"],
-            [bx + bw - 9, by + 48, 2.6, "#FFFFFF"],
-            [bx + 16, by + 86, 2.1, "#FFFFFF"],
-            [bx + bw - 16, by + 90, 2.1, "#FFFFFF"],
-          ];
-          for (const [sx, sy, sr, col] of splatters) {
-            ctx.fillStyle = col;
+          if (showAdvisory && styleDef.showAdvisoryByDefault) {
+            const bx = size - 236;
+            const by = size - 152;
+            const bw = 192;
+            const bh = 120;
+            const cx = bx + bw / 2;
+            ctx.save();
+            ctx.shadowColor = "rgba(0,0,0,0.85)";
+            ctx.shadowBlur = 12;
+            // Distressed dark ink backing
+            ctx.fillStyle = "rgba(6, 6, 8, 0.94)";
+            ctx.fillRect(bx + 12, by + 6, bw - 24, bh - 18);
+            const splatters: Array<[number, number, number, string]> = [
+              [bx + 8, by + 44, 3, "#060608"],
+              [bx + bw - 8, by + 40, 2.8, "#060608"],
+              [bx + 10, by + 84, 2.4, "#060608"],
+              [bx + bw - 10, by + 82, 2.4, "#060608"],
+              [bx + 10, by + 52, 2.5, "#FFFFFF"],
+              [bx + bw - 9, by + 48, 2.6, "#FFFFFF"],
+              [bx + 16, by + 86, 2.1, "#FFFFFF"],
+              [bx + bw - 16, by + 90, 2.1, "#FFFFFF"],
+            ];
+            for (const [sx, sy, sr, col] of splatters) {
+              ctx.fillStyle = col;
+              ctx.beginPath();
+              ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+              ctx.fill();
+            }
+            ctx.shadowBlur = 0;
+            ctx.textAlign = "center";
+            ctx.textBaseline = "alphabetic";
+            ctx.fillStyle = "#FFFFFF";
+            ctx.font = "900 18px 'Anton', 'Impact', 'Arial Black', sans-serif";
+            ctx.fillText("PARENTAL", cx, by + 28, bw - 44);
+
+            // Ragged white brush banner
+            ctx.fillStyle = "#FFFFFF";
             ctx.beginPath();
-            ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+            ctx.moveTo(bx + 10, by + 38);
+            ctx.lineTo(bx + 42, by + 34);
+            ctx.lineTo(bx + 96, by + 37);
+            ctx.lineTo(bx + 148, by + 34);
+            ctx.lineTo(bx + bw - 10, by + 39);
+            ctx.lineTo(bx + bw - 13, by + 62);
+            ctx.lineTo(bx + bw - 8, by + 76);
+            ctx.lineTo(bx + 144, by + 78);
+            ctx.lineTo(bx + 140, by + 85);
+            ctx.lineTo(bx + 136, by + 78);
+            ctx.lineTo(bx + 80, by + 79);
+            ctx.lineTo(bx + 76, by + 86);
+            ctx.lineTo(bx + 72, by + 78);
+            ctx.lineTo(bx + 12, by + 77);
+            ctx.lineTo(bx + 8, by + 57);
+            ctx.closePath();
             ctx.fill();
+
+            ctx.fillStyle = "#09090B";
+            ctx.font = "900 34px 'Anton', 'Impact', 'Arial Black', sans-serif";
+            ctx.fillText("ADVISORY", cx, by + 69, bw - 34);
+
+            ctx.fillStyle = "#FFFFFF";
+            ctx.font = "900 14px 'Anton', 'Impact', 'Arial Black', sans-serif";
+            ctx.fillText("EXPLICIT CONTENT", cx, by + 99, bw - 38);
+            // Bottom drips
+            for (const dx of [38, 72, 102, 134, 156]) {
+              ctx.fillRect(bx + dx, by + 101, 2.5, dx === 102 ? 11 : 8);
+            }
+            ctx.restore();
           }
-          ctx.shadowBlur = 0;
-          ctx.textAlign = "center";
-          ctx.textBaseline = "alphabetic";
-          ctx.fillStyle = "#FFFFFF";
-          ctx.font = "900 18px 'Anton', 'Impact', 'Arial Black', sans-serif";
-          ctx.fillText("PARENTAL", cx, by + 28, bw - 44);
-
-          ctx.fillStyle = "#FFFFFF";
-          ctx.beginPath();
-          ctx.moveTo(bx + 10, by + 38);
-          ctx.lineTo(bx + 42, by + 34);
-          ctx.lineTo(bx + 96, by + 37);
-          ctx.lineTo(bx + 148, by + 34);
-          ctx.lineTo(bx + bw - 10, by + 39);
-          ctx.lineTo(bx + bw - 13, by + 62);
-          ctx.lineTo(bx + bw - 8, by + 76);
-          ctx.lineTo(bx + 144, by + 78);
-          ctx.lineTo(bx + 140, by + 85);
-          ctx.lineTo(bx + 136, by + 78);
-          ctx.lineTo(bx + 80, by + 79);
-          ctx.lineTo(bx + 76, by + 86);
-          ctx.lineTo(bx + 72, by + 78);
-          ctx.lineTo(bx + 12, by + 77);
-          ctx.lineTo(bx + 8, by + 57);
-          ctx.closePath();
-          ctx.fill();
-
-          ctx.fillStyle = "#09090B";
-          ctx.font = "900 34px 'Anton', 'Impact', 'Arial Black', sans-serif";
-          ctx.fillText("ADVISORY", cx, by + 69, bw - 34);
-
-          ctx.fillStyle = "#FFFFFF";
-          ctx.font = "900 14px 'Anton', 'Impact', 'Arial Black', sans-serif";
-          ctx.fillText("EXPLICIT CONTENT", cx, by + 99, bw - 38);
-          for (const dx of [38, 72, 102, 134, 156]) {
-            ctx.fillRect(bx + dx, by + 101, 2.5, dx === 102 ? 11 : 8);
-          }
-          ctx.restore();
         }
 
         const link = document.createElement("a");
-        link.download = `${dir.id}-${textureFinish}-${textureIntensity}-1500px.png`;
+        link.download = `${styleDef.id}-${textureFinish}-${textureIntensity}-1500px.png`;
         link.href = canvas.toDataURL("image/png");
         link.click();
-        onNotify?.(`Exported ${dir.name} master preview PNG`, "success");
+        onNotify?.(`Exported ${styleDef.name} master preview PNG`, "success");
       } catch (err: any) {
         onNotify?.(err?.message || "Could not export composited cover PNG", "error");
       } finally {
         setExportingPng(false);
       }
     },
-    [
-      customArtist,
-      customCredit,
-      customTitle,
-      inkMode,
-      onNotify,
-      showAdvisory,
-      showOverlay,
-      showSleeveMarks,
-      textureFinish,
-      textureIntensity,
-    ]
+    [customArtist, customCredit, customTitle, inkMode, onNotify, showAdvisory, showOverlay, showSleeveMarks, textureFinish, textureIntensity]
   );
 
   const resetControls = () => {
@@ -1534,34 +2272,21 @@ export const CoverArtEnginePanel: React.FC<CoverArtEnginePanelProps> = ({
     setTextureIntensity("medium");
     setInkMode("natural");
     setShowSleeveMarks(true);
-    setScopeFilter("all");
-    setFamilyFilter("all");
+    setMediumFilter("all");
     setGenreFilter("all");
   };
 
-  const inspectedDirection = useMemo(() => {
+  const inspectedStyle = useMemo(() => {
     if (!inspectedId) return null;
-    const idx = canonicalDirections.findIndex((d) => d.id === inspectedId);
+    const idx = COVER_ART_ENGINE_STYLES.findIndex((s) => s.id === inspectedId);
     if (idx < 0) return null;
     return {
-      direction: canonicalDirections[idx],
+      styleDef: COVER_ART_ENGINE_STYLES[idx],
       idx,
-      prev:
-        canonicalDirections[
-          (idx - 1 + canonicalDirections.length) % canonicalDirections.length
-        ],
-      next: canonicalDirections[(idx + 1) % canonicalDirections.length],
+      prev: COVER_ART_ENGINE_STYLES[(idx - 1 + COVER_ART_ENGINE_STYLES.length) % COVER_ART_ENGINE_STYLES.length],
+      next: COVER_ART_ENGINE_STYLES[(idx + 1) % COVER_ART_ENGINE_STYLES.length],
     };
-  }, [canonicalDirections, inspectedId]);
-
-  const activePreviewRecipe = useMemo(() => {
-    if (!inspectedDirection || !previewRecipeId) return null;
-    return (
-      inspectedDirection.direction.internalRecipes.find(
-        (r) => r.id === previewRecipeId && r.medium === "cartoon"
-      ) || null
-    );
-  }, [inspectedDirection, previewRecipeId]);
+  }, [inspectedId]);
 
   return (
     <div className="space-y-5 animate-fadeIn">
@@ -1571,14 +2296,14 @@ export const CoverArtEnginePanel: React.FC<CoverArtEnginePanelProps> = ({
           <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-white/50">
             <Wand2 className="w-4 h-4 text-[#FF1E1E]" />
             <span>
-              Unified Cover Art Brain · {canonicalDirections.length} Canonical Directions ({identityDirectionsCount} Identity · {releaseDirectionsCount} Release Cover)
+              Unified Cover Art Brain · {COVER_ART_ENGINE_STYLES.filter((s) => s.medium === "cartoon").length} Active Illustrated Presets
             </span>
           </div>
           <h2 className="text-xl font-semibold text-white">
-            Central Cover Art Studio
+            Illustrated-First Cover Art Studio
           </h2>
           <p className="text-xs text-white/55 max-w-2xl">
-            {canonicalDirections.length} active illustrated-first canonical directions ({identityDirectionsCount} Artist Visual Identity + {releaseDirectionsCount} Release Cover) organized into {CANONICAL_VISUAL_FAMILIES.length} canonical visual families — shared directly with the Artist Cover Art Brain. {ARCHIVED_CREATIVE_IDENTITY_STYLES.length} legacy photo directions &amp; {COVER_ART_ENGINE_STYLES.filter((s) => s.medium === "photo-composite").length} studio photo presets remain archived internally for historical record compatibility.
+            {COVER_ART_ENGINE_STYLES.filter((s) => s.medium === "cartoon").length} active hand-drawn &amp; illustrated presets organized into 5 canonical visual families (Character, Graphic Novel, Pen &amp; Ink, Surreal, Street). {COVER_ART_ENGINE_STYLES.filter((s) => s.medium === "photo-composite").length} legacy photo-composite presets remain archived below for historical compatibility without deletion.
           </p>
         </div>
 
@@ -1586,14 +2311,14 @@ export const CoverArtEnginePanel: React.FC<CoverArtEnginePanelProps> = ({
           <div className="flex items-center gap-1 p-1 rounded-xl border border-white/10 bg-[#0B0B0E]">
             <button
               type="button"
-              onClick={() => setStudioSection("catalog")}
+              onClick={() => setStudioSection("presets")}
               className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                studioSection === "catalog"
+                studioSection === "presets"
                   ? "bg-[#FF1E1E] text-white"
                   : "text-white/65 hover:text-white"
               }`}
             >
-              Canonical Catalog ({canonicalDirections.length})
+              Style Presets
             </button>
             <button
               type="button"
@@ -1607,7 +2332,7 @@ export const CoverArtEnginePanel: React.FC<CoverArtEnginePanelProps> = ({
               Reference Library
             </button>
           </div>
-          {studioSection === "catalog" && (
+          {studioSection === "presets" && (
             <button
               type="button"
               onClick={() => setShowArtistGuide((v) => !v)}
@@ -1648,1063 +2373,928 @@ export const CoverArtEnginePanel: React.FC<CoverArtEnginePanelProps> = ({
       {studioSection === "references" ? (
         <AdminReferenceLibraryPanel onNotify={onNotify} />
       ) : (
-        <>
-          {showArtistGuide && (
-            <div className="rounded-2xl border border-[#FF1E1E]/25 bg-[#131318] p-4 grid grid-cols-1 md:grid-cols-4 gap-3 text-xs">
-              <div className="rounded-xl border border-white/[0.07] bg-[#0B0B0E] p-3 space-y-1">
-                <div className="text-[10px] font-mono uppercase text-[#FF1E1E] font-bold">
-                  Step 01 · Pick Canonical Direction
-                </div>
-                <p className="font-semibold text-white">Identity vs. Release Cover</p>
-                <p className="text-white/60 leading-relaxed">
-                  Filter between the {identityDirectionsCount} Artist Visual Identity directions and {releaseDirectionsCount} Release Cover directions across the 5 canonical visual families.
-                </p>
-              </div>
-              <div className="rounded-xl border border-white/[0.07] bg-[#0B0B0E] p-3 space-y-1">
-                <div className="text-[10px] font-mono uppercase text-[#FF1E1E] font-bold">
-                  Step 02 · Lock Finish &amp; Ink
-                </div>
-                <p className="font-semibold text-white">Preview Print &amp; Sketch Proof</p>
-                <p className="text-white/60 leading-relaxed">
-                  Test the artist&apos;s real song title above, switch Drawing Proof to Pen Crosshatch or India Ink B&amp;W, and verify thumbnail legibility before commissioning.
-                </p>
-              </div>
-              <div className="rounded-xl border border-white/[0.07] bg-[#0B0B0E] p-3 space-y-1">
-                <div className="text-[10px] font-mono uppercase text-[#FF1E1E] font-bold">
-                  Step 03 · Use for Artist
-                </div>
-                <p className="font-semibold text-white">Dispatch Canonical Direction</p>
-                <p className="text-white/60 leading-relaxed">
-                  Click <span className="text-white font-semibold">Use for Artist</span> on any canonical card to assign a 3-concept Cover Brief or visual proof directly to an artist&apos;s workspace.
-                </p>
-              </div>
-              <div className="rounded-xl border border-white/[0.07] bg-[#0B0B0E] p-3 space-y-1">
-                <div className="text-[10px] font-mono uppercase text-[#FF1E1E] font-bold">
-                  Step 04 · Studio Handoff
-                </div>
-                <p className="font-semibold text-white">Illustrator or DSP Master</p>
-                <p className="text-white/60 leading-relaxed">
-                  Click <span className="text-white font-semibold">Brief</span> to hand exact palette swatches &amp; pen notes to a human illustrator, or <span className="text-white font-semibold">Export PNG</span> for a 1500px composited proof.
-                </p>
-              </div>
+      <>
+      {/* Collapsible 4-Step Studio Playbook */}
+      {showArtistGuide && (
+        <div className="rounded-2xl border border-[#FF1E1E]/25 bg-[#131318] p-4 grid grid-cols-1 md:grid-cols-4 gap-3 text-xs">
+          <div className="rounded-xl border border-white/[0.07] bg-[#0B0B0E] p-3 space-y-1">
+            <div className="text-[10px] font-mono uppercase text-[#FF1E1E] font-bold">
+              Step 01 · Choose Medium
+            </div>
+            <p className="font-semibold text-white">Photo vs. Ink Line Art</p>
+            <p className="text-white/60 leading-relaxed">
+              Use Photo-Composite for editorial artist portraits &amp; singles; pick the {COVER_ART_ENGINE_STYLES.filter((s) => s.medium === "cartoon").length} Cartoon &amp; Illustrated drawings for singles, mixtapes, deluxe editions, and lo-fi EPs.
+            </p>
+          </div>
+          <div className="rounded-xl border border-white/[0.07] bg-[#0B0B0E] p-3 space-y-1">
+            <div className="text-[10px] font-mono uppercase text-[#FF1E1E] font-bold">
+              Step 02 · Lock Finish &amp; Ink
+            </div>
+            <p className="font-semibold text-white">Preview Print &amp; Sketch Proof</p>
+            <p className="text-white/60 leading-relaxed">
+              Test the artist&apos;s real song title above, switch Drawing Proof to Pen Crosshatch or India Ink B&amp;W, and verify thumbnail legibility before commissioning.
+            </p>
+          </div>
+          <div className="rounded-xl border border-white/[0.07] bg-[#0B0B0E] p-3 space-y-1">
+            <div className="text-[10px] font-mono uppercase text-[#FF1E1E] font-bold">
+              Step 03 · Use for Artist
+            </div>
+            <p className="font-semibold text-white">Dispatch Directly to Workspace</p>
+            <p className="text-white/60 leading-relaxed">
+              Click <span className="text-white font-semibold">Use for Artist</span> on any style card to assign a 3-concept Cover Brief or visual proof directly to an artist&apos;s release and Cover Art Studio.
+            </p>
+          </div>
+          <div className="rounded-xl border border-white/[0.07] bg-[#0B0B0E] p-3 space-y-1">
+            <div className="text-[10px] font-mono uppercase text-[#FF1E1E] font-bold">
+              Step 04 · Studio Handoff
+            </div>
+            <p className="font-semibold text-white">Illustrator or DSP Master</p>
+            <p className="text-white/60 leading-relaxed">
+              Click <span className="text-white font-semibold">Brief</span> to hand exact palette swatches &amp; pen notes to a human illustrator, or <span className="text-white font-semibold">Export PNG</span> for a 1500px composited sleeve proof.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Live Preview & Filter Bar */}
+      <div className="rounded-2xl border border-white/[0.08] bg-[#111115] p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-white/[0.06]">
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            <span className="inline-flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-wider font-bold text-[#FF1E1E]">
+              <Sparkles className="w-3 h-3" />
+              Artist DNA Sync
+            </span>
+            <select
+              value={dnaSyncWorkspaceId}
+              onChange={(e) => void handleSyncArtistDNA(e.target.value)}
+              aria-label="Sync artwork studio with Artist DNA"
+              className="rounded-lg border border-white/15 bg-[#0B0B0E] px-2.5 py-1.5 text-[11px] text-white focus:outline-none focus:border-[#FF1E1E]/60"
+            >
+              <option value="">Select artist to sync DNA…</option>
+              {artistWorkspaces.map((ws) => (
+                <option key={ws.id} value={ws.id}>
+                  {ws.artistName || ws.name} ({ws.releases?.length || 0} releases)
+                </option>
+              ))}
+            </select>
+            {loadingDna && <Loader2 className="w-3.5 h-3.5 animate-spin text-white/50" />}
+          </div>
+          {syncedDna && (
+            <div className="flex flex-wrap items-center gap-2 text-[11px] text-white/75">
+              <span className="font-semibold text-white">{syncedDna.artistName}</span>
+              {syncedDna.genre && <span className="font-mono text-[10px] text-white/50">· {syncedDna.genre}</span>}
+              {syncedDna.palette.length > 0 && (
+                <span className="inline-flex items-center gap-1" title="Artist DNA Palette">
+                  {syncedDna.palette.map((hex, i) => (
+                    <span
+                      key={`${hex}_${i}`}
+                      className="w-3 h-3 rounded-full border border-white/25"
+                      style={{ backgroundColor: hex }}
+                    />
+                  ))}
+                </span>
+              )}
             </div>
           )}
-
-          {/* Live Preview & Filter Bar */}
-          <div className="rounded-2xl border border-white/[0.08] bg-[#111115] p-4 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-white/[0.06]">
-              <div className="flex flex-wrap items-center gap-2 min-w-0">
-                <span className="inline-flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-wider font-bold text-[#FF1E1E]">
-                  <Sparkles className="w-3 h-3" />
-                  Artist DNA Sync
-                </span>
-                <select
-                  value={dnaSyncWorkspaceId}
-                  onChange={(e) => void handleSyncArtistDNA(e.target.value)}
-                  aria-label="Sync artwork studio with Artist DNA"
-                  className="rounded-lg border border-white/15 bg-[#0B0B0E] px-2.5 py-1.5 text-[11px] text-white focus:outline-none focus:border-[#FF1E1E]/60"
-                >
-                  <option value="">Select artist to sync DNA…</option>
-                  {artistWorkspaces.map((ws) => (
-                    <option key={ws.id} value={ws.id}>
-                      {ws.artistName || ws.name} ({ws.releases?.length || 0} releases)
-                    </option>
-                  ))}
-                </select>
-                {loadingDna && <Loader2 className="w-3.5 h-3.5 animate-spin text-white/50" />}
-              </div>
-              {syncedDna && (
-                <div className="flex flex-wrap items-center gap-2 text-[11px] text-white/75">
-                  <span className="font-semibold text-white">{syncedDna.artistName}</span>
-                  {syncedDna.genre && <span className="font-mono text-[10px] text-white/50">· {syncedDna.genre}</span>}
-                  {syncedDna.palette.length > 0 && (
-                    <span className="inline-flex items-center gap-1" title="Artist DNA Palette">
-                      {syncedDna.palette.map((hex, i) => (
-                        <span
-                          key={`${hex}_${i}`}
-                          className="w-3 h-3 rounded-full border border-white/25"
-                          style={{ backgroundColor: hex }}
-                        />
-                      ))}
-                    </span>
-                  )}
-                </div>
-              )}
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-              <input
-                type="text"
-                value={customTitle}
-                onChange={(e) => setCustomTitle(e.target.value)}
-                placeholder="Test release title (e.g. AURA)"
-                aria-label="Test release title"
-                className="rounded-lg border border-white/10 bg-[#0B0B0E] px-3 py-2 text-xs text-white placeholder:text-white/35 focus:outline-none focus:border-white/30"
-              />
-              <input
-                type="text"
-                value={customArtist}
-                onChange={(e) => setCustomArtist(e.target.value)}
-                placeholder="Test artist name"
-                aria-label="Test artist name"
-                className="rounded-lg border border-white/10 bg-[#0B0B0E] px-3 py-2 text-xs text-white placeholder:text-white/35 focus:outline-none focus:border-white/30"
-              />
-              <input
-                type="text"
-                value={customCredit}
-                onChange={(e) => setCustomCredit(e.target.value)}
-                placeholder="Sub-credit (e.g. PROD. BY ...)"
-                aria-label="Test release credit"
-                className="rounded-lg border border-white/10 bg-[#0B0B0E] px-3 py-2 text-xs text-white placeholder:text-white/35 focus:outline-none focus:border-white/30"
-              />
-              <div className="flex flex-wrap items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => setShowOverlay((v) => !v)}
-                  className={`flex-1 rounded-lg border px-2.5 py-2 text-[11px] font-semibold cursor-pointer whitespace-nowrap ${
-                    showOverlay
-                      ? "border-[#FF1E1E]/60 bg-[#FF1E1E]/15 text-white"
-                      : "border-white/10 bg-[#0B0B0E] text-white/60"
-                  }`}
-                >
-                  {showOverlay ? "Type ON" : "Clean Art"}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowAdvisory((v) => !v)}
-                  className={`rounded-lg border px-2.5 py-2 text-[11px] font-semibold cursor-pointer whitespace-nowrap ${
-                    showAdvisory
-                      ? "border-white/25 bg-white/10 text-white"
-                      : "border-white/10 bg-[#0B0B0E] text-white/55"
-                  }`}
-                >
-                  PA
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowOutNow((v) => !v)}
-                  className={`rounded-lg border px-2.5 py-2 text-[11px] font-semibold cursor-pointer whitespace-nowrap ${
-                    showOutNow
-                      ? "border-white/25 bg-white/10 text-white"
-                      : "border-white/10 bg-[#0B0B0E] text-white/55"
-                  }`}
-                >
-                  DSP
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowSleeveMarks((v) => !v)}
-                  className={`rounded-lg border px-2.5 py-2 text-[11px] font-semibold cursor-pointer whitespace-nowrap ${
-                    showSleeveMarks
-                      ? "border-white/25 bg-white/10 text-white"
-                      : "border-white/10 bg-[#0B0B0E] text-white/55"
-                  }`}
-                  title="Toggle editorial registration framing & artist monogram seal"
-                >
-                  Seal
-                </button>
-                {(customTitle ||
-                  customArtist ||
-                  customCredit ||
-                  !showOverlay ||
-                  textureFinish !== "film-35mm" ||
-                  textureIntensity !== "medium" ||
-                  inkMode !== "natural" ||
-                  !showSleeveMarks ||
-                  scopeFilter !== "all" ||
-                  familyFilter !== "all" ||
-                  genreFilter !== "all") && (
-                  <button
-                    type="button"
-                    onClick={resetControls}
-                    className="rounded-lg border border-white/10 bg-[#0B0B0E] p-2 text-white/65 hover:text-white cursor-pointer"
-                    aria-label="Reset cover preview controls"
-                    title="Reset"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5" />
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {/* Drawing Proof & Texture Finish Stack (Collapsible) */}
-            <div className="pt-2 border-t border-white/[0.06]">
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+          <input
+            type="text"
+            value={customTitle}
+            onChange={(e) => setCustomTitle(e.target.value)}
+            placeholder="Test release title (e.g. AURA)"
+            aria-label="Test release title"
+            className="rounded-lg border border-white/10 bg-[#0B0B0E] px-3 py-2 text-xs text-white placeholder:text-white/35 focus:outline-none focus:border-white/30"
+          />
+          <input
+            type="text"
+            value={customArtist}
+            onChange={(e) => setCustomArtist(e.target.value)}
+            placeholder="Test artist name"
+            aria-label="Test artist name"
+            className="rounded-lg border border-white/10 bg-[#0B0B0E] px-3 py-2 text-xs text-white placeholder:text-white/35 focus:outline-none focus:border-white/30"
+          />
+          <input
+            type="text"
+            value={customCredit}
+            onChange={(e) => setCustomCredit(e.target.value)}
+            placeholder="Sub-credit (e.g. PROD. BY ...)"
+            aria-label="Test release credit"
+            className="rounded-lg border border-white/10 bg-[#0B0B0E] px-3 py-2 text-xs text-white placeholder:text-white/35 focus:outline-none focus:border-white/30"
+          />
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setShowOverlay((v) => !v)}
+              className={`flex-1 rounded-lg border px-2.5 py-2 text-[11px] font-semibold cursor-pointer whitespace-nowrap ${
+                showOverlay
+                  ? "border-[#FF1E1E]/60 bg-[#FF1E1E]/15 text-white"
+                  : "border-white/10 bg-[#0B0B0E] text-white/60"
+              }`}
+            >
+              {showOverlay ? "Type ON" : "Clean Art"}
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowAdvisory((v) => !v)}
+              className={`rounded-lg border px-2.5 py-2 text-[11px] font-semibold cursor-pointer whitespace-nowrap ${
+                showAdvisory
+                  ? "border-white/25 bg-white/10 text-white"
+                  : "border-white/10 bg-[#0B0B0E] text-white/55"
+              }`}
+            >
+              PA
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowOutNow((v) => !v)}
+              className={`rounded-lg border px-2.5 py-2 text-[11px] font-semibold cursor-pointer whitespace-nowrap ${
+                showOutNow
+                  ? "border-white/25 bg-white/10 text-white"
+                  : "border-white/10 bg-[#0B0B0E] text-white/55"
+              }`}
+            >
+              DSP
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowSleeveMarks((v) => !v)}
+              className={`rounded-lg border px-2.5 py-2 text-[11px] font-semibold cursor-pointer whitespace-nowrap ${
+                showSleeveMarks
+                  ? "border-white/25 bg-white/10 text-white"
+                  : "border-white/10 bg-[#0B0B0E] text-white/55"
+              }`}
+              title="Toggle editorial registration framing & artist monogram seal"
+            >
+              Seal
+            </button>
+            {(customTitle || customArtist || customCredit || !showOverlay || textureFinish !== "film-35mm" || textureIntensity !== "medium" || inkMode !== "natural" || !showSleeveMarks || mediumFilter !== "all" || genreFilter !== "all") && (
               <button
                 type="button"
-                onClick={() => setShowTextureInkControls((v) => !v)}
-                aria-expanded={showTextureInkControls}
-                className="w-full flex flex-wrap items-center justify-between gap-2 text-left cursor-pointer group py-0.5"
+                onClick={resetControls}
+                className="rounded-lg border border-white/10 bg-[#0B0B0E] p-2 text-white/65 hover:text-white cursor-pointer"
+                aria-label="Reset cover preview controls"
+                title="Reset"
               >
-                <div className="flex flex-wrap items-center gap-2 min-w-0">
-                  <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-white/75 group-hover:text-white">
-                    <Layers className="w-3.5 h-3.5 text-[#FF1E1E]" />
-                    <span>Texture Finish &amp; Ink</span>
-                  </span>
-                  <span className="inline-flex items-center gap-1.5 text-[10px] font-mono text-white/55">
-                    <span className="rounded border border-white/10 bg-[#0B0B0E] px-1.5 py-0.5">
-                      {TEXTURE_FINISHES.find((t) => t.id === textureFinish)?.label || "35mm Grain"}
-                    </span>
-                    <span className="rounded border border-white/10 bg-[#0B0B0E] px-1.5 py-0.5">
-                      {INK_MODES.find((m) => m.id === inkMode)?.label || "Full Color Ink"}
-                    </span>
-                    <span className="rounded border border-white/10 bg-[#0B0B0E] px-1.5 py-0.5">
-                      {TEXTURE_INTENSITIES.find((l) => l.id === textureIntensity)?.label || "Studio"}
-                    </span>
-                  </span>
-                </div>
-                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-white/50 group-hover:text-white shrink-0">
-                  <span>{showTextureInkControls ? "Hide" : "Customize"}</span>
-                  {showTextureInkControls ? (
-                    <ChevronUp className="w-3.5 h-3.5" />
-                  ) : (
-                    <ChevronDown className="w-3.5 h-3.5" />
-                  )}
-                </span>
+                <RotateCcw className="w-3.5 h-3.5" />
               </button>
+            )}
+          </div>
+        </div>
 
-              {showTextureInkControls && (
-                <div className="space-y-2 pt-2.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-white/60 mr-1">
-                        <Layers className="w-3.5 h-3.5 text-[#FF1E1E]" />
-                        <span>Texture Finish:</span>
-                      </span>
-                      {TEXTURE_FINISHES.map((tf) => (
-                        <button
-                          key={tf.id}
-                          type="button"
-                          onClick={() => setTextureFinish(tf.id)}
-                          title={tf.note}
-                          className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold cursor-pointer whitespace-nowrap transition-colors ${
-                            textureFinish === tf.id
-                              ? "border-[#FF1E1E]/70 bg-[#FF1E1E]/15 text-white"
-                              : "border-white/10 bg-[#0B0B0E] text-white/55 hover:text-white"
-                          }`}
-                        >
-                          {tf.label}
-                        </button>
-                      ))}
-                    </div>
-                    <div className="flex flex-wrap items-center gap-2 shrink-0">
-                      <div className="flex items-center gap-1 bg-[#0B0B0E] border border-white/10 rounded-lg p-0.5 shrink-0">
-                        <span className="inline-flex items-center gap-1 text-[10px] font-mono uppercase text-white/45 px-1.5">
-                          <PenTool className="w-3 h-3 text-[#FF1E1E]" />
-                          <span>Ink</span>
-                        </span>
-                        {INK_MODES.map((im) => (
-                          <button
-                            key={im.id}
-                            type="button"
-                            onClick={() => setInkMode(im.id)}
-                            title={im.note}
-                            className={`rounded-md px-2 py-0.5 text-[10px] font-semibold cursor-pointer whitespace-nowrap transition-colors ${
-                              inkMode === im.id
-                                ? "bg-white text-black"
-                                : "text-white/55 hover:text-white"
-                            }`}
-                          >
-                            {im.label}
-                          </button>
-                        ))}
-                      </div>
-                      <div className="flex items-center gap-1 bg-[#0B0B0E] border border-white/10 rounded-lg p-0.5 shrink-0">
-                        <span className="text-[10px] font-mono uppercase text-white/40 px-1.5">
-                          Strength
-                        </span>
-                        {TEXTURE_INTENSITIES.map((lvl) => (
-                          <button
-                            key={lvl.id}
-                            type="button"
-                            onClick={() => setTextureIntensity(lvl.id)}
-                            className={`rounded-md px-2 py-0.5 text-[10px] font-semibold cursor-pointer transition-colors ${
-                              textureIntensity === lvl.id
-                                ? "bg-[#FF1E1E] text-white"
-                                : "text-white/55 hover:text-white"
-                            }`}
-                          >
-                            {lvl.label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-                  <div className="text-[11px] text-white/45">
-                    {TEXTURE_FINISHES.find((t) => t.id === textureFinish)?.note} ·{" "}
-                    {INK_MODES.find((m) => m.id === inkMode)?.note}
-                  </div>
-                </div>
-              )}
+        {/* Drawing Proof & Texture Finish Stack (Collapsible) */}
+        <div className="pt-2 border-t border-white/[0.06]">
+          <button
+            type="button"
+            onClick={() => setShowTextureInkControls((v) => !v)}
+            aria-expanded={showTextureInkControls}
+            className="w-full flex flex-wrap items-center justify-between gap-2 text-left cursor-pointer group py-0.5"
+          >
+            <div className="flex flex-wrap items-center gap-2 min-w-0">
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-white/75 group-hover:text-white">
+                <Layers className="w-3.5 h-3.5 text-[#FF1E1E]" />
+                <span>Texture Finish &amp; Ink</span>
+              </span>
+              <span className="inline-flex items-center gap-1.5 text-[10px] font-mono text-white/55">
+                <span className="rounded border border-white/10 bg-[#0B0B0E] px-1.5 py-0.5">
+                  {TEXTURE_FINISHES.find((t) => t.id === textureFinish)?.label || "35mm Film"}
+                </span>
+                <span className="rounded border border-white/10 bg-[#0B0B0E] px-1.5 py-0.5">
+                  {INK_MODES.find((m) => m.id === inkMode)?.label || "Full Color Ink"}
+                </span>
+                <span className="rounded border border-white/10 bg-[#0B0B0E] px-1.5 py-0.5">
+                  {TEXTURE_INTENSITIES.find((l) => l.id === textureIntensity)?.label || "Studio"}
+                </span>
+              </span>
             </div>
+            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-white/50 group-hover:text-white shrink-0">
+              <span>{showTextureInkControls ? "Hide" : "Customize"}</span>
+              {showTextureInkControls ? (
+                <ChevronUp className="w-3.5 h-3.5" />
+              ) : (
+                <ChevronDown className="w-3.5 h-3.5" />
+              )}
+            </span>
+          </button>
 
-            {/* Canonical Scope, Visual Family & Genre Filters */}
-            <div className="space-y-2.5 pt-2 border-t border-white/[0.06]">
-              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
-                {/* Canonical Purpose Scope */}
+          {showTextureInkControls && (
+            <div className="space-y-2 pt-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="text-[10px] font-mono uppercase tracking-wider text-white/40 mr-1">
-                    Scope:
+                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-white/60 mr-1">
+                    <Layers className="w-3.5 h-3.5 text-[#FF1E1E]" />
+                    <span>Texture Finish:</span>
                   </span>
-                  {(
-                    [
-                      { id: "all" as const, label: `All Active (${canonicalDirections.length})` },
-                      { id: "identity" as const, label: `Artist Identity (${identityDirectionsCount})` },
-                      { id: "release" as const, label: `Release Cover (${releaseDirectionsCount})` },
-                    ]
-                  ).map((opt) => (
+                  {TEXTURE_FINISHES.map((tf) => (
                     <button
-                      key={opt.id}
+                      key={tf.id}
                       type="button"
-                      onClick={() => setScopeFilter(opt.id)}
-                      className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold cursor-pointer whitespace-nowrap ${
-                        scopeFilter === opt.id
-                          ? "bg-[#FF1E1E] text-white border-transparent"
-                          : "border-white/10 bg-[#0B0B0E] text-white/65 hover:text-white"
+                      onClick={() => setTextureFinish(tf.id)}
+                      title={tf.note}
+                      className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold cursor-pointer whitespace-nowrap transition-colors ${
+                        textureFinish === tf.id
+                          ? "border-[#FF1E1E]/70 bg-[#FF1E1E]/15 text-white"
+                          : "border-white/10 bg-[#0B0B0E] text-white/55 hover:text-white"
                       }`}
                     >
-                      {opt.label}
+                      {tf.label}
                     </button>
                   ))}
                 </div>
-
-                {/* Genre Filter */}
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {GENRE_FILTERS.map((f) => {
-                    const count =
-                      f.id === "all"
-                        ? familyScopedDirections.length
-                        : familyScopedDirections.filter((d) => d.genres.includes(f.id as any)).length;
-                    return (
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <div className="flex items-center gap-1 bg-[#0B0B0E] border border-white/10 rounded-lg p-0.5 shrink-0">
+                    <span className="inline-flex items-center gap-1 text-[10px] font-mono uppercase text-white/45 px-1.5">
+                      <PenTool className="w-3 h-3 text-[#FF1E1E]" />
+                      <span>Ink</span>
+                    </span>
+                    {INK_MODES.map((im) => (
                       <button
-                        key={f.id}
+                        key={im.id}
                         type="button"
-                        onClick={() => setGenreFilter(f.id)}
-                        className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold cursor-pointer whitespace-nowrap ${
-                          genreFilter === f.id
-                            ? "border-white/35 bg-white/10 text-white"
-                            : "border-white/10 bg-[#0B0B0E] text-white/55 hover:text-white"
+                        onClick={() => setInkMode(im.id)}
+                        title={im.note}
+                        className={`rounded-md px-2 py-0.5 text-[10px] font-semibold cursor-pointer whitespace-nowrap transition-colors ${
+                          inkMode === im.id
+                            ? "bg-white text-black"
+                            : "text-white/55 hover:text-white"
                         }`}
                       >
-                        {f.label} ({count})
+                        {im.label}
                       </button>
-                    );
-                  })}
+                    ))}
+                  </div>
+                  <div className="flex items-center gap-1 bg-[#0B0B0E] border border-white/10 rounded-lg p-0.5 shrink-0">
+                    <span className="text-[10px] font-mono uppercase text-white/40 px-1.5">
+                      Strength
+                    </span>
+                    {TEXTURE_INTENSITIES.map((lvl) => (
+                      <button
+                        key={lvl.id}
+                        type="button"
+                        onClick={() => setTextureIntensity(lvl.id)}
+                        className={`rounded-md px-2 py-0.5 text-[10px] font-semibold cursor-pointer transition-colors ${
+                          textureIntensity === lvl.id
+                            ? "bg-[#FF1E1E] text-white"
+                            : "text-white/55 hover:text-white"
+                        }`}
+                      >
+                        {lvl.label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
+              <div className="text-[11px] text-white/45">
+                {TEXTURE_FINISHES.find((t) => t.id === textureFinish)?.note} ·{" "}
+                {INK_MODES.find((m) => m.id === inkMode)?.note}
+              </div>
+            </div>
+          )}
+        </div>
 
-              {/* 5 Canonical Visual Families */}
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-[10px] font-mono uppercase tracking-wider text-white/40 mr-1">
-                  Visual Family:
-                </span>
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 pt-2 border-t border-white/[0.06]">
+          {/* Medium Split: All / Photo-Composite / Cartoon & Illustrated */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            {MEDIUM_FILTERS.map((m) => {
+              const count =
+                m.id === "all"
+                  ? COVER_ART_ENGINE_STYLES.length
+                  : COVER_ART_ENGINE_STYLES.filter((s) => s.medium === m.id).length;
+              return (
                 <button
+                  key={m.id}
                   type="button"
-                  onClick={() => setFamilyFilter("all")}
+                  onClick={() => setMediumFilter(m.id)}
                   className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold cursor-pointer whitespace-nowrap ${
-                    familyFilter === "all"
-                      ? "bg-white text-black border-transparent font-bold"
+                    mediumFilter === m.id
+                      ? "bg-[#FF1E1E] text-white border-transparent"
                       : "border-white/10 bg-[#0B0B0E] text-white/65 hover:text-white"
                   }`}
                 >
-                  All Families ({scopedDirections.length})
+                  {m.label} ({count})
                 </button>
-                {CANONICAL_VISUAL_FAMILIES.map((fam) => {
-                  const famCount = scopedDirections.filter((d) => d.visualFamily === fam.id).length;
-                  return (
-                    <button
-                      key={fam.id}
-                      type="button"
-                      onClick={() => setFamilyFilter(fam.id)}
-                      className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold cursor-pointer whitespace-nowrap ${
-                        familyFilter === fam.id
-                          ? "bg-white text-black border-transparent font-bold"
-                          : "border-white/10 bg-[#0B0B0E] text-white/65 hover:text-white"
-                      }`}
-                    >
-                      {fam.name} ({famCount})
-                    </button>
-                  );
-                })}
+              );
+            })}
+          </div>
+
+          {/* Genre Filter */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            {GENRE_FILTERS.map((f) => {
+              const pool =
+                mediumFilter === "all"
+                  ? COVER_ART_ENGINE_STYLES
+                  : COVER_ART_ENGINE_STYLES.filter((s) => s.medium === mediumFilter);
+              const count =
+                f.id === "all"
+                  ? pool.length
+                  : pool.filter((s) => s.genres.includes(f.id as any)).length;
+              return (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => setGenreFilter(f.id)}
+                  className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold cursor-pointer whitespace-nowrap ${
+                    genreFilter === f.id
+                      ? "border-white/35 bg-white/10 text-white"
+                      : "border-white/10 bg-[#0B0B0E] text-white/55 hover:text-white"
+                  }`}
+                >
+                  {f.label} ({count})
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+
+      {/* Curated Cover Art Style Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
+        {filteredStyles.map((styleDef, index) => (
+          <div
+            key={styleDef.id}
+            className="rounded-xl border border-white/[0.08] bg-[#111115] overflow-hidden flex flex-col justify-between hover:border-white/25 transition-colors"
+          >
+            <div>
+              <button
+                type="button"
+                onClick={() => setInspectedId(styleDef.id)}
+                className="group relative block w-full cursor-pointer text-left"
+              >
+                <CoverArtworkFrame
+                  styleDef={styleDef}
+                  title={customTitle}
+                  artist={customArtist}
+                  credit={customCredit}
+                  showOverlay={showOverlay}
+                  showAdvisory={showAdvisory && styleDef.showAdvisoryByDefault}
+                  showOutNow={showOutNow && Boolean(styleDef.showOutNowByDefault)}
+                  textureFinish={textureFinish}
+                  textureIntensity={textureIntensity}
+                  inkMode={inkMode}
+                  showSleeveMarks={showSleeveMarks}
+                  size="card"
+                />
+                <div className="absolute inset-0 z-30 bg-black/0 group-hover:bg-black/35 transition-colors flex items-center justify-center opacity-0 group-hover:opacity-100">
+                  <span className="inline-flex items-center gap-1 rounded-md bg-black/80 border border-white/25 px-2.5 py-1 text-[11px] font-bold text-white">
+                    <Eye className="w-3.5 h-3.5" />
+                    <span>Inspect Recipe</span>
+                  </span>
+                </div>
+              </button>
+
+              <div className="p-3 space-y-1">
+                <div className="flex items-center justify-between gap-2 text-[10px] font-mono text-white/45 tabular-nums">
+                  <span className="text-[#FF1E1E] font-semibold truncate">
+                    {String(index + 1).padStart(2, "0")} · {styleDef.family}
+                  </span>
+                  <span className="shrink-0 text-white/55">
+                    {styleDef.medium === "cartoon" ? "Ink Line Art" : "Photo"}
+                  </span>
+                </div>
+                <h3 className="text-xs font-bold text-white leading-snug">{styleDef.name}</h3>
+                <p className="text-[11px] text-white/55 line-clamp-2 leading-relaxed">
+                  {styleDef.tagline}
+                </p>
+                <p className="text-[10px] text-white/40 line-clamp-1 pt-0.5">
+                  Use: {styleDef.artistUseCase}
+                </p>
+              </div>
+            </div>
+
+            <div className="px-3 pb-3 pt-2 border-t border-white/[0.06] flex items-center justify-between gap-1.5">
+              <div className="flex items-center gap-1 shrink-0">
+                {styleDef.swatchHexes.map((hex) => (
+                  <span
+                    key={hex}
+                    className="w-2.5 h-2.5 rounded-sm border border-white/20"
+                    style={{ backgroundColor: hex }}
+                    title={hex}
+                  />
+                ))}
+              </div>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => void handleCopyPrompt(styleDef)}
+                  className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-[#0B0B0E] px-1.5 py-1 text-[10px] font-semibold text-white/80 hover:border-white/30 cursor-pointer whitespace-nowrap"
+                  title="Copy full cover art direction brief"
+                >
+                  {copiedId === styleDef.id ? (
+                    <Check className="w-3 h-3 text-emerald-400" />
+                  ) : (
+                    <Copy className="w-3 h-3" />
+                  )}
+                  <span>Brief</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openAssignModal(styleDef)}
+                  className="inline-flex items-center gap-1 rounded-md bg-white text-black hover:bg-zinc-200 px-2 py-1 text-[10px] font-bold cursor-pointer whitespace-nowrap"
+                  title="Send this concept directly to a music artist workspace"
+                >
+                  <Send className="w-2.5 h-2.5" />
+                  <span>Use for Artist</span>
+                </button>
               </div>
             </div>
           </div>
+        ))}
+      </div>
 
-          {/* Canonical Cover Art Brain Cards */}
-          {filteredDirections.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-white/15 bg-[#111115] p-8 text-center text-xs text-white/60">
-              No active canonical directions match this filter combination. Reset or switch Scope / Visual Family above.
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
-              {filteredDirections.map((dir, index) => (
-                <div
-                  key={dir.id}
-                  className="rounded-xl border border-white/[0.08] bg-[#111115] overflow-hidden flex flex-col justify-between hover:border-white/25 transition-colors"
+      {/* Full Cover Inspector & Production Recipe Modal */}
+      {inspectedStyle && (
+        <div
+          className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`${inspectedStyle.styleDef.name} cover art inspector`}
+          onClick={() => setInspectedId(null)}
+        >
+          <div
+            className="w-full max-w-5xl rounded-2xl border border-white/15 bg-[#111115] p-5 shadow-2xl space-y-4 max-h-[92vh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3 border-b border-white/10 pb-3">
+              <div>
+                <p className="text-[10px] font-mono uppercase tracking-wider text-[#FF1E1E] font-bold">
+                  Cover Art Style {String(inspectedStyle.idx + 1).padStart(2, "0")} of{" "}
+                  {COVER_ART_ENGINE_STYLES.length} · {inspectedStyle.styleDef.family}
+                </p>
+                <h3 className="text-lg font-bold text-white">
+                  {inspectedStyle.styleDef.name}
+                </h3>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setInspectedId(inspectedStyle.prev.id)}
+                  className="rounded-lg border border-white/10 bg-[#0B0B0E] p-1.5 text-white/75 hover:text-white cursor-pointer"
+                  aria-label="Previous cover art style"
                 >
-                  <div>
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setInspectedId(inspectedStyle.next.id)}
+                  className="rounded-lg border border-white/10 bg-[#0B0B0E] p-1.5 text-white/75 hover:text-white cursor-pointer"
+                  aria-label="Next cover art style"
+                >
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setInspectedId(null)}
+                  className="rounded-lg border border-white/10 bg-[#0B0B0E] p-1.5 text-white/75 hover:text-white cursor-pointer"
+                  aria-label="Close inspector"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-start">
+              <div className="md:col-span-6 space-y-3">
+                <div className="rounded-xl overflow-hidden border border-white/15 shadow-xl">
+                  <CoverArtworkFrame
+                    styleDef={inspectedStyle.styleDef}
+                    title={customTitle}
+                    artist={customArtist}
+                    credit={customCredit}
+                    showOverlay={showOverlay}
+                    showAdvisory={showAdvisory}
+                    showOutNow={showOutNow}
+                    textureFinish={textureFinish}
+                    textureIntensity={textureIntensity}
+                    inkMode={inkMode}
+                    showSleeveMarks={showSleeveMarks}
+                    size="modal"
+                  />
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <button
                       type="button"
-                      onClick={() => {
-                        setPreviewRecipeId(null);
-                        setInspectedId(dir.id);
-                      }}
-                      className="group relative block w-full cursor-pointer text-left"
+                      onClick={() => setShowOverlay((v) => !v)}
+                      className="rounded-md border border-white/15 bg-[#0B0B0E] px-2.5 py-1 text-[11px] font-semibold text-white cursor-pointer"
                     >
-                      <CanonicalArtworkFrame
-                        direction={dir}
-                        catalogCode={`KH-${String(index + 1).padStart(2, "0")}`}
-                        title={customTitle}
-                        artist={customArtist}
-                        credit={customCredit}
-                        showOverlay={showOverlay}
-                        showAdvisory={showAdvisory}
-                        showOutNow={showOutNow}
-                        textureFinish={textureFinish}
-                        textureIntensity={textureIntensity}
-                        inkMode={inkMode}
-                        showSleeveMarks={showSleeveMarks}
-                        size="card"
-                      />
-                      <div className="absolute inset-0 z-30 bg-black/0 group-hover:bg-black/35 transition-colors flex items-center justify-center opacity-0 group-hover:opacity-100">
-                        <span className="inline-flex items-center gap-1 rounded-md bg-black/80 border border-white/25 px-2.5 py-1 text-[11px] font-bold text-white">
-                          <Eye className="w-3.5 h-3.5" />
-                          <span>Inspect Recipe</span>
-                        </span>
-                      </div>
+                      {showOverlay ? "Hide Type" : "Show Type"}
                     </button>
-
-                    <div className="p-3 space-y-1">
-                      <div className="flex items-center justify-between gap-2 text-[10px] font-mono text-white/45 tabular-nums">
-                        <span className="text-[#FF1E1E] font-semibold truncate">
-                          {String(index + 1).padStart(2, "0")} · {dir.visualFamilyName}
-                        </span>
-                        <span
-                          className={`shrink-0 font-bold ${
-                            dir.directionType === "identity" ? "text-amber-300" : "text-sky-300"
-                          }`}
-                        >
-                          {dir.directionType === "identity" ? "Identity" : "Cover"}
-                        </span>
-                      </div>
-                      <h3 className="text-xs font-bold text-white leading-snug">{dir.name}</h3>
-                      <p className="text-[11px] text-white/55 line-clamp-2 leading-relaxed">
-                        {dir.tagline}
-                      </p>
-                      <p className="text-[10px] text-white/40 line-clamp-1 pt-0.5">
-                        {dir.internalRecipes.length > 0
-                          ? `${dir.internalRecipes.length} internal recipe${
-                              dir.internalRecipes.length === 1 ? "" : "s"
-                            } mapped`
-                          : dir.lineworkAndShading}
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="px-3 pb-3 pt-2 border-t border-white/[0.06] flex items-center justify-between gap-1.5">
-                    <div className="flex items-center gap-1 shrink-0">
-                      {dir.swatchHexes.map((hex) => (
-                        <span
-                          key={hex}
-                          className="w-2.5 h-2.5 rounded-sm border border-white/20"
-                          style={{ backgroundColor: hex }}
-                          title={hex}
-                        />
-                      ))}
-                    </div>
-                    <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => void handleCopyPrompt(dir)}
-                        className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-[#0B0B0E] px-1.5 py-1 text-[10px] font-semibold text-white/80 hover:border-white/30 cursor-pointer whitespace-nowrap"
-                        title="Copy full canonical cover art direction brief"
-                      >
-                        {copiedId === dir.id ? (
-                          <Check className="w-3 h-3 text-emerald-400" />
-                        ) : (
-                          <Copy className="w-3 h-3" />
-                        )}
-                        <span>Brief</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => openAssignModal(dir)}
-                        className="inline-flex items-center gap-1 rounded-md bg-white text-black hover:bg-zinc-200 px-2 py-1 text-[10px] font-bold cursor-pointer whitespace-nowrap"
-                        title="Send this canonical direction to a music artist workspace"
-                      >
-                        <Send className="w-2.5 h-2.5" />
-                        <span>Use for Artist</span>
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {/* Full Canonical Inspector & Internal Compatibility Recipes Modal */}
-          {inspectedDirection && (
-            <div
-              className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4"
-              role="dialog"
-              aria-modal="true"
-              aria-label={`${inspectedDirection.direction.name} canonical direction inspector`}
-              onClick={() => {
-                setPreviewRecipeId(null);
-                setInspectedId(null);
-              }}
-            >
-              <div
-                className="w-full max-w-5xl rounded-2xl border border-white/15 bg-[#111115] p-5 shadow-2xl space-y-4 max-h-[92vh] overflow-y-auto"
-                onClick={(e) => e.stopPropagation()}
-              >
-                <div className="flex items-start justify-between gap-3 border-b border-white/10 pb-3">
-                  <div>
-                    <p className="text-[10px] font-mono uppercase tracking-wider text-[#FF1E1E] font-bold">
-                      Canonical Direction {String(inspectedDirection.idx + 1).padStart(2, "0")} of{" "}
-                      {canonicalDirections.length} · {inspectedDirection.direction.visualFamilyName} ·{" "}
-                      {inspectedDirection.direction.directionType === "identity"
-                        ? "Artist Visual Identity"
-                        : "Release Cover"}
-                    </p>
-                    <h3 className="text-lg font-bold text-white">
-                      {inspectedDirection.direction.name}
-                    </h3>
+                    <button
+                      type="button"
+                      onClick={() => setShowAdvisory((v) => !v)}
+                      className="rounded-md border border-white/15 bg-[#0B0B0E] px-2.5 py-1 text-[11px] font-semibold text-white/80 cursor-pointer"
+                    >
+                      PA: {showAdvisory ? "ON" : "OFF"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowSleeveMarks((v) => !v)}
+                      className="rounded-md border border-white/15 bg-[#0B0B0E] px-2.5 py-1 text-[11px] font-semibold text-white/80 cursor-pointer"
+                    >
+                      Seal: {showSleeveMarks ? "ON" : "OFF"}
+                    </button>
                   </div>
                   <div className="flex items-center gap-1.5">
                     <button
                       type="button"
-                      onClick={() => {
-                        setPreviewRecipeId(null);
-                        setInspectedId(inspectedDirection.prev.id);
-                      }}
-                      className="rounded-lg border border-white/10 bg-[#0B0B0E] p-1.5 text-white/75 hover:text-white cursor-pointer"
-                      aria-label="Previous canonical direction"
+                      disabled={exportingPng}
+                      onClick={() => void handleExportCompositedPng(inspectedStyle.styleDef)}
+                      className="inline-flex items-center gap-1.5 rounded-md bg-white text-black hover:bg-zinc-200 disabled:opacity-50 px-2.5 py-1 text-[11px] font-bold cursor-pointer"
                     >
-                      <ChevronLeft className="w-4 h-4" />
+                      {exportingPng ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Download className="w-3.5 h-3.5" />
+                      )}
+                      <span>Export PNG</span>
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPreviewRecipeId(null);
-                        setInspectedId(inspectedDirection.next.id);
-                      }}
-                      className="rounded-lg border border-white/10 bg-[#0B0B0E] p-1.5 text-white/75 hover:text-white cursor-pointer"
-                      aria-label="Next canonical direction"
+                    <a
+                      href={inspectedStyle.styleDef.imageUrl}
+                      download={`${inspectedStyle.styleDef.id}.jpg`}
+                      className="inline-flex items-center gap-1 rounded-md border border-white/15 bg-white/[0.04] hover:bg-white/[0.08] px-2.5 py-1 text-[11px] font-semibold text-white/85"
                     >
-                      <ChevronRight className="w-4 h-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPreviewRecipeId(null);
-                        setInspectedId(null);
-                      }}
-                      className="rounded-lg border border-white/10 bg-[#0B0B0E] p-1.5 text-white/75 hover:text-white cursor-pointer"
-                      aria-label="Close inspector"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
+                      <span>Clean Art</span>
+                    </a>
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-start">
-                  <div className="md:col-span-6 space-y-3">
-                    <div
-                      ref={modalPreviewHostRef}
-                      className="rounded-xl overflow-hidden border border-white/15 shadow-xl"
-                    >
-                      <CanonicalArtworkFrame
-                        direction={inspectedDirection.direction}
-                        catalogCode={`KH-${String(inspectedDirection.idx + 1).padStart(2, "0")}`}
-                        title={customTitle}
-                        artist={customArtist}
-                        credit={customCredit}
-                        showOverlay={showOverlay}
-                        showAdvisory={showAdvisory}
-                        showOutNow={showOutNow}
-                        textureFinish={textureFinish}
-                        textureIntensity={textureIntensity}
-                        inkMode={inkMode}
-                        showSleeveMarks={showSleeveMarks}
-                        size="modal"
-                        backingRecipe={activePreviewRecipe}
-                      />
-                    </div>
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => setShowOverlay((v) => !v)}
-                          className="rounded-md border border-white/15 bg-[#0B0B0E] px-2.5 py-1 text-[11px] font-semibold text-white cursor-pointer"
-                        >
-                          {showOverlay ? "Hide Type" : "Show Type"}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setShowAdvisory((v) => !v)}
-                          className="rounded-md border border-white/15 bg-[#0B0B0E] px-2.5 py-1 text-[11px] font-semibold text-white/80 cursor-pointer"
-                        >
-                          PA: {showAdvisory ? "ON" : "OFF"}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setShowSleeveMarks((v) => !v)}
-                          className="rounded-md border border-white/15 bg-[#0B0B0E] px-2.5 py-1 text-[11px] font-semibold text-white/80 cursor-pointer"
-                        >
-                          Seal: {showSleeveMarks ? "ON" : "OFF"}
-                        </button>
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          disabled={exportingPng}
-                          onClick={() =>
-                            void handleExportCompositedPng(
-                              inspectedDirection.direction,
-                              activePreviewRecipe
-                            )
-                          }
-                          className="inline-flex items-center gap-1.5 rounded-md bg-white text-black hover:bg-zinc-200 disabled:opacity-50 px-2.5 py-1 text-[11px] font-bold cursor-pointer"
-                        >
-                          {exportingPng ? (
-                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                          ) : (
-                            <Download className="w-3.5 h-3.5" />
-                          )}
-                          <span>Export 1500px PNG</span>
-                        </button>
-                      </div>
-                    </div>
-
-                    {/* 64px Mobile DSP Thumbnail Legibility Check */}
-                    <div className="rounded-xl border border-white/10 bg-[#0B0B0E] p-3 flex items-center gap-3">
-                      <div className="w-16 h-16 rounded-md overflow-hidden border border-white/15 shrink-0">
-                        <CanonicalArtworkFrame
-                          direction={inspectedDirection.direction}
-                          catalogCode={`KH-${String(inspectedDirection.idx + 1).padStart(2, "0")}`}
-                          title={customTitle}
-                          artist={customArtist}
-                          credit={customCredit}
-                          showOverlay={showOverlay}
-                          showAdvisory={showAdvisory}
-                          showOutNow={showOutNow}
-                          textureFinish={textureFinish}
-                          textureIntensity={textureIntensity}
-                          inkMode={inkMode}
-                          showSleeveMarks={showSleeveMarks}
-                          size="card"
-                          backingRecipe={activePreviewRecipe}
-                        />
-                      </div>
-                      <div className="min-w-0 space-y-0.5">
-                        <div className="text-[11px] font-semibold text-white">
-                          Streaming Thumbnail Check (64px)
-                        </div>
-                        <p className="text-[11px] text-white/55 leading-snug">
-                          Verifies focal silhouette and release title punch at Spotify / Apple Music phone list scale.
-                        </p>
-                      </div>
-                    </div>
+                {/* 300px Mobile DSP Thumbnail Legibility Check */}
+                <div className="rounded-xl border border-white/10 bg-[#0B0B0E] p-3 flex items-center gap-3">
+                  <div className="w-16 h-16 rounded-md overflow-hidden border border-white/15 shrink-0">
+                    <CoverArtworkFrame
+                      styleDef={inspectedStyle.styleDef}
+                      title={customTitle}
+                      artist={customArtist}
+                      credit={customCredit}
+                      showOverlay={showOverlay}
+                      showAdvisory={showAdvisory}
+                      showOutNow={showOutNow}
+                      textureFinish={textureFinish}
+                      textureIntensity={textureIntensity}
+                      inkMode={inkMode}
+                      showSleeveMarks={showSleeveMarks}
+                      size="card"
+                    />
                   </div>
-
-                  <div className="md:col-span-6 space-y-3 text-xs">
-                    <div className="rounded-xl border border-white/10 bg-[#0B0B0E] p-3 space-y-1">
-                      <span className="text-[10px] font-mono uppercase text-[#FF1E1E] font-bold">
-                        Canonical Visual Language · {inspectedDirection.direction.id}
-                      </span>
-                      <p className="text-white/90 font-medium leading-snug pt-0.5">
-                        {inspectedDirection.direction.visualLanguage}
-                      </p>
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="text-[11px] font-semibold text-white">
+                      Streaming Thumbnail Check (64px)
                     </div>
-
-                    <div className="rounded-xl border border-white/10 bg-[#0B0B0E] p-3 space-y-1">
-                      <span className="text-[10px] font-mono uppercase text-white/50 font-bold">
-                        Linework &amp; Shading
-                      </span>
-                      <p className="text-white/80 leading-relaxed">
-                        {inspectedDirection.direction.lineworkAndShading}
-                      </p>
-                    </div>
-
-                    <div className="rounded-xl border border-white/10 bg-[#0B0B0E] p-3 space-y-1">
-                      <span className="text-[10px] font-mono uppercase text-white/50 font-bold">
-                        Color Strategy &amp; Texture Spec
-                      </span>
-                      <p className="text-white/80 leading-relaxed">
-                        {inspectedDirection.direction.colorStrategy}{" "}
-                        <span className="text-white/60">
-                          Texture: {inspectedDirection.direction.textureNotes}
-                        </span>
-                      </p>
-                    </div>
-
-                    <div className="rounded-xl border border-white/10 bg-[#0B0B0E] p-3 space-y-1">
-                      <span className="text-[10px] font-mono uppercase text-white/50 font-bold">
-                        Quality Guardrails (Avoid)
-                      </span>
-                      <p className="text-white/75 leading-relaxed">
-                        {inspectedDirection.direction.avoidNotes}
-                      </p>
-                    </div>
-
-                    {inspectedDirection.direction.internalRecipes.length > 0 && (
-                      <div className="rounded-xl border border-white/10 bg-[#0B0B0E] p-3 space-y-2">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-[10px] font-mono uppercase text-white/55 font-bold">
-                            Internal Compatibility Recipes ({inspectedDirection.direction.internalRecipes.length})
-                          </span>
-                          {activePreviewRecipe && (
-                            <button
-                              type="button"
-                              onClick={() => setPreviewRecipeId(null)}
-                              className="text-[10px] text-[#FF1E1E] font-semibold hover:underline cursor-pointer"
-                            >
-                              Return to Canonical Spec
-                            </button>
-                          )}
-                        </div>
-                        <p className="text-[11px] text-white/50 leading-snug">
-                          Legacy execution presets consolidated into this canonical direction for historical compatibility (dispatches use canonical ID{" "}
-                          <span className="font-mono text-white/80">{inspectedDirection.direction.id}</span>).
-                        </p>
-                        <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
-                          {inspectedDirection.direction.internalRecipes.map((rec) => {
-                            const isIllustrated = rec.medium === "cartoon";
-                            const isPreviewing = activePreviewRecipe?.id === rec.id;
-                            return (
-                              <div
-                                key={rec.id}
-                                className="flex items-center justify-between gap-2 rounded-lg border border-white/[0.07] bg-[#111115] px-2.5 py-1.5"
-                              >
-                                <div className="min-w-0">
-                                  <div className="text-[11px] font-semibold text-white truncate">
-                                    {rec.name}
-                                  </div>
-                                  <div className="text-[10px] font-mono text-white/45 truncate">
-                                    {rec.id} ·{" "}
-                                    {isIllustrated
-                                      ? "Internal Illustrated Variant"
-                                      : "Archived Photo Preset (Historical Only)"}
-                                  </div>
-                                </div>
-                                {isIllustrated && (
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      setPreviewRecipeId(isPreviewing ? null : rec.id)
-                                    }
-                                    className={`rounded px-2 py-1 text-[10px] font-semibold cursor-pointer shrink-0 ${
-                                      isPreviewing
-                                        ? "bg-[#FF1E1E] text-white"
-                                        : "border border-white/15 text-white/75 hover:text-white"
-                                    }`}
-                                  >
-                                    {isPreviewing ? "Previewing" : "Preview"}
-                                  </button>
-                                )}
-                              </div>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    )}
-
-                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                      <div className="flex items-center gap-1.5">
-                        {inspectedDirection.direction.swatchHexes.map((hex) => (
-                          <span
-                            key={hex}
-                            className="inline-flex items-center gap-1 rounded border border-white/15 bg-[#0B0B0E] px-2 py-1 text-[10px] font-mono text-white"
-                          >
-                            <span
-                              className="w-2.5 h-2.5 rounded-sm border border-white/25"
-                              style={{ backgroundColor: hex }}
-                            />
-                            {hex}
-                          </span>
-                        ))}
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => void handleCopyPrompt(inspectedDirection.direction)}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-[#0B0B0E] px-3 py-2 text-xs font-semibold text-white cursor-pointer hover:border-white/35 whitespace-nowrap"
-                        >
-                          {copiedId === inspectedDirection.direction.id ? (
-                            <Check className="w-3.5 h-3.5 text-emerald-400" />
-                          ) : (
-                            <Copy className="w-3.5 h-3.5" />
-                          )}
-                          <span>Copy Brief</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const chosen = inspectedDirection.direction;
-                            setPreviewRecipeId(null);
-                            setInspectedId(null);
-                            openAssignModal(chosen);
-                          }}
-                          className="inline-flex items-center gap-1.5 rounded-lg bg-[#FF1E1E] px-3.5 py-2 text-xs font-bold text-white cursor-pointer hover:opacity-90 whitespace-nowrap"
-                        >
-                          <Send className="w-3.5 h-3.5" />
-                          <span>Use for Artist</span>
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* Send Canonical Direction Directly to Music Artist Workspace Modal */}
-          {assignDirection && (
-            <div
-              className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4"
-              role="dialog"
-              aria-modal="true"
-              aria-label={`Assign ${assignDirection.name} to music artist`}
-              onClick={() => setAssignDirection(null)}
-            >
-              <div
-                className="w-full max-w-xl rounded-2xl border border-white/15 bg-[#111115] p-5 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto"
-                onClick={(e) => e.stopPropagation()}
-              >
-                <div className="flex items-start justify-between gap-3 border-b border-white/10 pb-3">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-12 h-12 rounded-lg overflow-hidden border border-white/15 shrink-0">
-                      <DirectionSampleCover
-                        directionId={assignDirection.id}
-                        swatches={assignDirection.swatchHexes}
-                        directionName={assignDirection.name}
-                        showTypography={false}
-                        sampleMode={
-                          assignDirection.directionType === "identity"
-                            ? "visual_identity"
-                            : "cover_art"
-                        }
-                        texturePreset="bristol"
-                      />
-                    </div>
-                    <div className="min-w-0">
-                      <p className="text-[10px] font-mono uppercase tracking-wider text-[#FF1E1E] font-bold">
-                        Apply Canonical Direction ({assignDirection.id})
-                      </p>
-                      <h3 className="text-base font-bold text-white truncate">
-                        {assignDirection.name}
-                      </h3>
-                      <p className="text-[11px] text-white/55 truncate">
-                        {assignDirection.visualFamilyName} ·{" "}
-                        {assignDirection.directionType === "identity"
-                          ? "Artist Visual Identity"
-                          : "Release Cover"}
-                      </p>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setAssignDirection(null)}
-                    className="rounded-lg border border-white/10 bg-[#0B0B0E] p-1.5 text-white/75 hover:text-white cursor-pointer"
-                    aria-label="Close assignment modal"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
-
-                {loadingWorkspaces ? (
-                  <div className="py-8 flex items-center justify-center gap-2 text-xs text-white/65">
-                    <Loader2 className="w-4 h-4 animate-spin text-[#FF1E1E]" />
-                    <span>Loading artist workspaces...</span>
-                  </div>
-                ) : artistWorkspaces.length === 0 ? (
-                  <div className="rounded-xl border border-white/10 bg-[#0B0B0E] p-4 space-y-2 text-xs text-white/70">
-                    <p className="font-semibold text-white">No artist workspaces found yet.</p>
-                    <p>
-                      You can still copy the canonical brief or export a 1500px composited PNG from the inspector for external production delivery.
+                    <p className="text-[11px] text-white/55 leading-snug">
+                      Verifies focal silhouette and release title punch at Spotify / Apple Music phone list scale.
                     </p>
                   </div>
-                ) : (
-                  <div className="space-y-3 text-xs">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <label className="space-y-1 block">
-                        <span className="text-[11px] font-semibold text-white/75">
-                          Target Music Artist
-                        </span>
-                        <select
-                          value={selectedWorkspaceId}
-                          onChange={(e) => setSelectedWorkspaceId(e.target.value)}
-                          className="w-full rounded-lg border border-white/10 bg-[#0B0B0E] px-3 py-2 text-xs text-white focus:outline-none focus:border-white/30"
-                        >
-                          {artistWorkspaces.map((ws) => (
-                            <option key={ws.id} value={ws.id}>
-                              {ws.artistName || ws.name} · {ws.genre || "Artist"}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
+                </div>
+              </div>
 
-                      <label className="space-y-1 block">
-                        <span className="text-[11px] font-semibold text-white/75">
-                          Linked Release
-                        </span>
-                        <select
-                          value={selectedReleaseId}
-                          onChange={(e) => {
-                            const relId = e.target.value;
-                            setSelectedReleaseId(relId);
-                            const ws = artistWorkspaces.find((w) => w.id === selectedWorkspaceId);
-                            const found = ws?.releases.find((r) => r.id === relId);
-                            if (found) setAssignReleaseTitle(found.title);
-                          }}
-                          className="w-full rounded-lg border border-white/10 bg-[#0B0B0E] px-3 py-2 text-xs text-white focus:outline-none focus:border-white/30"
-                        >
-                          <option value="">Standalone Single / Upcoming Release</option>
-                          {(
-                            artistWorkspaces.find((w) => w.id === selectedWorkspaceId)?.releases || []
-                          ).map((rel) => (
-                            <option key={rel.id} value={rel.id}>
-                              {rel.title} ({rel.releaseType})
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                    </div>
+              <div className="md:col-span-6 space-y-3 text-xs">
+                <div className="rounded-xl border border-white/10 bg-[#0B0B0E] p-3 space-y-1">
+                  <span className="text-[10px] font-mono uppercase text-[#FF1E1E] font-bold">
+                    Best For · Artist Rollout Use Case
+                  </span>
+                  <p className="text-white/90 font-medium leading-snug pt-0.5">
+                    {inspectedStyle.styleDef.artistUseCase}
+                  </p>
+                  <p className="text-[11px] font-mono text-white/55">
+                    {inspectedStyle.styleDef.genreLabels.join(" · ")}
+                  </p>
+                </div>
 
-                    <label className="space-y-1 block">
-                      <span className="text-[11px] font-semibold text-white/75">
-                        Release Title
-                      </span>
-                      <input
-                        type="text"
-                        value={assignReleaseTitle}
-                        onChange={(e) => setAssignReleaseTitle(e.target.value)}
-                        placeholder="e.g. Lagos Midnight"
-                        className="w-full rounded-lg border border-white/10 bg-[#0B0B0E] px-3 py-2 text-xs text-white placeholder:text-white/35 focus:outline-none focus:border-white/30"
-                      />
-                    </label>
+                <div className="rounded-xl border border-white/10 bg-[#0B0B0E] p-3 space-y-1">
+                  <span className="text-[10px] font-mono uppercase text-white/50 font-bold">
+                    Lighting Setup
+                  </span>
+                  <p className="text-white/80 leading-relaxed">
+                    {inspectedStyle.styleDef.lightingSetup}
+                  </p>
+                </div>
 
-                    <div className="space-y-1">
-                      <span className="text-[11px] font-semibold text-white/75">
-                        Delivery Action
-                      </span>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                        <button
-                          type="button"
-                          onClick={() => setAssignActionMode("brief")}
-                          className={`rounded-lg border p-2.5 text-left cursor-pointer transition-colors ${
-                            assignActionMode === "brief"
-                              ? "border-[#FF1E1E]/70 bg-[#FF1E1E]/15 text-white"
-                              : "border-white/10 bg-[#0B0B0E] text-white/65 hover:text-white"
-                          }`}
-                        >
-                          <div className="font-semibold">1. Create 3-Concept Cover Brief</div>
-                          <div className="text-[10px] opacity-75 mt-0.5">
-                            Builds wardrobe, typography, pen/lighting &amp; DSP specs for this artist
-                          </div>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setAssignActionMode("concept")}
-                          className={`rounded-lg border p-2.5 text-left cursor-pointer transition-colors ${
-                            assignActionMode === "concept"
-                              ? "border-[#FF1E1E]/70 bg-[#FF1E1E]/15 text-white"
-                              : "border-white/10 bg-[#0B0B0E] text-white/65 hover:text-white"
-                          }`}
-                        >
-                          <div className="font-semibold">2. Generate Visual Concept Proof</div>
-                          <div className="text-[10px] opacity-75 mt-0.5">
-                            Renders a 1:1 proof tied to this artist&apos;s DNA &amp; Cover Art Studio
-                          </div>
-                        </button>
-                      </div>
-                    </div>
+                <div className="rounded-xl border border-white/10 bg-[#0B0B0E] p-3 space-y-1.5">
+                  <span className="text-[10px] font-mono uppercase text-white/50 font-bold">
+                    Compositing Techniques
+                  </span>
+                  <ul className="space-y-1 text-white/80 list-disc list-inside">
+                    {inspectedStyle.styleDef.compositingTechniques.map((step) => (
+                      <li key={step}>{step}</li>
+                    ))}
+                  </ul>
+                </div>
 
-                    <label className="space-y-1 block">
-                      <span className="text-[11px] font-semibold text-white/75">
-                        Custom Artist Direction Notes
-                      </span>
-                      <textarea
-                        rows={3}
-                        value={assignMoodNotes}
-                        onChange={(e) => setAssignMoodNotes(e.target.value)}
-                        className="w-full rounded-lg border border-white/10 bg-[#0B0B0E] px-3 py-2 text-xs text-white placeholder:text-white/35 focus:outline-none focus:border-white/30"
-                      />
-                    </label>
+                <div className="rounded-xl border border-white/10 bg-[#0B0B0E] p-3 space-y-1">
+                  <span className="text-[10px] font-mono uppercase text-white/50 font-bold">
+                    Typography &amp; Texture Stack
+                  </span>
+                  <p className="text-white/80 leading-relaxed">
+                    {inspectedStyle.styleDef.typographySpec}{" "}
+                    <span className="text-white/60">
+                      Texture: {inspectedStyle.styleDef.textureStack}
+                    </span>
+                  </p>
+                </div>
 
-                    <label className="flex items-center gap-2 text-xs text-white/80 cursor-pointer select-none">
-                      <input
-                        type="checkbox"
-                        checked={assignPublishNow}
-                        onChange={(e) => setAssignPublishNow(e.target.checked)}
-                        className="accent-[#FF1E1E]"
-                      />
-                      <span>Publish immediately to the artist&apos;s Cover Art Studio for review</span>
-                    </label>
+                <div className="rounded-xl border border-white/10 bg-[#0B0B0E] p-3 space-y-1.5">
+                  <span className="text-[10px] font-mono uppercase text-white/50 font-bold">
+                    Production Prompt
+                  </span>
+                  <p className="text-[11px] font-mono text-white/75 leading-relaxed">
+                    {inspectedStyle.styleDef.artDirectionPrompt}
+                  </p>
+                </div>
 
-                    {assignResult && (
-                      <div
-                        className={`rounded-xl border p-3 space-y-1 text-xs ${
-                          assignResult.status === "success"
-                            ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-100"
-                            : "border-amber-500/40 bg-amber-500/10 text-amber-100"
-                        }`}
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  <div className="flex items-center gap-1.5">
+                    {inspectedStyle.styleDef.swatchHexes.map((hex) => (
+                      <span
+                        key={hex}
+                        className="inline-flex items-center gap-1 rounded border border-white/15 bg-[#0B0B0E] px-2 py-1 text-[10px] font-mono text-white"
                       >
-                        <div className="flex items-center gap-1.5 font-semibold">
-                          <CheckCircle2 className="w-4 h-4 shrink-0" />
-                          <span>{assignResult.message}</span>
-                        </div>
-                        {assignResult.detail && (
-                          <p className="text-[11px] opacity-80 leading-relaxed">{assignResult.detail}</p>
-                        )}
-                        {assignResult.status === "success" && onOpenWorkQueue && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setAssignDirection(null);
-                              onOpenWorkQueue();
-                            }}
-                            className="mt-1 inline-flex items-center gap-1 text-[11px] font-bold underline cursor-pointer"
-                          >
-                            <span>View in Studio Work Queue</span>
-                          </button>
-                        )}
-                      </div>
-                    )}
-
-                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/10">
-                      <button
-                        type="button"
-                        onClick={() => void handleCopyPrompt(assignDirection)}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-[#0B0B0E] px-3 py-2 text-xs font-semibold text-white/85 hover:text-white cursor-pointer whitespace-nowrap"
-                      >
-                        <Copy className="w-3.5 h-3.5" />
-                        <span>Copy Illustrator Brief</span>
-                      </button>
-                      <button
-                        type="button"
-                        disabled={assignSubmitting || !selectedWorkspaceId}
-                        onClick={() => void handleAssignToArtist()}
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-[#FF1E1E] hover:opacity-90 disabled:opacity-50 px-4 py-2 text-xs font-bold text-white cursor-pointer whitespace-nowrap"
-                      >
-                        {assignSubmitting ? (
-                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        ) : (
-                          <Send className="w-3.5 h-3.5" />
-                        )}
-                        <span>
-                          {assignActionMode === "brief"
-                            ? "Send Cover Brief"
-                            : "Generate Concept"}
-                        </span>
-                      </button>
-                    </div>
+                        <span
+                          className="w-2.5 h-2.5 rounded-sm border border-white/25"
+                          style={{ backgroundColor: hex }}
+                        />
+                        {hex}
+                      </span>
+                    ))}
                   </div>
-                )}
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyPrompt(inspectedStyle.styleDef)}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-[#0B0B0E] px-3 py-2 text-xs font-semibold text-white cursor-pointer hover:border-white/35 whitespace-nowrap"
+                    >
+                      {copiedId === inspectedStyle.styleDef.id ? (
+                        <Check className="w-3.5 h-3.5 text-emerald-400" />
+                      ) : (
+                        <Copy className="w-3.5 h-3.5" />
+                      )}
+                      <span>Copy Brief</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const chosen = inspectedStyle.styleDef;
+                        setInspectedId(null);
+                        openAssignModal(chosen);
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#FF1E1E] px-3.5 py-2 text-xs font-bold text-white cursor-pointer hover:opacity-90 whitespace-nowrap"
+                    >
+                      <Send className="w-3.5 h-3.5" />
+                      <span>Use for Artist</span>
+                    </button>
+                  </div>
+                </div>
               </div>
             </div>
-          )}
-        </>
+          </div>
+        </div>
+      )}
+
+      {/* Send Concept Directly to Music Artist Workspace Modal */}
+      {assignStyle && (
+        <div
+          className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Assign ${assignStyle.name} to music artist`}
+          onClick={() => setAssignStyle(null)}
+        >
+          <div
+            className="w-full max-w-xl rounded-2xl border border-white/15 bg-[#111115] p-5 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3 border-b border-white/10 pb-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <img
+                  src={assignStyle.imageUrl}
+                  alt={assignStyle.name}
+                  className="w-12 h-12 rounded-lg object-cover border border-white/15 shrink-0"
+                />
+                <div className="min-w-0">
+                  <p className="text-[10px] font-mono uppercase tracking-wider text-[#FF1E1E] font-bold">
+                    Apply Cover Concept to Artist
+                  </p>
+                  <h3 className="text-base font-bold text-white truncate">
+                    {assignStyle.name}
+                  </h3>
+                  <p className="text-[11px] text-white/55 truncate">
+                    {assignStyle.artistUseCase}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAssignStyle(null)}
+                className="rounded-lg border border-white/10 bg-[#0B0B0E] p-1.5 text-white/75 hover:text-white cursor-pointer"
+                aria-label="Close assignment modal"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {loadingWorkspaces ? (
+              <div className="py-8 flex items-center justify-center gap-2 text-xs text-white/65">
+                <Loader2 className="w-4 h-4 animate-spin text-[#FF1E1E]" />
+                <span>Loading artist workspaces...</span>
+              </div>
+            ) : artistWorkspaces.length === 0 ? (
+              <div className="rounded-xl border border-white/10 bg-[#0B0B0E] p-4 space-y-2 text-xs text-white/70">
+                <p className="font-semibold text-white">No artist workspaces found yet.</p>
+                <p>
+                  You can still copy the full cover brief or export a 1500px composited PNG from the inspector to use externally with your illustrator or release team.
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-3 text-xs">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <label className="space-y-1 block">
+                    <span className="text-[11px] font-semibold text-white/75">
+                      Target Music Artist
+                    </span>
+                    <select
+                      value={selectedWorkspaceId}
+                      onChange={(e) => setSelectedWorkspaceId(e.target.value)}
+                      className="w-full rounded-lg border border-white/10 bg-[#0B0B0E] px-3 py-2 text-xs text-white focus:outline-none focus:border-white/30"
+                    >
+                      {artistWorkspaces.map((ws) => (
+                        <option key={ws.id} value={ws.id}>
+                          {ws.artistName || ws.name} · {ws.genre || "Artist"}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label className="space-y-1 block">
+                    <span className="text-[11px] font-semibold text-white/75">
+                      Linked Release
+                    </span>
+                    <select
+                      value={selectedReleaseId}
+                      onChange={(e) => {
+                        const relId = e.target.value;
+                        setSelectedReleaseId(relId);
+                        const ws = artistWorkspaces.find((w) => w.id === selectedWorkspaceId);
+                        const found = ws?.releases.find((r) => r.id === relId);
+                        if (found) setAssignReleaseTitle(found.title);
+                      }}
+                      className="w-full rounded-lg border border-white/10 bg-[#0B0B0E] px-3 py-2 text-xs text-white focus:outline-none focus:border-white/30"
+                    >
+                      <option value="">Standalone Single / Upcoming Release</option>
+                      {(
+                        artistWorkspaces.find((w) => w.id === selectedWorkspaceId)?.releases || []
+                      ).map((rel) => (
+                        <option key={rel.id} value={rel.id}>
+                          {rel.title} ({rel.releaseType})
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+
+                <label className="space-y-1 block">
+                  <span className="text-[11px] font-semibold text-white/75">
+                    Release Title
+                  </span>
+                  <input
+                    type="text"
+                    value={assignReleaseTitle}
+                    onChange={(e) => setAssignReleaseTitle(e.target.value)}
+                    placeholder="e.g. Lagos Midnight"
+                    className="w-full rounded-lg border border-white/10 bg-[#0B0B0E] px-3 py-2 text-xs text-white placeholder:text-white/35 focus:outline-none focus:border-white/30"
+                  />
+                </label>
+
+                <div className="space-y-1">
+                  <span className="text-[11px] font-semibold text-white/75">
+                    Delivery Action
+                  </span>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setAssignActionMode("brief")}
+                      className={`rounded-lg border p-2.5 text-left cursor-pointer transition-colors ${
+                        assignActionMode === "brief"
+                          ? "border-[#FF1E1E]/70 bg-[#FF1E1E]/15 text-white"
+                          : "border-white/10 bg-[#0B0B0E] text-white/65 hover:text-white"
+                      }`}
+                    >
+                      <div className="font-semibold">1. Create 3-Concept Cover Brief</div>
+                      <div className="text-[10px] opacity-75 mt-0.5">
+                        Builds wardrobe, typography, pen/lighting &amp; DSP specs for this artist
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAssignActionMode("concept")}
+                      className={`rounded-lg border p-2.5 text-left cursor-pointer transition-colors ${
+                        assignActionMode === "concept"
+                          ? "border-[#FF1E1E]/70 bg-[#FF1E1E]/15 text-white"
+                          : "border-white/10 bg-[#0B0B0E] text-white/65 hover:text-white"
+                      }`}
+                    >
+                      <div className="font-semibold">2. Generate Visual Concept Proof</div>
+                      <div className="text-[10px] opacity-75 mt-0.5">
+                        Renders a 1:1 proof tied to this artist&apos;s DNA &amp; Cover Art Studio
+                      </div>
+                    </button>
+                  </div>
+                </div>
+
+                <label className="space-y-1 block">
+                  <span className="text-[11px] font-semibold text-white/75">
+                    Custom Artist Direction Notes
+                  </span>
+                  <textarea
+                    rows={3}
+                    value={assignMoodNotes}
+                    onChange={(e) => setAssignMoodNotes(e.target.value)}
+                    className="w-full rounded-lg border border-white/10 bg-[#0B0B0E] px-3 py-2 text-xs text-white placeholder:text-white/35 focus:outline-none focus:border-white/30"
+                  />
+                </label>
+
+                <label className="flex items-center gap-2 text-xs text-white/80 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={assignPublishNow}
+                    onChange={(e) => setAssignPublishNow(e.target.checked)}
+                    className="accent-[#FF1E1E]"
+                  />
+                  <span>Publish immediately to the artist&apos;s Cover Art Studio for review</span>
+                </label>
+
+                {assignResult && (
+                  <div
+                    className={`rounded-xl border p-3 space-y-1 text-xs ${
+                      assignResult.status === "success"
+                        ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-100"
+                        : "border-amber-500/40 bg-amber-500/10 text-amber-100"
+                    }`}
+                  >
+                    <div className="flex items-center gap-1.5 font-semibold">
+                      <CheckCircle2 className="w-4 h-4 shrink-0" />
+                      <span>{assignResult.message}</span>
+                    </div>
+                    {assignResult.detail && (
+                      <p className="text-[11px] opacity-80 leading-relaxed">{assignResult.detail}</p>
+                    )}
+                    {assignResult.status === "success" && onOpenWorkQueue && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAssignStyle(null);
+                          onOpenWorkQueue();
+                        }}
+                        className="mt-1 inline-flex items-center gap-1 text-[11px] font-bold underline cursor-pointer"
+                      >
+                        <span>View in Studio Work Queue</span>
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/10">
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyPrompt(assignStyle)}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-[#0B0B0E] px-3 py-2 text-xs font-semibold text-white/85 hover:text-white cursor-pointer whitespace-nowrap"
+                  >
+                    <Copy className="w-3.5 h-3.5" />
+                    <span>Copy Illustrator Brief</span>
+                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void handleExportCompositedPng(assignStyle)}
+                      disabled={exportingPng}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.04] hover:bg-white/[0.08] px-3 py-2 text-xs font-semibold text-white cursor-pointer whitespace-nowrap"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>Export 1500px PNG</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={assignSubmitting || !selectedWorkspaceId}
+                      onClick={() => void handleAssignToArtist()}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#FF1E1E] hover:opacity-90 disabled:opacity-50 px-4 py-2 text-xs font-bold text-white cursor-pointer whitespace-nowrap"
+                    >
+                      {assignSubmitting ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Send className="w-3.5 h-3.5" />
+                      )}
+                      <span>
+                        {assignActionMode === "brief"
+                          ? "Send Cover Brief"
+                          : "Generate Concept"}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+      </>
       )}
     </div>
   );
