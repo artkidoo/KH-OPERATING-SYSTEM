@@ -144,49 +144,257 @@ export function hexToRgba(hex: string, alpha: number): string {
 }
 
 export function mvgText(raw: unknown): string {
-  return String(raw || "")
-    .replace(/[\r\n\t]+/g, " ")
-    .replace(/['\\"`]/g, "")
-    .replace(/[^\x20-\x7E]/g, " ")
+  const s = String(raw ?? "")
+    .normalize("NFC")
+    .replace(/[\r\t]+/g, " ")
+    .replace(/\n+/g, " ")
+    // Replace ASCII single quotes with typographic right single quote (U+2019)
+    // so single-quoted MVG text tokens stay well-formed AND words like DON'T / RÉMI'S read naturally.
+    .replace(/'/g, "\u2019")
+    .replace(/["`]/g, "\u201D")
+    .replace(/\\/g, "")
+    // Keep printable ASCII + common Latin-1/Extended-A accented letters & typographic punctuation
+    // supported by bundled Archivo Black / DejaVu Sans / DejaVu Sans Mono TTFs.
+    .replace(/[^\x20-\x7E\u00A0-\u017F\u2013\u2014\u2018\u2019\u201C\u201D\u2022\u2026]/g, "")
     .replace(/\s{2,}/g, " ")
     .trim();
+  return s;
 }
 
-export function wrapWords(text: string, maxChars: number, maxLines: number): string[] {
-  const cleaned = mvgText(text);
-  if (!cleaned) return [];
-  const words = cleaned.split(" ");
+export function mvgTextMultiline(raw: unknown): string {
+  return String(raw ?? "")
+    .normalize("NFC")
+    .replace(/\r\n?/g, "\n")
+    .split("\n")
+    .map((line) => mvgText(line))
+    .filter((line) => line.length > 0)
+    .join("\n");
+}
+
+function estimateGlyphWidthRatio(fontHint?: string): number {
+  const f = String(fontHint || "").toLowerCase();
+  if (f.includes("archivo") || f.includes("black")) return 0.84;
+  if (f.includes("serif") || f.includes("georgia") || f.includes("times")) return 0.84;
+  if (f.includes("mono")) return 0.66;
+  if (f.includes("narrow") || f.includes("condensed")) return 0.64;
+  return 0.72;
+}
+
+function rendererReadabilityBoostFactor(fontSize: number): number {
+  // Mirrors the small-text readability boost in serverlessImageRenderer.ts so
+  // bounded boxes (chips, paper sheets, ruled cards) never overflow after boosting.
+  if (fontSize < 15) return 1.18;
+  if (fontSize < 22) return 1.16;
+  if (fontSize < 30) return 1.10;
+  return 1.0;
+}
+
+export function splitLongWordSafely(word: string, maxChars: number): string[] {
+  const safeMax = Math.max(4, Math.floor(maxChars));
+  if (word.length <= safeMax) return [word];
+  const parts: string[] = [];
+  let cursor = 0;
+  while (cursor < word.length) {
+    const remaining = word.length - cursor;
+    if (remaining <= safeMax) {
+      parts.push(word.slice(cursor));
+      break;
+    }
+    const chunkLen = Math.max(3, safeMax - 1);
+    parts.push(`${word.slice(cursor, cursor + chunkLen)}-`);
+    cursor += chunkLen;
+  }
+  return parts;
+}
+
+function wrapSegmentLossless(segment: string, maxChars: number): string[] {
+  const safeMax = Math.max(4, Math.floor(maxChars));
+  const rawWords = segment.split(/\s+/).filter(Boolean);
+  if (rawWords.length === 0) return [];
+  const words: string[] = [];
+  for (const w of rawWords) {
+    if (w.length > safeMax) {
+      words.push(...splitLongWordSafely(w, safeMax));
+    } else {
+      words.push(w);
+    }
+  }
   const lines: string[] = [];
   let current = "";
   for (const w of words) {
     const candidate = current ? `${current} ${w}` : w;
-    if (candidate.length <= maxChars) {
+    if (candidate.length <= safeMax) {
       current = candidate;
     } else {
       if (current) lines.push(current);
-      if (lines.length >= maxLines) {
-        current = "";
-        break;
-      }
-      current = w.length > maxChars ? w.slice(0, Math.max(3, maxChars - 1)) : w;
+      current = w;
     }
   }
-  if (current && lines.length < maxLines) lines.push(current);
-  return lines.slice(0, maxLines);
+  if (current) lines.push(current);
+  return lines;
+}
+
+export interface FittedTextBlockResult {
+  lines: string[];
+  fontSize: number;
+  lineHeight: number;
+  usedFallback: boolean;
+  truncated: boolean;
+  overflowWarning?: string;
+}
+
+/**
+ * Wraps text into a bounded box while preserving intentional line breaks and
+ * never silently dropping meaningful words. Adjusts line capacity and font size
+ * gracefully before reporting an overflow fallback warning.
+ */
+export function fitTextBlockToBox(params: {
+  text: string;
+  maxWidthPx: number;
+  maxHeightPx: number;
+  baseFontSize: number;
+  minFontSize?: number;
+  lineHeightRatio?: number;
+  maxLines?: number;
+  fontHint?: string;
+  preserveNewlines?: boolean;
+}): FittedTextBlockResult {
+  const clean = params.preserveNewlines
+    ? mvgTextMultiline(params.text)
+    : mvgText(params.text);
+  const lineRatio = params.lineHeightRatio ?? 1.24;
+  const minSize = Math.max(12, Math.floor(params.minFontSize ?? 14));
+  const baseSize = Math.max(minSize, Math.floor(params.baseFontSize));
+  if (!clean) {
+    return {
+      lines: [],
+      fontSize: baseSize,
+      lineHeight: Math.round(baseSize * lineRatio),
+      usedFallback: false,
+      truncated: false,
+    };
+  }
+
+  const ratio = estimateGlyphWidthRatio(params.fontHint);
+  const safeW = Math.max(60, params.maxWidthPx);
+  const safeH = Math.max(minSize * lineRatio, params.maxHeightPx);
+  const segments = params.preserveNewlines ? clean.split("\n") : [clean];
+
+  const attemptLayout = (size: number, allowExtraLineByHeight: boolean) => {
+    const renderedSize = size * rendererReadabilityBoostFactor(size);
+    const charsPerLine = Math.max(6, Math.floor((safeW * 0.90) / (renderedSize * ratio)));
+    const lines: string[] = [];
+    for (const seg of segments) {
+      lines.push(...wrapSegmentLossless(seg, charsPerLine));
+    }
+    const lh = Math.round(size * lineRatio);
+    const maxByHeight = Math.max(1, Math.floor(safeH / lh));
+    const allowedLines = allowExtraLineByHeight
+      ? maxByHeight
+      : Math.min(params.maxLines ?? maxByHeight, maxByHeight);
+    return { lines, lh, allowedLines };
+  };
+
+  // Pass 1: step down font size while respecting preferred maxLines and box height
+  for (let size = baseSize; size >= minSize; size -= 2) {
+    const attempt = attemptLayout(size, false);
+    if (attempt.lines.length <= attempt.allowedLines) {
+      return {
+        lines: attempt.lines,
+        fontSize: size,
+        lineHeight: attempt.lh,
+        usedFallback: size < baseSize,
+        truncated: false,
+      };
+    }
+  }
+
+  // Pass 2: expand allowed lines up to full box height before ever truncating
+  for (let size = baseSize; size >= minSize; size -= 2) {
+    const attempt = attemptLayout(size, true);
+    if (attempt.lines.length <= attempt.allowedLines) {
+      return {
+        lines: attempt.lines,
+        fontSize: size,
+        lineHeight: attempt.lh,
+        usedFallback: true,
+        truncated: false,
+        overflowWarning: `Expanded text block to ${attempt.lines.length} lines at ${size}px to preserve full copy.`,
+      };
+    }
+  }
+
+  // Pass 3: content genuinely exceeds box even at minSize & full height — preserve as much as fits
+  // with an explicit ellipsis and structured warning so nothing disappears silently.
+  const finalAttempt = attemptLayout(minSize, true);
+  const kept = finalAttempt.lines.slice(0, Math.max(1, finalAttempt.allowedLines));
+  if (finalAttempt.lines.length > kept.length) {
+    const lastIdx = kept.length - 1;
+    kept[lastIdx] = `${kept[lastIdx].replace(/[.,;:\s-]+$/, "")}\u2026`;
+    return {
+      lines: kept,
+      fontSize: minSize,
+      lineHeight: finalAttempt.lh,
+      usedFallback: true,
+      truncated: true,
+      overflowWarning: `Text exceeded ${Math.round(safeW)}x${Math.round(safeH)} box even at ${minSize}px (${finalAttempt.lines.length} lines needed, ${kept.length} fit).`,
+    };
+  }
+  return {
+    lines: kept,
+    fontSize: minSize,
+    lineHeight: finalAttempt.lh,
+    usedFallback: true,
+    truncated: false,
+  };
+}
+
+export function wrapWords(
+  text: string,
+  maxChars: number,
+  maxLines: number,
+  options?: { preserveAll?: boolean; preserveNewlines?: boolean }
+): string[] {
+  const cleaned = options?.preserveNewlines ? mvgTextMultiline(text) : mvgText(text);
+  if (!cleaned) return [];
+  const safeMax = Math.max(4, Math.floor(maxChars));
+  const safeLines = Math.max(1, Math.floor(maxLines));
+  const segments = options?.preserveNewlines ? cleaned.split("\n") : [cleaned];
+  const allLines: string[] = [];
+  for (const seg of segments) {
+    allLines.push(...wrapSegmentLossless(seg, safeMax));
+  }
+  if (options?.preserveAll || allLines.length <= safeLines) {
+    return allLines;
+  }
+  // Keep every word visible by merging overflow words cleanly into the last line only if short,
+  // otherwise mark explicitly with ellipsis rather than silently dropping words mid-sentence.
+  const kept = allLines.slice(0, safeLines);
+  const overflowJoined = allLines.slice(safeLines).join(" ").trim();
+  if (overflowJoined) {
+    const last = kept[safeLines - 1];
+    if (`${last} ${overflowJoined}`.length <= Math.ceil(safeMax * 1.28)) {
+      kept[safeLines - 1] = `${last} ${overflowJoined}`;
+    } else {
+      kept[safeLines - 1] = `${last.replace(/[.,;:\s-]+$/, "")}\u2026`;
+    }
+  }
+  return kept;
 }
 
 export function fitCondensedFontSize(
   text: string,
   maxWidthPx: number,
   baseSize: number,
-  minSize = 24
+  minSize = 20,
+  fontHint?: string
 ): number {
   const clean = mvgText(text);
   const len = Math.max(1, clean.length);
-  // Archivo Black / DejaVu Sans uppercase averages ~0.76-0.82 of fontSize per glyph.
-  // Keep a small safety buffer so headlines never clip on the right edge.
-  const estSize = Math.floor((maxWidthPx * 0.94) / (len * 0.78));
-  return Math.max(minSize, Math.min(baseSize, estSize));
+  const ratio = fontHint ? estimateGlyphWidthRatio(fontHint) : 0.84;
+  const estRaw = Math.floor((maxWidthPx * 0.90) / (len * ratio));
+  const boostedCheck = estRaw < 30 ? Math.floor(estRaw / rendererReadabilityBoostFactor(estRaw)) : estRaw;
+  return Math.max(minSize, Math.min(baseSize, boostedCheck));
 }
 
 export function hasUsableFile(p?: string | null): p is string {
@@ -900,26 +1108,41 @@ export function buildSpecimenChipMvg(
   monoFont: string
 ): string {
   const lbl = mvgText(label).toUpperCase();
-  const maxChars = Math.max(10, Math.floor((w - 28) / 11));
-  const val = mvgText(value).slice(0, maxChars);
-  const maxByH = Math.max(16, Math.round(h * 0.42));
-  const baseSize =
-    w < 240
-      ? (val.length > 15 ? 18 : 21)
-      : w < 320
-      ? (val.length > 18 ? 19 : 23)
-      : val.length > 26
-      ? 20
-      : 24;
-  const valSize = Math.min(maxByH, baseSize);
-  const lblY = Math.round(y + Math.max(18, h * 0.34));
-  const valY = Math.round(y + Math.min(h - 10, Math.max(lblY + valSize + 4, h * 0.80)));
-  return [
+  const availW = Math.max(60, w - 42);
+  const lblSize = h < 58 ? 10 : 12;
+  const lblY = Math.round(y + Math.max(15, h * 0.28));
+  const valAreaH = Math.max(22, h - (lblY - y) - 8);
+  const fitted = fitTextBlockToBox({
+    text: mvgText(value),
+    maxWidthPx: availW,
+    maxHeightPx: valAreaH,
+    baseFontSize: Math.min(20, Math.max(14, Math.round(h * 0.30))),
+    minFontSize: 12,
+    lineHeightRatio: 1.12,
+    maxLines: valAreaH >= 36 ? 2 : 1,
+    fontHint: displayFont,
+  });
+  const lines = fitted.lines;
+  const out = [
     `fill ${cardFill} stroke ${borderInk} stroke-width 1.5 rectangle ${Math.round(x)},${Math.round(y)} ${Math.round(x + w)},${Math.round(y + h)}`,
     `fill ${accentHex} stroke none rectangle ${Math.round(x)},${Math.round(y)} ${Math.round(x + 7)},${Math.round(y + h)}`,
-    `font ${monoFont} font-size 12 fill ${labelInk} stroke none text ${Math.round(x + 18)},${lblY} '${lbl}'`,
-    `font ${displayFont} font-size ${valSize} fill ${valueInk} stroke none text ${Math.round(x + 18)},${valY} '${val}'`,
-  ].join("\n");
+    `font ${monoFont} font-size ${lblSize} fill ${labelInk} stroke none text ${Math.round(x + 18)},${lblY} '${lbl}'`,
+  ];
+  if (lines.length <= 1) {
+    const valY = Math.round(y + Math.min(h - 10, Math.max(lblY + fitted.fontSize + 4, h * 0.80)));
+    out.push(
+      `font ${displayFont} font-size ${fitted.fontSize} fill ${valueInk} stroke none text ${Math.round(x + 18)},${valY} '${lines[0] || ""}'`
+    );
+  } else {
+    const effLh = Math.min(fitted.lineHeight, Math.max(14, Math.floor((h - (lblY - y) - 10) / lines.length)));
+    const startY = Math.round(lblY + Math.min(fitted.fontSize + 4, effLh));
+    lines.forEach((ln, idx) => {
+      out.push(
+        `font ${displayFont} font-size ${fitted.fontSize} fill ${valueInk} stroke none text ${Math.round(x + 18)},${startY + idx * effLh} '${ln}'`
+      );
+    });
+  }
+  return out.join("\n");
 }
 
 export function buildSilhouettePortraitMvg(

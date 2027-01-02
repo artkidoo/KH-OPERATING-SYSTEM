@@ -857,8 +857,8 @@ async function renderPromoPackPosterInternal(
   const fGigVenue = resolveField(d.gigVenue, "[ADD VENUE NAME]", missingPlaceholders, "VENUE ANNOUNCEMENT SOON");
   const fGigCity = resolveField(d.gigCity, "[ADD CITY]", missingPlaceholders, "CITY TBA");
   const fGigDate = resolveField(d.gigDate, "[DATE TBD]", missingPlaceholders, "DATE TBA");
-  const fGigDoors = resolveField(d.gigDoorsTime, "[DOORS / SET TIME]", missingPlaceholders, "DOORS 8PM");
-  const fTicketUrl = resolveField(d.ticketUrl, "[TICKET LINK]", missingPlaceholders, "TICKETS IN BIO");
+  const fGigDoors = resolveField(d.gigDoorsTime, "[DOORS / SET TIME]", missingPlaceholders, "8:00 PM / 9:30 PM");
+  const fTicketUrl = resolveField(d.ticketUrl, "[TICKET LINK]", missingPlaceholders, "LINK IN BIO");
 
   const fClubName = resolveField(d.clubName, "[ADD CLUB / VENUE]", missingPlaceholders, "CLUB NIGHT TBA");
   const fClubCity = resolveField(d.clubCity, "[ADD CITY]", missingPlaceholders, "CITY TBA");

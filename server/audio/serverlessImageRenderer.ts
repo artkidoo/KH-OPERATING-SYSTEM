@@ -11,6 +11,7 @@ import type { ArtistStyleSignature } from "../domain/artistStyleEngine.js";
 
 let cachedFontFiles: string[] | null = null;
 let cachedGrainPng: Buffer | null = null;
+let cachedFinePrintGrainPng: Buffer | null = null;
 
 function findFontsDir(): string | null {
   const candidates = [
@@ -157,6 +158,38 @@ export async function getFilmGrainBuffer(size = 256): Promise<Buffer> {
   return png;
 }
 
+/**
+ * Subtle tactile print-finish overlay tile applied at low opacity across completed
+ * campaign posters so cream paper, inked bands, and dark studio cards retain
+ * authentic print texture without reducing typography sharpness.
+ */
+async function getFinePrintGrainBuffer(size = 256): Promise<Buffer> {
+  if (size === 256 && cachedFinePrintGrainPng) return cachedFinePrintGrainPng;
+  const s = Math.max(64, Math.min(512, Math.round(size)));
+  const raw = Buffer.alloc(s * s * 4);
+  let seed = 0x7f4a7c15;
+  const nextRand = () => {
+    seed ^= seed << 13;
+    seed ^= seed >>> 17;
+    seed ^= seed << 5;
+    return ((seed >>> 0) % 256) / 255;
+  };
+  for (let i = 0; i < s * s; i++) {
+    const n = (nextRand() + nextRand() - 1) * 28;
+    const v = Math.max(0, Math.min(255, Math.round(128 + n)));
+    const idx = i * 4;
+    raw[idx] = v;
+    raw[idx + 1] = Math.max(0, v - 1);
+    raw[idx + 2] = Math.max(0, v - 3);
+    raw[idx + 3] = 20;
+  }
+  const png = await sharp(raw, { raw: { width: s, height: s, channels: 4 } })
+    .png({ compressionLevel: 3 })
+    .toBuffer();
+  if (size === 256) cachedFinePrintGrainPng = png;
+  return png;
+}
+
 // ============================================================================
 // MASTER ARTWORK COMPOSITOR (SUPPORTS 3000×3000 DSP EXPORTS + TYPOGRAPHY)
 // ============================================================================
@@ -179,26 +212,55 @@ export interface ServerlessTypographyOptions {
 }
 
 function wrapTitleLines(text: string, maxChars: number, maxLines: number): string[] {
-  const clean = String(text || "").replace(/\s+/g, " ").trim();
+  const clean = String(text || "").replace(/\r\n?/g, "\n").trim();
   if (!clean) return [];
-  const words = clean.split(" ");
+  const safeMax = Math.max(6, Math.floor(maxChars));
+  const segments = clean.split("\n").map((s) => s.replace(/\s+/g, " ").trim()).filter(Boolean);
   const lines: string[] = [];
-  let cur = "";
-  for (const word of words) {
-    const candidate = cur ? `${cur} ${word}` : word;
-    if (candidate.length <= maxChars) {
-      cur = candidate;
-    } else {
-      if (cur) lines.push(cur);
-      if (lines.length >= maxLines) {
-        cur = "";
-        break;
+  for (const seg of segments) {
+    const words = seg.split(" ");
+    let cur = "";
+    for (const word of words) {
+      if (word.length > safeMax) {
+        if (cur) {
+          lines.push(cur);
+          cur = "";
+        }
+        let cursor = 0;
+        while (cursor < word.length) {
+          const rem = word.length - cursor;
+          if (rem <= safeMax) {
+            cur = word.slice(cursor);
+            break;
+          }
+          const chunkLen = Math.max(4, safeMax - 1);
+          lines.push(`${word.slice(cursor, cursor + chunkLen)}-`);
+          cursor += chunkLen;
+        }
+        continue;
       }
-      cur = word.length > maxChars ? word.slice(0, Math.max(4, maxChars - 1)) + "…" : word;
+      const candidate = cur ? `${cur} ${word}` : word;
+      if (candidate.length <= safeMax) {
+        cur = candidate;
+      } else {
+        if (cur) lines.push(cur);
+        cur = word;
+      }
+    }
+    if (cur) lines.push(cur);
+  }
+  if (lines.length <= maxLines) return lines;
+  const kept = lines.slice(0, maxLines);
+  const rest = lines.slice(maxLines).join(" ").trim();
+  if (rest) {
+    const last = kept[maxLines - 1];
+    if (`${last} ${rest}`.length <= Math.ceil(safeMax * 1.28)) {
+      kept[maxLines - 1] = `${last} ${rest}`;
+    } else {
+      kept[maxLines - 1] = `${last.replace(/[.,;:\s-]+$/, "")}\u2026`;
     }
   }
-  if (cur && lines.length < maxLines) lines.push(cur);
-  return lines;
+  return kept;
 }
 
 function buildTypographyOverlaySvg(
@@ -344,25 +406,28 @@ function buildTypographyOverlaySvg(
     }
   } else if (typo.position === "center") {
     const midY = Math.round(outHeight / 2);
+    const lineStep = Math.round(titleFontSize * 1.12);
+    const totalTitleH = Math.max(1, titleLines.length) * lineStep;
+    const firstLineY = midY - Math.round(totalTitleH / 2) + Math.round(titleFontSize * 0.85);
     if (displayArtist) {
       els.push(
-        textEl(displayArtist, anchorX, midY - Math.round(titleFontSize * 0.92), artistFontSize, accentColor, {
+        textEl(displayArtist, anchorX, firstLineY - Math.round(titleFontSize * 1.18), artistFontSize, accentColor, {
           shadow: true,
           letterSpacing: Math.round(artistFontSize * 0.08),
         })
       );
     }
-    const combinedTitle = titleLines.join(" ");
-    if (combinedTitle) {
+    titleLines.forEach((line, idx) => {
       els.push(
-        textEl(combinedTitle, anchorX, midY + Math.round(titleFontSize * 0.34), titleFontSize, textColor, {
+        textEl(line, anchorX, firstLineY + idx * lineStep, titleFontSize, textColor, {
           shadow: true,
         })
       );
-    }
+    });
     if (displaySubtitle) {
+      const subY = firstLineY + titleLines.length * lineStep + Math.round(minDim * 0.015);
       els.push(
-        textEl(displaySubtitle, anchorX, midY + Math.round(titleFontSize * 1.15), subtitleFontSize, textColor, {
+        textEl(displaySubtitle, anchorX, subY, subtitleFontSize, textColor, {
           shadow: true,
         })
       );
@@ -512,11 +577,11 @@ export async function renderPlateBufferWithSharp(spec: {
   }
 
   if (spec.treatment === "monochrome_high_contrast") {
-    pipeline = pipeline.grayscale().linear(1.22, -18).modulate({ brightness: 1.02 });
+    pipeline = pipeline.grayscale().linear(1.22, -18).modulate({ brightness: 1.02 }).sharpen({ sigma: 0.7 });
   } else if (spec.treatment === "duotone") {
-    pipeline = pipeline.grayscale().linear(1.14, -10).tint(accent).modulate({ brightness: 1.04 });
+    pipeline = pipeline.grayscale().linear(1.14, -10).tint(accent).modulate({ brightness: 1.04 }).sharpen({ sigma: 0.65 });
   } else if (spec.treatment === "sepia_archival") {
-    pipeline = pipeline.grayscale().tint("#D8BA94").modulate({ brightness: 1.08 });
+    pipeline = pipeline.grayscale().tint("#D8BA94").modulate({ brightness: 1.08 }).sharpen({ sigma: 0.6 });
   } else if (spec.treatment === "blurred_atmosphere") {
     const smallW = Math.max(64, Math.min(240, Math.round(rw / 6)));
     const smallH = Math.max(64, Math.min(240, Math.round(rh / 6)));
@@ -528,7 +593,7 @@ export async function renderPlateBufferWithSharp(spec: {
       .toBuffer();
     pipeline = sharp(blurred);
   } else {
-    pipeline = pipeline.modulate({ saturation: 1.1 }).linear(1.06, -4);
+    pipeline = pipeline.modulate({ saturation: 1.1 }).linear(1.06, -4).sharpen({ sigma: 0.65 });
   }
 
   if (spec.circularMask) {
@@ -628,10 +693,15 @@ export async function renderAtmosphericBgWithSharp(params: {
         <stop offset="0%" stop-color="${accentHex}" stop-opacity="${isLight ? 0.16 : 0.2}"/>
         <stop offset="100%" stop-color="${bgHex}" stop-opacity="0"/>
       </radialGradient>
+      <radialGradient id="vig" cx="50%" cy="50%" r="72%">
+        <stop offset="58%" stop-color="#000000" stop-opacity="0"/>
+        <stop offset="100%" stop-color="${isLight ? "#2A241A" : "#020305"}" stop-opacity="${isLight ? 0.11 : 0.28}"/>
+      </radialGradient>
     </defs>
     <rect width="${w}" height="${h}" fill="${bgHex}"/>
     <rect width="${w}" height="${h}" fill="url(#s1)"/>
     <rect width="${w}" height="${h}" fill="url(#s2)"/>
+    <rect width="${w}" height="${h}" fill="url(#vig)"/>
     ${motifEls.join("")}
   </svg>`;
 
@@ -651,6 +721,7 @@ interface MvgState {
   fill: string;
   stroke: string;
   strokeWidth: number;
+  strokeDasharray: string;
   font: string;
   fontSize: number;
   transform: string[];
@@ -695,6 +766,7 @@ export function mvgLinesToSvgElements(
     fill: "#FFFFFF",
     stroke: "none",
     strokeWidth: 1,
+    strokeDasharray: "none",
     font: "DejaVu Sans",
     fontSize: 24,
     transform: [],
@@ -705,14 +777,20 @@ export function mvgLinesToSvgElements(
   const closeTransform = () => (st.transform.length > 0 ? `</g>` : "");
   const emit = (el: string) => {
     out.push(`${openTransform()}${el}${closeTransform()}`);
+    // MVG stroke-dasharray directives on campaign artboards are per-shape; reset cleanly after draw
+    if (st.strokeDasharray !== "none") st.strokeDasharray = "none";
   };
   const numPair = (tok: string): [number, number] | null => {
     const [a, b] = tok.split(",").map(Number);
     if (!Number.isFinite(a) || !Number.isFinite(b)) return null;
     return [a, b];
   };
+  const dashAttr = () =>
+    st.strokeDasharray && st.strokeDasharray !== "none"
+      ? ` stroke-dasharray="${escapeXml(st.strokeDasharray)}"`
+      : "";
   const styleAttrs = () =>
-    `fill="${safeColor(st.fill, "none")}" stroke="${safeColor(st.stroke, "none")}" stroke-width="${st.strokeWidth}"`;
+    `fill="${safeColor(st.fill, "none")}" stroke="${safeColor(st.stroke, "none")}" stroke-width="${st.strokeWidth}"${dashAttr()}`;
 
   for (const rawBlock of mvgInput) {
     if (!rawBlock) continue;
@@ -743,6 +821,18 @@ export function mvgLinesToSvgElements(
         } else if (cmd === "stroke-width" && i < toks.length) {
           const sw = Number(toks[i++]);
           if (Number.isFinite(sw)) st.strokeWidth = Math.max(0, sw);
+        } else if (cmd === "stroke-dasharray" && i < toks.length) {
+          const first = String(toks[i] || "").trim().toLowerCase();
+          if (first === "none") {
+            st.strokeDasharray = "none";
+            i++;
+          } else {
+            const parts: string[] = [];
+            while (i < toks.length && /^[\d.,]+$/.test(toks[i])) {
+              parts.push(toks[i++].replace(/,/g, " ").trim());
+            }
+            st.strokeDasharray = parts.length > 0 ? parts.join(" ") : "none";
+          }
         } else if (cmd === "font" && i < toks.length) {
           st.font = getBundledFontFamilyForStyle(toks[i++]);
         } else if (cmd === "font-size" && i < toks.length) {
@@ -810,7 +900,7 @@ export function mvgLinesToSvgElements(
           const p2 = numPair(toks[i++]);
           if (p1 && p2) {
             emit(
-              `<line x1="${p1[0]}" y1="${p1[1]}" x2="${p2[0]}" y2="${p2[1]}" stroke="${safeColor(st.stroke, "#FFFFFF")}" stroke-width="${Math.max(0.5, st.strokeWidth)}" fill="none"/>`
+              `<line x1="${p1[0]}" y1="${p1[1]}" x2="${p2[0]}" y2="${p2[1]}" stroke="${safeColor(st.stroke, "#FFFFFF")}" stroke-width="${Math.max(0.5, st.strokeWidth)}"${dashAttr()} fill="none"/>`
             );
           }
         } else if ((cmd === "polygon" || cmd === "polyline") && i < toks.length) {
@@ -827,6 +917,7 @@ export function mvgLinesToSvgElements(
           const txt = toks[i++];
           if (p && txt !== undefined) {
             const isArchivo = st.font.includes("Archivo");
+            const isSerif = st.font.includes("Serif");
             const isMono = st.font.includes("Mono");
             const weight = isArchivo ? "400" : "700";
             // Gently boost small metadata/body text sizes so campaign posters read clearly on mobile
@@ -836,30 +927,33 @@ export function mvgLinesToSvgElements(
               else if (effectiveSize < 22) effectiveSize = Math.round(effectiveSize * 1.16);
               else if (effectiveSize < 30) effectiveSize = Math.round(effectiveSize * 1.10);
             }
-            // Clamp non-rotated horizontal text so it never clips past the right canvas edge
-            let textLengthAttr = "";
+            const avgCharRatio = isArchivo ? 0.84 : isSerif ? 0.84 : isMono ? 0.66 : 0.72;
+            // Clamp non-rotated horizontal text cleanly by scaling font size — never distort glyphs horizontally
             if (canvasW && st.transform.length === 0 && p[0] >= 0 && p[0] < canvasW - 28 && txt.trim().length > 0) {
-              const safeMargin = Math.max(24, Math.round(canvasW * 0.038));
+              const safeMargin = Math.max(32, Math.round(canvasW * 0.044));
               const maxRoom = Math.max(40, canvasW - p[0] - safeMargin);
-              const avgCharRatio = isArchivo ? 0.78 : isMono ? 0.62 : 0.68;
               const estWidth = txt.length * effectiveSize * avgCharRatio;
               if (estWidth > maxRoom) {
-                const shrunk = Math.max(12, Math.floor(maxRoom / (txt.length * avgCharRatio)));
+                const shrunk = Math.max(11, Math.floor(maxRoom / (txt.length * avgCharRatio)));
                 effectiveSize = Math.min(effectiveSize, shrunk);
-                if (txt.length * effectiveSize * avgCharRatio > maxRoom) {
-                  textLengthAttr = ` textLength="${maxRoom}" lengthAdjust="spacingAndGlyphs"`;
-                }
               }
             } else if (canvasH && st.transform.some((t) => t.includes("rotate(-90")) && txt.trim().length > 0) {
-              // Guard vertical rotated spine labels against canvas height overflow
-              const maxVertRoom = Math.max(120, canvasH - 120);
-              const avgCharRatio = isArchivo ? 0.78 : isMono ? 0.62 : 0.68;
+              // Guard vertical rotated spine labels against canvas height overflow using accurate glyph ratio
+              const maxVertRoom = Math.max(120, canvasH - 170);
               if (txt.length * effectiveSize * avgCharRatio > maxVertRoom) {
-                effectiveSize = Math.max(18, Math.floor(maxVertRoom / (txt.length * avgCharRatio)));
+                effectiveSize = Math.max(16, Math.floor(maxVertRoom / (txt.length * avgCharRatio)));
               }
             }
+            const rawFill = st.fill.trim().toLowerCase();
+            const isNoneFill = rawFill === "none" || rawFill === "transparent";
+            const fillAttr = isNoneFill ? "none" : safeColor(st.fill, "#FFFFFF");
+            const rawStroke = st.stroke.trim().toLowerCase();
+            const hasStroke = rawStroke !== "none" && rawStroke !== "transparent" && st.strokeWidth > 0;
+            const strokeAttr = hasStroke
+              ? ` stroke="${safeColor(st.stroke, "#FFFFFF")}" stroke-width="${st.strokeWidth}" stroke-linejoin="round"`
+              : "";
             emit(
-              `<text x="${p[0]}" y="${p[1]}" font-family="${escapeXml(st.font)}" font-size="${effectiveSize}" font-weight="${weight}" fill="${safeColor(st.fill, "#FFFFFF")}"${textLengthAttr}>${escapeXml(txt)}</text>`
+              `<text x="${p[0]}" y="${p[1]}" font-family="${escapeXml(st.font)}" font-size="${effectiveSize}" font-weight="${weight}" fill="${fillAttr}"${strokeAttr}>${escapeXml(txt)}</text>`
             );
           }
         } else {
@@ -970,6 +1064,9 @@ export async function renderCampaignPlanWithSharp(plan: {
     layers.push({ input: renderMvgOverlayToPng(plan.w, plan.h, plan.postPlateMvg), top: 0, left: 0 });
   }
 
+  const fineGrain = await getFinePrintGrainBuffer(256);
+  layers.push({ input: fineGrain, tile: true, blend: "overlay" });
+
   return sharp(bgBuf).composite(layers).png({ compressionLevel: 6 }).toBuffer();
 }
 
@@ -995,8 +1092,13 @@ export async function adaptSquareArtworkWithSharp(params: {
   const barColor = safeHex(params.accentHex, "#FF1E1E");
   const bgColor = safeHex(params.bgHex, "#08080A");
   const inkColor = safeHex(params.inkHex, "#F4EFE6");
-  const safeArtist = escapeXml(String(params.artistName || "").toUpperCase().slice(0, 32));
-  const safeLabel = escapeXml(String(params.label || "").toUpperCase().slice(0, 36));
+  const rawArtist = String(params.artistName || "").trim().toUpperCase();
+  const rawLabel = String(params.label || "").trim().toUpperCase();
+  const maxHeaderHalfW = Math.max(180, Math.floor((w - 120) / 2));
+  const artistFontSz = Math.max(12, Math.min(16, Math.floor(maxHeaderHalfW / (Math.max(1, rawArtist.length) * 0.64))));
+  const labelFontSz = Math.max(12, Math.min(16, Math.floor(maxHeaderHalfW / (Math.max(1, rawLabel.length) * 0.64))));
+  const safeArtist = escapeXml(rawArtist);
+  const safeLabel = escapeXml(rawLabel);
   const topTextY = isTall ? 226 : 78;
   const botTextY = h - (isTall ? 210 : 38);
 
@@ -1004,8 +1106,8 @@ export async function adaptSquareArtworkWithSharp(params: {
     <rect width="${w}" height="${h}" fill="${bgColor}"/>
     <rect x="0" y="0" width="${w}" height="10" fill="${barColor}"/>
     <rect x="${frameX - 4}" y="${frameY - 4}" width="${frameW + 8}" height="${frameW + 8}" fill="none" stroke="${barColor}" stroke-width="2"/>
-    <text x="50" y="${topTextY}" font-family="DejaVu Sans Mono" font-size="16" font-weight="700" fill="${inkColor}">${safeArtist}</text>
-    <text x="${w - 50}" y="${topTextY}" font-family="DejaVu Sans Mono" font-size="16" font-weight="700" fill="${inkColor}" text-anchor="end">${safeLabel}</text>
+    <text x="50" y="${topTextY}" font-family="DejaVu Sans Mono" font-size="${artistFontSz}" font-weight="700" fill="${inkColor}">${safeArtist}</text>
+    <text x="${w - 50}" y="${topTextY}" font-family="DejaVu Sans Mono" font-size="${labelFontSz}" font-weight="700" fill="${inkColor}" text-anchor="end">${safeLabel}</text>
     <text x="50" y="${botTextY}" font-family="DejaVu Sans Mono" font-size="16" font-weight="700" fill="${inkColor}">KEEDOHUB  ·  ARTIST CONTENT STUDIO</text>
   </svg>`;
 
@@ -1225,6 +1327,11 @@ export async function renderMagickArgsWithSharp(
   }
 
   flushSvg();
+
+  if (!baseImageBuffer) {
+    const fineGrain = await getFinePrintGrainBuffer(256);
+    overlays.push({ input: fineGrain, tile: true, blend: "overlay" });
+  }
 
   const canvasBase = baseBuf
     ? sharp(baseBuf).resize(w, h, { fit: "cover", position: "centre" })

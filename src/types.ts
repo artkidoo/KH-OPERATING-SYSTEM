@@ -1089,6 +1089,7 @@ export interface ReleaseCampaignPackage {
   templateSuiteId?: CampaignTemplateSuiteId;
   templateSuiteName?: string;
   templateLibraryVersion: string;
+  renderRevision?: string;
   status:
     | 'assembling'
     | 'pending_founder_review'
@@ -1231,6 +1232,7 @@ export interface AdminProductionCampaignEntry {
   hasCover: boolean;
   coverUrl?: string;
   hasPackage: boolean;
+  needsVisualUpgrade?: boolean;
   campaignPackage: ReleaseCampaignPackage | null;
   updatedAt: string;
 }

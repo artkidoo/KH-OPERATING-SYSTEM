@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { Suspense, useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -30,40 +30,12 @@ import { useTheme } from "../../context/ThemeContext";
 import { api } from "../../services/api";
 import { subscribeToNotificationStream } from "../../services/notificationStream";
 import { AdminOverviewStats, SystemAdminRole } from "../../types";
+import { lazyWithRetry } from "../../utils/lazyWithRetry";
 import { AuthModal } from "../AuthModal";
 import { KeedohubLogo } from "../KeedohubLogo";
 import { NotificationCenterModal } from "../NotificationCenterModal";
 import { ThemeSelectorModal } from "../ThemeSelectorModal";
 import { AdminOverviewTab } from "./AdminOverviewTab";
-import { UserManagementTab } from "./UserManagementTab";
-import { WorkspaceManagementTab } from "./WorkspaceManagementTab";
-import { PlatformActivityTab } from "./PlatformActivityTab";
-import { SupportViewTab } from "./SupportViewTab";
-import { SystemHealthTab } from "./SystemHealthTab";
-import { FeatureFlagsTab } from "./FeatureFlagsTab";
-import { PlatformSettingsTab } from "./PlatformSettingsTab";
-import { DocumentTemplateManagementTab } from "./DocumentTemplateManagementTab";
-import { ProductionConfigTab } from "./ProductionConfigTab";
-import { BillingAdminTab } from "./BillingAdminTab";
-import { ArtistArtworkAdminPanel } from "./ArtistArtworkAdminPanel";
-import { CoverArtEnginePanel } from "./CoverArtEnginePanel";
-import { CmsAdminTab } from "./CmsAdminTab";
-import { HomepageExperienceTab } from "./HomepageExperienceTab";
-import { OutboxIntegrationsTab } from "./OutboxIntegrationsTab";
-import { EmailStudioPanel } from "./EmailStudioPanel";
-import { SystemInventoryTab } from "./SystemInventoryTab";
-import { LifecycleCommandTab } from "./LifecycleCommandTab";
-import { AdminGrowthDiscoveryTab } from "./AdminGrowthDiscoveryTab";
-import { CultureGrowthStudio } from "./CultureGrowthStudio";
-import { AdminKhSessionsPanel } from "./AdminKhSessionsPanel";
-import { ProductIntelligencePanel } from "./ProductIntelligencePanel";
-import { CharacterVisualStudioPanel } from "./CharacterVisualStudioPanel";
-import { CreativeIdentityHub } from "./CreativeIdentityHub";
-import { LyricsStudioWorkbench } from "../studio/LyricsStudioWorkbench";
-import { KhMarketingStudio, type KhMarketingSection } from "./marketing/KhMarketingStudio";
-import { OpsConsole } from "./OpsConsole";
-import { ReleasesDistributionView } from "./ReleasesDistributionView";
-import { ProductionDeliveryView } from "./ProductionDeliveryView";
 import { AdminQuickJump } from "./AdminQuickJump";
 import {
   AdminDomainId,
@@ -77,8 +49,97 @@ import {
   sanitizeTabForRole,
 } from "./adminNavigation";
 import { hasAdminAccess, hasFullAdminAccess, getEffectiveAdminRole } from "../../utils/adminAccess";
-import { AuthHydrationSkeleton } from "../skeletons/ModuleSkeletons";
+import { AdminPanelGridSkeleton, AuthHydrationSkeleton } from "../skeletons/ModuleSkeletons";
 import { WorkspaceVectorScene } from "../workspace/WorkspaceVectorScene";
+import type { KhMarketingSection } from "./marketing/KhMarketingStudio";
+
+const UserManagementTab = lazyWithRetry(() =>
+  import("./UserManagementTab").then((m) => ({ default: m.UserManagementTab }))
+);
+const WorkspaceManagementTab = lazyWithRetry(() =>
+  import("./WorkspaceManagementTab").then((m) => ({ default: m.WorkspaceManagementTab }))
+);
+const PlatformActivityTab = lazyWithRetry(() =>
+  import("./PlatformActivityTab").then((m) => ({ default: m.PlatformActivityTab }))
+);
+const SupportViewTab = lazyWithRetry(() =>
+  import("./SupportViewTab").then((m) => ({ default: m.SupportViewTab }))
+);
+const SystemHealthTab = lazyWithRetry(() =>
+  import("./SystemHealthTab").then((m) => ({ default: m.SystemHealthTab }))
+);
+const FeatureFlagsTab = lazyWithRetry(() =>
+  import("./FeatureFlagsTab").then((m) => ({ default: m.FeatureFlagsTab }))
+);
+const PlatformSettingsTab = lazyWithRetry(() =>
+  import("./PlatformSettingsTab").then((m) => ({ default: m.PlatformSettingsTab }))
+);
+const DocumentTemplateManagementTab = lazyWithRetry(() =>
+  import("./DocumentTemplateManagementTab").then((m) => ({ default: m.DocumentTemplateManagementTab }))
+);
+const ProductionConfigTab = lazyWithRetry(() =>
+  import("./ProductionConfigTab").then((m) => ({ default: m.ProductionConfigTab }))
+);
+const BillingAdminTab = lazyWithRetry(() =>
+  import("./BillingAdminTab").then((m) => ({ default: m.BillingAdminTab }))
+);
+const ArtistArtworkAdminPanel = lazyWithRetry(() =>
+  import("./ArtistArtworkAdminPanel").then((m) => ({ default: m.ArtistArtworkAdminPanel }))
+);
+const CoverArtEnginePanel = lazyWithRetry(() =>
+  import("./CoverArtEnginePanel").then((m) => ({ default: m.CoverArtEnginePanel }))
+);
+const CmsAdminTab = lazyWithRetry(() =>
+  import("./CmsAdminTab").then((m) => ({ default: m.CmsAdminTab }))
+);
+const HomepageExperienceTab = lazyWithRetry(() =>
+  import("./HomepageExperienceTab").then((m) => ({ default: m.HomepageExperienceTab }))
+);
+const OutboxIntegrationsTab = lazyWithRetry(() =>
+  import("./OutboxIntegrationsTab").then((m) => ({ default: m.OutboxIntegrationsTab }))
+);
+const EmailStudioPanel = lazyWithRetry(() =>
+  import("./EmailStudioPanel").then((m) => ({ default: m.EmailStudioPanel }))
+);
+const SystemInventoryTab = lazyWithRetry(() =>
+  import("./SystemInventoryTab").then((m) => ({ default: m.SystemInventoryTab }))
+);
+const LifecycleCommandTab = lazyWithRetry(() =>
+  import("./LifecycleCommandTab").then((m) => ({ default: m.LifecycleCommandTab }))
+);
+const AdminGrowthDiscoveryTab = lazyWithRetry(() =>
+  import("./AdminGrowthDiscoveryTab").then((m) => ({ default: m.AdminGrowthDiscoveryTab }))
+);
+const CultureGrowthStudio = lazyWithRetry(() =>
+  import("./CultureGrowthStudio").then((m) => ({ default: m.CultureGrowthStudio }))
+);
+const AdminKhSessionsPanel = lazyWithRetry(() =>
+  import("./AdminKhSessionsPanel").then((m) => ({ default: m.AdminKhSessionsPanel }))
+);
+const ProductIntelligencePanel = lazyWithRetry(() =>
+  import("./ProductIntelligencePanel").then((m) => ({ default: m.ProductIntelligencePanel }))
+);
+const CharacterVisualStudioPanel = lazyWithRetry(() =>
+  import("./CharacterVisualStudioPanel").then((m) => ({ default: m.CharacterVisualStudioPanel }))
+);
+const CreativeIdentityHub = lazyWithRetry(() =>
+  import("./CreativeIdentityHub").then((m) => ({ default: m.CreativeIdentityHub }))
+);
+const LyricsStudioWorkbench = lazyWithRetry(() =>
+  import("../studio/LyricsStudioWorkbench").then((m) => ({ default: m.LyricsStudioWorkbench }))
+);
+const KhMarketingStudio = lazyWithRetry(() =>
+  import("./marketing/KhMarketingStudio").then((m) => ({ default: m.KhMarketingStudio }))
+);
+const OpsConsole = lazyWithRetry(() =>
+  import("./OpsConsole").then((m) => ({ default: m.OpsConsole }))
+);
+const ReleasesDistributionView = lazyWithRetry(() =>
+  import("./ReleasesDistributionView").then((m) => ({ default: m.ReleasesDistributionView }))
+);
+const ProductionDeliveryView = lazyWithRetry(() =>
+  import("./ProductionDeliveryView").then((m) => ({ default: m.ProductionDeliveryView }))
+);
 
 export type { AdminSubTab, AdminDomainId };
 
@@ -752,6 +813,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </div>
             )}
 
+            <Suspense fallback={<AdminPanelGridSkeleton />}>
             {/* 1. COMMAND CENTRE */}
             {activeDomain.id === "overview" && (
               safeSubTab === "product-intelligence" ? (
@@ -1170,6 +1232,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 )}
               </div>
             )}
+            </Suspense>
           </div>
         </main>
       </div>

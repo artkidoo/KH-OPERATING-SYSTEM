@@ -4,6 +4,7 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 import { promisify } from "util";
+import sharp from "sharp";
 
 const execFileAsync = promisify(execFile);
 
@@ -91,10 +92,28 @@ function extForMime(mime: string): string {
   return ".png";
 }
 
+async function deriveWithSharp(sourceBuffer: Buffer, variant: ThumbnailVariant): Promise<Buffer | null> {
+  const cfg = VARIANT_CONFIG[variant];
+  try {
+    const outBuf = await sharp(sourceBuffer, { failOn: "none" })
+      .rotate()
+      .resize(cfg.maxDim, cfg.maxDim, { fit: "inside", withoutEnlargement: true })
+      .flatten({ background: "#0B0B0E" })
+      .jpeg({ quality: cfg.quality, progressive: true, mozjpeg: true })
+      .toBuffer();
+    if (outBuf.length > 0 && outBuf.length < sourceBuffer.length) {
+      return outBuf;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 /**
- * Produces a lightweight progressive JPEG thumbnail derivative using ImageMagick `convert`
- * without altering or deleting the source image. Falls back cleanly to null if `convert`
- * is unavailable or conversion fails so callers can serve the original bytes safely.
+ * Produces a lightweight progressive JPEG thumbnail derivative using sharp (or ImageMagick `convert`
+ * when present) without altering or deleting the source image. Falls back cleanly to null
+ * if conversion cannot reduce size so callers can serve the original bytes safely.
  */
 export async function generateThumbnailDerivative(params: {
   sourceBuffer: Buffer;
@@ -132,12 +151,19 @@ export async function generateThumbnailDerivative(params: {
     };
   }
 
-  if (!(await hasImageMagick())) return fallback;
-
   let pending = inFlight.get(fullKey);
   if (!pending) {
     const cfg = VARIANT_CONFIG[variant];
     pending = (async () => {
+      // Fast serverless path via sharp first
+      const sharpBuf = await deriveWithSharp(sourceBuffer, variant);
+      if (sharpBuf) {
+        setInCache(fullKey, sharpBuf);
+        return sharpBuf;
+      }
+
+      if (!(await hasImageMagick())) return null;
+
       const tmpDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "kh-thumb-"));
       const srcPath = path.join(tmpDir, `src${extForMime(sourceMimeType)}`);
       const dstPath = path.join(tmpDir, "out.jpg");

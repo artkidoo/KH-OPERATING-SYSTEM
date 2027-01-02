@@ -271,8 +271,8 @@ export function buildVectorBlueprintPosterPlan(
   // Footer typography
   postPlateMvg.push(
     `fill ${accentHex} stroke none circle ${pad + 22},${bottomEdge - footerH / 2} ${pad + 27},${bottomEdge - footerH / 2}`,
-    `font ${monoFont} font-size 13 fill ${inkMuted} stroke none text ${pad + 38},${bottomEdge - 16} '${artistName.slice(0, 26)}  //  ${releaseType}  //  ${genre.slice(0, 14)}'`,
-    `font ${monoFont} font-size 13 fill ${inkPrimary} stroke none text ${rightEdge - Math.max(115, ctaText.length * 9 + 14)},${bottomEdge - 16} '${ctaText.slice(0, 18)}'`
+    `font ${monoFont} font-size ${fitCondensedFontSize(`${artistName}  //  ${releaseType}  //  ${genre}`, Math.round(innerW * 0.60), 13, 10, monoFont)} fill ${inkMuted} stroke none text ${pad + 38},${bottomEdge - 16} '${artistName}  //  ${releaseType}  //  ${genre}'`,
+    `font ${monoFont} font-size ${fitCondensedFontSize(ctaText, Math.round(innerW * 0.30), 13, 10, monoFont)} fill ${inkPrimary} stroke none text ${rightEdge - Math.min(Math.round(innerW * 0.32), Math.max(115, ctaText.length * 9 + 14))},${bottomEdge - 16} '${ctaText}'`
   );
 
   const drawFallbackTile = (x: number, y: number, bw: number, bh: number, label: string) => {
@@ -288,7 +288,7 @@ export function buildVectorBlueprintPosterPlan(
     );
     const fs = fitCondensedFontSize(label, bw - 36, 46, 22);
     postPlateMvg.push(
-      `font ${displayFont} font-size ${fs} fill ${inkPrimary} stroke none text ${Math.round(x + 22)},${Math.round(y + bh / 2 + fs * 0.34)} '${mvgText(label).slice(0, 18)}'`
+      `font ${displayFont} font-size ${fitCondensedFontSize(label, bw - 44, fs, 14, displayFont)} fill ${inkPrimary} stroke none text ${Math.round(x + 22)},${Math.round(y + bh / 2 + fs * 0.34)} '${mvgText(label)}'`
     );
   };
 
@@ -358,7 +358,7 @@ export function buildVectorBlueprintPosterPlan(
       buildWaveformBarsMvg(tx, waveY, tw, 36, 36, accentHex, hexToRgba(inkPrimary, 0.58), seed)
     );
     postPlateMvg.push(
-      `font ${bodyFont} font-size 20 fill ${inkMuted} stroke none text ${tx},${contentTop + titleSize * lines.length + 58} '${mvgText(subline).toUpperCase().slice(0, 46)}'`,
+      `font ${bodyFont} font-size ${fitCondensedFontSize(mvgText(subline).toUpperCase(), innerW - 60, 20, 13, bodyFont)} fill ${inkMuted} stroke none text ${tx},${contentTop + titleSize * lines.length + 58} '${mvgText(subline).toUpperCase()}'`,
       `font ${monoFont} font-size 14 fill ${accentHex} stroke none text ${tx},${bottomEdge - footerH - 22} 'RELEASE // ${releaseDate}'`
     );
   } else if (isLyricSheet) {
@@ -387,7 +387,7 @@ export function buildVectorBlueprintPosterPlan(
     const hSize = fitCondensedFontSize(headline, headW, 56, 28);
     postPlateMvg.push(
       `font ${monoFont} font-size 14 fill ${accentHex} stroke none text ${pad + 26},${contentTop + 34} 'TRANSCRIPT // LYRIC SPEC'`,
-      `font ${displayFont} font-size ${hSize} fill ${inkPrimary} stroke none text ${pad + 26},${contentTop + 48 + hSize} '${headline.slice(0, 22)}'`
+      `font ${displayFont} font-size ${fitCondensedFontSize(headline, innerW - 56, hSize, 20, displayFont)} fill ${inkPrimary} stroke none text ${pad + 26},${contentTop + 48 + hSize} '${headline}'`
     );
 
     const lyricBody = realLyrics || `${releaseTitle}\n${artistName}\n${subline}`;
@@ -406,7 +406,7 @@ export function buildVectorBlueprintPosterPlan(
       );
       postPlateMvg.push(
         `font ${monoFont} font-size 13 fill ${accentHex} stroke none text ${pad + 26},${y + Math.round(rowH * 0.56)} '${String(idx + 1).padStart(2, "0")}'`,
-        `font ${displayFont} font-size ${Math.min(34, Math.max(20, rowH - 18))} fill ${idx % 2 === 0 ? inkPrimary : shiftHex(inkPrimary, isLight ? 25 : -25)} stroke none text ${pad + 68},${y + Math.round(rowH * 0.6)} '${mvgText(ln).toUpperCase().slice(0, 34)}'`
+        `font ${displayFont} font-size ${fitCondensedFontSize(mvgText(ln).toUpperCase(), innerW - 108, Math.min(34, Math.max(20, rowH - 18)), 14, displayFont)} fill ${idx % 2 === 0 ? inkPrimary : shiftHex(inkPrimary, isLight ? 25 : -25)} stroke none text ${pad + 68},${y + Math.round(rowH * 0.6)} '${mvgText(ln).toUpperCase()}'`
       );
     });
   } else if (isSignalChain) {
@@ -427,7 +427,7 @@ export function buildVectorBlueprintPosterPlan(
 
     const hSize = fitCondensedFontSize(headline, innerW - 52, 62, 30);
     postPlateMvg.push(
-      `font ${displayFont} font-size ${hSize} fill ${inkPrimary} stroke none text ${pad + 26},${contentTop + hSize + 8} '${headline.slice(0, 26)}'`
+      `font ${displayFont} font-size ${fitCondensedFontSize(headline, innerW - 56, hSize, 20, displayFont)} fill ${inkPrimary} stroke none text ${pad + 26},${contentTop + hSize + 8} '${headline}'`
     );
 
     const artSize = Math.round(Math.min(innerW * 0.34, safeH * 0.38));
@@ -469,7 +469,7 @@ export function buildVectorBlueprintPosterPlan(
       }
       postPlateMvg.push(
         `font ${monoFont} font-size 12 fill ${accentHex} stroke none text ${pad + 48},${ny + 22} '${n.code} // ${n.label}'`,
-        `font ${displayFont} font-size 24 fill ${inkPrimary} stroke none text ${pad + 48},${ny + Math.min(nodeGap - 26, 52)} '${mvgText(n.value).slice(0, 22)}'`
+        `font ${displayFont} font-size ${fitCondensedFontSize(mvgText(n.value), innerW - 96, 24, 14, displayFont)} fill ${inkPrimary} stroke none text ${pad + 48},${ny + Math.min(nodeGap - 26, 52)} '${mvgText(n.value)}'`
       );
     });
   } else if (isRadarCountdown) {
@@ -516,8 +516,8 @@ export function buildVectorBlueprintPosterPlan(
     );
     postPlateMvg.push(
       `font ${displayFont} font-size ${Math.min(78, bandH - 22)} fill ${accentInk} stroke none text ${pad + 48},${bigY + Math.round(bandH * 0.72)} '${countdownCode}'`,
-      `font ${displayFont} font-size ${fitCondensedFontSize(releaseTitle, innerW - 260, 44, 24)} fill ${accentInk} stroke none text ${pad + 220},${bigY + Math.round(bandH * 0.48)} '${releaseTitle.slice(0, 20)}'`,
-      `font ${monoFont} font-size 16 fill ${accentInk} stroke none text ${pad + 220},${bigY + Math.round(bandH * 0.78)} '${releaseDate}  //  ${ctaText.slice(0, 16)}'`
+      `font ${displayFont} font-size ${fitCondensedFontSize(releaseTitle, innerW - 260, 44, 18, displayFont)} fill ${accentInk} stroke none text ${pad + 220},${bigY + Math.round(bandH * 0.48)} '${releaseTitle}'`,
+      `font ${monoFont} font-size ${fitCondensedFontSize(`${releaseDate}  //  ${ctaText}`, innerW - 260, 16, 11, monoFont)} fill ${accentInk} stroke none text ${pad + 220},${bigY + Math.round(bandH * 0.78)} '${releaseDate}  //  ${ctaText}'`
     );
   } else if (isNowPlaying) {
     // High-contrast Now Playing / Pre-Save HUD with live scrubber rail
@@ -555,8 +555,8 @@ export function buildVectorBlueprintPosterPlan(
     const panelY = ay + artSize + 36;
     const hSize = fitCondensedFontSize(headline, innerW - 76, 52, 26);
     postPlateMvg.push(
-      `font ${displayFont} font-size ${hSize} fill ${inkPrimary} stroke none text ${pad + 34},${panelY + hSize} '${headline.slice(0, 24)}'`,
-      `font ${bodyFont} font-size 20 fill ${inkMuted} stroke none text ${pad + 34},${panelY + hSize + 30} '${mvgText(subline).toUpperCase().slice(0, 38)}'`
+      `font ${displayFont} font-size ${fitCondensedFontSize(headline, innerW - 72, hSize, 18, displayFont)} fill ${inkPrimary} stroke none text ${pad + 34},${panelY + hSize} '${headline}'`,
+      `font ${bodyFont} font-size ${fitCondensedFontSize(mvgText(subline).toUpperCase(), innerW - 72, 20, 13, bodyFont)} fill ${inkMuted} stroke none text ${pad + 34},${panelY + hSize + 30} '${mvgText(subline).toUpperCase()}'`
     );
 
     const railY = Math.min(safeBottom - 36, panelY + hSize + 68);
@@ -631,10 +631,18 @@ export function buildVectorBlueprintPosterPlan(
       );
     }
 
-    const subY = Math.min(safeBottom - 6, waveY + 34);
+    const subY = Math.min(safeBottom - 8, waveY + 34);
     if (subY <= safeBottom + 4) {
       postPlateMvg.push(
-        `font ${monoFont} font-size 14 fill ${inkMuted} stroke none text ${pad + 28},${subY} '${mvgText(subline).toUpperCase().slice(0, 44)}  //  ${releaseDate}'`
+        `font ${monoFont} font-size ${fitCondensedFontSize(`${mvgText(subline).toUpperCase()}  //  ${releaseDate}`, innerW - 56, 14, 10, monoFont)} fill ${inkMuted} stroke none text ${pad + 28},${subY} '${mvgText(subline).toUpperCase()}  //  ${releaseDate}'`
+      );
+    }
+    if (safeBottom - subY >= 42) {
+      const telY = safeBottom - 16;
+      const specBar = `${releaseType}  ·  ${genre}  ·  ${ctaText}`;
+      postPlateMvg.push(
+        `fill none stroke ${ruleSubtle} stroke-width 1 line ${pad + 28},${telY - 24} ${rightEdge - 28},${telY - 24}`,
+        `font ${monoFont} font-size ${fitCondensedFontSize(specBar, innerW - 56, 13, 10, monoFont)} fill ${accentHex} stroke none text ${pad + 28},${telY} '${specBar}'`
       );
     }
   }

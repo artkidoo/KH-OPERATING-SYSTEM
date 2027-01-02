@@ -597,6 +597,21 @@ export function ReleaseCampaignKitPanel({
     [pkg?.deliverables, textOverridesByKey]
   );
 
+  const clearVariantBlobs = useCallback(() => {
+    const cur = variantBlobUrlsRef.current;
+    Object.values(cur).forEach((u) => {
+      try {
+        URL.revokeObjectURL(u);
+      } catch {
+        /* ignore */
+      }
+    });
+    if (Object.keys(cur).length > 0) {
+      variantBlobUrlsRef.current = {};
+      setVariantBlobUrls({});
+    }
+  }, []);
+
   const buildPreviewCacheKey = useCallback(
     (item: CampaignDeliverableItem, variantId?: string) => {
       const ov = activeOverridesForItem(item.key);
@@ -607,6 +622,9 @@ export function ReleaseCampaignKitPanel({
       return JSON.stringify({
         key: item.key,
         v: variantId || variants[0]?.id || "master",
+        url: item.visualPreviewUrl || "",
+        ver: item.versionNumber || 1,
+        rev: pkg?.renderRevision || "",
         wm,
         t: ov.themeMode || "dna",
         a: ov.accentColor || "",
@@ -615,7 +633,7 @@ export function ReleaseCampaignKitPanel({
         c: ov.cta || "",
       });
     },
-    [activeOverridesForItem]
+    [activeOverridesForItem, pkg?.renderRevision]
   );
 
   useEffect(() => {
@@ -628,15 +646,9 @@ export function ReleaseCampaignKitPanel({
         }
         hookAudioRef.current = null;
       }
-      Object.values(variantBlobUrlsRef.current).forEach((u) => {
-        try {
-          URL.revokeObjectURL(u);
-        } catch {
-          /* ignore */
-        }
-      });
+      clearVariantBlobs();
     };
-  }, []);
+  }, [clearVariantBlobs]);
 
   // Sync audio hook trim controls & preload track metadata when previewing a motion deliverable
   useEffect(() => {
@@ -1002,6 +1014,7 @@ export function ReleaseCampaignKitPanel({
         distributionNote: res.distributionNote,
       });
       setPkg(existingPackage);
+      clearVariantBlobs();
 
       // When a real release campaign is locked, pause here for Discovery & Activation (no auto-generation or auto-upgrade)
       if (!unlockedFlag) {
@@ -1029,7 +1042,7 @@ export function ReleaseCampaignKitPanel({
             forceRegenerate: true,
           });
           setPkg(refreshed.campaignPackage);
-          setVariantBlobUrls({});
+          clearVariantBlobs();
           callbacksRef.current.onNotify(
             "Updated all campaign cards with the latest studio art direction.",
             "success"
@@ -1094,7 +1107,7 @@ export function ReleaseCampaignKitPanel({
     try {
       const res = await api.releases.requestCampaignKit(workspaceId, release.id, opts);
       setPkg(res.campaignPackage);
-      setVariantBlobUrls({});
+      clearVariantBlobs();
       if (opts?.remixSeed) {
         onNotify("Remixed your campaign visuals with a fresh aesthetic variation.", "success");
       } else if (opts?.forceRegenerate) {

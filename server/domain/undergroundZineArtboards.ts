@@ -181,7 +181,7 @@ export function buildUndergroundZinePosterPlan(
         accentHex,
         secondaryHex
       ),
-      `font ${displayFont} font-size ${fitCondensedFontSize(label, bw - 36, 36, 20)} fill ${sheetBg} stroke none text ${Math.round(x + 18)},${Math.round(y + bh - 22)} '${label.slice(0, 18)}'`
+      `font ${displayFont} font-size ${fitCondensedFontSize(label, bw - 36, 36, 14, displayFont)} fill ${sheetBg} stroke none text ${Math.round(x + 18)},${Math.round(y + bh - 22)} '${mvgText(label)}'`
     );
   };
 
@@ -210,8 +210,8 @@ export function buildUndergroundZinePosterPlan(
   const footerY = h - pad - 10 - footerH;
   postPlateMvg.push(
     `fill ${accentHex} stroke ${inkBlack} stroke-width 3 rectangle ${pad + 10},${footerY} ${rightEdge - 10},${h - pad - 10}`,
-    `font ${monoFont} font-size 16 fill ${accentInk} stroke none text ${pad + 26},${footerY + Math.round(footerH * 0.62)} '${mvgText(`${artistName} // ${releaseDate}`).slice(0, 34)}'`,
-    `font ${monoFont} font-size 16 fill ${accentInk} stroke none text ${rightEdge - Math.max(150, ctaText.length * 11) - 24},${footerY + Math.round(footerH * 0.62)} '${ctaText.slice(0, 20)}'`
+    `font ${monoFont} font-size ${fitCondensedFontSize(mvgText(`${artistName} // ${releaseDate}`), Math.round(innerW * 0.56), 16, 11, monoFont)} fill ${accentInk} stroke none text ${pad + 26},${footerY + Math.round(footerH * 0.62)} '${mvgText(`${artistName} // ${releaseDate}`)}'`,
+    `font ${monoFont} font-size ${fitCondensedFontSize(ctaText, Math.round(innerW * 0.34), 16, 11, monoFont)} fill ${accentInk} stroke none text ${rightEdge - Math.min(Math.round(innerW * 0.36), Math.max(150, ctaText.length * 10)) - 24},${footerY + Math.round(footerH * 0.62)} '${ctaText}'`
   );
 
   const safeBottom = footerY - 22;
@@ -252,7 +252,7 @@ export function buildUndergroundZinePosterPlan(
 
     const lyricSource =
       realLyrics.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).slice(0, 4).join(" / ") ||
-      songStory.slice(0, 140) ||
+      songStory ||
       `${releaseTitle} — WRITTEN & PERFORMED BY ${artistName}`;
     const quoteLines = wrapWords(lyricSource.toUpperCase(), isLandscape ? 42 : 24, 5);
     const quoteY = contentTop + artSize + 64;
@@ -353,38 +353,42 @@ export function buildUndergroundZinePosterPlan(
       drawFallbackPosterArt(ax, ay, artSize, artSize, releaseTitle);
     }
 
-    // Torn caption strip underneath the cover art
-    const stripY = ay + artSize + 34;
-    const availH = Math.max(88, safeBottom - stripY);
+    // Torn caption strip underneath the cover art, hugging headline + subtitle cleanly
+    const stripY = ay + artSize + 28;
+    const hSize = fitCondensedFontSize(headline, innerW - 92, isTall ? 74 : 62, 30);
+    const hLines = wrapWords(headline, isTall ? 15 : 17, 2);
+    const subY = stripY + hLines.length * (hSize + 2) + 34;
+    const bandBot = Math.min(safeBottom - 76, Math.max(stripY + 96, subY + 28));
     prePlateMvg.push(
       buildTornHorizontalBandMvg(
         stripY,
-        stripY + Math.min(availH, 168),
+        bandBot,
         w,
         isLight ? "#FFFFFF" : "#1F1D19",
-        hexToRgba(inkBlack, 0.45),
+        hexToRgba(inkBlack, 0.48),
         seed + 3
       )
     );
 
-    const hSize = fitCondensedFontSize(headline, innerW - 92, isTall ? 74 : 62, 30);
-    const hLines = wrapWords(headline, isTall ? 15 : 17, 2);
     hLines.forEach((ln, idx) => {
       postPlateMvg.push(
         `font ${displayFont} font-size ${hSize} fill ${idx === 0 ? inkBlack : accentHex} stroke none text ${pad + 44},${stripY + hSize + 4 + idx * (hSize + 2)} '${ln}'`
       );
     });
 
-    const subY = stripY + hLines.length * (hSize + 2) + 34;
     if (subY < safeBottom - 16) {
       postPlateMvg.push(
-        `font ${bodyFont} font-size 22 fill ${inkMuted} stroke none text ${pad + 44},${subY} '${mvgText(subline).toUpperCase().slice(0, 44)}'`
+        `font ${bodyFont} font-size ${fitCondensedFontSize(mvgText(subline).toUpperCase(), innerW - 88, 22, 14, bodyFont)} fill ${inkMuted} stroke none text ${pad + 44},${subY} '${mvgText(subline).toUpperCase()}'`
       );
     }
 
-    // Extra corner wheatpaste stamp on tall posters
-    if (isTall && safeBottom - subY > 74) {
-      drawStampBox(postPlateMvg, pad + 44, safeBottom - 62, key.replace(/^uz_/, "").replace(/_/g, " ").slice(0, 18), inkBlack, sheetBg, 15);
+    // Ground the lower poster zone with bold street stamp + date tag when space exists above footer
+    const stampZoneY = Math.max(subY + 18, safeBottom - 58);
+    if (safeBottom - subY >= 64) {
+      const wBadge = drawStampBox(postPlateMvg, pad + 44, stampZoneY, ctaText, inkBlack, sheetBg, 15);
+      drawStampBox(postPlateMvg, pad + 60 + wBadge, stampZoneY, releaseDate, accentHex, accentInk, 15);
+    } else if (isTall && safeBottom - subY > 44) {
+      drawStampBox(postPlateMvg, pad + 44, safeBottom - 56, key.replace(/^uz_/, "").replace(/_/g, " ").slice(0, 18), inkBlack, sheetBg, 15);
     }
     if (!isTall) {
       drawTape(postPlateMvg, pad + 56, contentTop + 20, 72, 20, -14);

@@ -40,10 +40,12 @@ import {
   buildVinylDiscMvg,
   contrastInkOnHex,
   fitCondensedFontSize,
+  fitTextBlockToBox,
   hasUsableFile,
   hexToRgba,
   isHexLight,
   mvgText,
+  mvgTextMultiline,
   normalizeHex,
   shiftHex,
   wrapWords,
@@ -218,12 +220,38 @@ export function buildCampaignPosterPlan(ctx: StageArtboardContext): CampaignPost
 
   const sig = ctx.styleSignature;
   const pal = ctx.pal;
+  const key = resolveCanonicalArtKey(ctx.deliverableKey, ctx.versionNumber);
   const themeMode = ctx.themeMode || "dna";
+  // Curated surface polarity rhythm across the 23 default deliverables when in DNA mode
+  // so consecutive posts in a 30-day rollout alternate dark ink, warm archival ivory, and newsprint stone
+  // instead of repeating identical obsidian posters back-to-back.
+  const editorialSurfaceOverrides: Record<string, { light: boolean; bg?: string }> = {
+    cover_art_direction: { light: true, bg: "#F4EFE6" },
+    press_onesheet_bio: { light: false, bg: "#111216" },
+    presave_smartlink_hero: { light: false, bg: "#0D0E13" },
+    sound_dna_story_carousel_slide_2: { light: false, bg: "#101116" },
+    sound_dna_story_carousel_slide_3: { light: true, bg: "#F2EDE3" },
+    release_date_announcement: { light: false, bg: "#111115" },
+    dsp_curator_pitch_pack: { light: true, bg: "#ECE6DA" },
+    countdown_7day_story: { light: true, bg: "#F5F0E6" },
+    pre_save_24h_reminder: { light: false, bg: "#0B0C10" },
+    out_now_hero_poster: { light: false, bg: "#0F1014" },
+    apple_music_motion_artwork: { light: true, bg: "#F0EAE0" },
+    visualizer_short_loop: { light: false, bg: "#0C0D12" },
+    fan_thank_you_card: { light: false, bg: "#151211" },
+    lyric_spotlight_quote: { light: true, bg: "#F4EFE5" },
+    storytelling_track_breakdown: { light: true, bg: "#EFEAE0" },
+    listener_milestone_reaction: { light: false, bg: "#101115" },
+    month_one_recap_bridge: { light: false, bg: "#121114" },
+  };
+  const surfacePick = themeMode === "dna" ? editorialSurfaceOverrides[key] : undefined;
   const isLight =
     themeMode === "obsidian"
       ? false
       : themeMode === "ivory"
       ? true
+      : surfacePick
+      ? surfacePick.light
       : pal.isLight || (sig?.themeMode === "light" && isHexLight(pal.canvas));
 
   const bgHex =
@@ -231,22 +259,24 @@ export function buildCampaignPosterPlan(ctx: StageArtboardContext): CampaignPost
       ? "#08080B"
       : themeMode === "ivory"
       ? "#F5F0E6"
+      : surfacePick?.bg
+      ? surfacePick.bg
       : normalizeHex(sig?.bgHex && !isLight ? sig.bgHex : pal.canvas, isLight ? "#F5F0E6" : "#0B0C10");
   const primaryHex = normalizeHex(sig?.primaryHex || pal.accent, "#FF1E1E");
   const accentHex = normalizeHex(pal.accent, primaryHex);
   const secondaryHex = normalizeHex(ctx.secondaryColor || sig?.secondaryHex, isLight ? "#1E293B" : "#E2E8F0");
   const accentInk = contrastInkOnHex(accentHex);
 
-  const inkPrimary = isLight ? "#111318" : "#F8FAFC";
+  const inkPrimary = isLight ? "#141418" : "#F8FAFC";
   const inkSecondary = isLight ? "#374151" : "#CBD5E1";
-  const inkMuted = isLight ? "#6B7280" : "#94A3B8";
-  const cardSurface = isLight ? "#FFFFFF" : shiftHex(bgHex, 10);
-  const cardAlt = isLight ? "#EDE7DB" : shiftHex(bgHex, 16);
-  const paperLip = isLight ? "#E2D9C8" : "#ECE6DA";
-  const hairline = isLight ? "rgba(17,19,24,0.18)" : "rgba(255,255,255,0.16)";
-  const echoStroke = isLight ? "rgba(17,19,24,0.32)" : "rgba(255,255,255,0.34)";
-  const halftoneInk = isLight ? "rgba(17,19,24,0.16)" : "rgba(255,255,255,0.16)";
-  const dimBar = isLight ? "rgba(17,19,24,0.22)" : "rgba(255,255,255,0.24)";
+  const inkMuted = isLight ? "#5B6472" : "#9CA3AF";
+  const cardSurface = isLight ? "#FAF7F2" : shiftHex(bgHex, 12);
+  const cardAlt = isLight ? "#E6DFD2" : shiftHex(bgHex, 18);
+  const paperLip = isLight ? "#DDD4C4" : "#ECE6DA";
+  const hairline = isLight ? "rgba(20,20,24,0.18)" : "rgba(255,255,255,0.18)";
+  const echoStroke = isLight ? "rgba(20,20,24,0.28)" : "rgba(255,255,255,0.34)";
+  const halftoneInk = isLight ? "rgba(20,20,24,0.16)" : "rgba(255,255,255,0.16)";
+  const dimBar = isLight ? "rgba(20,20,24,0.22)" : "rgba(255,255,255,0.24)";
 
   const displayFont = sig?.displayFont || ctx.displayFont || "Liberation-Sans-Narrow-Bold";
   const monoFont = sig?.monoFont || ctx.monoFont || "JetBrains-Mono-Bold";
@@ -263,7 +293,7 @@ export function buildCampaignPosterPlan(ctx: StageArtboardContext): CampaignPost
   const subline = mvgText(ctx.subline) || `${artistName} · ${genre}`;
   const ctaText = (mvgText(ctx.ctaText) || "STREAM & PRE-SAVE").toUpperCase();
   const songStory = mvgText(ctx.songStory || "");
-  const realLyrics = mvgText(ctx.lyrics || "");
+  const realLyrics = mvgTextMultiline(ctx.lyrics || "");
   const producer = mvgText(ctx.producer || "");
 
   const hasCover = hasUsableFile(ctx.coverPath);
@@ -276,10 +306,30 @@ export function buildCampaignPosterPlan(ctx: StageArtboardContext): CampaignPost
   const afterPlateMvg: Record<string, string[]> = {};
   const postPlateMvg: string[] = [];
 
-  const key = resolveCanonicalArtKey(ctx.deliverableKey, ctx.versionNumber);
   const pad = Math.round(Math.min(w, h) * 0.048);
   const innerW = w - pad * 2;
   const rightEdge = w - pad;
+
+  const estTextWidthPx = (txt: string, fontSize: number, fontHint?: string): number => {
+    const f = String(fontHint || "").toLowerCase();
+    const ratio = f.includes("archivo") || f.includes("black") || f.includes("serif") || f.includes("georgia")
+      ? 0.84
+      : f.includes("mono")
+      ? 0.66
+      : 0.72;
+    const boost = fontSize < 15 ? 1.18 : fontSize < 22 ? 1.16 : fontSize < 30 ? 1.10 : 1.0;
+    return mvgText(txt).length * fontSize * boost * ratio;
+  };
+
+  // Derive genuine countdown days from offsetLabel (e.g. "T-7" -> 7, "T-2" -> 2, "T-0" -> 0)
+  // so countdown graphics never contradict their scheduled day offset.
+  const countdownDaysRemaining = (() => {
+    const m = /T\s*-\s*(\d+)/i.exec(String(ctx.offsetLabel || ""));
+    if (m) return Math.max(0, Number(m[1]));
+    const dMatch = /(\d+)\s*DAY/i.exec(String(ctx.headline || ""));
+    if (dMatch) return Math.max(0, Number(dMatch[1]));
+    return 2;
+  })();
 
   const pushPlate = (spec: PlateBuildSpec, after?: string[]) => {
     plates.push(spec);
@@ -296,11 +346,25 @@ export function buildCampaignPosterPlan(ctx: StageArtboardContext): CampaignPost
     label: string,
     target: string[]
   ) => {
+    const fbFitted = fitTextBlockToBox({
+      text: label,
+      maxWidthPx: bw - 48,
+      maxHeightPx: 68,
+      baseFontSize: 32,
+      minFontSize: 16,
+      lineHeightRatio: 1.15,
+      maxLines: 2,
+      fontHint: displayFont,
+    });
     target.push(
       `fill ${cardAlt} stroke ${accentHex} stroke-width 2 rectangle ${Math.round(x)},${Math.round(y)} ${Math.round(x + bw)},${Math.round(y + bh)}`,
-      buildSilhouettePortraitMvg(Math.round(x + bw / 2), Math.round(y + bh * 0.48), Math.min(bw, bh) / 560, cardAlt, accentHex, secondaryHex),
-      `font ${displayFont} font-size ${fitCondensedFontSize(label, bw - 48, 36, 20)} fill ${inkPrimary} stroke none text ${Math.round(x + 24)},${Math.round(y + bh - 26)} '${label.slice(0, 22)}'`
+      buildSilhouettePortraitMvg(Math.round(x + bw / 2), Math.round(y + bh * 0.45), Math.min(bw, bh) / 560, cardAlt, accentHex, secondaryHex)
     );
+    fbFitted.lines.forEach((ln, i) => {
+      target.push(
+        `font ${displayFont} font-size ${fbFitted.fontSize} fill ${inkPrimary} stroke none text ${Math.round(x + 24)},${Math.round(y + bh - 22 - (fbFitted.lines.length - 1 - i) * fbFitted.lineHeight)} '${ln}'`
+      );
+    });
   };
 
   const drawBaselineLines = (
@@ -350,13 +414,14 @@ export function buildCampaignPosterPlan(ctx: StageArtboardContext): CampaignPost
 
     prePlateMvg.push(
       `fill ${accentHex} stroke none rectangle ${pad},${pad} ${pad + spineW},${h - pad}`,
+      buildHalftoneGridMvg(rightEdge - 165, pad + 20, 7, 5, 22, halftoneInk),
       `push graphic-context`,
-      `translate ${pad + Math.round(spineW * 0.72)},${h - pad - 34} rotate -90`,
-      `font ${displayFont} font-size ${fitCondensedFontSize(releaseTitle, h - pad * 4.2, 102, 38)} fill ${accentInk} stroke none text 0,0 '${releaseTitle}'`,
+      `translate ${pad + Math.round(spineW * 0.70)},${h - pad - 34} rotate -90`,
+      `font ${displayFont} font-size ${fitCondensedFontSize(releaseTitle, h - pad * 4.5, 92, 26, displayFont)} fill ${accentInk} stroke none text 0,0 '${releaseTitle}'`,
       `pop graphic-context`,
       `font ${monoFont} font-size 14 fill ${accentHex} stroke none text ${contentX},${pad + 22} '01 // MASTER VISUAL WORLD & PALETTE SPEC'`,
-      `font ${displayFont} font-size ${fitCondensedFontSize(artistName, contentW, 56, 30)} fill ${inkPrimary} stroke none text ${contentX},${pad + 80} '${artistName}'`,
-      `font ${monoFont} font-size 16 fill ${inkMuted} stroke none text ${contentX},${pad + 112} '${releaseType}  ·  ${genre}  ·  ${releaseDate}'`
+      `font ${displayFont} font-size ${fitCondensedFontSize(artistName, contentW, 52, 24, displayFont)} fill ${inkPrimary} stroke none text ${contentX},${pad + 78} '${artistName}'`,
+      `font ${monoFont} font-size 15 fill ${inkMuted} stroke none text ${contentX},${pad + 110} '${releaseType}  ·  ${genre}'`
     );
 
     const artTop = pad + 140;
@@ -365,6 +430,20 @@ export function buildCampaignPosterPlan(ctx: StageArtboardContext): CampaignPost
       : isTall
       ? Math.min(contentW, 580)
       : Math.min(contentW, isSquare ? 430 : 510);
+
+    const rightRoom = contentW - artSize;
+    if (!isLandscape && rightRoom >= 210) {
+      const vinylR = Math.min(Math.round(artSize * 0.43), Math.round((rightRoom - 26) * 0.72));
+      const vinylCx = Math.min(
+        rightEdge - vinylR - 14,
+        contentX + artSize + Math.max(46, Math.round(rightRoom * 0.24))
+      );
+      const vinylCy = Math.round(artTop + artSize * 0.52);
+      prePlateMvg.push(
+        buildVinylDiscMvg(vinylCx, vinylCy, vinylR, accentHex, isLight ? "#15171F" : "#0D0E14", hairline),
+        `font ${monoFont} font-size 11 fill ${inkMuted} stroke none text ${contentX + artSize + 24},${artTop + 18} 'VINYL SPEC  //  33 RPM'`
+      );
+    }
 
     if (coverSrc) {
       pushPlate({
@@ -430,11 +509,21 @@ export function buildCampaignPosterPlan(ctx: StageArtboardContext): CampaignPost
           `font ${monoFont} font-size 13 fill #F8FAFC stroke none text ${contentX + 28},${macroTop + 35} 'MACRO TEXTURE STUDY  //  1.5X'`
         );
       } else {
+        const palNote = fitTextBlockToBox({
+          text: songStory || subline,
+          maxWidthPx: contentW - 48,
+          maxHeightPx: macroH - 64,
+          baseFontSize: 22,
+          minFontSize: 15,
+          lineHeightRatio: 1.28,
+          maxLines: 3,
+          fontHint: bodyFont,
+        });
         postPlateMvg.push(
           buildTornCardMvg(contentX, macroTop, rightEdge, macroTop + macroH, cardSurface, paperLip, 4),
-          `font ${monoFont} font-size 14 fill ${accentHex} stroke none text ${contentX + 24},${macroTop + 40} 'SONIC PALETTE DIRECTION'`,
-          `font ${bodyFont} font-size 22 fill ${inkPrimary} stroke none text ${contentX + 24},${macroTop + 80} '${(songStory || subline).slice(0, 56)}'`
+          `font ${monoFont} font-size 14 fill ${accentHex} stroke none text ${contentX + 24},${macroTop + 36} 'SONIC PALETTE DIRECTION'`
         );
+        drawBaselineLines(postPlateMvg, palNote.lines, contentX + 24, macroTop + 72, bodyFont, palNote.fontSize, inkPrimary, 1.28);
       }
     }
   } else if (key === "press_onesheet_bio") {
@@ -454,17 +543,27 @@ export function buildCampaignPosterPlan(ctx: StageArtboardContext): CampaignPost
       buildChromeRivetMvg(rightEdge - 18, pad + 18, 9)
     );
 
-    const titleY = pad + 150;
-    const tLines = wrapWords(releaseTitle, isLandscape ? 32 : 20, 2);
-    const tSize = fitCondensedFontSize(tLines[0] || releaseTitle, innerW - 60, isTall ? 78 : 66, 34);
-    drawBaselineLines(prePlateMvg, tLines, pad + 32, titleY, displayFont, tSize, sheetInk, 1.08);
-    const afterTitleY = titleY + (tLines.length - 1) * Math.round(tSize * 1.08) + 34;
+    const titleFitted = fitTextBlockToBox({
+      text: releaseTitle,
+      maxWidthPx: innerW - 68,
+      maxHeightPx: isTall ? 176 : 124,
+      baseFontSize: isTall ? 72 : 58,
+      minFontSize: 28,
+      lineHeightRatio: 1.08,
+      maxLines: 2,
+      fontHint: displayFont,
+    });
+    const titleY = pad + 136;
+    drawBaselineLines(prePlateMvg, titleFitted.lines, pad + 32, titleY, displayFont, titleFitted.fontSize, sheetInk, 1.08);
+    const afterTitleY = titleY + (titleFitted.lines.length - 1) * titleFitted.lineHeight + 34;
+    const epkMetaLine = `${artistName}  ·  ${releaseType}`;
+    const epkMetaSize = fitCondensedFontSize(epkMetaLine, innerW - 68, 17, 13, monoFont);
     prePlateMvg.push(
-      `font ${monoFont} font-size 17 fill ${accentHex} stroke none text ${pad + 32},${afterTitleY} '${artistName}  ·  ${releaseType}  ·  ${releaseDate}'`,
-      `fill none stroke rgba(17,19,24,0.18) stroke-width 1.5 line ${pad + 32},${afterTitleY + 20} ${rightEdge - 32},${afterTitleY + 20}`
+      `font ${monoFont} font-size ${epkMetaSize} fill ${accentHex} stroke none text ${pad + 32},${afterTitleY} '${epkMetaLine}'`,
+      `fill none stroke rgba(17,19,24,0.18) stroke-width 1.5 line ${pad + 32},${afterTitleY + 18} ${rightEdge - 32},${afterTitleY + 18}`
     );
 
-    const bodyTop = afterTitleY + 42;
+    const bodyTop = afterTitleY + 36;
     const photoW = isLandscape ? 260 : isSquare ? 310 : 360;
     const photoH = isLandscape ? 290 : isTall ? 490 : isSquare ? 330 : 410;
     const primaryPressSrc = photoSrc || coverSrc;
@@ -534,17 +633,34 @@ export function buildCampaignPosterPlan(ctx: StageArtboardContext): CampaignPost
       );
     });
 
-    const noteTop = bodyTop + photoH + 34;
-    const noteBot = h - pad - 44;
+    const noteTop = bodyTop + photoH + 28;
+    const noteBot = h - pad - 34;
     if (noteBot - noteTop >= 110) {
       const bioCopy = songStory || subline || `Official press sheet for ${releaseTitle} by ${artistName}.`;
-      const bioLines = wrapWords(bioCopy, Math.floor((innerW - 88) / 11), isTall ? 6 : 4);
+      const bioFitted = fitTextBlockToBox({
+        text: bioCopy,
+        maxWidthPx: innerW - 108,
+        maxHeightPx: Math.max(80, noteBot - noteTop - 56),
+        baseFontSize: 21,
+        minFontSize: 15,
+        lineHeightRatio: 1.28,
+        maxLines: isTall ? 7 : 5,
+        fontHint: bodyFont,
+      });
       postPlateMvg.push(
         `fill #FAF7F0 stroke rgba(17,19,24,0.16) stroke-width 1.5 rectangle ${pad + 32},${noteTop} ${rightEdge - 32},${noteBot}`,
         `fill ${accentHex} stroke none rectangle ${pad + 32},${noteTop} ${pad + 42},${noteBot}`,
-        `font ${monoFont} font-size 13 fill ${accentHex} stroke none text ${pad + 60},${noteTop + 30} 'PRESS BRIEF & RECORD STORY'`
+        `font ${monoFont} font-size 13 fill ${accentHex} stroke none text ${pad + 60},${noteTop + 28} 'PRESS BRIEF & RECORD STORY'`
       );
-      drawBaselineLines(postPlateMvg, bioLines, pad + 60, noteTop + 68, bodyFont, 22, sheetInk, 1.32);
+      drawBaselineLines(postPlateMvg, bioFitted.lines, pad + 60, noteTop + 62, bodyFont, bioFitted.fontSize, sheetInk, 1.28);
+      if (noteBot - noteTop >= 180) {
+        const footerRuleY = noteBot - 44;
+        const specLine = `${artistName}  ·  ${releaseType}  ·  ${releaseDateDisplay}`;
+        postPlateMvg.push(
+          `fill none stroke rgba(17,19,24,0.14) stroke-width 1 line ${pad + 60},${footerRuleY} ${rightEdge - 52},${footerRuleY}`,
+          `font ${monoFont} font-size ${fitCondensedFontSize(specLine, innerW - 120, 12, 10, monoFont)} fill ${sheetMuted} stroke none text ${pad + 60},${noteBot - 18} '${specLine}'`
+        );
+      }
     }
   } else if (key === "presave_smartlink_hero") {
     // 3. DIAGONAL SLASH VIP PASS (Bold wedge backdrop + rotated cover pass + stacked PRE-SAVE NOW)
@@ -584,28 +700,40 @@ export function buildCampaignPosterPlan(ctx: StageArtboardContext): CampaignPost
     }
 
     const leftTextW = isLandscape ? artX - pad - 48 : innerW - 60;
-    const headBaseY = isLandscape ? pad + 110 : isTall ? pad + 140 : pad + 118;
+    const headBaseY = isLandscape ? pad + 110 : isTall ? pad + 148 : pad + 118;
+    const preSaveStroke = isLight ? inkPrimary : "#F1F5F9";
     postPlateMvg.push(
-      `fill ${accentHex} stroke none rectangle ${pad + 28},${pad + 28} ${pad + 296},${pad + 68}`,
-      `font ${monoFont} font-size 15 fill ${accentInk} stroke none text ${pad + 44},${pad + 54} 'VIP PRE-SAVE PASS'`,
-      `font ${displayFont} font-size ${isSquare ? 96 : 116} fill none stroke ${isLight ? inkPrimary : secondaryHex} stroke-width 2.5 text ${pad + 28},${headBaseY + 72} 'PRE-SAVE'`,
-      `font ${displayFont} font-size ${isSquare ? 104 : 124} fill ${accentHex} stroke none text ${pad + 28},${headBaseY + (isSquare ? 168 : 184)} 'NOW'`
+      `fill ${accentHex} stroke none rectangle ${pad + 28},${pad + 28} ${pad + 278},${pad + 66}`,
+      `font ${monoFont} font-size 15 fill ${accentInk} stroke none text ${pad + 44},${pad + 53} 'VIP PRE-SAVE PASS'`,
+      `font ${displayFont} font-size ${isSquare ? 82 : 108} fill none stroke ${preSaveStroke} stroke-width 3 text ${pad + 28},${headBaseY + 64} 'PRE-SAVE'`,
+      `font ${displayFont} font-size ${isSquare ? 104 : 124} fill ${accentHex} stroke none text ${pad + 28},${headBaseY + (isSquare ? 164 : 182)} 'NOW'`
     );
 
     const metaTop = isLandscape ? headBaseY + 260 : artY + artSize + (isTall ? 92 : 34);
-    const titleSz = fitCondensedFontSize(releaseTitle, leftTextW, isSquare ? 52 : 62, 30);
+    const metaTitle = fitTextBlockToBox({
+      text: releaseTitle,
+      maxWidthPx: leftTextW,
+      maxHeightPx: 98,
+      baseFontSize: isSquare ? 48 : 58,
+      minFontSize: 26,
+      lineHeightRatio: 1.1,
+      maxLines: 2,
+      fontHint: displayFont,
+    });
+    drawBaselineLines(postPlateMvg, metaTitle.lines, pad + 28, metaTop + metaTitle.fontSize, displayFont, metaTitle.fontSize, inkPrimary, 1.1);
+    const metaSubY = metaTop + metaTitle.lines.length * metaTitle.lineHeight + 34;
+    const dropLabel = releaseDate ? `${artistName}  //  DROPS ${releaseDateDisplay}` : `${artistName}  //  ${releaseType}`;
     postPlateMvg.push(
-      `font ${displayFont} font-size ${titleSz} fill ${inkPrimary} stroke none text ${pad + 28},${metaTop + titleSz} '${releaseTitle}'`,
-      `font ${monoFont} font-size 19 fill ${inkSecondary} stroke none text ${pad + 28},${metaTop + titleSz + 36} '${artistName}  //  DROPS ${releaseDateDisplay}'`
+      `font ${monoFont} font-size ${fitCondensedFontSize(dropLabel, leftTextW, 18, 13, monoFont)} fill ${inkSecondary} stroke none text ${pad + 28},${metaSubY} '${dropLabel}'`
     );
 
-    const passTop = h - pad - (isTall ? 210 : 144);
-    if (passTop > metaTop + titleSz + 52) {
+    const passTop = h - pad - (isTall ? 204 : 136);
+    if (passTop > metaSubY + 22) {
       postPlateMvg.push(
-        `fill ${accentHex} stroke none roundrectangle ${pad + 28},${passTop} ${rightEdge - 28},${passTop + 82} 8,8`,
-        `font ${displayFont} font-size ${fitCondensedFontSize(ctaText, innerW - 220, 30, 19)} fill ${accentInk} stroke none text ${pad + 52},${passTop + 51} '${ctaText}'`,
-        `font ${monoFont} font-size 15 fill ${accentInk} stroke none text ${rightEdge - 188},${passTop + 47} 'SMART LINK ->'`,
-        `font ${monoFont} font-size 13 fill ${inkMuted} stroke none text ${pad + 28},${passTop + 112} 'SPOTIFY  ·  APPLE MUSIC  ·  TIDAL  ·  BOOMPLAY  ·  AUDIOMACK'`
+        `fill ${accentHex} stroke none roundrectangle ${pad + 28},${passTop} ${rightEdge - 28},${passTop + 76} 8,8`,
+        `font ${displayFont} font-size ${fitCondensedFontSize(ctaText, innerW - 228, 28, 17, displayFont)} fill ${accentInk} stroke none text ${pad + 50},${passTop + 48} '${ctaText}'`,
+        `font ${monoFont} font-size 14 fill ${accentInk} stroke none text ${rightEdge - 178},${passTop + 45} 'SMART LINK ->'`,
+        `font ${monoFont} font-size 13 fill ${inkMuted} stroke none text ${pad + 28},${passTop + 104} 'SPOTIFY  ·  APPLE MUSIC  ·  TIDAL  ·  BOOMPLAY  ·  AUDIOMACK'`
       );
     }
   } else if (key === "sound_dna_story_carousel_slide_1") {
@@ -652,17 +780,26 @@ export function buildCampaignPosterPlan(ctx: StageArtboardContext): CampaignPost
       drawFallbackArtBox(winX, winY, winW, winH, releaseTitle, prePlateMvg);
     }
 
-    const headSz = fitCondensedFontSize(`01 // SONIC ROOTS`, innerW, 56, 28);
-    const bandTopS1 = h - pad - (isTall ? 240 : 196);
-    const storyLinesS1 = wrapWords(songStory || subline, Math.floor((innerW - 48) / 11.5), 2);
+    const headSz = fitCondensedFontSize(`SONIC ROOTS & INSPIRATION`, innerW, 54, 26, displayFont);
+    const bandTopS1 = h - pad - (isTall ? 256 : 210);
+    const storyFitS1 = fitTextBlockToBox({
+      text: songStory || subline,
+      maxWidthPx: innerW - 44,
+      maxHeightPx: 92,
+      baseFontSize: 21,
+      minFontSize: 14,
+      lineHeightRatio: 1.24,
+      maxLines: 3,
+      fontHint: bodyFont,
+    });
     postPlateMvg.push(
-      `fill ${accentHex} stroke none rectangle ${pad},${pad} ${pad + 164},${pad + 42}`,
+      `fill ${accentHex} stroke none rectangle ${pad},${pad} ${pad + 208},${pad + 42}`,
       `font ${monoFont} font-size 16 fill ${accentInk} stroke none text ${pad + 18},${pad + 27} 'SLIDE 01 / 03'`,
-      `font ${displayFont} font-size ${headSz} fill #F8FAFC stroke none text ${pad},${pad + 114} 'SONIC ROOTS & INSPIRATION'`,
+      `font ${displayFont} font-size ${headSz} fill #F8FAFC stroke none text ${pad},${pad + 112} 'SONIC ROOTS & INSPIRATION'`,
       buildTornHorizontalBandMvg(bandTopS1, h - pad + 10, w, paperLip, "rgba(0,0,0,0.6)", 6),
-      `font ${displayFont} font-size ${fitCondensedFontSize(releaseTitle, innerW - 48, 52, 26)} fill #111318 stroke none text ${pad + 16},${bandTopS1 + 84} '${releaseTitle}'`
+      `font ${displayFont} font-size ${fitCondensedFontSize(releaseTitle, innerW - 44, 48, 22, displayFont)} fill #111318 stroke none text ${pad + 16},${bandTopS1 + 78} '${releaseTitle}'`
     );
-    drawBaselineLines(postPlateMvg, storyLinesS1, pad + 16, bandTopS1 + 124, bodyFont, 22, "#374151", 1.28);
+    drawBaselineLines(postPlateMvg, storyFitS1.lines, pad + 16, bandTopS1 + 114, bodyFont, storyFitS1.fontSize, "#374151", 1.24);
   } else if (key === "sound_dna_story_carousel_slide_2") {
     // 5. CAROUSEL 02: 35MM FILM CONTACT SHEET + STUDIO DAW MIX BANK
     motif = "split_monolith";
@@ -722,14 +859,25 @@ export function buildCampaignPosterPlan(ctx: StageArtboardContext): CampaignPost
       `font ${monoFont} font-size 13 fill ${inkMuted} stroke none text ${pad},${sheetY + tileH + 42} 'KODAK 5219  ·  24A MACRO TEXTURE  ·  25A SESSION MONOCHROME'`
     );
     if (dawH >= 150) {
+      const mixBoxX = pad + Math.round(innerW * 0.52);
+      const mixBoxW = rightEdge - mixBoxX;
       postPlateMvg.push(
         buildDawFadersMvg(pad, dawTop, Math.round(innerW * 0.48), dawH, cardSurface, hairline, dimBar, inkPrimary, inkMuted, accentHex, monoFont),
-        `fill ${cardAlt} stroke ${hairline} stroke-width 1.5 roundrectangle ${pad + Math.round(innerW * 0.52)},${dawTop} ${rightEdge},${dawTop + dawH} 6,6`,
-        `font ${monoFont} font-size 13 fill ${accentHex} stroke none text ${pad + Math.round(innerW * 0.52) + 22},${dawTop + 34} 'MIX ARCHITECTURE'`,
-        `font ${displayFont} font-size 28 fill ${inkPrimary} stroke none text ${pad + Math.round(innerW * 0.52) + 22},${dawTop + 72} '${genre}'`
+        `fill ${cardAlt} stroke ${hairline} stroke-width 1.5 roundrectangle ${mixBoxX},${dawTop} ${rightEdge},${dawTop + dawH} 6,6`,
+        `font ${monoFont} font-size 13 fill ${accentHex} stroke none text ${mixBoxX + 20},${dawTop + 32} 'MIX ARCHITECTURE'`,
+        `font ${displayFont} font-size ${fitCondensedFontSize(genre, mixBoxW - 40, 26, 17, displayFont)} fill ${inkPrimary} stroke none text ${mixBoxX + 20},${dawTop + 68} '${genre}'`
       );
-      const storyLines = wrapWords(songStory || subline, 26, 4);
-      drawBaselineLines(postPlateMvg, storyLines, pad + Math.round(innerW * 0.52) + 22, dawTop + 114, bodyFont, 19, inkSecondary, 1.3);
+      const storyFit = fitTextBlockToBox({
+        text: songStory || subline,
+        maxWidthPx: mixBoxW - 40,
+        maxHeightPx: Math.max(84, dawH - 96),
+        baseFontSize: 19,
+        minFontSize: 14,
+        lineHeightRatio: 1.24,
+        maxLines: 6,
+        fontHint: bodyFont,
+      });
+      drawBaselineLines(postPlateMvg, storyFit.lines, mixBoxX + 20, dawTop + 102, bodyFont, storyFit.fontSize, inkSecondary, 1.24);
     }
   } else if (key === "sound_dna_story_carousel_slide_3") {
     // 6. CAROUSEL 03: CIRCULAR PORTAL CUTOUT + ORBITAL CHROME + SPECTRUM
@@ -762,10 +910,26 @@ export function buildCampaignPosterPlan(ctx: StageArtboardContext): CampaignPost
         circularMask: true,
       });
     } else {
+      const fbPortalTitle = fitTextBlockToBox({
+        text: releaseTitle,
+        maxWidthPx: portalD - 90,
+        maxHeightPx: 140,
+        baseFontSize: 40,
+        minFontSize: 20,
+        lineHeightRatio: 1.15,
+        maxLines: 3,
+        fontHint: displayFont,
+      });
       prePlateMvg.push(
-        `fill ${cardSurface} stroke ${accentHex} stroke-width 3 circle ${pcx},${pcy} ${pcx + Math.round(portalD / 2)},${pcy}`,
-        `font ${displayFont} font-size 44 fill ${inkPrimary} stroke none text ${pcx - 140},${pcy + 14} '${releaseTitle.slice(0, 14)}'`
+        `fill ${cardSurface} stroke ${accentHex} stroke-width 3 circle ${pcx},${pcy} ${pcx + Math.round(portalD / 2)},${pcy}`
       );
+      const startY = pcy - Math.round(((fbPortalTitle.lines.length - 1) * fbPortalTitle.lineHeight) / 2) + Math.round(fbPortalTitle.fontSize * 0.35);
+      fbPortalTitle.lines.forEach((ln, i) => {
+        const lw = estTextWidthPx(ln, fbPortalTitle.fontSize, displayFont);
+        prePlateMvg.push(
+          `font ${displayFont} font-size ${fbPortalTitle.fontSize} fill ${inkPrimary} stroke none text ${Math.round(pcx - lw / 2)},${startY + i * fbPortalTitle.lineHeight} '${ln}'`
+        );
+      });
     }
 
     postPlateMvg.push(
@@ -789,16 +953,16 @@ export function buildCampaignPosterPlan(ctx: StageArtboardContext): CampaignPost
     prePlateMvg.push(
       `fill ${accentHex} stroke none rectangle ${pad},${pad} ${pad + spineW},${h - pad}`,
       `push graphic-context`,
-      `translate ${pad + Math.round(spineW * 0.74)},${bandTopPreview - 26} rotate -90`,
-      `font ${displayFont} font-size ${fitCondensedFontSize(artistName, spineAvailH, 92, 36)} fill ${accentInk} stroke none text 0,0 '${artistName}'`,
+      `translate ${pad + Math.round(spineW * 0.72)},${bandTopPreview - 26} rotate -90`,
+      `font ${displayFont} font-size ${fitCondensedFontSize(artistName, spineAvailH - 28, 86, 22, displayFont)} fill ${accentInk} stroke none text 0,0 '${artistName}'`,
       `pop graphic-context`,
-      `font ${displayFont} font-size ${isSquare ? 130 : 164} fill none stroke ${echoStroke} stroke-width 2.5 text ${bodyX},${pad + 148} '${releaseDateDisplay.slice(0, 10)}'`,
-      `font ${monoFont} font-size 16 fill ${accentHex} stroke none text ${bodyX},${pad + 24} 'OFFICIAL DROP ANNOUNCEMENT'`
+      `font ${displayFont} font-size ${fitCondensedFontSize(releaseDateDisplay, bodyW - 12, isSquare ? 112 : 144, 42, displayFont)} fill none stroke ${echoStroke} stroke-width 2.5 text ${bodyX},${pad + 138} '${releaseDateDisplay}'`,
+      `font ${monoFont} font-size 16 fill ${accentHex} stroke none text ${bodyX},${pad + 26} 'OFFICIAL DROP ANNOUNCEMENT'`
     );
 
     const plateY = pad + (isTall ? 210 : 164);
     const plateW = bodyW - 24;
-    const plateH = isLandscape ? 260 : isTall ? 660 : isSquare ? 410 : 510;
+    const plateH = isLandscape ? 260 : isTall ? 660 : isSquare ? 396 : 500;
 
     if (coverSrc) {
       prePlateMvg.push(buildTornCardMvg(bodyX, plateY, bodyX + plateW + 14, plateY + plateH + 14, cardSurface, paperLip, 7));
@@ -823,17 +987,26 @@ export function buildCampaignPosterPlan(ctx: StageArtboardContext): CampaignPost
       drawFallbackArtBox(bodyX + 8, plateY + 8, plateW - 16, plateH - 16, releaseTitle, prePlateMvg);
     }
 
-    const titleY = plateY + plateH + (isTall ? 92 : 70);
-    const tSz = fitCondensedFontSize(releaseTitle, bodyW, isSquare ? 68 : 82, 34);
     const bandTop = h - pad - (isTall ? 270 : isSquare ? 196 : 224);
+    const titleFitAnn = fitTextBlockToBox({
+      text: releaseTitle,
+      maxWidthPx: bodyW - 16,
+      maxHeightPx: Math.max(54, bandTop - (plateY + plateH) - 34),
+      baseFontSize: isSquare ? 56 : 74,
+      minFontSize: 24,
+      lineHeightRatio: 1.08,
+      maxLines: 2,
+      fontHint: displayFont,
+    });
+    const titleTopY = plateY + plateH + (isTall ? 80 : 54);
 
+    drawBaselineLines(postPlateMvg, titleFitAnn.lines, bodyX, Math.min(bandTop - 42 - (titleFitAnn.lines.length - 1) * titleFitAnn.lineHeight, titleTopY), displayFont, titleFitAnn.fontSize, inkPrimary, 1.08);
     postPlateMvg.push(
-      `font ${displayFont} font-size ${tSz} fill ${inkPrimary} stroke none text ${bodyX},${Math.min(bandTop - 44, titleY)} '${releaseTitle}'`,
       buildTornHorizontalBandMvg(bandTop, h - pad + 8, w, paperLip, "rgba(0,0,0,0.62)", 3),
       buildChromeRivetMvg(pad + 20, bandTop + 34, 9),
       buildChromeRivetMvg(rightEdge - 20, bandTop + 34, 9),
-      `font ${monoFont} font-size 16 fill #4B5563 stroke none text ${bodyX + 8},${bandTop + 54} 'GLOBAL STREAMING RELEASE  ·  ${genre}'`,
-      `font ${displayFont} font-size ${fitCondensedFontSize(releaseDateDisplay, bodyW - 24, 58, 32)} fill #111318 stroke none text ${bodyX + 8},${bandTop + 114} '${releaseDateDisplay}'`,
+      `font ${monoFont} font-size 15 fill #4B5563 stroke none text ${bodyX + 8},${bandTop + 54} 'GLOBAL STREAMING RELEASE  ·  ${genre}'`,
+      `font ${displayFont} font-size ${fitCondensedFontSize(releaseDateDisplay, bodyW - 24, 56, 28, displayFont)} fill #111318 stroke none text ${bodyX + 8},${bandTop + 114} '${releaseDateDisplay}'`,
       `font ${monoFont} font-size 15 fill ${accentHex} stroke none text ${bodyX + 8},${h - pad - 24} '${ctaText}'`
     );
   } else if (key === "dsp_curator_pitch_pack") {
@@ -881,17 +1054,17 @@ export function buildCampaignPosterPlan(ctx: StageArtboardContext): CampaignPost
     const specs: Array<[string, string]> = [
       ["ARTIST", artistName],
       ["PRIMARY GENRE", genre],
-      ["DROP DATE", releaseDateDisplay],
-      ["PITCH WINDOW", "7+ DAYS PRE-DROP"],
+      ["RELEASE FORMAT", releaseType],
+      ["CURATOR FOCUS", "7+ DAYS PRE-DROP"],
     ];
     specs.forEach(([lbl, val], idx) => {
-      const cy = rowStart + idx * 82;
+      const cy = rowStart + idx * 84;
       postPlateMvg.push(
         buildSpecimenChipMvg(
           rightColX,
           cy,
           rightColW,
-          70,
+          72,
           lbl,
           val,
           accentHex,
@@ -906,16 +1079,18 @@ export function buildCampaignPosterPlan(ctx: StageArtboardContext): CampaignPost
     });
 
     // Discovery Radar below chips or below image in tall/square modes
-    const radarR = isLandscape ? 78 : isSquare ? 88 : 140;
+    const radarR = isLandscape ? 78 : isSquare ? 90 : 140;
     const radarCx = isTall ? Math.round(w / 2) : rightColX + Math.round(rightColW / 2);
-    const radarCy = isTall ? h - pad - 240 : Math.min(h - pad - radarR - 24, rowStart + 340 + radarR);
+    const radarCy = isTall ? h - pad - 240 : Math.min(h - pad - radarR - 36, rowStart + 356 + radarR);
     if (radarCy + radarR <= h - pad + 10) {
+      const radarLbl = "CURATOR SONIC TARGETING";
+      const radarLblW = estTextWidthPx(radarLbl, 12, monoFont);
       postPlateMvg.push(
         `fill none stroke ${hairline} stroke-width 1.5 circle ${radarCx},${radarCy} ${radarCx + radarR},${radarCy}`,
         `fill none stroke ${accentHex} stroke-width 1.5 stroke-dasharray 6 6 circle ${radarCx},${radarCy} ${radarCx + Math.round(radarR * 0.65)},${radarCy}`,
         `fill ${hexToRgba(accentHex, 0.22)} stroke ${accentHex} stroke-width 2 circle ${radarCx},${radarCy} ${radarCx + Math.round(radarR * 0.32)},${radarCy}`,
         `fill ${accentHex} stroke none circle ${radarCx},${radarCy} ${radarCx + 7},${radarCy}`,
-        `font ${monoFont} font-size 12 fill ${inkMuted} stroke none text ${radarCx - 72},${radarCy + radarR + 22} 'CURATOR SONIC TARGETING'`
+        `font ${monoFont} font-size 12 fill ${inkMuted} stroke none text ${Math.round(radarCx - radarLblW / 2)},${radarCy + radarR + 24} '${radarLbl}'`
       );
     }
   } else if (key === "teaser_reel_storyboard_1") {
@@ -981,24 +1156,35 @@ export function buildCampaignPosterPlan(ctx: StageArtboardContext): CampaignPost
       );
     }
   } else if (key === "countdown_7day_story") {
-    // 10. PRE-RELEASE: MONUMENTAL MINIMALIST NUMERAL (Swiss negative-space + giant ghosted T-2 + crisp corner-framed center art)
+    // 10. PRE-RELEASE: MONUMENTAL SWISS COUNTDOWN (Dynamic day numeral cleanly below eyebrow — zero overlap!)
     motif = "corner_brackets";
     seed = 101;
     spot1 = [0.5, 0.28];
 
-    const numSize = isLandscape ? 180 : isTall ? 280 : isSquare ? 196 : 230;
-    const rightColOffset = Math.round(numSize * 1.32);
+    const daysNumStr = String(countdownDaysRemaining).padStart(2, "0");
+    const daysUnit = countdownDaysRemaining === 1 ? "DAY" : "DAYS";
+    const countdownEyebrow =
+      countdownDaysRemaining === 0
+        ? "DROP DAY  //  OUT TODAY"
+        : countdownDaysRemaining === 1
+        ? "T-1  //  FINAL 24-HOUR COUNTDOWN"
+        : `T-${countdownDaysRemaining}  //  ${countdownDaysRemaining * 24}-HOUR LAUNCH COUNTDOWN`;
+
+    const numSize = isLandscape ? 168 : isTall ? 260 : isSquare ? 184 : 216;
+    const numBaseY = pad + 48 + Math.round(numSize * 0.84);
+    const rightColOffset = Math.round(numSize * 1.48);
     prePlateMvg.push(
-      `font ${monoFont} font-size 16 fill ${accentHex} stroke none text ${pad},${pad + 26} 'T-2  //  48-HOUR LAUNCH COUNTDOWN'`,
-      `font ${displayFont} font-size ${numSize} fill none stroke ${echoStroke} stroke-width 3 text ${pad + 14},${pad + Math.round(numSize * 0.90)} '02'`,
-      `font ${displayFont} font-size ${numSize} fill ${inkPrimary} stroke none text ${pad},${pad + Math.round(numSize * 0.85)} '02'`,
-      `font ${displayFont} font-size ${isSquare ? 52 : 64} fill ${accentHex} stroke none text ${pad + rightColOffset},${pad + Math.round(numSize * 0.62)} 'DAYS'`,
-      `font ${monoFont} font-size 18 fill ${inkMuted} stroke none text ${pad + rightColOffset},${pad + Math.round(numSize * 0.78)} 'UNTIL ${releaseDateDisplay}'`
+      `font ${monoFont} font-size 16 fill ${accentHex} stroke none text ${pad},${pad + 26} '${countdownEyebrow}'`,
+      `fill none stroke ${hairline} stroke-width 1.5 line ${pad},${pad + 42} ${rightEdge},${pad + 42}`,
+      `font ${displayFont} font-size ${numSize} fill none stroke ${echoStroke} stroke-width 3 text ${pad + 12},${numBaseY + 10} '${daysNumStr}'`,
+      `font ${displayFont} font-size ${numSize} fill ${inkPrimary} stroke none text ${pad},${numBaseY} '${daysNumStr}'`,
+      `font ${displayFont} font-size ${isSquare ? 50 : 62} fill ${accentHex} stroke none text ${pad + rightColOffset},${numBaseY - Math.round(numSize * 0.30)} '${daysUnit}'`,
+      `font ${monoFont} font-size 17 fill ${inkMuted} stroke none text ${pad + rightColOffset},${numBaseY - 8} 'UNTIL ${releaseDateDisplay}'`
     );
 
-    const artSize = isLandscape ? 320 : isTall ? 600 : isSquare ? 390 : 480;
+    const artSize = isLandscape ? 320 : isTall ? 590 : isSquare ? 420 : 480;
     const artX = isLandscape ? rightEdge - artSize - 32 : Math.round((w - artSize) / 2);
-    const artY = isLandscape ? Math.round((h - artSize) / 2) : isTall ? 560 : isSquare ? 330 : 420;
+    const artY = isLandscape ? Math.round((h - artSize) / 2) + 12 : isTall ? 560 : isSquare ? 316 : 420;
     if (coverSrc) {
       pushPlate({
         id: "cd_center",
@@ -1010,33 +1196,35 @@ export function buildCampaignPosterPlan(ctx: StageArtboardContext): CampaignPost
         treatment: "full_color_grade",
         gravity: "Center",
         borderHex: accentHex,
-        borderWidth: 2,
+        borderWidth: 2.5,
         shadowOffset: 10,
       });
+      postPlateMvg.push(buildTranslucentTapeMvg(artX + 54, artY + 10, 108, 26, -18));
     } else {
       drawFallbackArtBox(artX, artY, artSize, artSize, releaseTitle, prePlateMvg);
     }
 
     const footBase = h - pad - 16;
     postPlateMvg.push(
-      `fill none stroke ${hairline} stroke-width 1.5 line ${pad},${footBase - 114} ${rightEdge},${footBase - 114}`,
-      `font ${displayFont} font-size ${fitCondensedFontSize(releaseTitle, isLandscape ? artX - pad - 30 : innerW, 56, 28)} fill ${inkPrimary} stroke none text ${pad},${footBase - 54} '${releaseTitle}'`,
-      `font ${monoFont} font-size 18 fill ${accentHex} stroke none text ${pad},${footBase - 16} '${artistName}  ·  ${ctaText}'`
+      `fill none stroke ${hairline} stroke-width 1.5 line ${pad},${footBase - 110} ${rightEdge},${footBase - 110}`,
+      `font ${displayFont} font-size ${fitCondensedFontSize(releaseTitle, isLandscape ? artX - pad - 30 : innerW, 54, 24, displayFont)} fill ${inkPrimary} stroke none text ${pad},${footBase - 50} '${releaseTitle}'`,
+      `font ${monoFont} font-size ${fitCondensedFontSize(`${artistName}  ·  ${ctaText}`, innerW, 17, 13, monoFont)} fill ${accentHex} stroke none text ${pad},${footBase - 14} '${artistName}  ·  ${ctaText}'`
     );
   } else if (key === "pre_save_24h_reminder") {
-    // 11. PRE-RELEASE: MIDNIGHT POLYWRAP DROP (Nocturnal chain + angled cover + giant TONIGHT echo + torn drop ribbon)
+    // 11. PRE-RELEASE: MIDNIGHT WHEATPASTE DROP (Visible bold outlined TONIGHT + larger taped cover + torn accent band)
     motif = "diagonal_slash";
     seed = 113;
     spot1 = [0.22, 0.78];
 
     prePlateMvg.push(
-      `font ${displayFont} font-size ${isSquare ? 150 : 186} fill none stroke ${echoStroke} stroke-width 2.5 text ${pad},${pad + 186} 'TONIGHT'`,
-      `font ${monoFont} font-size 16 fill ${accentHex} stroke none text ${pad},${pad + 26} '24 HOURS REMAINING  //  00:00 LOCAL DROP'`
+      buildHalftoneGridMvg(rightEdge - 210, pad + 32, 8, 5, 22, halftoneInk),
+      `font ${monoFont} font-size 16 fill ${accentHex} stroke none text ${pad},${pad + 26} '24 HOURS REMAINING  //  00:00 LOCAL DROP'`,
+      `font ${displayFont} font-size ${isSquare ? 132 : 168} fill none stroke ${echoStroke} stroke-width 3 text ${pad},${pad + (isSquare ? 160 : 196)} 'TONIGHT'`
     );
 
-    const artSize = isLandscape ? 340 : isTall ? 590 : isSquare ? 400 : 480;
-    const artX = isLandscape ? rightEdge - artSize - 30 : Math.round(w * 0.16);
-    const artY = isLandscape ? pad + 70 : isTall ? 380 : isSquare ? 225 : 270;
+    const artSize = isLandscape ? 350 : isTall ? 640 : isSquare ? 496 : 520;
+    const artX = isLandscape ? rightEdge - artSize - 30 : Math.round((w - artSize) / 2);
+    const artY = isLandscape ? pad + 72 : isTall ? 350 : isSquare ? 214 : 260;
 
     if (coverSrc) {
       pushPlate({
@@ -1049,23 +1237,25 @@ export function buildCampaignPosterPlan(ctx: StageArtboardContext): CampaignPost
         treatment: "full_color_grade",
         gravity: "Center",
         borderHex: "#FFFFFF",
-        borderWidth: 2,
+        borderWidth: 2.5,
         shadowOffset: 12,
       });
       postPlateMvg.push(
         buildPolywrapSheenMvg(artX, artY, artSize, artSize),
-        buildChromeChainMvg(pad, artY - 12, rightEdge, artY + 34, 14, 18, 9, 28)
+        buildTranslucentTapeMvg(artX + 64, artY + 14, 128, 30, -28),
+        buildTranslucentTapeMvg(artX + artSize - 58, artY + artSize - 18, 120, 28, -28),
+        buildChromeStarMvg(artX - 24, artY + 72, 22, accentHex)
       );
     } else {
       drawFallbackArtBox(artX, artY, artSize, artSize, releaseTitle, prePlateMvg);
     }
 
-    const bandY = h - pad - (isTall ? 268 : 216);
+    const bandY = h - pad - (isTall ? 248 : 204);
     postPlateMvg.push(
       buildTornHorizontalBandMvg(bandY, h - pad + 10, w, accentHex, "rgba(0,0,0,0.68)", 8),
-      `font ${displayFont} font-size ${fitCondensedFontSize(releaseTitle, innerW - 48, 60, 30)} fill ${accentInk} stroke none text ${pad + 16},${bandY + 76} '${releaseTitle}'`,
-      `font ${monoFont} font-size 17 fill ${accentInk} stroke none text ${pad + 16},${bandY + 114} '${artistName}  //  ${ctaText}'`,
-      buildSpectrumEqMvg(pad + 16, h - pad - 54, 24, Math.max(10, Math.floor((innerW - 32 - 23 * 8) / 24)), 8, 36, accentInk, hexToRgba(accentInk, 0.3), accentInk, 12)
+      `font ${displayFont} font-size ${fitCondensedFontSize(releaseTitle, innerW - 48, 56, 24, displayFont)} fill ${accentInk} stroke none text ${pad + 16},${bandY + 72} '${releaseTitle}'`,
+      `font ${monoFont} font-size ${fitCondensedFontSize(`${artistName}  //  ${ctaText}`, innerW - 48, 17, 13, monoFont)} fill ${accentInk} stroke none text ${pad + 16},${bandY + 114} '${artistName}  //  ${ctaText}'`,
+      `font ${monoFont} font-size 13 fill ${accentInk} stroke none text ${pad + 16},${h - pad - 24} 'PRE-SAVE BEFORE MIDNIGHT  ·  ${releaseDateDisplay}'`
     );
 
   // ============================================================================
@@ -1077,18 +1267,18 @@ export function buildCampaignPosterPlan(ctx: StageArtboardContext): CampaignPost
     seed = 121;
     spot1 = [0.68, 0.44];
 
-    const artSize = isLandscape ? 370 : isTall ? 520 : isSquare ? 340 : 426;
-    const artX = pad + 14;
-    const artY = isLandscape ? Math.round((h - artSize) / 2) : isTall ? 430 : isSquare ? 316 : 362;
-    const discR = Math.round(artSize * 0.46);
-    const discCx = artX + artSize + Math.round(artSize * 0.14);
+    const artSize = isLandscape ? 390 : isTall ? 560 : isSquare ? 440 : 480;
+    const artX = pad + 16;
+    const artY = isLandscape ? Math.round((h - artSize) / 2) : isTall ? 430 : isSquare ? 308 : 362;
+    const discR = Math.round(artSize * 0.48);
+    const discCx = artX + artSize + Math.round(artSize * 0.22);
     const discCy = artY + Math.round(artSize / 2);
 
     prePlateMvg.push(
       `font ${monoFont} font-size 15 fill ${accentHex} stroke none text ${pad},${pad + 22} 'OFFICIAL DROP DAY  //  AVAILABLE WORLDWIDE'`,
-      `font ${displayFont} font-size ${isTall ? 148 : isSquare ? 102 : 124} fill none stroke ${echoStroke} stroke-width 2.5 text ${pad},${pad + 124} 'OUT NOW'`,
-      `font ${displayFont} font-size ${fitCondensedFontSize(releaseTitle, innerW, isSquare ? 56 : 70, 32)} fill ${inkPrimary} stroke none text ${pad},${pad + 194} '${releaseTitle}'`,
-      `font ${monoFont} font-size 18 fill ${inkSecondary} stroke none text ${pad},${pad + 230} '${artistName}  ·  ${genre}${releaseDate ? `  ·  ${releaseDate}` : ""}'`,
+      `font ${displayFont} font-size ${isTall ? 148 : isSquare ? 112 : 128} fill none stroke ${echoStroke} stroke-width 3 text ${pad},${pad + 126} 'OUT NOW'`,
+      `font ${displayFont} font-size ${fitCondensedFontSize(releaseTitle, innerW, isSquare ? 54 : 68, 24, displayFont)} fill ${inkPrimary} stroke none text ${pad},${pad + 198} '${releaseTitle}'`,
+      `font ${monoFont} font-size ${fitCondensedFontSize(`${artistName}  ·  ${genre}`, innerW, 18, 13, monoFont)} fill ${inkSecondary} stroke none text ${pad},${pad + 234} '${artistName}  ·  ${genre}'`,
       buildVinylDiscMvg(discCx, discCy, discR, accentHex, pal.vinylBg, pal.vinylRing)
     );
 
@@ -1111,21 +1301,23 @@ export function buildCampaignPosterPlan(ctx: StageArtboardContext): CampaignPost
       drawFallbackArtBox(artX, artY, artSize, artSize, releaseTitle, prePlateMvg);
     }
 
-    // Foil circular release seal anchored inside upper-right corner of sleeve (cleanly below genre subline)
-    const sealX = artX + artSize - 10;
-    const sealY = artY + 58;
+    // Foil circular release seal cleanly placed at upper-right outer corner of sleeve
+    const sealX = Math.min(rightEdge - 58, artX + artSize + 6);
+    const sealY = artY + 34;
+    const outW = estTextWidthPx("OUT", 12, monoFont);
+    const nowW = estTextWidthPx("NOW", 19, displayFont);
     postPlateMvg.push(
-      `fill ${accentHex} stroke #FFFFFF stroke-width 3 circle ${sealX},${sealY} ${sealX + 48},${sealY}`,
-      `font ${monoFont} font-size 13 fill ${accentInk} stroke none text ${sealX - 13},${sealY - 6} 'OUT'`,
-      `font ${displayFont} font-size 22 fill ${accentInk} stroke none text ${sealX - 24},${sealY + 19} 'NOW'`
+      `fill ${accentHex} stroke #FFFFFF stroke-width 3 circle ${sealX},${sealY} ${sealX + 46},${sealY}`,
+      `font ${monoFont} font-size 12 fill ${accentInk} stroke none text ${Math.round(sealX - outW / 2)},${sealY - 6} 'OUT'`,
+      `font ${displayFont} font-size 19 fill ${accentInk} stroke none text ${Math.round(sealX - nowW / 2)},${sealY + 19} 'NOW'`
     );
 
-    const ctaY = h - pad - (isTall ? 210 : 148);
+    const ctaY = h - pad - (isTall ? 186 : 122);
     postPlateMvg.push(
       `fill ${accentHex} stroke none roundrectangle ${pad},${ctaY} ${rightEdge},${ctaY + 76} 8,8`,
-      `font ${displayFont} font-size ${fitCondensedFontSize(ctaText, innerW - 260, 28, 17)} fill ${accentInk} stroke none text ${pad + 26},${ctaY + 48} '${ctaText}'`,
+      `font ${displayFont} font-size ${fitCondensedFontSize(ctaText, innerW - 240, 28, 16, displayFont)} fill ${accentInk} stroke none text ${pad + 26},${ctaY + 48} '${ctaText}'`,
       `font ${monoFont} font-size 15 fill ${accentInk} stroke none text ${rightEdge - 148},${ctaY + 44} 'LINK IN BIO ->'`,
-      buildSpectrumEqMvg(pad, ctaY + 92, 24, Math.max(10, Math.floor((innerW - 23 * 8) / 24)), 8, h - pad - (ctaY + 94), accentHex, dimBar, inkPrimary, 15)
+      `font ${monoFont} font-size 13 fill ${inkMuted} stroke none text ${pad},${ctaY + 102} 'NOW STREAMING  ·  SPOTIFY  ·  APPLE MUSIC  ·  YOUTUBE MUSIC  ·  TIDAL'`
     );
   } else if (key === "streaming_canvas_banners") {
     // 13. 16:9 GLASS STOREFRONT HEADER & AVATAR CLEARANCE (Also MP4!)
@@ -1176,22 +1368,24 @@ export function buildCampaignPosterPlan(ctx: StageArtboardContext): CampaignPost
       const bTitleLines = wrapWords(releaseTitle, 13, 2);
       const bTitleSz = fitCondensedFontSize(bTitleLines[0] || releaseTitle, textMaxW, 64, 30);
       const bTitleEnd = pad + 170 + (bTitleLines.length - 1) * Math.round(bTitleSz * 1.12);
+      const avatarLbl = "DSP AVATAR CLEARANCE";
+      const avatarLblW = estTextWidthPx(avatarLbl, 12, monoFont);
       postPlateMvg.push(
         `fill rgba(255,255,255,0.06) stroke rgba(255,255,255,0.22) stroke-width 1.5 roundrectangle ${pad},${pad} ${safeR},${h - pad} 8,8`,
         `fill none stroke rgba(255,255,255,0.38) stroke-width 2 stroke-dasharray 8 8 circle ${avatarCx},${avatarCy} ${avatarCx + 96},${avatarCy}`,
-        `font ${monoFont} font-size 12 fill rgba(255,255,255,0.72) stroke none text ${avatarCx - 86},${avatarCy + 5} 'DSP AVATAR CLEARANCE'`,
+        `font ${monoFont} font-size 12 fill rgba(255,255,255,0.72) stroke none text ${Math.round(avatarCx - avatarLblW / 2)},${avatarCy + 5} '${avatarLbl}'`,
         buildPolywrapSheenMvg(artX, artY, artSize, artSize),
         `fill ${accentHex} stroke none rectangle ${textX},${pad + 44} ${textX + 216},${pad + 80}`,
         `font ${monoFont} font-size 14 fill ${accentInk} stroke none text ${textX + 16},${pad + 68} 'NEW ERA STOREFRONT'`,
         ...bTitleLines.map((ln, idx) => `font ${displayFont} font-size ${bTitleSz} fill #FFFFFF stroke none text ${textX},${pad + 170 + idx * Math.round(bTitleSz * 1.12)} '${ln}'`),
-        `font ${displayFont} font-size ${fitCondensedFontSize(artistName, textMaxW, 38, 22)} fill #E2E8F0 stroke none text ${textX},${bTitleEnd + 54} '${artistName}'`,
-        `font ${monoFont} font-size 15 fill ${accentHex} stroke none text ${textX},${bTitleEnd + 92} '${genre}${releaseDate ? `  ·  ${releaseDate}` : ""}'`,
+        `font ${displayFont} font-size ${fitCondensedFontSize(artistName, textMaxW, 38, 22, displayFont)} fill #E2E8F0 stroke none text ${textX},${bTitleEnd + 54} '${artistName}'`,
+        `font ${monoFont} font-size 15 fill ${accentHex} stroke none text ${textX},${bTitleEnd + 92} '${genre}'`,
         buildSpectrumEqMvg(textX, h - pad - 92, 16, 14, 8, 66, accentHex, "rgba(255,255,255,0.28)", "#FFFFFF", 17)
       );
     } else {
-      const artSize = isTall ? 560 : 420;
+      const artSize = isTall ? 600 : 520;
       const artX = Math.round((w - artSize) / 2);
-      const artY = isTall ? 280 : 170;
+      const artY = isTall ? 280 : 124;
       if (coverSrc) {
         pushPlate({
           id: "banner_vert_cover",
@@ -1206,12 +1400,13 @@ export function buildCampaignPosterPlan(ctx: StageArtboardContext): CampaignPost
           borderWidth: 2.5,
           shadowOffset: 10,
         });
+        postPlateMvg.push(buildPolywrapSheenMvg(artX, artY, artSize, artSize));
       }
       postPlateMvg.push(
         `font ${monoFont} font-size 15 fill ${accentHex} stroke none text ${pad},${pad + 28} 'DSP PROFILE BANNER & 8S CANVAS'`,
-        `font ${displayFont} font-size ${fitCondensedFontSize(releaseTitle, innerW, 62, 30)} fill #FFFFFF stroke none text ${pad},${artY + artSize + 86} '${releaseTitle}'`,
-        `font ${monoFont} font-size 18 fill #CBD5E1 stroke none text ${pad},${artY + artSize + 126} '${artistName}  ·  STREAMING NOW'`,
-        buildSpectrumEqMvg(pad, h - pad - 90, 22, Math.max(10, Math.floor((innerW - 21 * 8) / 22)), 8, 68, accentHex, "rgba(255,255,255,0.25)", "#FFFFFF", 17)
+        `font ${displayFont} font-size ${fitCondensedFontSize(releaseTitle, innerW, 60, 24, displayFont)} fill #FFFFFF stroke none text ${pad},${artY + artSize + 76} '${releaseTitle}'`,
+        `font ${monoFont} font-size ${fitCondensedFontSize(`${artistName}  ·  ${genre}  ·  STREAMING NOW`, innerW, 18, 13, monoFont)} fill #CBD5E1 stroke none text ${pad},${artY + artSize + 116} '${artistName}  ·  ${genre}  ·  STREAMING NOW'`,
+        buildTimecodeRulerMvg(pad, h - pad - 72, innerW, "STOREFRONT HEADER + 8S LOOP", "SPOTIFY · APPLE · YOUTUBE", accentHex, "rgba(255,255,255,0.28)", "#CBD5E1", "#CBD5E1", monoFont)
       );
     }
   } else if (key === "youtube_visualizer_thumb") {
@@ -1256,9 +1451,14 @@ export function buildCampaignPosterPlan(ctx: StageArtboardContext): CampaignPost
         buildSpectrumEqMvg(pad, h - pad - 82, 16, 14, 7, 68, accentHex, "rgba(255,255,255,0.28)", "#FFFFFF", 19)
       );
     } else {
-      const artSize = 420;
+      // Bold diagonal split YouTube visualizer poster for 1:1 / 4:5 / 9:16 (no empty black void!)
+      const artSize = isTall ? 600 : 510;
       const artX = Math.round((w - artSize) / 2);
-      const artY = 180;
+      const artY = isTall ? 240 : 138;
+      prePlateMvg.push(
+        `fill ${accentHex} stroke none polygon 0,${Math.round(h * 0.42)} ${w},${Math.round(h * 0.24)} ${w},${Math.round(h * 0.56)} 0,${Math.round(h * 0.74)}`,
+        `fill rgba(9,10,14,0.82) stroke none rectangle ${pad - 8},${pad - 8} ${rightEdge + 8},${pad + 54}`
+      );
       if (coverSrc) {
         pushPlate({
           id: "yt_sq_cover",
@@ -1271,12 +1471,29 @@ export function buildCampaignPosterPlan(ctx: StageArtboardContext): CampaignPost
           gravity: "Center",
           borderHex: "#FFFFFF",
           borderWidth: 3,
+          shadowOffset: 12,
         });
       }
+      const ytTitleFit = fitTextBlockToBox({
+        text: releaseTitle,
+        maxWidthPx: innerW - 20,
+        maxHeightPx: 118,
+        baseFontSize: 60,
+        minFontSize: 26,
+        lineHeightRatio: 1.08,
+        maxLines: 2,
+        fontHint: displayFont,
+      });
+      const ytTitleY = artY + artSize + 68;
       postPlateMvg.push(
-        `fill ${accentHex} stroke none roundrectangle ${pad},${pad} ${pad + 260},${pad + 42} 6,6`,
-        `font ${monoFont} font-size 15 fill ${accentInk} stroke none text ${pad + 18},${pad + 28} 'OFFICIAL VISUALIZER'`,
-        `font ${displayFont} font-size ${fitCondensedFontSize(releaseTitle, innerW, 64, 30)} fill ${inkPrimary} stroke none text ${pad},${artY + artSize + 84} '${releaseTitle}'`
+        `fill ${accentHex} stroke none roundrectangle ${pad},${pad} ${pad + 264},${pad + 42} 6,6`,
+        `font ${monoFont} font-size 15 fill ${accentInk} stroke none text ${pad + 18},${pad + 28} 'OFFICIAL VISUALIZER'`
+      );
+      drawBaselineLines(postPlateMvg, ytTitleFit.lines, pad, ytTitleY, displayFont, ytTitleFit.fontSize, inkPrimary, 1.08);
+      const ytSubY = ytTitleY + (ytTitleFit.lines.length - 1) * ytTitleFit.lineHeight + 38;
+      postPlateMvg.push(
+        `font ${monoFont} font-size ${fitCondensedFontSize(`${artistName}  ·  ${genre}`, innerW, 18, 13, monoFont)} fill ${inkSecondary} stroke none text ${pad},${ytSubY} '${artistName}  ·  ${genre}'`,
+        buildTimecodeRulerMvg(pad, h - pad - 68, innerW, "OFFICIAL AUDIO VISUALIZER", "16:9 + 1:1 PACK", accentHex, hairline, inkMuted, inkMuted, monoFont)
       );
     }
   } else if (key === "spotify_canvas_vertical_loop") {
@@ -1295,15 +1512,15 @@ export function buildCampaignPosterPlan(ctx: StageArtboardContext): CampaignPost
         gravity: "Center",
       }, [`fill rgba(7,8,12,0.46) stroke none rectangle 0,0 ${w},${h}`]);
     }
-    const sleeveS = isLandscape ? Math.round(h * 0.64) : isTall ? Math.round(w * 0.72) : Math.round(w * 0.56);
+    const sleeveS = isLandscape ? Math.round(h * 0.64) : isTall ? Math.round(w * 0.74) : Math.round(w * 0.64);
     const sx = Math.round((w - sleeveS) / 2);
-    const sy = Math.round((h - sleeveS) * (isTall ? 0.36 : 0.34));
+    const sy = Math.round((h - sleeveS) * (isTall ? 0.34 : 0.36));
     const cx = Math.round(w / 2);
     const cy = Math.round(sy + sleeveS / 2);
 
     prePlateMvg.push(
-      `fill none stroke ${accentHex} stroke-width 2.5 stroke-dasharray 10 10 circle ${cx},${cy} ${cx + Math.round(sleeveS * 0.64)},${cy}`,
-      `fill none stroke rgba(255,255,255,0.22) stroke-width 1.5 circle ${cx},${cy} ${cx + Math.round(sleeveS * 0.72)},${cy}`
+      `fill none stroke ${accentHex} stroke-width 2.5 stroke-dasharray 10 10 circle ${cx},${cy} ${cx + Math.round(sleeveS * 0.62)},${cy}`,
+      `fill none stroke rgba(255,255,255,0.22) stroke-width 1.5 circle ${cx},${cy} ${cx + Math.round(sleeveS * 0.70)},${cy}`
     );
     if (coverSrc) {
       pushPlate({
@@ -1324,13 +1541,13 @@ export function buildCampaignPosterPlan(ctx: StageArtboardContext): CampaignPost
       drawFallbackArtBox(sx, sy, sleeveS, sleeveS, releaseTitle, prePlateMvg);
     }
 
-    const hudY = isTall ? h - Math.round(h * 0.22) : Math.max(sy + sleeveS + 78, h - pad - 56);
+    const hudY = isTall ? h - Math.round(h * 0.22) : Math.max(sy + sleeveS + 56, h - pad - 56);
     postPlateMvg.push(
       buildChromeStarMvg(sx - 22, sy + 28, 22, "#F8FAFC"),
       buildChromeStarMvg(sx + sleeveS + 22, sy + sleeveS - 28, 22, accentHex),
       `font ${monoFont} font-size 14 fill #F1EEE7 stroke none text ${pad},${pad + 26} 'SPOTIFY CANVAS  ·  8S SEAMLESS MOTION LOOP'`,
-      `fill none stroke rgba(241,238,231,0.22) stroke-width 1.5 stroke-dasharray 6 8 line ${pad},${hudY} ${rightEdge},${hudY}`,
-      `font ${monoFont} font-size 12 fill rgba(241,238,231,0.54) stroke none text ${pad},${hudY + 24} 'SPOTIFY PLAYER HUD SAFE CLEARANCE (ZERO OVERLAYS)'`
+      `fill none stroke rgba(241,238,231,0.28) stroke-width 1.5 stroke-dasharray 6 8 line ${pad},${hudY} ${rightEdge},${hudY}`,
+      `font ${monoFont} font-size 13 fill rgba(241,238,231,0.72) stroke none text ${pad},${hudY + 26} 'SPOTIFY PLAYER HUD SAFE CLEARANCE (ZERO OVERLAYS)'`
     );
   } else if (key === "apple_music_motion_artwork") {
     // 16. STREAMING & MOTION: APPLE LIVING MOTION COVER (Offset macro depth backdrop + clean glass center sleeve + orbital arcs)
@@ -1467,19 +1684,29 @@ export function buildCampaignPosterPlan(ctx: StageArtboardContext): CampaignPost
       drawFallbackArtBox(pX, pY, pW, pH, artistName, prePlateMvg);
     }
 
-    const msgY = pY + pH + (isTall ? 98 : 68);
+    const msgY = pY + pH + (isTall ? 92 : 66);
     const gratitudeBody = songStory
-      ? `${releaseTitle} - ${songStory}`
+      ? `${releaseTitle} — ${songStory}`
       : `Grateful to everyone listening, saving, and sharing ${releaseTitle}.`;
-    const msgLines = wrapWords(gratitudeBody, Math.floor((innerW - 80) / 11.5), 3);
+    const msgFit = fitTextBlockToBox({
+      text: gratitudeBody,
+      maxWidthPx: innerW - 76,
+      maxHeightPx: Math.max(84, h - pad - 102 - (msgY + 34)),
+      baseFontSize: 21,
+      minFontSize: 15,
+      lineHeightRatio: 1.3,
+      maxLines: 4,
+      fontHint: bodyFont,
+    });
+    const tyHeadSize = fitCondensedFontSize("THANK YOU FOR LISTENING", innerW - 76, isSquare ? 50 : 60, 26, displayFont);
     postPlateMvg.push(
-      `font ${displayFont} font-size ${isSquare ? 52 : 62} fill ${inkDark} stroke none text ${pad + 36},${msgY} 'THANK YOU FOR LISTENING'`,
-      ...msgLines.map((ln, idx) => `font ${bodyFont} font-size 22 fill #4B5563 stroke none text ${pad + 36},${msgY + 44 + idx * 32} '${ln}'`),
+      `font ${displayFont} font-size ${tyHeadSize} fill ${inkDark} stroke none text ${pad + 36},${msgY} 'THANK YOU FOR LISTENING'`,
+      ...msgFit.lines.map((ln, idx) => `font ${bodyFont} font-size ${msgFit.fontSize} fill #4B5563 stroke none text ${pad + 36},${msgY + 40 + idx * msgFit.lineHeight} '${ln}'`),
       `fill none stroke rgba(17,19,24,0.18) stroke-width 1 line ${pad + 36},${h - pad - 88} ${rightEdge - 36},${h - pad - 88}`,
-      `font ${monoFont} font-size 16 fill ${accentHex} stroke none text ${pad + 36},${h - pad - 54} '${releaseTitle}  ·  ${ctaText}'`
+      `font ${monoFont} font-size ${fitCondensedFontSize(`${releaseTitle}  ·  ${ctaText}`, innerW - 76, 15, 12, monoFont)} fill ${accentHex} stroke none text ${pad + 36},${h - pad - 54} '${releaseTitle}  ·  ${ctaText}'`
     );
   } else if (key === "lyric_spotlight_quote") {
-    // 19. RULED MANUSCRIPT LYRIC PRINT (Real lyrics when supplied or honest song story theme + notebook rules + bottom cover stamp)
+    // 19. RULED MANUSCRIPT LYRIC PRINT (Preserves apostrophes, accents, line breaks, and guards bottom cover stamp!)
     motif = "editorial_frame";
     seed = 191;
     const ruleStart = pad + 180;
@@ -1487,20 +1714,31 @@ export function buildCampaignPosterPlan(ctx: StageArtboardContext): CampaignPost
     for (let ry = ruleStart; ry < ruleEnd; ry += 64) {
       prePlateMvg.push(`fill none stroke ${hairline} stroke-width 1 line ${pad},${ry} ${rightEdge},${ry}`);
     }
+    prePlateMvg.push(buildHalftoneGridMvg(rightEdge - 140, pad + 18, 6, 4, 20, halftoneInk));
 
     const lyricBody = realLyrics
       ? realLyrics
       : songStory
-      ? `${songStory} (From ${releaseTitle})`
+      ? `${songStory}`
       : headline.replace(/^["“]|["”]$/g, "");
-    const qLines = wrapWords(lyricBody, isSquare ? 22 : 20, 4);
-    const qSz = fitCondensedFontSize(qLines[0] || lyricBody, innerW - 40, isSquare ? 52 : 62, 28);
+    const quoteMaxH = Math.max(220, ruleEnd - (pad + 190));
+    const qFit = fitTextBlockToBox({
+      text: lyricBody,
+      maxWidthPx: innerW - 36,
+      maxHeightPx: quoteMaxH,
+      baseFontSize: isSquare ? 48 : 56,
+      minFontSize: 22,
+      lineHeightRatio: 1.24,
+      maxLines: 6,
+      fontHint: displayFont,
+      preserveNewlines: true,
+    });
 
     prePlateMvg.push(
-      `font ${monoFont} font-size 15 fill ${accentHex} stroke none text ${pad},${pad + 26} '${realLyrics ? "OFFICIAL LYRIC EXCERPT" : "SONG THEME NOTE"}  //  ${releaseTitle}'`,
-      `font ${displayFont} font-size 144 fill ${accentHex} stroke none text ${pad},${pad + 150} '"'`,
-      ...qLines.map((ln, idx) => `font ${displayFont} font-size ${qSz} fill ${inkPrimary} stroke none text ${pad + 16},${pad + 250 + idx * Math.round(qSz * 1.24)} '${ln}'`)
+      `font ${monoFont} font-size 15 fill ${accentHex} stroke none text ${pad},${pad + 26} '${realLyrics ? "OFFICIAL LYRIC EXCERPT" : "SONG THEME NOTE"}  //  ${releaseType}'`,
+      `font ${displayFont} font-size 128 fill ${accentHex} stroke none text ${pad},${pad + 142} '\u201C'`
     );
+    drawBaselineLines(prePlateMvg, qFit.lines, pad + 16, pad + 216, displayFont, qFit.fontSize, inkPrimary, 1.24);
 
     const stamp = isSquare ? 156 : 186;
     const stampX = rightEdge - stamp;
@@ -1520,9 +1758,25 @@ export function buildCampaignPosterPlan(ctx: StageArtboardContext): CampaignPost
         shadowOffset: 8,
       });
     }
+    // Constrain bottom-left attribution strictly left of the thumbnail stamp so text NEVER collides
+    const attrMaxW = Math.max(220, stampX - pad - 28);
+    const attrFit = fitTextBlockToBox({
+      text: releaseTitle,
+      maxWidthPx: attrMaxW,
+      maxHeightPx: 92,
+      baseFontSize: 34,
+      minFontSize: 18,
+      lineHeightRatio: 1.12,
+      maxLines: 2,
+      fontHint: displayFont,
+    });
+    const attrStartY = stampY + (attrFit.lines.length > 1 ? 46 : 64);
+    drawBaselineLines(postPlateMvg, attrFit.lines, pad, attrStartY, displayFont, attrFit.fontSize, inkPrimary, 1.12);
+    const artistLineY = attrStartY + (attrFit.lines.length - 1) * attrFit.lineHeight + 36;
+    const artistLine = `${artistName}  ·  ${genre}`;
     postPlateMvg.push(
-      `font ${displayFont} font-size 34 fill ${inkPrimary} stroke none text ${pad},${stampY + 64} '${releaseTitle}'`,
-      `font ${monoFont} font-size 16 fill ${inkMuted} stroke none text ${pad},${stampY + 102} '${artistName}  ·  ${genre}'`
+      `fill none stroke ${hairline} stroke-width 1.5 line ${pad},${stampY - 12} ${stampX - 24},${stampY - 12}`,
+      `font ${monoFont} font-size ${fitCondensedFontSize(artistLine, attrMaxW, 15, 12, monoFont)} fill ${inkMuted} stroke none text ${pad},${artistLineY} '${artistLine}'`
     );
   } else if (key === "performance_session_storyboard") {
     // 20. 16MM LIVE SESSION REEL (Vertical sprocket rails + contrast live vocal frame + timecode + waveform! Also MP4!)
@@ -1548,8 +1802,8 @@ export function buildCampaignPosterPlan(ctx: StageArtboardContext): CampaignPost
         x: railInset,
         y: frameY,
         treatment: "monochrome_high_contrast",
-        gravity: "North",
-        macroZoom: 1.24,
+        gravity: "Center",
+        macroZoom: 1.18,
         borderHex: "#F8FAFC",
         borderWidth: 2,
       });
@@ -1561,9 +1815,9 @@ export function buildCampaignPosterPlan(ctx: StageArtboardContext): CampaignPost
     postPlateMvg.push(
       `fill ${accentHex} stroke none circle ${railInset + 10},${pad + 34} ${railInset + 18},${pad + 34}`,
       `font ${monoFont} font-size 15 fill #F8FAFC stroke none text ${railInset + 28},${pad + 40} '16MM LIVE SESSION  //  TAKE 01'`,
-      `font ${displayFont} font-size ${fitCondensedFontSize(releaseTitle, frameW, 56, 28)} fill #FFFFFF stroke none text ${railInset},${pad + 104} '${releaseTitle}'`,
-      `fill rgba(9,10,14,0.86) stroke rgba(255,255,255,0.25) stroke-width 1 rectangle ${railInset + 20},${frameY + 20} ${railInset + 260},${frameY + 56}`,
-      `font ${monoFont} font-size 13 fill ${accentHex} stroke none text ${railInset + 34},${frameY + 43} 'STRIPPED VOCAL ROOM TAKE'`
+      `font ${displayFont} font-size ${fitCondensedFontSize(releaseTitle, frameW, 56, 24, displayFont)} fill #FFFFFF stroke none text ${railInset},${pad + 104} '${releaseTitle}'`,
+      `fill rgba(9,10,14,0.88) stroke rgba(255,255,255,0.28) stroke-width 1.5 rectangle ${railInset + 20},${frameY + 20} ${railInset + 300},${frameY + 60}`,
+      `font ${monoFont} font-size 15 fill ${accentHex} stroke none text ${railInset + 36},${frameY + 46} 'STRIPPED VOCAL ROOM TAKE'`
     );
     if (eqBase + 90 < h - pad) {
       postPlateMvg.push(
@@ -1607,12 +1861,21 @@ export function buildCampaignPosterPlan(ctx: StageArtboardContext): CampaignPost
     const notesH = Math.min(200, h - pad - notesY - 112);
     if (notesH >= 100) {
       const mixNote = songStory || `${genre} production ledger for ${releaseTitle} by ${artistName}.`;
-      const lines = wrapWords(mixNote, Math.floor((innerW - 60) / 11), 3);
+      const mixFit = fitTextBlockToBox({
+        text: mixNote,
+        maxWidthPx: innerW - 52,
+        maxHeightPx: notesH - 48,
+        baseFontSize: 21,
+        minFontSize: 14,
+        lineHeightRatio: 1.26,
+        maxLines: 4,
+        fontHint: bodyFont,
+      });
       postPlateMvg.push(
         `fill ${cardAlt} stroke ${hairline} stroke-width 1.5 roundrectangle ${pad},${notesY} ${rightEdge},${notesY + notesH} 6,6`,
         `font ${monoFont} font-size 13 fill ${accentHex} stroke none text ${pad + 22},${notesY + 32} 'STUDIO NOTES${producer ? `  ·  PROD. ${producer.toUpperCase()}` : ""}'`
       );
-      drawBaselineLines(postPlateMvg, lines, pad + 22, notesY + 72, bodyFont, 21, inkPrimary, 1.3);
+      drawBaselineLines(postPlateMvg, mixFit.lines, pad + 22, notesY + 68, bodyFont, mixFit.fontSize, inkPrimary, 1.26);
     }
     const eqY = h - pad - 98;
     if (eqY > notesY + notesH + 12) {
@@ -1650,23 +1913,40 @@ export function buildCampaignPosterPlan(ctx: StageArtboardContext): CampaignPost
       drawFallbackArtBox(artX, artY, artSize, artSize, releaseTitle, prePlateMvg);
     }
 
-    const medX = rightEdge - 92;
-    const medY = artY + 72;
+    const medX = rightEdge - 94;
+    const medY = artY + 86;
+    const inW = estTextWidthPx("IN", 13, monoFont);
+    const rotSize = 19;
+    const rotW = estTextWidthPx("ROTATION", rotSize, displayFont);
     postPlateMvg.push(
       `font ${monoFont} font-size 15 fill ${accentHex} stroke none text ${pad},${pad + 26} 'COMMUNITY & DJ ROTATION SPOTLIGHT'`,
-      `font ${displayFont} font-size ${fitCondensedFontSize("STILL IN ROTATION", innerW, 68, 32)} fill ${inkPrimary} stroke none text ${pad},${pad + 104} 'STILL IN ROTATION'`,
-      `fill ${cardSurface} stroke ${accentHex} stroke-width 3 circle ${medX},${medY} ${medX + 76},${medY}`,
-      `font ${monoFont} font-size 13 fill ${accentHex} stroke none text ${medX - 10},${medY - 12} 'IN'`,
-      `font ${displayFont} font-size 24 fill ${inkPrimary} stroke none text ${medX - 49},${medY + 18} 'ROTATION'`
+      `font ${displayFont} font-size ${fitCondensedFontSize("STILL IN ROTATION", innerW, 66, 30, displayFont)} fill ${inkPrimary} stroke none text ${pad},${pad + 104} 'STILL IN ROTATION'`,
+      `fill ${cardSurface} stroke ${accentHex} stroke-width 3 circle ${medX},${medY} ${medX + 78},${medY}`,
+      `font ${monoFont} font-size 13 fill ${accentHex} stroke none text ${Math.round(medX - inW / 2)},${medY - 12} 'IN'`,
+      `font ${displayFont} font-size ${rotSize} fill ${inkPrimary} stroke none text ${Math.round(medX - rotW / 2)},${medY + 14} 'ROTATION'`
     );
 
     const cardY = artY + artSize + 36;
     const cardH = h - pad - cardY;
     if (cardH >= 120) {
+      const rotTitleFit = fitTextBlockToBox({
+        text: releaseTitle,
+        maxWidthPx: innerW - 60,
+        maxHeightPx: 88,
+        baseFontSize: 44,
+        minFontSize: 22,
+        lineHeightRatio: 1.1,
+        maxLines: 2,
+        fontHint: displayFont,
+      });
       postPlateMvg.push(
-        buildTornCardMvg(pad, cardY, rightEdge, h - pad - 10, cardSurface, paperLip, 14),
-        `font ${displayFont} font-size ${fitCondensedFontSize(releaseTitle, innerW - 60, 48, 26)} fill ${inkPrimary} stroke none text ${pad + 28},${cardY + 64} '${releaseTitle}'`,
-        `font ${bodyFont} font-size 22 fill ${inkSecondary} stroke none text ${pad + 28},${cardY + 106} '${artistName}  ·  Tag me in your playlist or late-night drive'`
+        buildTornCardMvg(pad, cardY, rightEdge, h - pad - 10, cardSurface, paperLip, 14)
+      );
+      drawBaselineLines(postPlateMvg, rotTitleFit.lines, pad + 28, cardY + 58, displayFont, rotTitleFit.fontSize, inkPrimary, 1.1);
+      const rotSubY = cardY + 58 + (rotTitleFit.lines.length - 1) * rotTitleFit.lineHeight + 40;
+      const rotSub = `${artistName}  ·  Tag your playlist or late-night drive`;
+      postPlateMvg.push(
+        `font ${bodyFont} font-size ${fitCondensedFontSize(rotSub, innerW - 60, 22, 15, bodyFont)} fill ${inkSecondary} stroke none text ${pad + 28},${rotSubY} '${rotSub}'`
       );
     }
   } else {
@@ -1729,12 +2009,17 @@ export function buildCampaignPosterPlan(ctx: StageArtboardContext): CampaignPost
     }
 
     const recapBandY = topRowY + mainH + 34;
+    const recapFooterLine = `${artistName}  ·  ${releaseType}  ·  ${genre}`;
     postPlateMvg.push(
       `font ${monoFont} font-size 15 fill ${accentHex} stroke none text ${pad},${pad + 26} 'ARCHIVAL EDITION  //  CHAPTER ONE RECAP'`,
-      `font ${displayFont} font-size ${fitCondensedFontSize(releaseTitle, innerW, 56, 28)} fill ${inkPrimary} stroke none text ${pad},${pad + 96} '${releaseTitle}'`,
+      `font ${displayFont} font-size ${fitCondensedFontSize(releaseTitle, innerW, 56, 24, displayFont)} fill ${inkPrimary} stroke none text ${pad},${pad + 96} '${releaseTitle}'`,
       buildTornHorizontalBandMvg(recapBandY, h - pad + 8, w, paperLip, "rgba(0,0,0,0.58)", 16),
-      `font ${displayFont} font-size 44 fill #111318 stroke none text ${pad + 16},${recapBandY + 68} 'CHAPTER ONE COMPLETE'`,
-      `font ${monoFont} font-size 16 fill ${accentHex} stroke none text ${pad + 16},${recapBandY + 112} '${artistName}  ·  ${ctaText}'`
+      `font ${displayFont} font-size ${fitCondensedFontSize("CHAPTER ONE COMPLETE", innerW - 40, 44, 26, displayFont)} fill #111318 stroke none text ${pad + 20},${recapBandY + 68} 'CHAPTER ONE COMPLETE'`,
+      `font ${monoFont} font-size ${fitCondensedFontSize(recapFooterLine, innerW - 40, 15, 12, monoFont)} fill #4B5563 stroke none text ${pad + 20},${recapBandY + 106} '${recapFooterLine}'`,
+      `fill none stroke rgba(17,19,24,0.16) stroke-width 1.5 line ${pad + 20},${recapBandY + 128} ${rightEdge - 20},${recapBandY + 128}`,
+      `font ${monoFont} font-size 13 fill #4B5563 stroke none text ${pad + 20},${recapBandY + 160} 'THANK YOU FOR SITTING WITH THIS RECORD — NEXT CHAPTER TAKING SHAPE.'`,
+      `fill ${accentHex} stroke none roundrectangle ${pad + 20},${h - pad - 82} ${rightEdge - 20},${h - pad - 24} 6,6`,
+      `font ${displayFont} font-size ${fitCondensedFontSize(ctaText, innerW - 88, 22, 15, displayFont)} fill ${accentInk} stroke none text ${pad + 40},${h - pad - 46} '${ctaText}'`
     );
   }
 

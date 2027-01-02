@@ -97,23 +97,56 @@ export function clearDesignMasterRenderCache(): void {
 }
 
 function wrapCopy(text: string, maxChars: number, maxLines: number): string[] {
-  const clean = String(text || "").replace(/\s+/g, " ").trim();
+  const clean = String(text || "").replace(/\r\n?/g, "\n").trim();
   if (!clean) return [];
-  const words = clean.split(" ");
+  const safeMax = Math.max(6, Math.floor(maxChars));
+  const safeLines = Math.max(1, Math.floor(maxLines));
+  const segments = clean.split("\n").map((s) => s.replace(/\s+/g, " ").trim()).filter(Boolean);
   const lines: string[] = [];
-  let cur = "";
-  for (const w of words) {
-    const candidate = cur ? `${cur} ${w}` : w;
-    if (candidate.length <= maxChars) {
-      cur = candidate;
+  for (const seg of segments) {
+    const words = seg.split(" ");
+    let cur = "";
+    for (const w of words) {
+      if (w.length > safeMax) {
+        if (cur) {
+          lines.push(cur);
+          cur = "";
+        }
+        let cursor = 0;
+        while (cursor < w.length) {
+          const rem = w.length - cursor;
+          if (rem <= safeMax) {
+            cur = w.slice(cursor);
+            break;
+          }
+          const chunkLen = Math.max(4, safeMax - 1);
+          lines.push(`${w.slice(cursor, cursor + chunkLen)}-`);
+          cursor += chunkLen;
+        }
+        continue;
+      }
+      const candidate = cur ? `${cur} ${w}` : w;
+      if (candidate.length <= safeMax) {
+        cur = candidate;
+      } else {
+        if (cur) lines.push(cur);
+        cur = w;
+      }
+    }
+    if (cur) lines.push(cur);
+  }
+  if (lines.length <= safeLines) return lines;
+  const kept = lines.slice(0, safeLines);
+  const rest = lines.slice(safeLines).join(" ").trim();
+  if (rest) {
+    const last = kept[safeLines - 1];
+    if (`${last} ${rest}`.length <= Math.ceil(safeMax * 1.28)) {
+      kept[safeLines - 1] = `${last} ${rest}`;
     } else {
-      if (cur) lines.push(cur);
-      if (lines.length >= maxLines) return lines;
-      cur = w.length > maxChars ? `${w.slice(0, Math.max(4, maxChars - 1))}…` : w;
+      kept[safeLines - 1] = `${last.replace(/[.,;:\s-]+$/, "")}\u2026`;
     }
   }
-  if (cur && lines.length < maxLines) lines.push(cur);
-  return lines;
+  return kept;
 }
 
 function applyHeadlineCase(raw: string, mode: DesignMasterSpec["typography"]["headlineCase"]): string {
@@ -971,9 +1004,9 @@ function buildTypographySvg(
     : p.mutedInk;
   const eyebrowInk = pickReadableOnBg(p.accent, topSurface, 4.5);
 
-  const eyebrowText = (input.eyebrow || input.artistName || "").toUpperCase().slice(0, 40);
-  const ctaText = (input.ctaText || "").trim().slice(0, 34);
-  const metaText = (input.metadataLine || `${master.family.replace(/_/g, " ").toUpperCase()} · V${master.version}`).slice(0, 48);
+  const eyebrowText = (input.eyebrow || input.artistName || "").toUpperCase();
+  const ctaText = (input.ctaText || "").trim();
+  const metaText = (input.metadataLine || `${master.family.replace(/_/g, " ").toUpperCase()} · V${master.version}`);
 
   // Determine headline baseline Y cleanly away from image slot
   let headY = padT + 66;

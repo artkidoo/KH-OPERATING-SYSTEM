@@ -3323,6 +3323,7 @@ export const api = {
             delivered: number;
             eligibleUnassembled: number;
             templateLibraryVersion: string;
+            renderRevision?: string;
             templatesCount: number;
             templateSuites?: Array<{
               id: "vector_blueprint" | "classic_rollout" | "streaming_velocity" | "underground_zine";

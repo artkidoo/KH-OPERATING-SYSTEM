@@ -143,7 +143,7 @@ export function buildStreamingVelocityPosterPlan(ctx: StageArtboardContext): Str
         accentHex,
         secondaryHex
       ),
-      `font ${displayFont} font-size ${fitCondensedFontSize(label, bw - 40, 32, 18)} fill ${inkPrimary} stroke none text ${Math.round(x + 20)},${Math.round(y + bh - 24)} '${label.slice(0, 20)}'`
+      `font ${displayFont} font-size ${fitCondensedFontSize(label, bw - 40, 32, 14, displayFont)} fill ${inkPrimary} stroke none text ${Math.round(x + 20)},${Math.round(y + bh - 24)} '${mvgText(label)}'`
     );
   };
 
@@ -215,11 +215,16 @@ export function buildStreamingVelocityPosterPlan(ctx: StageArtboardContext): Str
   };
 
   const drawFooterBrandLine = (leftText: string, rightText: string) => {
-    const fy = h - pad - 24;
+    const fy = h - pad - 22;
+    const cleanRight = mvgText(rightText).toUpperCase();
+    const pillW = Math.max(118, Math.round(cleanRight.length * 12 * 0.72 + 28));
+    const pillX = rightEdge - 24 - pillW;
+    const pillY = fy - 20;
     postPlateMvg.push(
-      `fill none stroke ${rimSoft} stroke-width 1 line ${pad + 24},${fy - 28} ${rightEdge - 24},${fy - 28}`,
-      `font ${monoFont} font-size 12 fill ${inkMuted} stroke none text ${pad + 24},${fy} '${mvgText(leftText).toUpperCase()}'`,
-      `font ${monoFont} font-size 12 fill ${accentHex} stroke none text ${rightEdge - Math.max(110, rightText.length * 8) - 24},${fy} '${mvgText(rightText).toUpperCase()}'`
+      `fill none stroke ${rimSoft} stroke-width 1 line ${pad + 24},${fy - 30} ${rightEdge - 24},${fy - 30}`,
+      `font ${monoFont} font-size 12 fill ${inkSecondary} stroke none text ${pad + 24},${fy} '${mvgText(leftText).toUpperCase()}'`,
+      `fill ${accentHex} stroke none roundrectangle ${pillX},${pillY} ${pillX + pillW},${pillY + 26} 13,13`,
+      `font ${monoFont} font-size 12 fill ${accentInk} stroke none text ${pillX + 14},${fy - 3} '${cleanRight}'`
     );
   };
 

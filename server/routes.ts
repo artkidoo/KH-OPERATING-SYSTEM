@@ -272,6 +272,7 @@ import {
   type MotionPreset,
 } from "./audio/videoRenderer.js";
 import {
+  CAMPAIGN_RENDER_REVISION,
   CAMPAIGN_TEMPLATE_LIBRARY_VERSION,
   CAMPAIGN_TEMPLATE_SUITES,
   CAMPAIGN_TEMPLATES,
@@ -1275,9 +1276,9 @@ apiRouter.post("/auth/demo", authRateLimit, async (req: Request, res: Response) 
     persistedDemoUser.defaultWorkspaceId = demoWorkspace.id;
 
     const nowDemoIso = new Date().toISOString();
-    const demoCoverPng = makeInlineArtworkPngDataUri([11, 12, 18], [28, 16, 36], [225, 29, 72]);
-    const demoPromoPng = makeInlineArtworkPngDataUri([16, 24, 39], [28, 25, 42], [245, 158, 11]);
-    const demoPortraitPng = makeInlineArtworkPngDataUri([18, 14, 12], [58, 34, 16], [217, 119, 6]);
+    const demoCoverPng = makeInlineArtworkPngDataUri([11, 12, 18], [28, 16, 36], [225, 29, 72], 640);
+    const demoPromoPng = makeInlineArtworkPngDataUri([16, 24, 39], [28, 25, 42], [245, 158, 11], 640);
+    const demoPortraitPng = makeInlineArtworkPngDataUri([18, 14, 12], [58, 34, 16], [217, 119, 6], 640);
 
     db.updateArtistDNA(demoWorkspace.id, {
       artistIdentity: "Ziko Lomoyen",
@@ -6500,7 +6501,10 @@ apiRouter.get(
       ? getCampaignTemplateSuiteMeta(sanitized.templateSuiteId)
       : getCampaignTemplateSuiteMeta("classic_rollout");
     const needsVisualUpgrade = Boolean(
-      access.unlocked && sanitized && sanitized.templateLibraryVersion !== expectedSuiteMeta.version
+      access.unlocked &&
+        sanitized &&
+        (sanitized.templateLibraryVersion !== expectedSuiteMeta.version ||
+          sanitized.renderRevision !== CAMPAIGN_RENDER_REVISION)
     );
     return res.json({
       success: true,
@@ -6552,8 +6556,14 @@ apiRouter.post(
         typeof ps?.productionConfig?.autoApproveSelfServeCampaigns === "boolean"
           ? ps.productionConfig.autoApproveSelfServeCampaigns
           : false;
+      const isDemoSandbox = Boolean(
+        process.env.NODE_ENV !== "production" &&
+          isDemoModeEnabled() &&
+          req.user?.email?.toLowerCase().endsWith("@keedohub.demo") &&
+          (release as any).campaignActivation?.source === "demo_sandbox"
+      );
       // Cover + Audio + Story allow preparing campaign assets; link-dependent posts remain flagged until DSP/Pre-Save link is saved
-      const autoApprove = prerequisites.coreReady ? baseAutoApprove : false;
+      const autoApprove = prerequisites.coreReady ? (isDemoSandbox ? true : baseAutoApprove) : false;
 
       const result = await assembleReleaseCampaignPackage({
         releaseId,
@@ -12605,6 +12615,9 @@ apiRouter.get(
             restrictNonAdmin: true,
           }),
           hasPackage: Boolean(r.campaignPackage),
+          needsVisualUpgrade: Boolean(
+            r.campaignPackage && (r.campaignPackage as any).renderRevision !== CAMPAIGN_RENDER_REVISION
+          ),
           campaignPackage: r.campaignPackage
             ? isFullAdmin
               ? signCampaignPackageMediaUrls(r.campaignPackage, r.workspaceId, r.id, adminUserId, { adminView: true })
@@ -12650,6 +12663,7 @@ apiRouter.get(
         (c: any) => !c.hasPackage && c.releaseStatus !== "cancelled"
       ).length,
       templateLibraryVersion: CAMPAIGN_TEMPLATE_LIBRARY_VERSION,
+      renderRevision: CAMPAIGN_RENDER_REVISION,
       templatesCount: CAMPAIGN_TEMPLATES.length,
       templateSuites: CAMPAIGN_TEMPLATE_SUITES,
     };

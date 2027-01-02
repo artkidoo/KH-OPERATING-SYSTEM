@@ -229,13 +229,12 @@ const safePreloadModule = (loader: () => Promise<unknown>) => {
 if (typeof window !== "undefined") {
   const path = window.location.pathname.toLowerCase();
   const hasToken = Boolean(getStoredToken());
-  if (path.startsWith("/admin") && hasToken) {
-    safePreloadModule(() => import("./components/admin/AdminDashboard"));
-  } else if (
-    hasToken ||
-    path.startsWith("/workspace") ||
-    path.startsWith("/releases") ||
-    path.startsWith("/creative")
+  if (
+    !path.startsWith("/admin") &&
+    (hasToken ||
+      path.startsWith("/workspace") ||
+      path.startsWith("/releases") ||
+      path.startsWith("/creative"))
   ) {
     safePreloadModule(() => import("./components/workspace/WorkspaceShell"));
     safePreloadModule(() => import("./components/workspace/ArtistHome"));

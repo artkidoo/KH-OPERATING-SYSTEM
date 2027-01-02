@@ -1444,8 +1444,8 @@ export async function seedDevelopmentData(options: { forceProd?: boolean } = {})
   let seededBrandRoomCollections = 0;
   let seededBrandRoomAssets = 0;
 
-  const coverPng = makeInlineArtworkPngDataUri([11, 12, 18], [26, 18, 34], [225, 29, 72]);
-  const promoPng = makeInlineArtworkPngDataUri([15, 23, 42], [17, 24, 39], [245, 158, 11]);
+  const coverPng = makeInlineArtworkPngDataUri([11, 12, 18], [26, 18, 34], [225, 29, 72], 640);
+  const promoPng = makeInlineArtworkPngDataUri([15, 23, 42], [17, 24, 39], [245, 158, 11], 640);
   // 1. Seed Non-Production Local Super Admin (`admin@keedohub.local`)
   if (!isProd) {
     const existingAdmin = db.getUserByEmail(DEV_SEED_ADMIN_EMAIL);

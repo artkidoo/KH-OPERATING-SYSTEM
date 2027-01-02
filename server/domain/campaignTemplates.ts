@@ -5,6 +5,7 @@ export const CAMPAIGN_TEMPLATE_LIBRARY_VERSION = "3.1.0";
 export const STREAMING_VELOCITY_VERSION = "4.0.0";
 export const UNDERGROUND_ZINE_VERSION = "5.0.0";
 export const VECTOR_BLUEPRINT_VERSION = "6.0.0";
+export const CAMPAIGN_RENDER_REVISION = "2026.01-kit-upgrade-3";
 
 export type CampaignTemplateSuiteId =
   | "vector_blueprint"

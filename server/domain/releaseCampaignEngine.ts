@@ -53,6 +53,7 @@ import {
   resolveCanonicalReleaseLinks,
 } from "../../src/utils/releaseOperations";
 import {
+  CAMPAIGN_RENDER_REVISION,
   CAMPAIGN_STAGE_META,
   CAMPAIGN_TEMPLATE_LIBRARY_VERSION,
   CAMPAIGN_TEMPLATES,
@@ -324,6 +325,7 @@ export interface ReleaseCampaignPackageRecord {
   templateSuiteId?: CampaignTemplateSuiteId;
   templateSuiteName?: string;
   templateLibraryVersion: string;
+  renderRevision?: string;
   status: ReleaseCampaignPackageStatus;
   executionRunId: string;
   campaignSpanDays: number;
@@ -430,12 +432,18 @@ function escapeMagickText(raw: string): string {
 }
 
 function cleanGraphicText(raw: string, maxLen: number): string {
-  return String(raw || "")
+  const cleaned = String(raw || "")
     .replace(/[\u0000-\u001F\u007F]/g, " ")
     .replace(/[<>]/g, "")
     .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, maxLen);
+    .trim();
+  if (cleaned.length <= maxLen) return cleaned;
+  const slice = cleaned.slice(0, maxLen);
+  const lastSpace = slice.lastIndexOf(" ");
+  if (lastSpace > Math.floor(maxLen * 0.55)) {
+    return slice.slice(0, lastSpace).replace(/[,;:\s—–-]+$/g, "").trim();
+  }
+  return slice.trim();
 }
 
 function normalizeHexColor(candidate: unknown, fallback: string): string {
@@ -1906,10 +1914,29 @@ function buildDeterministicCaptionAndHashtags(input: {
   cta: string;
 } {
   const { template, release, artistName, genre, smartLinkUrl, directionOverride, captionContext } = input;
-  const tagGenre = `#${genre.replace(/[^a-zA-Z0-9]/g, "") || "Music"}`;
-  const tagArtist = `#${artistName.replace(/[^a-zA-Z0-9]/g, "") || "IndependentArtist"}`;
-  const cleanTitle = cleanGraphicText(release.title, 80);
-  const tagTitle = `#${cleanTitle.replace(/[^a-zA-Z0-9]/g, "").slice(0, 26)}`;
+  const toHashtagToken = (raw: string, maxLen = 32): string => {
+    const words = String(raw || "")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .split(/\s+/)
+      .map((w) => w.replace(/[^a-zA-Z0-9]/g, ""))
+      .filter(Boolean);
+    let acc = "";
+    for (const w of words) {
+      if (!acc) {
+        acc = w.slice(0, maxLen);
+      } else if (acc.length + w.length <= maxLen) {
+        acc += w;
+      } else {
+        break;
+      }
+    }
+    return acc;
+  };
+  const tagGenre = `#${toHashtagToken(genre, 24) || "Music"}`;
+  const tagArtist = `#${toHashtagToken(artistName, 32) || "IndependentArtist"}`;
+  const cleanTitle = cleanGraphicText(release.title, 96);
+  const tagTitle = `#${toHashtagToken(cleanTitle, 28)}`;
   const stageTags: Record<string, string[]> = {
     foundation: ["#NewEra", "#MusicRelease", "#InTheStudio"],
     pre_release: ["#PreSave", "#ComingSoon", "#NewMusicAlert"],
@@ -1933,22 +1960,59 @@ function buildDeterministicCaptionAndHashtags(input: {
     ].filter((h) => h && h.length > 1))
   ).slice(0, 6);
 
+  const stripTrailingPunct = (s: string) => s.replace(/[.!?…\s]+$/g, "").trim();
+  const lowerFirst = (s: string) => (s ? s[0].toLowerCase() + s.slice(1) : s);
+  const ensureSentence = (s: string) => {
+    const t = s.trim();
+    if (!t) return "";
+    return /[.!?…]$/.test(t) ? t : `${t}.`;
+  };
+  const trimToWordBoundary = (s: string, maxLen: number): string => {
+    const t = s.replace(/\s+/g, " ").trim();
+    if (t.length <= maxLen) return t;
+    const slice = t.slice(0, Math.max(24, maxLen - 1));
+    const lastSpace = slice.lastIndexOf(" ");
+    const safeCut = lastSpace > Math.floor(maxLen * 0.55) ? slice.slice(0, lastSpace) : slice;
+    return `${safeCut.replace(/[,;:\s—–-]+$/g, "").trim()}…`;
+  };
+
+  const trimStorySentence = (raw: string, maxLen: number): string => {
+    const cleaned = String(raw || "").replace(/[\u0000-\u001F\u007F]/g, " ").replace(/[<>]/g, "").replace(/\s+/g, " ").trim();
+    if (cleaned.length <= maxLen) return stripTrailingPunct(cleaned);
+    const slice = cleaned.slice(0, maxLen);
+    const lastSentEnd = Math.max(slice.lastIndexOf(". "), slice.lastIndexOf("! "), slice.lastIndexOf("? "));
+    if (lastSentEnd >= Math.floor(maxLen * 0.42)) {
+      return stripTrailingPunct(slice.slice(0, lastSentEnd + 1));
+    }
+    return stripTrailingPunct(cleanGraphicText(cleaned, maxLen));
+  };
   const extraNote = directionOverride ? ` (${directionOverride.trim()})` : "";
-  const storySnippet = release.songStory ? cleanGraphicText(release.songStory, 130) : "";
+  const storySnippet = release.songStory ? trimStorySentence(release.songStory, 190) : "";
   const sonicSnippet = input.sonicDirection
-    ? cleanGraphicText(input.sonicDirection, 110)
+    ? stripTrailingPunct(cleanGraphicText(input.sonicDirection, 140))
     : captionContext?.soundDescription
-    ? cleanGraphicText(captionContext.soundDescription, 110)
+    ? stripTrailingPunct(cleanGraphicText(captionContext.soundDescription, 140))
     : "";
-  const lyricSnippet = input.lyricExcerpt ? cleanGraphicText(input.lyricExcerpt, 110) : "";
-  const bioSnippet = captionContext?.bioExcerpt ? cleanGraphicText(captionContext.bioExcerpt, 110) : "";
+  const lyricSnippet = input.lyricExcerpt ? stripTrailingPunct(cleanGraphicText(input.lyricExcerpt, 140)) : "";
+  const bioSnippet = captionContext?.bioExcerpt ? stripTrailingPunct(cleanGraphicText(captionContext.bioExcerpt, 130)) : "";
   const locationLabel = captionContext?.location ? cleanGraphicText(captionContext.location, 50) : "";
   const identityVisualNote = captionContext?.approvedIdentityDirection
-    ? cleanGraphicText(captionContext.approvedIdentityDirection, 60)
+    ? stripTrailingPunct(cleanGraphicText(captionContext.approvedIdentityDirection, 60))
     : "";
   const releaseType = release.releaseType || "Single";
+  const releaseTypeLower = releaseType.toLowerCase();
   const hideDate = isAfterReleaseDayDeliverable(template);
+  const isOnOrAfterRelease = hideDate || template.stage === "release_day";
   const safeDateNote = !hideDate && release.releaseDate ? release.releaseDate : "";
+  const daysUntilDrop = Math.max(0, Math.abs(Math.round(template.dayOffset ?? 2)));
+  const countdownPhrase =
+    daysUntilDrop === 0
+      ? "Drop day is here"
+      : daysUntilDrop === 1
+      ? "24 hours out"
+      : `${daysUntilDrop} days out`;
+  const slideMatch = /\b(?:slide|chapter)\s*(\d)/i.exec(`${input.subline} ${input.headline}`);
+  const carouselSlideNum = slideMatch ? Number(slideMatch[1]) : 0;
 
   let leadPrimary = "";
   let ctaAlt1 = template.copyStructure.ctaLabel;
@@ -1956,197 +2020,226 @@ function buildDeterministicCaptionAndHashtags(input: {
 
   switch (template.key) {
     case "cover_art_direction":
-      leadPrimary = `${artistName}${locationLabel ? ` (${locationLabel})` : ""} unveils the visual frame for "${cleanTitle}" (${genre} ${releaseType.toLowerCase()}) — ${
-        storySnippet || sonicSnippet || bioSnippet || `crafted${safeDateNote ? ` ahead of ${safeDateNote}` : " for this chapter"}.`
-      }`;
+      leadPrimary = `First look at the cover art for "${cleanTitle}" by ${artistName}${locationLabel ? ` (${locationLabel})` : ""}. ${ensureSentence(
+        storySnippet || sonicSnippet || bioSnippet || `Built to set the tone for this ${genre} ${releaseTypeLower}`
+      )}`;
       ctaAlt1 = "Bookmark the cover reveal";
       ctaAlt2 = "Tell us what mood this frame signals";
       break;
     case "press_onesheet_bio":
-      leadPrimary = `Meet the next chapter: ${artistName}${locationLabel ? ` (${locationLabel})` : ""} unveils "${cleanTitle}" (${genre} ${releaseType})${
-        safeDateNote ? `, out ${safeDateNote}` : ""
-      }.${storySnippet ? ` ${storySnippet}` : bioSnippet ? ` ${bioSnippet}` : ""}${
+      leadPrimary = `Press sheet ready for "${cleanTitle}" — the new ${genre} ${releaseTypeLower} from ${artistName}${
+        locationLabel ? ` (${locationLabel})` : ""
+      }${safeDateNote ? `, releasing ${safeDateNote}` : ""}. ${ensureSentence(storySnippet || bioSnippet)}${
         release.producer ? ` Produced by ${cleanGraphicText(release.producer, 50)}.` : ""
-      }`;
+      }`.replace(/\s+/g, " ").trim();
       ctaAlt1 = "Read the release background";
-      ctaAlt2 = "Share with music press & tastemakers";
+      ctaAlt2 = "Share with music press & curators";
       break;
     case "presave_smartlink_hero":
-      leadPrimary = `No scrambling when midnight hits — "${cleanTitle}"${safeDateNote ? ` drops ${safeDateNote}` : " is up next"}. Lock your pre-save once and it lands straight in your rotation.`;
+      leadPrimary = `"${cleanTitle}"${safeDateNote ? ` arrives ${safeDateNote}` : " is up next"}. Pre-save it once and it drops straight into your library the second the clock hits midnight.`;
       ctaAlt1 = "Lock your pre-save link";
       ctaAlt2 = "Queue it early for day one";
       break;
     case "sound_dna_story_carousel":
-      leadPrimary = `Inside the sound world of "${cleanTitle}": ${
-        sonicSnippet || storySnippet || `${genre} textures built for midnight headphones and open highways.`
-      } Swipe every frame and match the mood.`;
+      if (carouselSlideNum === 2) {
+        leadPrimary = `Slide 2 goes inside the texture of "${cleanTitle}": ${ensureSentence(
+          sonicSnippet ? lowerFirst(sonicSnippet) : `${genre} arrangements built for close headphones`
+        )} ${release.producer ? `Produced by ${cleanGraphicText(release.producer, 45)}.` : "Built piece by piece before the final mix."}`;
+      } else if (carouselSlideNum === 3) {
+        leadPrimary = `Final slide of the "${cleanTitle}" sound story. If you want early access the moment ${artistName} drops${
+          safeDateNote ? ` on ${safeDateNote}` : ""
+        }, lock the pre-save now.`;
+      } else {
+        leadPrimary = `Where "${cleanTitle}" started: ${ensureSentence(
+          storySnippet || sonicSnippet || `${genre} instinct shaped by ${artistName}`
+        )} Swipe through all three parts.`;
+      }
       ctaAlt1 = "Swipe the 3-part sound story";
-      ctaAlt2 = "Vote which chapter resonates most";
+      ctaAlt2 = "Tell us which chapter hits first";
       break;
     case "release_date_announcement":
-      leadPrimary = `${safeDateNote ? `Calendar locked for ${safeDateNote}. ` : ""}"${cleanTitle}" (${releaseType}) by ${artistName} steps into view${
-        storySnippet ? ` — ${storySnippet}` : "."
+      leadPrimary = `${safeDateNote ? `Mark ${safeDateNote}. ` : ""}"${cleanTitle}" (${releaseType}) by ${artistName} is officially on the way${
+        storySnippet ? ` — ${ensureSentence(lowerFirst(storySnippet))}` : "."
       }`;
       ctaAlt1 = "Save the drop date";
       ctaAlt2 = "Tag someone who needs this first";
       break;
     case "dsp_curator_pitch_pack":
-      leadPrimary = `Editorial spotlight for "${cleanTitle}" by ${artistName} (${genre}${safeDateNote ? `, ${safeDateNote}` : ""}): ${
-        sonicSnippet || storySnippet || "sharp vocal focus grounded in replayable percussion."
-      }`;
+      leadPrimary = `Curator note for "${cleanTitle}" by ${artistName} (${genre}): ${ensureSentence(
+        sonicSnippet || storySnippet || "focused vocal delivery anchored in warm percussion"
+      )}`;
       ctaAlt1 = "Preview the curator pitch angle";
       ctaAlt2 = "Explore the sonic breakdown";
       break;
     case "teaser_reel_storyboard_1":
-      leadPrimary = `Wait until the beat opens up on "${cleanTitle}". ${
-        lyricSnippet ? `"${lyricSnippet}" — ` : ""
-      }Full ${releaseType.toLowerCase()} arrives ${safeDateNote || "soon"}.`;
+      leadPrimary = lyricSnippet
+        ? `"${lyricSnippet}" — "${cleanTitle}"${safeDateNote ? ` lands ${safeDateNote}.` : " is up next."}`
+        : `Turn it up for the chorus cue on "${cleanTitle}". Full ${releaseTypeLower} lands ${safeDateNote || "soon"}.`;
       ctaAlt1 = "Turn on sound for the preview";
       ctaAlt2 = "Replay the chorus tease";
       break;
     case "countdown_7day_story":
-      leadPrimary = `Seven-day marker: "${cleanTitle}" arrives ${safeDateNote || "shortly"}. ${
-        storySnippet || `Built by ${artistName} for listeners who live inside the details.`
-      }`;
+      leadPrimary = `${countdownPhrase}: "${cleanTitle}" drops ${safeDateNote || "shortly"}. ${ensureSentence(
+        storySnippet || `Pre-save now so you hear it first from ${artistName}`
+      )}`;
       ctaAlt1 = "Set your countdown alert";
       ctaAlt2 = "Pre-save ahead of midnight";
       break;
     case "pre_save_24h_reminder":
-      leadPrimary = `Final 24-hour window before "${cleanTitle}" by ${artistName} lands everywhere. Queue the pre-save now so you hear track one cleanly at midnight.`;
+      leadPrimary = `Final 24 hours before "${cleanTitle}" by ${artistName} goes live everywhere. Lock the pre-save now so track one is waiting at midnight.`;
       ctaAlt1 = "Finish your pre-save now";
-      ctaAlt2 = "Send to your late-night listening circle";
+      ctaAlt2 = "Send to a friend before midnight";
       break;
     case "out_now_hero_poster":
-      leadPrimary = `"${cleanTitle}" by ${artistName} is officially out now.${
-        storySnippet ? ` ${storySnippet}` : sonicSnippet ? ` ${sonicSnippet}` : ""
-      } Press play from top to bottom and share what landed first.`;
+      leadPrimary = `"${cleanTitle}" by ${artistName} is out now. ${ensureSentence(
+        storySnippet || sonicSnippet || `A fresh ${genre} ${releaseTypeLower}`
+      )} Play it front to back and tell us what stood out first.`;
       ctaAlt1 = "Stream it from the top";
       ctaAlt2 = "Add to your daily rotation";
       break;
     case "streaming_canvas_banners":
-      leadPrimary = `New profile visuals and looping motion frames for "${cleanTitle}" are live across platforms. Built to echo ${
-        identityVisualNote || `${artistName}'s ${genre} world`
+      leadPrimary = `Updated profile banners and looping canvas visuals for "${cleanTitle}" are ready for release day. Built around ${
+        identityVisualNote ? lowerFirst(identityVisualNote) : `${artistName}'s ${genre} aesthetic`
       }.`;
       ctaAlt1 = "Watch the canvas loop live";
       ctaAlt2 = "Screenshot your favorite frame";
       break;
     case "youtube_visualizer_thumb":
-      leadPrimary = `Headphones strongly recommended — the official visualizer for "${cleanTitle}" by ${artistName} (${genre}) is playing now.${
+      leadPrimary = `The official visualizer for "${cleanTitle}" by ${artistName} is live on YouTube.${
         release.producer ? ` Prod. ${cleanGraphicText(release.producer, 45)}.` : ""
-      }`;
+      } Hit play and drop your favorite timestamp below.`;
       ctaAlt1 = "Watch the full visualizer";
       ctaAlt2 = "Drop your timestamp in comments";
       break;
     case "spotify_canvas_vertical_loop":
-      leadPrimary = `Press play and watch "${cleanTitle}" move in real time. Share the frame that hits hardest and tag ${artistName}.`;
+      leadPrimary = `Play "${cleanTitle}" on Spotify to catch the looping Canvas visual built from the cover art. Screenshot your favorite frame and tag ${artistName}.`;
       ctaAlt1 = "Catch the looping visual";
       ctaAlt2 = "Share your favorite moment";
       break;
     case "apple_music_motion_artwork":
-      leadPrimary = `Motion sleeve activated: experience "${cleanTitle}" in depth across ${artistName}'s ${genre} universe.`;
-      ctaAlt1 = "Open motion sleeve view";
+      leadPrimary = `Animated cover artwork is ready for "${cleanTitle}" on Apple Music — bringing ${artistName}'s ${genre} cover art to life inside the player.`;
+      ctaAlt1 = "Open motion cover view";
       ctaAlt2 = "Listen in full detail";
       break;
     case "visualizer_short_loop":
-      leadPrimary = `That pocket on "${cleanTitle}" hits harder every replay. Run the short loop back and drop the second that grabbed your ear.`;
+      leadPrimary = `Quick chorus loop from "${cleanTitle}". Run it back and comment the exact second that caught your ear.`;
       ctaAlt1 = "Loop it back loud";
       ctaAlt2 = "Drop your favorite timestamp";
       break;
     case "fan_thank_you_card":
-      leadPrimary = `Nothing compares to watching listeners live inside "${cleanTitle}" from day one. Thank you for keeping ${artistName} in rotation.`;
+      leadPrimary = `Real gratitude to everyone playing, saving, and sharing "${cleanTitle}" since day one. Your ears keep ${artistName} moving.`;
       ctaAlt1 = "Tell us where you're tuning in from";
       ctaAlt2 = "Drop your favorite lyric line";
       break;
     case "lyric_spotlight_quote":
-      leadPrimary = `${lyricSnippet ? `"${lyricSnippet}" — ` : ""}Straight from "${cleanTitle}" by ${artistName}. ${
-        storySnippet || "Written in one honest moment and built to linger."
-      }`;
+      leadPrimary = `${lyricSnippet ? `"${lyricSnippet}" — ` : ""}Straight from "${cleanTitle}" by ${artistName}. ${ensureSentence(
+        storySnippet || "Written in one honest sitting"
+      )}`;
       ctaAlt1 = "Save the lyric card";
       ctaAlt2 = "Quote the bar you felt most";
       break;
     case "performance_session_storyboard":
-      leadPrimary = `No distractions, just vocal focus and pocket on the live session framing for "${cleanTitle}".`;
+      leadPrimary = `Stripped back and direct: the live session framing for "${cleanTitle}" puts the vocal and groove right up front.`;
       ctaAlt1 = "Watch the live performance angle";
-      ctaAlt2 = "Tell us which arrangement hits deeper";
+      ctaAlt2 = "Tell us which take hits deeper";
       break;
     case "storytelling_track_breakdown":
-      leadPrimary = `How "${cleanTitle}" moved from studio memo to final mix: ${
-        storySnippet || sonicSnippet || `instinct, patience, and ${genre} detail by ${artistName}.`
-      }`;
+      leadPrimary = `Behind the mix on "${cleanTitle}": ${ensureSentence(
+        storySnippet || sonicSnippet || `built from patience and ${genre} detail by ${artistName}`
+      )}${release.producer ? ` Produced by ${cleanGraphicText(release.producer, 45)}.` : ""}`;
       ctaAlt1 = "Read the production breakdown";
       ctaAlt2 = "Ask about the studio build";
       break;
     case "listener_milestone_reaction":
-      leadPrimary = `Seeing "${cleanTitle}" carry through night drives and studio routines keeps the craft moving. Keep sharing what it means to you.`;
+      leadPrimary = `Still spinning "${cleanTitle}"? Tag ${artistName} whenever it shows up in your playlist, commute, or late-night queue.`;
       ctaAlt1 = "Share how the track fits your week";
       ctaAlt2 = "Tag a friend who plays it loud";
       break;
     case "month_one_recap_bridge":
-      leadPrimary = `Chapter one of "${cleanTitle}" is stamped. Thank you for sitting with the record — next chapter signals are already taking shape.`;
+      leadPrimary = `Three weeks out with "${cleanTitle}". Thanks for spending time with this ${releaseTypeLower} — follow ${artistName} so you're here for what comes next.`;
       ctaAlt1 = "Revisit chapter one";
-      ctaAlt2 = "Stay close for what's next";
+      ctaAlt2 = "Follow for what comes next";
       break;
     default: {
-      const purposeClean = cleanGraphicText(template.purpose || "", 120).replace(/\.$/, "");
+      const purposeClean = stripTrailingPunct(cleanGraphicText(template.purpose || "", 120));
       const preRelease = !hideDate;
       const dateNote = preRelease && safeDateNote ? ` Arrives ${safeDateNote}.` : "";
       leadPrimary = preRelease
-        ? `Early focus on "${cleanTitle}" (${releaseType}) by ${artistName}: ${
-            storySnippet || sonicSnippet || purposeClean || `${genre} chapter taking shape.`
-          }${dateNote}`
-        : `"${cleanTitle}" by ${artistName} is moving cleanly — ${
+        ? `Early look at "${cleanTitle}" (${releaseTypeLower}) by ${artistName}: ${ensureSentence(
+            storySnippet || sonicSnippet || purposeClean || `${genre} release on the way`
+          )}${dateNote}`
+        : `"${cleanTitle}" by ${artistName} — ${
             lyricSnippet ? `"${lyricSnippet}" · ` : ""
-          }${storySnippet || sonicSnippet || purposeClean || `crafted for repeat ${genre} rotation.`}`;
+          }${ensureSentence(storySnippet || sonicSnippet || purposeClean || `still streaming across platforms`)}`;
     }
   }
 
-  // Synthesize 3 genuinely distinct syntactic candidates so consecutive deliverables and repeated generations diverge
+  // Synthesize 3 genuinely distinct syntactic candidates so consecutive deliverables diverge cleanly
   const cand2 = (() => {
-    const contextFact = sonicSnippet || storySnippet || bioSnippet || `${genre} craft from ${artistName}`;
-    if (hideDate) {
-      return `From ${artistName}${locationLabel ? ` in ${locationLabel}` : ""}: "${cleanTitle}" leans into ${contextFact}. ${
-        lyricSnippet ? `"${lyricSnippet}" — ` : ""
-      }Which detail stands out most on replay?`;
+    const contextFact = sonicSnippet
+      ? lowerFirst(sonicSnippet)
+      : storySnippet
+      ? lowerFirst(storySnippet)
+      : bioSnippet
+      ? lowerFirst(bioSnippet)
+      : `${genre} songwriting from ${artistName}`;
+    if (isOnOrAfterRelease) {
+      return `From ${artistName}${locationLabel ? ` in ${locationLabel}` : ""}: "${cleanTitle}" leans into ${ensureSentence(
+        contextFact
+      )} ${lyricSnippet ? `"${lyricSnippet}" — ` : ""}Which detail stands out most on replay?`;
     }
-    return `${identityVisualNote ? `[${identityVisualNote}] ` : ""}${artistName}${
-      locationLabel ? ` · ${locationLabel}` : ""
-    } frames "${cleanTitle}" (${releaseType}${safeDateNote ? ` · ${safeDateNote}` : ""}). ${contextFact}.`;
+    return `${artistName}${locationLabel ? ` · ${locationLabel}` : ""} presents "${cleanTitle}" (${releaseType}${
+      safeDateNote ? ` · ${safeDateNote}` : ""
+    }): ${ensureSentence(contextFact)}`;
   })();
 
   const cand3 = (() => {
     const detail = lyricSnippet
       ? `"${lyricSnippet}"`
-      : storySnippet || sonicSnippet || cleanGraphicText(template.purpose || "", 95);
-    if (hideDate) {
-      return `Question for listeners spinning "${cleanTitle}": after living with ${
-        detail || `${artistName}'s ${genre} world`
-      }, where does this record sit in your rotation?`;
+      : storySnippet
+      ? ensureSentence(storySnippet)
+      : sonicSnippet
+      ? ensureSentence(sonicSnippet)
+      : ensureSentence(cleanGraphicText(template.purpose || "", 95));
+    if (isOnOrAfterRelease) {
+      return `If "${cleanTitle}" is in your rotation right now: ${detail} Where does this track fit best in your day?`;
     }
-    return `${safeDateNote ? `Countdown to ${safeDateNote}: ` : `Inside "${cleanTitle}": `}${
-      detail || `${artistName} sets a focused ${genre} standard.`
+    return `${safeDateNote ? `Set for ${safeDateNote} — ` : `Inside "${cleanTitle}" — `}${
+      detail || `${artistName} brings a focused ${genre} release.`
     }`;
   })();
 
-  const candidates: CaptionCandidateOption[] = [
-    {
-      structureId: `${template.key}_primary`,
-      styleTags: ["story", "identity"],
-      caption: leadPrimary,
-      cta: template.copyStructure.ctaLabel,
-    },
-    {
-      structureId: `${template.key}_craft_note`,
-      styleTags: ["concise", "direct"],
-      caption: cand2,
-      cta: ctaAlt1,
-    },
-    {
-      structureId: `${template.key}_dialogue`,
-      styleTags: ["question", "craft"],
-      caption: cand3,
-      cta: ctaAlt2,
-    },
-  ];
+  // Force primary slide-specific caption on carousel slides so slides 1, 2, 3 never duplicate each other
+  const isCarouselSlide = template.key === "sound_dna_story_carousel" && carouselSlideNum >= 1;
+  const candidates: CaptionCandidateOption[] = isCarouselSlide
+    ? [
+        {
+          structureId: `${template.key}_slide_${carouselSlideNum}`,
+          styleTags: ["story", "identity"],
+          caption: leadPrimary,
+          cta: template.copyStructure.ctaLabel,
+        },
+      ]
+    : [
+        {
+          structureId: `${template.key}_primary`,
+          styleTags: ["story", "identity"],
+          caption: leadPrimary,
+          cta: template.copyStructure.ctaLabel,
+        },
+        {
+          structureId: `${template.key}_craft_note`,
+          styleTags: ["concise", "direct"],
+          caption: cand2,
+          cta: ctaAlt1,
+        },
+        {
+          structureId: `${template.key}_dialogue`,
+          styleTags: ["question", "craft"],
+          caption: cand3,
+          cta: ctaAlt2,
+        },
+      ];
 
   const previousCaptions = [
     ...(captionContext?.recentCaptions || []),
@@ -2158,13 +2251,19 @@ function buildDeterministicCaptionAndHashtags(input: {
     0
   );
 
+  // Respect template maxCaptionChars for standard releases; grant proportional headroom only for unusually long artist/release names
+  const extraIdentityChars =
+    (cleanTitle.length > 28 ? Math.min(180, (cleanTitle.length - 28) * 3) : 0) +
+    (artistName.length > 24 ? Math.min(120, (artistName.length - 24) * 2) : 0);
+  const effectiveMaxCaptionChars = template.copyStructure.maxCaptionChars + extraIdentityChars;
+
   const { selected } = selectBestNonRepetitiveCaption({
     candidates,
     previousCaptions,
     avoidTerms: captionContext?.avoidRules || [],
     feedbackDirectives: captionContext?.feedbackDirectives,
-    preferredStartIndex: seed + identitySeedHash,
-    maxChars: Math.max(120, template.copyStructure.maxCaptionChars - 58),
+    preferredStartIndex: isCarouselSlide ? 0 : seed + identitySeedHash,
+    maxChars: Math.max(180, effectiveMaxCaptionChars - 58),
   });
 
   const hasVerifiedLink = Boolean(
@@ -2176,13 +2275,12 @@ function buildDeterministicCaptionAndHashtags(input: {
   const footer = hasVerifiedLink
     ? `${chosenCta}: ${smartLinkUrl.trim()}${extraNote}`.replace(/\s+/g, " ").trim()
     : `${chosenCta}${extraNote}`.replace(/\s+/g, " ").trim();
-  const maxBodyLen = Math.max(72, template.copyStructure.maxCaptionChars - footer.length - 1);
+  const maxBodyLen = Math.max(100, effectiveMaxCaptionChars - footer.length - 1);
   let cleanBody = scrubCaptionAvoidTerms(selected.caption, captionContext?.avoidRules || [])
+    .replace(/\.\.+/g, ".")
     .replace(/\s+/g, " ")
     .trim();
-  if (cleanBody.length > maxBodyLen) {
-    cleanBody = cleanBody.slice(0, Math.max(36, maxBodyLen - 1)).trimEnd() + "…";
-  }
+  cleanBody = trimToWordBoundary(cleanBody, maxBodyLen);
 
   const caption = `${cleanBody} ${footer}`.replace(/\s+/g, " ").trim();
   if (input.recentCaptionsInRun) {
@@ -2217,15 +2315,21 @@ function runDeliverableQc(input: {
     detail: `${input.visualWidth}×${input.visualHeight} PNG stored cleanly`,
   });
 
+  const relTitleLen = String(input.release.title || "").trim().length;
+  const relArtistLen = String(input.release.artistName || "").trim().length;
+  const longNameAllowance =
+    (relTitleLen > 28 ? Math.min(180, (relTitleLen - 28) * 3) : 0) +
+    (relArtistLen > 24 ? Math.min(120, (relArtistLen - 24) * 2) : 0);
+  const copyMaxAllowed = input.template.copyStructure.maxCaptionChars + 40 + longNameAllowance;
   const copyOk =
     input.caption.trim().length >= 24 &&
-    input.caption.trim().length <= input.template.copyStructure.maxCaptionChars + 40 &&
+    input.caption.trim().length <= copyMaxAllowed &&
     input.cta.trim().length >= 6;
   checks.push({
     id: "qc_copy_length",
     label: "Copy, CTA & Caption Bounds",
     passed: copyOk,
-    detail: `${input.caption.length}/${input.template.copyStructure.maxCaptionChars} chars with clear CTA`,
+    detail: `${input.caption.length}/${copyMaxAllowed} chars with clear CTA`,
   });
 
   const lowerCaption = input.caption.toLowerCase();
@@ -3007,7 +3111,8 @@ export async function assembleReleaseCampaignPackage(params: {
   const isVersionUpgrade = Boolean(
     existingPkg &&
       !isSuiteSwitch &&
-      existingPkg.templateLibraryVersion !== activeSuiteMeta.version
+      (existingPkg.templateLibraryVersion !== activeSuiteMeta.version ||
+        existingPkg.renderRevision !== CAMPAIGN_RENDER_REVISION)
   );
   if (
     existingPkg &&
@@ -3385,11 +3490,11 @@ export async function assembleReleaseCampaignPackage(params: {
 
         const headline = cleanGraphicText(
           interpolateTemplateText(tpl.copyStructure.headlineTemplate, tplTokens),
-          110
+          160
         );
         const subline = cleanGraphicText(
           interpolateTemplateText(tpl.copyStructure.sublineTemplate, tplTokens),
-          140
+          180
         );
 
         const rendered = await renderCampaignGraphicToPngAsync({
@@ -3774,6 +3879,7 @@ export async function assembleReleaseCampaignPackage(params: {
       templateSuiteId: activeSuiteId,
       templateSuiteName: activeSuiteMeta.name,
       templateLibraryVersion: activeSuiteMeta.version,
+      renderRevision: CAMPAIGN_RENDER_REVISION,
       status: shouldPreserveState && existingPkg?.status === "delivered" ? "delivered" : "pending_founder_review",
       approvedAt: shouldPreserveState ? existingPkg?.approvedAt : undefined,
       approvedByName: shouldPreserveState ? existingPkg?.approvedByName : undefined,
@@ -4853,6 +4959,7 @@ export function sanitizeCampaignPackageForArtist(
     templateSuiteId: normalizeCampaignTemplateSuiteId(pkg.templateSuiteId),
     templateSuiteName: pkg.templateSuiteName || getCampaignTemplateSuiteMeta(pkg.templateSuiteId).name,
     templateLibraryVersion: pkg.templateLibraryVersion,
+    renderRevision: pkg.renderRevision,
     status: pkg.status,
     delivered: isDelivered,
     campaignSpanDays: pkg.campaignSpanDays,

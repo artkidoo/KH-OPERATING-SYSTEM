@@ -722,15 +722,16 @@ export function CampaignPackageApprovalPanel({
                   Choose a Campaign Template for &ldquo;{selectedEntry.releaseTitle}&rdquo;
                 </h3>
                 <p className="text-xs text-zinc-400 max-w-xl mx-auto">
-                  Pick between three completely different visual &amp; rollout systems. Artist DNA, cover art, and release metadata automatically anchor whichever suite you build.
+                  Pick between four completely different visual &amp; rollout systems. Artist DNA, cover art, and release metadata automatically anchor whichever suite you build.
                 </p>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5 text-left">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 text-left">
                 {templateSuites.map((suite) => {
                   const isPicked = selectedSuiteId === suite.id;
                   const isStreaming = suite.id === "streaming_velocity";
                   const isZine = suite.id === "underground_zine";
+                  const isVector = suite.id === "vector_blueprint";
                   return (
                     <button
                       key={suite.id}
@@ -738,7 +739,9 @@ export function CampaignPackageApprovalPanel({
                       onClick={() => setSelectedSuiteId(suite.id)}
                       className={`rounded-xl border p-4 transition-colors cursor-pointer space-y-2.5 ${
                         isPicked
-                          ? isStreaming
+                          ? isVector
+                            ? "border-sky-400 bg-sky-950/25"
+                            : isStreaming
                             ? "border-cyan-400 bg-cyan-950/25"
                             : isZine
                             ? "border-amber-400 bg-amber-950/25"
@@ -876,6 +879,38 @@ export function CampaignPackageApprovalPanel({
                   </button>
                 </div>
               </div>
+
+              {/* Visual Revision Upgrade Banner */}
+              {(selectedEntry.needsVisualUpgrade ||
+                (summary?.renderRevision && pkg.renderRevision !== summary.renderRevision)) && (
+                <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="space-y-0.5">
+                    <p className="text-xs font-bold text-amber-200 flex items-center gap-1.5">
+                      <Sparkles className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                      <span>Updated Studio Artboards Available</span>
+                    </p>
+                    <p className="text-[11px] text-amber-200/80">
+                      This package was rendered with an older artboard revision. Rebuild to apply the latest textured print, vinyl &amp; contrast upgrades without changing your suite choice.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={assemblingId === selectedEntry.releaseId}
+                    onClick={() =>
+                      void handleAssemble(
+                        selectedEntry.releaseId,
+                        true,
+                        undefined,
+                        (pkg.templateSuiteId as CampaignTemplateSuiteId) || "classic_rollout"
+                      )
+                    }
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 px-3.5 py-2 text-xs font-bold text-zinc-950 cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${assemblingId === selectedEntry.releaseId ? "animate-spin" : ""}`} />
+                    <span>Upgrade Visuals Now</span>
+                  </button>
+                </div>
+              )}
 
               {/* Template Suite Switcher Bar */}
               <div className="rounded-xl border border-zinc-800 bg-zinc-900/40 p-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
